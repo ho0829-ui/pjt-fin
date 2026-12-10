@@ -41,23 +41,29 @@
 
 ## 1. Core API (`/api/v1`)
 ### 인증
+성공 응답 `AuthSession` = `{access_token, token_type:"Bearer", expires_in, user: Me}`, `Me` = `{id, email, nickname, role, email_verified, auth_provider(local/google), created_at}`. 메일 링크의 1회용 토큰은 URL fragment(`#token=`)에 담는다.
+
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → 인증 메일 | 공개 |
-| POST | `/auth/verify-email` | `{token}` | 공개 |
-| POST | `/auth/verify-email/resend` | `{email}` → 인증 메일 재발송. 계정 존재·인증 여부와 무관하게 같은 응답, 요청 수 제한 | 공개 |
-| POST | `/auth/login` | → access + refresh 쿠키. 미인증 계정도 로그인 가능 (응답 `user.email_verified`) | 공개 |
-| GET | `/auth/google/start` | PKCE 시작, 구글로 리디렉트 | 공개 |
-| GET | `/auth/google/callback` | refresh 쿠키**만** 설정하고 프론트 `/auth/google/done`(S06)으로 리디렉트. URL에 토큰을 넣지 않는다. 구글 계정은 가입 시 인증된 것으로 처리 | 공개 |
-| POST | `/auth/refresh` | | 쿠키 |
-| POST | `/auth/logout` | refresh 폐기 | 로그인 |
-| POST | `/auth/password/forgot` | 재설정 메일 (계정 존재 여부와 무관하게 같은 응답) | 공개 |
-| POST | `/auth/password/reset` | `{token, new_password}` | 공개 |
-| POST | `/auth/guest` | `{nickname}` → guest_token (IP당 발급 제한) | 공개 |
-| POST | `/auth/test-token` | 부하 테스트용 대량 발급 | **테스트 환경 전용, 운영에서 라우트 미등록** |
+| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → `201 AuthSession` + refresh 쿠키(자동 로그인, 미인증) + 인증 메일. 같은 이메일의 로컬 계정이 있으면 409 `EMAIL_TAKEN`. IP당 1분 20회 | 공개 |
+| POST | `/auth/verify-email` | `{token}` → `200 {user}`. 1회용. 무효·만료·사용됨은 400 `VALIDATION_FAILED`(loc `token`, type `token_invalid`) | 공개 |
+| POST | `/auth/verify-email/resend` | `{email}` → 항상 `202 {accepted:true}`, 인증되지 않은 로컬 계정에만 응답 뒤 발송. 계정 존재·인증 여부와 무관하게 같은 응답. IP당 1분 5회 + 같은 주소 1분 1회 | 공개 |
+| POST | `/auth/login` | → `200 AuthSession` + refresh 쿠키. 미인증 계정도 로그인 가능 (`user.email_verified`). 없는 계정·틀린 비밀번호는 같은 401 `AUTH_INVALID_CREDENTIALS`. 이메일별 5회 실패 → 15분 423 `ACCOUNT_LOCKED`(`Retry-After`). IP당 1분 30회 | 공개 |
+| GET | `/auth/google/start` | PKCE(S256)·state 생성, `oauth_state` 쿠키 설정 후 구글로 302. IP당 1분 20회 | 공개 |
+| GET | `/auth/google/callback` | state 쿠키·Redis 확인(1회용) → refresh 쿠키**만** 설정하고 프론트 `/auth/google/done`(S06)으로 302. URL에 토큰을 넣지 않는다. 실패는 `/auth/google/done?error=AUTH_REQUIRED`. **구글이 `email_verified=true`를 준 경우 인증된 것으로 처리**. 로컬 계정과 연결하지 않음. IP당 1분 20회 | 공개 |
+| POST | `/auth/refresh` | → `200 AuthSession` + 회전된 refresh 쿠키. `Origin`이 서비스 출처와 달라 403 `FORBIDDEN`, 쿠키 무효·폐기는 401 `AUTH_REQUIRED`(쿠키 삭제). 회전된 토큰 재사용 = 세션 전체 폐기 (동시 refresh는 10초 유예: access만, 쿠키 유지) | 쿠키 |
+| POST | `/auth/logout` | refresh 세션 폐기 + 쿠키 삭제 → 204. Bearer 불필요(쿠키 + `Origin` 검사), 쿠키가 없거나 무효여도 204 | 쿠키 |
+| POST | `/auth/password/forgot` | `{email}` → 항상 `202`, 로컬 계정에만 재설정 메일(30분·1회용) (계정 존재 여부와 무관하게 같은 응답). IP당 1분 5회 + 같은 주소 1분 1회 | 공개 |
+| POST | `/auth/password/reset` | `{token, new_password}` → `200 {reset:true}`. 모든 refresh 세션 폐기·잠금 해제·이메일 인증 처리. 비밀번호 규칙 위반이면 토큰을 소비하지 않음. IP당 1분 10회 | 공개 |
+| POST | `/auth/guest` | `{nickname}` → `201 {guest_token, guest_id, nickname, expires_at}` (3시간). IP당 1분 `GUEST_RATE_LIMIT_PER_MIN`회(기본 60, 0 = 제한 없음) | 공개 |
+| POST | `/auth/test-token` | `{count≤1000, email_verified, ttl_minutes≤180}` → 부하 테스트용 access 대량 발급 + `X-Internal-Token` | **테스트 환경 전용, 운영에서 라우트 미등록** |
+
+- 비밀번호: 8~128자, 영문·숫자 각 1자 이상, Argon2id(m=19MiB, t=2, p=1). 닉네임: NFKC·앞뒤 공백 제거 후 2~12자 한글·영문·숫자·`_`, 예약어·욕설 금지
+- refresh 쿠키: `refresh_token`, HttpOnly, SameSite=Lax, `Path=/api/v1/auth`, 14일(회전마다 연장), `DOMAIN`이 https면 Secure
+- 클라이언트 IP: `TRUSTED_PROXY_HOPS`(운영 2 = CloudFront → ALB)만큼 `X-Forwarded-For` 오른쪽에서 읽는다. ALB는 CloudFront 경유 요청만 받아야 한다
 
 ### 내 정보 / 내 연구실
-| GET | `/me` | PATCH `/me` (닉네임) | DELETE `/me` (소프트 삭제) |
+| GET | `/me` → `Me` | PATCH `/me` `{nickname}` → `Me` | DELETE `/me` → 204 (소프트 삭제: 이메일·비밀번호 해시 NULL, 구글 연결 삭제, refresh 세션 전부 폐기) |
 |---|---|---|---|
 
 | 메서드 | 경로 | 설명 |
@@ -72,10 +78,10 @@
 |---|---|---|
 | GET | `/campus/map` | 연구동·시설 목록, 상태, 부지, 색. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/buildings/{slug}` | 연구동 상세 + 실험 목록. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
-| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠(`experiments.content`), 개념. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠(`experiments.content`), 개념. `status=published` 실험만, 그 외(draft·없는 slug)는 404 `NOT_FOUND` (D38). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/experiments/{slug}/progress` | 이어하기용 내 진행 상태 (`last_state` 포함). 기록이 없으면 200 `status: not_started`. 로그인 |
 | PUT | `/experiments/{slug}/progress` | `status`(`in_progress`·`completed`만) + `last_state` 저장. 상태는 뒤로 가지 않는다(`completed`면 유지하고 `last_state`·`last_visited_at`만 갱신). `best_score`·`attempts`는 서버가 계산 (03-database §5). 로그인 |
-| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). `source=content` 문제만(AI가 만든 문제는 지도교수 과제로만 제공), published 실험만·그 외 404 (D38). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | POST | `/questions/{id}/attempts` | `{answer, context, hint_level, elapsed_ms}` (`context`: `experiment`/`review`/`advisor`, 기본 `experiment`) → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인 선택 — 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
 | GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 선택 — 열람 기록은 따로 저장하지 않고 채점 제출의 `hint_level`로 남긴다 (D37) |
 | GET | `/concepts` | 전체 개념 그래프 (T4 노선도). 개념마다 `prerequisite_slugs`, `?building_slug=`. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
@@ -142,6 +148,8 @@
 | GET | `/health` | 서비스 상태 + `llm_mode` (비밀값 없음, ALB 헬스체크) | 공개 |
 | GET | `/admin/llm-check` | GMS 연결 점검: 설정·연결·채팅·스트리밍·임베딩 차원 (06-ai.md §0). 항목마다 `{ok, detail, latency_ms}` | admin |
 | POST | `/internal/advisor/run` | 지도교수 실행. `trigger`: `attempt`/`golden_bell`/`schedule` | 내부(Worker) |
+| GET | `/internal/embed` | 현재 임베딩 모델 `{model, dim, ai_mode}` (LLM 호출 없음. 목업 `model: mock`) | 내부(Worker) |
+| POST | `/internal/embed` | 콘텐츠 청크 임베딩 `{texts}` → `{model, dim, embeddings, tokens}` (입력 순서 유지). 64개·각 4,000자·합계 100,000자 넘으면 400 `VALIDATION_FAILED`, 임베딩 서버 장애·차원 불일치는 503 `AI_UNAVAILABLE`. 일일 AI 예산과 무관 (06-ai.md §1, F-TA-2) | 내부(Worker) |
 | POST | `/internal/moderate` | 학회 제출물 검수. 요청은 `{submission_id}`만(같은 DB에서 읽음) → `decision`: `accepted`/`rejected`. AI를 쓸 수 없으면 503 `AI_UNAVAILABLE`이고 제출물은 `reviewing`으로 남음 | 내부 |
 
 - **내부 API** (`/ai/v1/internal/*`): `X-Internal-Token` 헤더 필수(없거나 틀리면 403 `FORBIDDEN`), 외부(CloudFront)에서는 경로 자체가 차단된다. 호출은 내부 주소로만 (02-architecture.md 서비스 간 통신)
@@ -165,6 +173,28 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 ```
 
 ## 3. Realtime (`/rt/v1`, WebSocket)
+### 공통 (F-RT)
+- 메시지는 JSON 텍스트 프레임 하나에 평평하게: `{"type": "...", ...필드}` (예: `{"type":"move","building_slug":"os"}`). 아래 표의 payload 필드는 `type` 옆에 그대로 놓는다. 골든벨도 같은 규칙
+- 수신 메시지: 1KiB 이하 텍스트, JSON 객체, `type`은 그 경로 표의 C→S type만. 모르는 추가 필드는 무시
+- 핸드셰이크: 브라우저 `Origin`이 `DOMAIN`의 origin과 같아야 한다(없거나 다르면 HTTP 403). 종료 중인 서버는 HTTP 503. 브라우저에는 둘 다 닫기 코드 1006으로 보인다
+- 연결 상한: 서버(인스턴스)마다 클라이언트 IP당 `RT_MAX_CONNECTIONS_PER_IP`개(기본 200, `0` = 제한 없음. 부하 테스트용). IP는 `TRUSTED_PROXY_HOPS` 규칙(§0)
+- 수신 빈도: 연결마다 최대 10개 연속, 이후 초당 2개
+- 유휴: 75초 동안 아무 메시지도 받지 못하면 서버가 닫는다 → 클라이언트는 25초마다 `ping`
+- 닫기 코드
+
+| 코드 | reason | 언제 | 클라이언트 |
+|---|---|---|---|
+| 1009 | `message_too_big` | 수신 메시지 1KiB 초과 | 버그. 자동 재접속 안 함 |
+| 1011 | `internal_error` | 서버 처리 오류 | 백오프 후 재접속 |
+| 1012 | `server_restart` | 서버 종료(드레이닝) | 0.5~3초 무작위 지연 후 재접속 (다른 서버로 붙는다) |
+| 4400 | `bad_message` | JSON 아님, 허용하지 않는 type, 잘못된 필드, 바이너리 프레임 | 버그. 자동 재접속 안 함 |
+| 4401 | — | (예약) 골든벨 티켓 없음·만료 | `join`으로 새 티켓 |
+| 4403 | — | (예약) 골든벨 | — |
+| 4408 | `idle_timeout` | 75초 동안 수신 없음 | 화면이 보일 때 재접속 |
+| 4429 | `rate_limited` / `too_many_connections` | 수신 빈도 초과 / IP당 연결 상한 | 30초 이상 지나 재접속 |
+| 4503 | `slow_consumer` | 클라이언트가 읽지 않아 송신 대기열(32개)이 참, 또는 한 번 보내는 데 5초 초과 | 바로 재접속 |
+- 서버 종료 순서: SIGTERM → 새 연결 HTTP 503 → 기존 연결에 1012를 2초에 나눠 보냄 → 최대 8초 대기 → 그 서버의 접속자 집계 키 삭제 → 종료
+
 ### 골든벨 `wss://<domain>/rt/v1/golden-bell/{event_id}?ticket=<ws_ticket>`
 | 방향 | type | payload |
 |---|---|---|
@@ -195,9 +225,20 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | 서버 장애 | 클라이언트는 자동 재연결(`join` → 새 티켓) → `state`로 복구. 진행 상태는 전부 Redis |
 
 ### 캠퍼스 접속자 `wss://<domain>/rt/v1/campus`
-| C→S | `move` | `{building_slug | null}` |
+| 방향 | type | payload |
 |---|---|---|
-| S→C | `presence` | `{counts: {os: 34, ...}, total}` — 1초 단위 묶음 전송 |
+| C→S | `move` | `{building_slug}` — 건물 slug 또는 `null`(건물 밖). 필드 필수 |
+| C→S | `ping` | 없음. 응답 없음. 권장 주기 25초 (유휴 75초) |
+| S→C | `presence` | `{counts: {os: 34, ...}, total}` — 1초마다 전송 |
+- **인증 없음(공개)**: 비로그인도 지도를 본다(D13). 티켓이 필요 없고, 주고받는 것은 익명 숫자뿐. 남용은 §3 공통의 Origin·IP당 연결 상한·수신 빈도·크기 제한으로 막는다
+- `building_slug`: 형식 `[a-z0-9][a-z0-9-]{0,63}`이 아니거나 문자열·`null`이 아니면 4400. 형식은 맞는데 DB `buildings`에 없는 slug는 `null`로 센다(연결 유지. 서버는 건물 목록을 60초마다 다시 읽는다)
+- `presence`
+  - `counts`: 인원이 1명 이상인 건물만. 없는 건물은 0
+  - `total`: 캠퍼스 WS에 연결된 전체 인원(건물 밖 포함). 모든 서버의 합
+  - 접속 직후 마지막 집계를 바로 한 번 보내고, 그 뒤 1초마다 보낸다(바뀌지 않아도 보냄)
+  - `move`는 다음 1초 집계에 반영된다 (개별 이동은 방송하지 않음)
+- 재접속: 클라이언트는 5초 동안 아무 메시지도 받지 못하면 연결이 끊긴 것으로 보고 다시 연결한다. 닫기 코드별 동작은 §3 공통 표
+- 집계: 서버마다 1초에 한 번 자기 인원을 `presence:inst:{instance}`에 쓰고, 최근 10초 안에 갱신한 서버들의 값을 Redis에서 직접 더한다(Pub/Sub·리더 없음, 03-database.md Redis 키)
 
 ## 4. 내부 이벤트 (Redis Streams)
 | 스트림 | 발행 → 소비 | 용도 |
@@ -207,3 +248,6 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | `events:content` | CI → Worker | 콘텐츠 반영 + 재임베딩 |
 | `events:views` | Core → Worker | 조회수 주기 반영 |
 - 소비자 그룹 사용, 실패 메시지는 재시도 후 `dlq:*`로
+- `events:content` 메시지: `type=sync`(필수), `only`(건물 slug, 선택), `force`(`0`/`1`, 선택), `ref`(git sha, 로그용), `requested_by`(`ci`·`admin`, 로그용)
+  - 소비자 그룹 `content-sync`. 검증 실패·충돌·잘못된 메시지는 바로 `dlq:events:content`로, 그 밖의 오류는 3회 재시도 후 DLQ
+  - 동기화가 커밋되면 Worker가 이어서 RAG 청크 조정을 한다(06-ai.md §1). 조정 실패는 메시지 결과를 바꾸지 않는다(ACK, DLQ 아님) — Worker 루프가 백오프·30분 주기로 다시 조정

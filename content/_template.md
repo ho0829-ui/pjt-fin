@@ -7,6 +7,7 @@ flagship: true
 difficulty: 2              # 1~3
 concepts: [process, cpu-scheduling, round-robin, context-switch]   # content/<building>/_concepts.yaml 의 slug
 status: draft              # draft → 검수 후 published
+sort_order: 1              # (선택) 연구동 안 정렬 순서. 없으면 flagship = 1, 나머지 = 100
 config:
   algorithm: FCFS
   quantum: 2
@@ -45,6 +46,7 @@ quizzes:
       - "정답은 RR. 평균 대기 시간은 SJF(비선점) 9.75, RR(퀀텀 2) 4.0이에요. 'SJF가 최소'라는 말은 모든 작업이 동시에 도착하거나 선점형(SRTF, 1.75)일 때의 이야기예요."
     explanation: "P1(실행 14)이 t=0에 혼자 도착하므로 비선점 SJF는 P1을 끝까지 실행하고, 그동안 P2·P3·P4가 기다린다. RR은 2틱마다 CPU를 넘겨 짧은 작업이 먼저 끝난다. 평균 대기 시간: FCFS 10.75, SJF 9.75, RR(퀀텀 2) 4.0, SRTF 1.75."
     misconception: sjf-always-optimal   # 틀리면 지도교수가 이 오개념으로 과제를 낸다
+    concepts: [cpu-scheduling]          # (선택) 이 퀴즈의 개념 = 실험 concepts의 부분집합. 없으면 실험 concepts 전부
     verify:                # CI가 시뮬레이터 엔진으로 정답을 확인 (11-experiment-types.md)
       metric: avg_wait
       pick: min

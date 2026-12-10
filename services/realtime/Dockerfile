@@ -41,4 +41,6 @@ USER app
 
 EXPOSE 8002
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8002"]
+# --ws-max-size: refuse oversize frames at the protocol level (1009) instead of buffering
+# up to uvicorn's 16 MiB default; the app itself accepts at most 1 KiB per message
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8002", "--ws-max-size", "4096"]

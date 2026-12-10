@@ -44,9 +44,11 @@
 
 ## 2. 캠퍼스 구조
 **buildings**: id, slug UNIQUE, kind(`lab`/`facility`), name, status(`open`/`construction`/`planned`), map_slot, theme NULL(lab), module_key NULL(facility), color, sort_order
+- 원천: `content/_buildings.yaml` (값은 `01-scope.md`·`07-design-guide.md`). 콘텐츠 동기화가 slug로 갱신하고, 목록에서 빠져도 행은 지우지 않는다
 
 **experiment_types**: key PK(`cpu_scheduler`, `url_journey`, `db_index`, `hash_table`, `cache_toggle`, `panel`), name, config_schema jsonb, version
 - `config_schema` 원천: `docs/openapi/schemas/experiment-types/<key>.json` (사람용 요약: `11-experiment-types.md`). 콘텐츠 동기화가 적재
+- `name`: `11-experiment-types.md` 제목 (Worker 상수). `version`: 처음 1, 스키마 내용이 바뀔 때마다 +1
 
 **experiments**
 | 컬럼 | 설명 |
@@ -56,28 +58,34 @@
 | type_key FK | |
 | title | |
 | config jsonb | 시뮬레이터 기본 설정 |
-| misconceptions jsonb | 오개념 목록 `[{id, text, config}]` — 지도교수가 참고 (콘텐츠 머리말) |
+| misconceptions jsonb | 오개념 목록 `[{id, text, config}]` — 지도교수가 참고 (콘텐츠 머리말). `config`는 기본 `config`에 머리말의 덮어쓸 부분을 병합한 **전체 설정** |
 | is_flagship bool | |
 | difficulty smallint | 1~3 |
 | content text | 실험 설명 마크다운 본문 (`NOT NULL DEFAULT ''`, 콘텐츠 동기화가 `content/<연구동>/<slug>.md` 머리말을 뺀 본문 적재. Core `GET /experiments/{slug}`가 반환 — D36) |
+| sources jsonb | 머리말 `sources` 그대로 `[{title, url, license}]` (`NOT NULL DEFAULT '[]'`, 콘텐츠 동기화가 적재). RAG 청크·조교 답의 출처 표기는 이 값을 `experiment_id`로 조인해 쓴다 (F-TA-2) |
 | content_path | `content/os/cpu-scheduling.md` |
-| content_hash | 변경 감지 → 재임베딩 |
-| status | `draft` / `published` |
-| sort_order | |
+| content_hash | 파일 바이트 sha256. 변경 감지 → 바뀐 실험만 다시 씀·재임베딩 |
+| status | `draft` / `published`. 파일이 사라지면 동기화가 `draft`로 내린다 (행·기록 유지) |
+| sort_order | 머리말 `sort_order`(선택). 없으면 flagship = 1, 나머지 = 100 |
+
+- 시설 실험도 같은 경로 규칙: `content/<건물 slug>/<slug>.md` (예: `content/control-room/<slug>.md`, `type: cache_toggle`)
+- **콘텐츠 동기화** (`services/worker` `python -m app.content sync`, `events:content`): 전체를 파싱·검증해 오류가 하나라도 있으면 DB를 바꾸지 않고, 통과하면 한 트랜잭션에서 자연 키(slug, `experiment_types.key`, `questions (experiment_id, key)`)로 갱신해 행 id를 유지한다. 풀이 기록(`quiz_attempts`·`gb_questions`)이 있는 퀴즈를 파일에서 지우면 동기화 실패(전체 롤백), 기록이 없으면 삭제
 
 ## 3. 개념 그래프
 - **concepts**: id, slug UNIQUE, name, building_id
 - **concept_prerequisites**: concept_id, prerequisite_id (PK 조합)
 - **experiment_concepts**: experiment_id, concept_id (PK 조합)
 - 원천: `content/<building_slug>/_concepts.yaml` (slug, name, prerequisites). 연구동은 폴더로 정한다. 선행 개념은 다른 연구동 것도 slug로 참조 가능
+- 동기화: slug 전역 고유, 선행 순환 금지. 파일에서 빠진 개념은 참조가 없으면 삭제, 사용자 기록(`review_schedules`·`post_tags`)이나 `draft`로 내린 실험이 참조하면 행을 남기고 경고
 
 ## 4. 퀴즈
 **questions**: id, experiment_id FK, key, kind(`predict`/`choice`/`ox`), body, choices jsonb, answer jsonb, hints jsonb(3단계), explanation, misconception NULL, source(`content`/`ai_generated`), verified bool, golden_bell_ok bool
 - `key`: 콘텐츠 퀴즈의 `id` (예: `q1`). **UNIQUE(experiment_id, key)** → 콘텐츠를 다시 동기화해도 같은 행을 갱신하므로 `quiz_attempts` 기록이 유지된다. AI 생성 문제는 `ai-<uuid>`
 - `answer`: `predict`·`choice` = 선택지 문자열, `ox` = `true`/`false`
 - `misconception`: 틀리면 드러나는 오개념 id (`experiments.misconceptions[].id`)
+- `verified`: 콘텐츠 퀴즈는 실험이 `published`면 true, `draft`면 false (동기화가 설정)
 
-**question_concepts** (PK: question_id, concept_id)
+**question_concepts** (PK: question_id, concept_id) — 콘텐츠 퀴즈는 머리말 퀴즈의 `concepts`(선택, 실험 `concepts`의 부분집합), 없으면 실험 `concepts` 전부
 
 ## 5. 학습 기록
 **experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score NULL, attempts, last_state jsonb(이어하기), last_visited_at
@@ -95,6 +103,9 @@
 
 **rag_chunks**: id, experiment_id NULL(외부 자료), heading, content, embedding `vector(1536)`, embed_model(어떤 모델로 만든 벡터인지, 목업은 `mock`), source_url, license, content_hash
 - 인덱스: embedding HNSW(cosine), content GIN(`gin_trgm_ops`), (experiment_id)
+- 실험 청크는 Worker 청크 조정만 쓴다 (`06-ai.md` §1): `##` 절 단위(긴 절은 1,200자 이하로 나눔), `heading` = 절 제목, `content` = 절 본문, `content_hash` = 임베딩 입력(`제목 — 절 제목` + 본문)의 sha256. **published 실험의 청크만** 있고 draft가 되면 지운다
+- 실험 청크의 `source_url`·`license`는 NULL (출처 = `experiments.sources`). 두 칸은 `experiment_id`가 NULL인 외부 자료 청크용
+- 행은 갱신하지 않고 지우고 새로 넣는다. 같은 `(content_hash, embed_model)` 행은 다시 임베딩하지 않는다
 - 차원 1536 고정 (D33). pgvector HNSW는 `vector` 2,000차원까지라 더 큰 모델은 `dimensions` 파라미터로 줄이거나 `halfvec`로 바꾼다
 
 **ta_semcache** (의미 기반 캐시): id, experiment_id, hint_level, question, question_embedding `vector(1536)`, answer, sources jsonb, embed_model, hit_count, created_at, expires_at(7일)
@@ -126,16 +137,18 @@
 
 ## Redis 키
 - 서버 여러 대가 같이 세는 값(접속자 수)은 **서버별 키 + 짧은 TTL**로 둔다 (D34). 서버가 죽으면 그 서버 몫이 TTL로 사라져 숫자가 틀어지지 않는다
-- `{instance}` = Realtime 서버 인스턴스 ID (시작할 때 생성)
+- `{instance}` = Realtime 서버 인스턴스 ID (프로세스가 시작할 때마다 새로 만든다: `rt-<랜덤 12 hex>`. 재시작한 서버는 이전 항목을 이어 쓰지 않고, 이전 항목은 TTL로 사라진다)
 
 | 키 | 자료구조 | TTL | 용도 |
 |---|---|---|---|
-| `auth:refresh:{jti}` | String | 14일 | Refresh 토큰 유효성 |
-| `auth:verify:{token}` | String | 24시간 | 이메일 인증 |
-| `auth:reset:{token}` | String | 30분, 1회용 | 비밀번호 재설정 |
-| `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 |
-| `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`) |
-| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 |
+| `auth:refresh:{sid}` | Hash | 14일 (회전마다 연장) | 로그인 1회 = refresh 세션 1개. `user_id`, `jti`(현재), `prev_jti`, `rotated_at`. 회전은 Lua로 원자적으로. 현재 `jti`도, 10초 안의 직전 `jti`도 아니면 재사용 → 세션 삭제 |
+| `auth:sessions:{user_id}` | Set | 14일 | 사용자의 refresh 세션 `sid` 목록 → 비밀번호 재설정·탈퇴 때 전부 폐기 |
+| `auth:verify:{sha256(token)}` | String | 24시간, 1회용 | 이메일 인증 (`user_id`). 키에는 토큰의 SHA-256만 둔다 (Redis가 유출돼도 링크를 쓸 수 없음) |
+| `auth:reset:{sha256(token)}` | String | 30분, 1회용 | 비밀번호 재설정 (`user_id`). 〃 |
+| `auth:oauth:{state}` | String | 10분, 1회용 | Google 로그인 `state` → PKCE `code_verifier`. `GETDEL`로 소비 |
+| `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 (없는 이메일에도 동일) |
+| `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`, `created_at`) |
+| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 (고정 창). `id` = 클라이언트 IP 또는 이메일 SHA-256 앞 32자. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, (퀴즈 채점 D37) |
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산. `date` = 서비스 날짜(KST, `YYYYMMDD`) → 자정(KST)에 초기화 |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 (날짜 기준 동일) |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |
@@ -149,6 +162,6 @@
 | `gb:{id}:broadcast` | Pub/Sub 채널 | — | 서버 간 방송 (상태 변경·순위) |
 | `gb:ticket:{ticket}` | String | 30초, 1회용 | `ws_ticket` → 참가자·역할(player/host). `GETDEL`로 소비 |
 | `gb:{id}:online:{instance}` | Counter | 10초 (1초마다 갱신) | 서버별 접속 인원. 합계 = 살아 있는 서버 키의 합 |
-| `presence:inst:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{building_slug: 인원}` |
-| `presence:instances` | Sorted Set | — | 서버 목록, 점수 = 마지막 갱신 시각. 최근 10초 안에 갱신한 서버의 해시만 합산 |
+| `presence:inst:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{building_slug: 인원, _total: 그 서버의 캠퍼스 연결 수(건물 밖 포함)}`. 인원 0인 건물은 넣지 않는다. 1초마다 통째로 바꿔 쓴다 |
+| `presence:instances` | Sorted Set | — | 서버 목록, 점수 = 마지막 갱신 시각(Redis `TIME` ms — 서버 간 시계 차이 없음). 최근 10초 안에 갱신한 서버의 해시만 합산하고, 그보다 오래된 항목은 갱신할 때 지운다. 정상 종료하는 서버는 자기 항목과 해시를 바로 지운다 |
 | `views:post:{id}` | Counter | — | 조회수 (Worker가 주기 반영) |
