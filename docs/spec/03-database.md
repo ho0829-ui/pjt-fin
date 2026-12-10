@@ -44,9 +44,11 @@
 
 ## 2. 캠퍼스 구조
 **buildings**: id, slug UNIQUE, kind(`lab`/`facility`), name, status(`open`/`construction`/`planned`), map_slot, theme NULL(lab), module_key NULL(facility), color, sort_order
+- 원천: `content/_buildings.yaml` (값은 `01-scope.md`·`07-design-guide.md`). 콘텐츠 동기화가 slug로 갱신하고, 목록에서 빠져도 행은 지우지 않는다
 
 **experiment_types**: key PK(`cpu_scheduler`, `url_journey`, `db_index`, `hash_table`, `cache_toggle`, `panel`), name, config_schema jsonb, version
 - `config_schema` 원천: `docs/openapi/schemas/experiment-types/<key>.json` (사람용 요약: `11-experiment-types.md`). 콘텐츠 동기화가 적재
+- `name`: `11-experiment-types.md` 제목 (Worker 상수). `version`: 처음 1, 스키마 내용이 바뀔 때마다 +1
 
 **experiments**
 | 컬럼 | 설명 |
@@ -56,28 +58,33 @@
 | type_key FK | |
 | title | |
 | config jsonb | 시뮬레이터 기본 설정 |
-| misconceptions jsonb | 오개념 목록 `[{id, text, config}]` — 지도교수가 참고 (콘텐츠 머리말) |
+| misconceptions jsonb | 오개념 목록 `[{id, text, config}]` — 지도교수가 참고 (콘텐츠 머리말). `config`는 기본 `config`에 머리말의 덮어쓸 부분을 병합한 **전체 설정** |
 | is_flagship bool | |
 | difficulty smallint | 1~3 |
 | content text | 실험 설명 마크다운 본문 (`NOT NULL DEFAULT ''`, 콘텐츠 동기화가 `content/<연구동>/<slug>.md` 머리말을 뺀 본문 적재. Core `GET /experiments/{slug}`가 반환 — D36) |
 | content_path | `content/os/cpu-scheduling.md` |
-| content_hash | 변경 감지 → 재임베딩 |
-| status | `draft` / `published` |
-| sort_order | |
+| content_hash | 파일 바이트 sha256. 변경 감지 → 바뀐 실험만 다시 씀·재임베딩 |
+| status | `draft` / `published`. 파일이 사라지면 동기화가 `draft`로 내린다 (행·기록 유지) |
+| sort_order | 머리말 `sort_order`(선택). 없으면 flagship = 1, 나머지 = 100 |
+
+- 시설 실험도 같은 경로 규칙: `content/<건물 slug>/<slug>.md` (예: `content/control-room/<slug>.md`, `type: cache_toggle`)
+- **콘텐츠 동기화** (`services/worker` `python -m app.content sync`, `events:content`): 전체를 파싱·검증해 오류가 하나라도 있으면 DB를 바꾸지 않고, 통과하면 한 트랜잭션에서 자연 키(slug, `experiment_types.key`, `questions (experiment_id, key)`)로 갱신해 행 id를 유지한다. 풀이 기록(`quiz_attempts`·`gb_questions`)이 있는 퀴즈를 파일에서 지우면 동기화 실패(전체 롤백), 기록이 없으면 삭제
 
 ## 3. 개념 그래프
 - **concepts**: id, slug UNIQUE, name, building_id
 - **concept_prerequisites**: concept_id, prerequisite_id (PK 조합)
 - **experiment_concepts**: experiment_id, concept_id (PK 조합)
 - 원천: `content/<building_slug>/_concepts.yaml` (slug, name, prerequisites). 연구동은 폴더로 정한다. 선행 개념은 다른 연구동 것도 slug로 참조 가능
+- 동기화: slug 전역 고유, 선행 순환 금지. 파일에서 빠진 개념은 참조가 없으면 삭제, 사용자 기록(`review_schedules`·`post_tags`)이나 `draft`로 내린 실험이 참조하면 행을 남기고 경고
 
 ## 4. 퀴즈
 **questions**: id, experiment_id FK, key, kind(`predict`/`choice`/`ox`), body, choices jsonb, answer jsonb, hints jsonb(3단계), explanation, misconception NULL, source(`content`/`ai_generated`), verified bool, golden_bell_ok bool
 - `key`: 콘텐츠 퀴즈의 `id` (예: `q1`). **UNIQUE(experiment_id, key)** → 콘텐츠를 다시 동기화해도 같은 행을 갱신하므로 `quiz_attempts` 기록이 유지된다. AI 생성 문제는 `ai-<uuid>`
 - `answer`: `predict`·`choice` = 선택지 문자열, `ox` = `true`/`false`
 - `misconception`: 틀리면 드러나는 오개념 id (`experiments.misconceptions[].id`)
+- `verified`: 콘텐츠 퀴즈는 실험이 `published`면 true, `draft`면 false (동기화가 설정)
 
-**question_concepts** (PK: question_id, concept_id)
+**question_concepts** (PK: question_id, concept_id) — 콘텐츠 퀴즈는 머리말 퀴즈의 `concepts`(선택, 실험 `concepts`의 부분집합), 없으면 실험 `concepts` 전부
 
 ## 5. 학습 기록
 **experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score NULL, attempts, last_state jsonb(이어하기), last_visited_at

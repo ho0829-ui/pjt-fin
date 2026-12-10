@@ -18,3 +18,6 @@
 - 출처: 직접 작성 또는 위키백과(문서명·URL·라이선스 표기). 블로그·교재 문장 복사 금지
 - AI가 만든 초안은 `status: draft`. 사람이 검수한 뒤 `published`로 바꾼다
 - `config`는 해당 `type`의 설정 형식(`docs/spec/11-experiment-types.md`)을 따른다
+
+## DB 동기화 (Worker, F-TA-1)
+`cd services/worker && uv run python -m app.content sync --dry-run`으로 먼저 검증하고, 문제가 없으면 `--dry-run` 없이 반영한다 (`--only <건물>`, `--force`, `--json`). 건물은 `content/_buildings.yaml`, 실험 타입은 `docs/openapi/schemas/experiment-types/*.json`이 원천이다. 오류는 `파일: 필드: 내용` 형식으로 전부 모아 보여 주고, 오류가 하나라도 있으면 DB를 바꾸지 않는다(종료 코드 1). 행은 slug·퀴즈 `id`로 찾아 갱신하므로 id와 풀이 기록이 유지되고, 바뀐 파일(`content_hash`)만 다시 쓴다. 파일을 지운 실험은 `draft`로 내려가고, 풀이 기록이 있는 퀴즈는 지울 수 없다(동기화 실패). 시설 실험도 같은 규칙이다 (예: `content/control-room/<slug>.md`).
