@@ -1,3 +1,4 @@
+import hashlib
 from datetime import UTC, datetime
 
 import pytest
@@ -7,9 +8,14 @@ from campus_common import redis as rkeys
 
 
 def test_redis_key_helpers_and_ttls() -> None:
-    assert rkeys.auth_refresh_key("jti-1") == "auth:refresh:jti-1"
-    assert rkeys.auth_verify_key("tok-1") == "auth:verify:tok-1"
-    assert rkeys.auth_reset_key("rst-1") == "auth:reset:rst-1"
+    assert rkeys.auth_refresh_key("sid-1") == "auth:refresh:sid-1"
+    assert rkeys.auth_sessions_key(42) == "auth:sessions:42"
+    assert rkeys.auth_oauth_key("st-1") == "auth:oauth:st-1"
+    tok_digest = hashlib.sha256(b"tok-1").hexdigest()
+    assert rkeys.token_digest("tok-1") == tok_digest
+    assert rkeys.auth_verify_key("tok-1") == f"auth:verify:{tok_digest}"
+    assert rkeys.auth_reset_key("rst-1") == f"auth:reset:{hashlib.sha256(b'rst-1').hexdigest()}"
+    assert "tok-1" not in rkeys.auth_verify_key("tok-1")
     assert rkeys.auth_fail_key(" User@Example.COM ") == "auth:fail:user@example.com"
     assert rkeys.guest_key("g-1") == "guest:g-1"
     assert rkeys.rate_limit_key("quiz", "127.0.0.1") == "rl:quiz:127.0.0.1"
@@ -39,6 +45,7 @@ def test_redis_key_helpers_and_ttls() -> None:
     assert rkeys.AUTH_VERIFY_TTL_SEC == 86400
     assert rkeys.AUTH_RESET_TTL_SEC == 1800
     assert rkeys.AUTH_FAIL_TTL_SEC == 900
+    assert rkeys.AUTH_OAUTH_TTL_SEC == 600
     assert rkeys.GUEST_TTL_SEC == 10800
     assert rkeys.RATE_LIMIT_TTL_SEC == 60
     assert rkeys.AI_BUDGET_TTL_SEC == 2 * 86400

@@ -130,12 +130,14 @@
 
 | 키 | 자료구조 | TTL | 용도 |
 |---|---|---|---|
-| `auth:refresh:{jti}` | String | 14일 | Refresh 토큰 유효성 |
-| `auth:verify:{token}` | String | 24시간 | 이메일 인증 |
-| `auth:reset:{token}` | String | 30분, 1회용 | 비밀번호 재설정 |
-| `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 |
-| `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`) |
-| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 |
+| `auth:refresh:{sid}` | Hash | 14일 (회전마다 연장) | 로그인 1회 = refresh 세션 1개. `user_id`, `jti`(현재), `prev_jti`, `rotated_at`. 회전은 Lua로 원자적으로. 현재 `jti`도, 10초 안의 직전 `jti`도 아니면 재사용 → 세션 삭제 |
+| `auth:sessions:{user_id}` | Set | 14일 | 사용자의 refresh 세션 `sid` 목록 → 비밀번호 재설정·탈퇴 때 전부 폐기 |
+| `auth:verify:{sha256(token)}` | String | 24시간, 1회용 | 이메일 인증 (`user_id`). 키에는 토큰의 SHA-256만 둔다 (Redis가 유출돼도 링크를 쓸 수 없음) |
+| `auth:reset:{sha256(token)}` | String | 30분, 1회용 | 비밀번호 재설정 (`user_id`). 〃 |
+| `auth:oauth:{state}` | String | 10분, 1회용 | Google 로그인 `state` → PKCE `code_verifier`. `GETDEL`로 소비 |
+| `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 (없는 이메일에도 동일) |
+| `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`, `created_at`) |
+| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 (고정 창). `id` = 클라이언트 IP 또는 이메일 SHA-256 앞 32자. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, (퀴즈 채점 D37) |
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산. `date` = 서비스 날짜(KST, `YYYYMMDD`) → 자정(KST)에 초기화 |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 (날짜 기준 동일) |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |

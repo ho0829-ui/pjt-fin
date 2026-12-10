@@ -41,23 +41,29 @@
 
 ## 1. Core API (`/api/v1`)
 ### 인증
+성공 응답 `AuthSession` = `{access_token, token_type:"Bearer", expires_in, user: Me}`, `Me` = `{id, email, nickname, role, email_verified, auth_provider(local/google), created_at}`. 메일 링크의 1회용 토큰은 URL fragment(`#token=`)에 담는다.
+
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → 인증 메일 | 공개 |
-| POST | `/auth/verify-email` | `{token}` | 공개 |
-| POST | `/auth/verify-email/resend` | `{email}` → 인증 메일 재발송. 계정 존재·인증 여부와 무관하게 같은 응답, 요청 수 제한 | 공개 |
-| POST | `/auth/login` | → access + refresh 쿠키. 미인증 계정도 로그인 가능 (응답 `user.email_verified`) | 공개 |
-| GET | `/auth/google/start` | PKCE 시작, 구글로 리디렉트 | 공개 |
-| GET | `/auth/google/callback` | refresh 쿠키**만** 설정하고 프론트 `/auth/google/done`(S06)으로 리디렉트. URL에 토큰을 넣지 않는다. 구글 계정은 가입 시 인증된 것으로 처리 | 공개 |
-| POST | `/auth/refresh` | | 쿠키 |
-| POST | `/auth/logout` | refresh 폐기 | 로그인 |
-| POST | `/auth/password/forgot` | 재설정 메일 (계정 존재 여부와 무관하게 같은 응답) | 공개 |
-| POST | `/auth/password/reset` | `{token, new_password}` | 공개 |
-| POST | `/auth/guest` | `{nickname}` → guest_token (IP당 발급 제한) | 공개 |
-| POST | `/auth/test-token` | 부하 테스트용 대량 발급 | **테스트 환경 전용, 운영에서 라우트 미등록** |
+| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → `201 AuthSession` + refresh 쿠키(자동 로그인, 미인증) + 인증 메일. 같은 이메일의 로컬 계정이 있으면 409 `EMAIL_TAKEN`. IP당 1분 20회 | 공개 |
+| POST | `/auth/verify-email` | `{token}` → `200 {user}`. 1회용. 무효·만료·사용됨은 400 `VALIDATION_FAILED`(loc `token`, type `token_invalid`) | 공개 |
+| POST | `/auth/verify-email/resend` | `{email}` → 항상 `202 {accepted:true}`, 인증되지 않은 로컬 계정에만 응답 뒤 발송. 계정 존재·인증 여부와 무관하게 같은 응답. IP당 1분 5회 + 같은 주소 1분 1회 | 공개 |
+| POST | `/auth/login` | → `200 AuthSession` + refresh 쿠키. 미인증 계정도 로그인 가능 (`user.email_verified`). 없는 계정·틀린 비밀번호는 같은 401 `AUTH_INVALID_CREDENTIALS`. 이메일별 5회 실패 → 15분 423 `ACCOUNT_LOCKED`(`Retry-After`). IP당 1분 30회 | 공개 |
+| GET | `/auth/google/start` | PKCE(S256)·state 생성, `oauth_state` 쿠키 설정 후 구글로 302. IP당 1분 20회 | 공개 |
+| GET | `/auth/google/callback` | state 쿠키·Redis 확인(1회용) → refresh 쿠키**만** 설정하고 프론트 `/auth/google/done`(S06)으로 302. URL에 토큰을 넣지 않는다. 실패는 `/auth/google/done?error=AUTH_REQUIRED`. **구글이 `email_verified=true`를 준 경우 인증된 것으로 처리**. 로컬 계정과 연결하지 않음. IP당 1분 20회 | 공개 |
+| POST | `/auth/refresh` | → `200 AuthSession` + 회전된 refresh 쿠키. `Origin`이 서비스 출처와 달라 403 `FORBIDDEN`, 쿠키 무효·폐기는 401 `AUTH_REQUIRED`(쿠키 삭제). 회전된 토큰 재사용 = 세션 전체 폐기 (동시 refresh는 10초 유예: access만, 쿠키 유지) | 쿠키 |
+| POST | `/auth/logout` | refresh 세션 폐기 + 쿠키 삭제 → 204. Bearer 불필요(쿠키 + `Origin` 검사), 쿠키가 없거나 무효여도 204 | 쿠키 |
+| POST | `/auth/password/forgot` | `{email}` → 항상 `202`, 로컬 계정에만 재설정 메일(30분·1회용) (계정 존재 여부와 무관하게 같은 응답). IP당 1분 5회 + 같은 주소 1분 1회 | 공개 |
+| POST | `/auth/password/reset` | `{token, new_password}` → `200 {reset:true}`. 모든 refresh 세션 폐기·잠금 해제·이메일 인증 처리. 비밀번호 규칙 위반이면 토큰을 소비하지 않음. IP당 1분 10회 | 공개 |
+| POST | `/auth/guest` | `{nickname}` → `201 {guest_token, guest_id, nickname, expires_at}` (3시간). IP당 1분 `GUEST_RATE_LIMIT_PER_MIN`회(기본 60, 0 = 제한 없음) | 공개 |
+| POST | `/auth/test-token` | `{count≤1000, email_verified, ttl_minutes≤180}` → 부하 테스트용 access 대량 발급 + `X-Internal-Token` | **테스트 환경 전용, 운영에서 라우트 미등록** |
+
+- 비밀번호: 8~128자, 영문·숫자 각 1자 이상, Argon2id(m=19MiB, t=2, p=1). 닉네임: NFKC·앞뒤 공백 제거 후 2~12자 한글·영문·숫자·`_`, 예약어·욕설 금지
+- refresh 쿠키: `refresh_token`, HttpOnly, SameSite=Lax, `Path=/api/v1/auth`, 14일(회전마다 연장), `DOMAIN`이 https면 Secure
+- 클라이언트 IP: `TRUSTED_PROXY_HOPS`(운영 2 = CloudFront → ALB)만큼 `X-Forwarded-For` 오른쪽에서 읽는다. ALB는 CloudFront 경유 요청만 받아야 한다
 
 ### 내 정보 / 내 연구실
-| GET | `/me` | PATCH `/me` (닉네임) | DELETE `/me` (소프트 삭제) |
+| GET | `/me` → `Me` | PATCH `/me` `{nickname}` → `Me` | DELETE `/me` → 204 (소프트 삭제: 이메일·비밀번호 해시 NULL, 구글 연결 삭제, refresh 세션 전부 폐기) |
 |---|---|---|---|
 
 | 메서드 | 경로 | 설명 |
