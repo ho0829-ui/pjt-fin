@@ -170,9 +170,32 @@ async def test_python_m_app_processes_message_and_exits_on_sigterm(
         "INTERNAL_API_TOKEN": "",  # reconcile fails fast (config) — the loop must keep going
         "PYTHONUNBUFFERED": "1",
     }
+    # The advisor loops run too (F-ADV): isolated attempt stream and daily-job keys.
+    attempt_stream = f"{stream}:attempt"
+    daily_prefix = f"{stream}:daily"
     await redis.xadd(stream, {"type": "sync", "requested_by": "test"})
+    await redis.xadd(
+        attempt_stream,
+        {
+            "attempt_id": "1",
+            "user_id": "1",
+            "question_id": "1",
+            "is_correct": "0",
+            "context": "experiment",
+        },
+    )
     proc = subprocess.Popen(
-        [sys.executable, "-m", "app", "--stream", stream],
+        [
+            sys.executable,
+            "-m",
+            "app",
+            "--stream",
+            stream,
+            "--attempt-stream",
+            attempt_stream,
+            "--daily-prefix",
+            daily_prefix,
+        ],
         cwd=WORKER_DIR,
         env=env,
         stdout=subprocess.PIPE,
@@ -188,7 +211,11 @@ async def test_python_m_app_processes_message_and_exits_on_sigterm(
                 and (g.get("entries-read") or 0) >= 1
                 for g in groups
             )
-            if done or proc.poll() is not None:
+            daily_done = await redis.get(f"{daily_prefix}:last") is not None
+            attempt_read = await redis.exists(attempt_stream) and any(
+                (g.get("entries-read") or 0) >= 1 for g in await redis.xinfo_groups(attempt_stream)
+            )
+            if (done and daily_done and attempt_read) or proc.poll() is not None:
                 break
             await asyncio.sleep(0.1)
         assert proc.poll() is None, proc.communicate()[1][-2000:]
@@ -198,6 +225,8 @@ async def test_python_m_app_processes_message_and_exits_on_sigterm(
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+        leftovers = [k async for k in redis.scan_iter(f"{daily_prefix}:*")]
+        await redis.delete(attempt_stream, dlq_stream(attempt_stream), *leftovers)
     assert proc.returncode == 0, err[-2000:]
     # stdout = line-delimited JSON: the startup payload first, then JSON log records
     lines = [json.loads(line) for line in out.splitlines() if line.strip()]
@@ -213,6 +242,15 @@ async def test_python_m_app_processes_message_and_exits_on_sigterm(
     assert any(m.startswith("events:content message=") for m in messages)
     assert any(m.startswith("worker loop stopped messages=1") for m in messages)
     assert any("INTERNAL_API_TOKEN" in m for m in messages)  # reconcile failure: logged
+    # advisor: the token is unset → the attempt stays pending for a retry (not DLQ, no crash)
+    assert any(
+        m.startswith("events:attempt message=")
+        and "status=retry" in m
+        and "AiServiceConfigError" in m
+        for m in messages
+    )
+    assert any(m.startswith("advisor daily slot=") and "status=done" in m for m in messages)
+    assert any(m.startswith("advisor loop stopped") for m in messages)
     assert "Traceback" not in err
     assert await _pending(redis, stream) == 0
 

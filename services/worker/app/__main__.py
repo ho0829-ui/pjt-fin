@@ -12,7 +12,7 @@ import json
 
 from campus_common import get_settings, service_date
 from campus_common.logging import configure_logging
-from campus_common.redis import STREAM_EVENTS_CONTENT
+from campus_common.redis import STREAM_EVENTS_ATTEMPT, STREAM_EVENTS_CONTENT
 
 
 def build_startup_payload() -> dict[str, str | int]:
@@ -39,6 +39,12 @@ def main(argv: list[str] | None = None) -> int:
         default=STREAM_EVENTS_CONTENT,
         help=argparse.SUPPRESS,  # tests and debugging only (isolated stream key)
     )
+    parser.add_argument("--attempt-stream", default=STREAM_EVENTS_ATTEMPT, help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--daily-prefix",
+        default=None,
+        help=argparse.SUPPRESS,  # isolated advisor daily-job keys (lock, last slot)
+    )
     args = parser.parse_args(argv)
 
     payload = build_startup_payload()
@@ -46,10 +52,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         return 0
 
+    from app.advisor.daily import DAILY_PREFIX
     from app.runner import serve
 
     configure_logging("worker")
-    asyncio.run(serve(stream=args.stream))
+    asyncio.run(
+        serve(
+            stream=args.stream,
+            attempt_stream=args.attempt_stream,
+            daily_prefix=args.daily_prefix or DAILY_PREFIX,
+        )
+    )
     return 0
 
 

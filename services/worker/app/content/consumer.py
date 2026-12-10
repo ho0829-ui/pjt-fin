@@ -22,23 +22,20 @@ import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from redis.asyncio import Redis
-from redis.exceptions import ResponseError
 
 from app.content.paths import ContentRootError
 from app.content.spec import SLUG_PATTERN
 from app.content.sync import SyncReport, SyncUsageError, run_sync
-from campus_common.redis import STREAM_EVENTS_CONTENT, dlq_stream
-from campus_common.time import utc_now
+from app.streams import DEFAULT_RECLAIM_IDLE_MS, MAX_RETRIES, claim_and_read, to_dlq
+from app.streams import deliveries as count_deliveries
+from app.streams import ensure_group as ensure_group  # re-exported for callers and tests
+from campus_common.redis import STREAM_EVENTS_CONTENT
 
 logger = logging.getLogger("app.content.consumer")
 
 CONTENT_GROUP = "content-sync"
-MAX_RETRIES = 3
-DEFAULT_RECLAIM_IDLE_MS = 60_000
-DLQ_MAXLEN = 10_000
 _DLQ_ISSUE_LIMIT = 20
 
 _SLUG_RE = re.compile(SLUG_PATTERN)
@@ -106,34 +103,6 @@ async def handle_content_event(event: ContentEvent) -> SyncReport:
     return await run_sync(only=event.only, force=event.force)
 
 
-async def ensure_group(redis: Redis, stream: str, group: str) -> None:
-    try:
-        await redis.xgroup_create(stream, group, id="0", mkstream=True)
-    except ResponseError as exc:
-        if "BUSYGROUP" not in str(exc):
-            raise
-
-
-def _entries(response: Any) -> list[tuple[str, dict[str, str] | None]]:
-    """Normalize XREADGROUP replies (RESP2 list or RESP3 dict) to (id, fields)."""
-    if not response:
-        return []
-    out: list[tuple[str, dict[str, str] | None]] = []
-    if isinstance(response, dict):  # RESP3: {stream: [[(id, fields), ...]]}
-        for wrapped in response.values():
-            for entries in wrapped:
-                out.extend((entry[0], entry[1]) for entry in entries)
-    else:  # RESP2: [[stream, [(id, fields), ...]]]
-        for _stream, entries in response:
-            out.extend((entry[0], entry[1]) for entry in entries)
-    return out
-
-
-async def _deliveries(redis: Redis, stream: str, group: str, message_id: str) -> int:
-    pending = await redis.xpending_range(stream, group, min=message_id, max=message_id, count=1)
-    return int(pending[0]["times_delivered"]) if pending else 1
-
-
 async def _to_dlq(
     redis: Redis,
     stream: str,
@@ -143,21 +112,14 @@ async def _to_dlq(
     reason: str,
     report: SyncReport | None = None,
 ) -> None:
-    entry = {
-        **{k: v for k, v in fields.items() if k not in {"source_id", "reason", "failed_at"}},
-        "source_id": message_id,
-        "reason": reason,
-        "failed_at": utc_now().isoformat(),
-    }
+    extra = None
     if report is not None:
-        entry["issues"] = json.dumps(
-            [i.to_dict() for i in report.errors[:_DLQ_ISSUE_LIMIT]], ensure_ascii=False
-        )
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.xadd(dlq_stream(stream), entry, maxlen=DLQ_MAXLEN, approximate=True)
-        pipe.xack(stream, group, message_id)
-        await pipe.execute()
-    logger.warning("events:content message=%s → %s (%s)", message_id, dlq_stream(stream), reason)
+        extra = {
+            "issues": json.dumps(
+                [i.to_dict() for i in report.errors[:_DLQ_ISSUE_LIMIT]], ensure_ascii=False
+            )
+        }
+    await to_dlq(redis, stream, group, message_id, fields, reason, extra)
 
 
 async def _process(
@@ -172,7 +134,7 @@ async def _process(
     if fields is None:  # trimmed/deleted while pending
         await redis.xack(stream, group, message_id)
         return ConsumeOutcome(message_id, "done", "deleted")
-    deliveries = await _deliveries(redis, stream, group, message_id)
+    deliveries = await count_deliveries(redis, stream, group, message_id)
     if deliveries > max_retries + 1:
         # Safety net: earlier deliveries never finished (worker killed mid-processing),
         # so the failure below could not route the message to the DLQ.
@@ -226,18 +188,15 @@ async def consume_once(
     max_retries: int = MAX_RETRIES,
 ) -> list[ConsumeOutcome]:
     """Reclaim idle pending messages (retries), read new ones, process each once."""
-    await ensure_group(redis, stream, group)
-    claimed = await redis.xautoclaim(
-        stream, group, consumer, min_idle_time=reclaim_idle_ms, start_id="0-0", count=count
+    messages = await claim_and_read(
+        redis,
+        stream,
+        group,
+        consumer,
+        count=count,
+        block_ms=block_ms,
+        reclaim_idle_ms=reclaim_idle_ms,
     )
-    messages: list[tuple[str, dict[str, str] | None]] = [
-        (entry[0], entry[1]) for entry in (claimed[1] if claimed else [])
-    ]
-    if len(messages) < count:
-        response = await redis.xreadgroup(
-            group, consumer, {stream: ">"}, count=count - len(messages), block=block_ms
-        )
-        messages.extend(_entries(response))
     outcomes: list[ConsumeOutcome] = []
     for message_id, fields in messages:
         outcomes.append(

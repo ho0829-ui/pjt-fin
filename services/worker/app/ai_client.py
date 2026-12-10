@@ -1,4 +1,5 @@
-"""Worker → AI Service internal API client (`/ai/v1/internal/embed`, F-TA-2).
+"""Worker → AI Service internal API client (`/internal/embed` F-TA-2, `/internal/advisor/run`
+F-ADV).
 
 Calls go to `AI_SERVICE_URL` (internal address, never the public domain) with the
 `X-Internal-Token` header (services/worker/CLAUDE.md, D30). Transient failures (connection
@@ -25,6 +26,8 @@ from campus_common.config import Settings, get_settings
 logger = logging.getLogger("app.ai_client")
 
 EMBED_PATH = "/ai/v1/internal/embed"
+ADVISOR_RUN_PATH = "/ai/v1/internal/advisor/run"
+ADVISOR_STATUSES = frozenset({"completed", "skipped", "failed"})
 # Must stay within the AI-side limits (64 texts / 4,000 chars each / 100,000 total).
 EMBED_BATCH_SIZE = 32
 EMBED_BATCH_MAX_CHARS = 60_000
@@ -65,6 +68,17 @@ class EmbedModelInfo:
     model: str
     dim: int
     ai_mode: str
+
+
+@dataclass(frozen=True)
+class AdvisorRun:
+    """`AdvisorRunResult` (ai.yaml): every 200 is final — `failed` is a permanent failure."""
+
+    status: str  # completed | skipped | failed
+    reason: str | None
+    agent_run_id: int | None
+    assignment_ids: list[int]
+    reviews_updated: int
 
 
 @dataclass(frozen=True)
@@ -127,13 +141,14 @@ class AiClient:
         backoff_base_sec: float = BACKOFF_BASE_SEC,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         stop: asyncio.Event | None = None,
+        read_timeout_sec: float = READ_TIMEOUT_SEC,
     ) -> None:
         if not token:
             raise AiServiceConfigError("INTERNAL_API_TOKEN이 설정되지 않았습니다")
         self._http = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
             headers={"X-Internal-Token": token},
-            timeout=httpx.Timeout(READ_TIMEOUT_SEC, connect=CONNECT_TIMEOUT_SEC),
+            timeout=httpx.Timeout(read_timeout_sec, connect=CONNECT_TIMEOUT_SEC),
             transport=transport,
         )
         self._max_retries = max_retries
@@ -176,14 +191,14 @@ class AiClient:
             return work.result()  # finished first (or together with stop): keep the result
         raise AiServiceStopped()
 
-    async def _request(self, method: str, json: Any = None) -> dict[str, Any]:
+    async def _request(
+        self, method: str, json: Any = None, *, path: str = EMBED_PATH
+    ) -> dict[str, Any]:
         attempt = 0
         while True:
             delay: float | None = None
             try:
-                response = await self._until_stopped(
-                    self._http.request(method, EMBED_PATH, json=json)
-                )
+                response = await self._until_stopped(self._http.request(method, path, json=json))
             except httpx.TransportError as exc:
                 failure = AiServiceError(f"AI 서비스 연결 실패 ({type(exc).__name__})")
             else:
@@ -217,7 +232,7 @@ class AiClient:
             logger.warning(
                 "AI %s %s failed (%s) — retry %d/%d in %.1fs",
                 method,
-                EMBED_PATH,
+                path,
                 failure,
                 attempt,
                 self._max_retries,
@@ -258,4 +273,34 @@ class AiClient:
             tokens += int(data.get("tokens") or 0)
         return EmbedBatch(
             model=model or "", dim=dim, vectors=vectors, tokens=tokens, requests=requests
+        )
+
+    async def advisor_run(
+        self, *, user_id: int, trigger: str, attempt_id: int | None = None
+    ) -> AdvisorRun:
+        """`POST /ai/v1/internal/advisor/run`. A non-200 raises AiServiceError (`status`)."""
+        body: dict[str, Any] = {"user_id": user_id, "trigger": trigger}
+        if attempt_id is not None:
+            body["attempt_id"] = attempt_id
+        data = await self._request("POST", body, path=ADVISOR_RUN_PATH)
+        status = data.get("status")
+        run_id = data.get("agent_run_id")
+        ids = data.get("assignment_ids")
+        reviews = data.get("reviews_updated")
+        reason = data.get("reason")
+        if (
+            status not in ADVISOR_STATUSES
+            or (run_id is not None and not isinstance(run_id, int))
+            or not isinstance(ids, list)
+            or any(not isinstance(i, int) for i in ids)
+            or not isinstance(reviews, int)
+            or (reason is not None and not isinstance(reason, str))
+        ):
+            raise AiServiceError("AI 서비스 지도교수 응답 형식이 올바르지 않습니다", status=200)
+        return AdvisorRun(
+            status=str(status),
+            reason=reason,
+            agent_run_id=run_id,
+            assignment_ids=list(ids),
+            reviews_updated=reviews,
         )

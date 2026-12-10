@@ -1,5 +1,9 @@
 """Worker main loop: consume `events:content` and keep `rag_chunks` reconciled (F-TA-2).
 
+`serve` also runs the advisor loops next to it (F-ADV, `app.advisor`): the `events:attempt`
+consumer and the KST 06:00 daily job. All loops share the Redis client and the `stop` event;
+if one of them crashes, `stop` is set so the others end too and the error is raised.
+
 - Messages are syncs (`app.content.consumer`). A sync that commits schedules a reconcile
   right away. A reconcile failure never changes the message outcome: the sync already
   committed, so the message is ACKed and the reconcile is retried by this loop.
@@ -25,12 +29,14 @@ from dataclasses import dataclass
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from app.advisor.consumer import AdvisorCaller, run_attempt_loop
+from app.advisor.daily import DAILY_PREFIX, DailyKeys, run_daily_loop
 from app.ai_client import AiClient
 from app.content.consumer import CONTENT_GROUP, SyncHandler, consume_once, handle_content_event
 from app.content.embed import EmbedReport, run_reconcile
 from campus_common.config import get_settings
 from campus_common.db import dispose_engine
-from campus_common.redis import STREAM_EVENTS_CONTENT
+from campus_common.redis import STREAM_EVENTS_ATTEMPT, STREAM_EVENTS_CONTENT
 
 logger = logging.getLogger("app.runner")
 
@@ -183,18 +189,43 @@ def consumer_name() -> str:
     return f"{socket.gethostname()}-{os.getpid()}"
 
 
-async def serve(*, stream: str = STREAM_EVENTS_CONTENT) -> LoopStats:
-    """Run the loop with SIGTERM/SIGINT → graceful stop (exit after the current work)."""
+async def _gather_or_stop(stop: asyncio.Event, *aws: Awaitable[object]) -> list[object]:
+    tasks = [asyncio.ensure_future(aw) for aw in aws]
+    try:
+        return list(await asyncio.gather(*tasks))
+    except BaseException:
+        stop.set()  # one loop crashed (or we were cancelled): end the others too
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
+async def serve(
+    *,
+    stream: str = STREAM_EVENTS_CONTENT,
+    attempt_stream: str = STREAM_EVENTS_ATTEMPT,
+    daily_prefix: str = DAILY_PREFIX,
+) -> LoopStats:
+    """Run the loops with SIGTERM/SIGINT → graceful stop (exit after the current work)."""
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     signals = (signal.SIGTERM, signal.SIGINT)
     for sig in signals:
         loop.add_signal_handler(sig, stop.set)
     redis = redis_client(get_settings().redis_url.get_secret_value())
+    advisor = AdvisorCaller(stop)
+    consumer = consumer_name()
     try:
-        return await run_loop(redis, consumer_name(), stop=stop, stream=stream)
+        stats, _, _ = await _gather_or_stop(
+            stop,
+            run_loop(redis, consumer, stop=stop, stream=stream),
+            run_attempt_loop(redis, consumer, stop=stop, call=advisor, stream=attempt_stream),
+            run_daily_loop(redis, stop=stop, keys=DailyKeys(daily_prefix)),
+        )
+        assert isinstance(stats, LoopStats)
+        return stats
     finally:
         for sig in signals:
             loop.remove_signal_handler(sig)
+        await advisor.aclose()
         await redis.aclose()
         await dispose_engine()
