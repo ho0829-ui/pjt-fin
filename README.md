@@ -38,3 +38,57 @@ SSAFY 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) · 발표
 핵심 장면 3종(S10 지도, S13 실험, G7 골든벨 호스트)과 지도 시안 6종
 - 저장소 보관본(소스): `docs/design/mockups/` — 읽는 법은 그 폴더의 README
 - 원본 캔버스(보기용, 비공개): https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z
+
+## 로컬 실행
+
+인프라(Postgres·Redis·Mailpit)만 Docker로 머신당 1벌 띄우고, 앱과 목업 서버는 worktree마다 로컬에서 실행한다 (`docs/spec/02-architecture.md`).
+
+### 사전 도구
+- Docker Desktop (메모리 4GB 이상)
+- `uv` + Python 3.12 (`uv python install 3.12`)
+- Node.js LTS + `pnpm`
+
+### 메인 체크아웃 (슬롯 0)
+```bash
+# 1. 환경 변수 준비 (실제 비밀값은 커밋 금지)
+cp .env.example .env
+
+# 2. 로컬 인프라 실행 (머신당 1벌만: postgres pgvector, redis, mailpit)
+docker compose up -d
+
+# 3. 의존성 설치
+uv sync --all-packages
+pnpm install
+
+# 4. OpenAPI 린트 및 Prism 목업 서버 실행 (.env의 MOCK_PORT, 기본 4010)
+pnpm lint:api
+pnpm mock
+```
+
+- Prism 목업은 Core API와 동일한 `/api/v1/...` 경로를 받는다 (예: `GET http://localhost:4010/api/v1/campus/map`).
+- 404 에러 예시를 목업에서 확인할 때는 `Prefer: code=404` 헤더를 보낸다.
+- Python 전체 테스트·린트:
+  ```bash
+  ./scripts/pytest-all.sh
+  uv run ruff check .
+  uv run ruff format --check .
+  ```
+- 백엔드 서비스 개별 실행 예시:
+  ```bash
+  uv run --directory services/core uvicorn app.main:app --reload --port 8000
+  uv run --directory services/ai uvicorn app.main:app --reload --port 8001
+  uv run --directory services/realtime uvicorn app.main:app --reload --port 8002
+  uv run --directory services/worker python -m app --check
+  ```
+
+### 새 worktree (슬롯 1~9)
+인프라는 메인에서 이미 떠 있는 1벌을 공유하고, worktree마다 별도 DB·Redis 번호·포트를 사용한다.
+```bash
+# worktree 루트에서 1회 실행 (.env 복사, 포트 +슬롯×10, Redis DB N, Postgres DB 자동 생성)
+scripts/setup-worktree.sh <메인 저장소 경로> <슬롯 1~9>
+
+uv sync --all-packages
+pnpm install
+pnpm mock   # worktree .env의 MOCK_PORT(4010 + 슬롯×10)로 실행
+```
+
