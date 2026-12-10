@@ -131,6 +131,8 @@
 | POST | `/internal/advisor/run` | 지도교수 실행 | 내부(Worker) |
 | POST | `/internal/moderate` | 학회 제출물 검수 | 내부 |
 
+- **내부 API** (`/ai/v1/internal/*`): `X-Internal-Token` 헤더 필수(없거나 틀리면 403 `FORBIDDEN`), 외부(CloudFront)에서는 경로 자체가 차단된다. 호출은 내부 주소로만 (02-architecture.md 서비스 간 통신)
+
 요청:
 ```json
 { "experiment_slug": "cpu-scheduling", "conversation_id": null,

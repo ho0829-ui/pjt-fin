@@ -21,6 +21,7 @@ evals/                     # 평가 질문 20개
 - 모델 호출은 반드시 `llm/client.py`를 통해서만 (모델 교체 대비)
 - 점검 결과·로그에 키·토큰 값을 출력하지 않는다 (있다/없다만)
 - 게스트·비로그인 요청은 `GUEST_NOT_ALLOWED` / `AUTH_REQUIRED`
+- `/internal/*`는 `packages/common`의 내부 토큰 의존성(`X-Internal-Token`)으로만 보호한다. 사용자 토큰으로는 호출할 수 없다
 - 호출 전 순서: 요청 수 제한 → 일일 예산 → 의미 기반 캐시 → LLM
 - 예산 초과 시 `AI_BUDGET_EXCEEDED` + `questions.hints`의 정적 힌트 반환
 - 의미 기반 캐시는 Postgres `ta_semcache`. 키 = 실험 + 힌트 단계, `simulator_state`가 기본 설정과 다르면 사용하지 않는다
