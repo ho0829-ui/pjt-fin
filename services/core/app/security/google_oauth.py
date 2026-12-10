@@ -4,8 +4,9 @@ Authlib builds the authorization URL (state, code_challenge) and performs the to
 exchange (code + code_verifier). We keep state/verifier in Redis + a state cookie ourselves,
 so Starlette's SessionMiddleware (and a main.py change) is not needed.
 
-Tests override :func:`get_google_client_factory` with a client on an ``httpx.MockTransport``
-fake Google server, so no test talks to Google.
+Authlib's httpx integration runs on ``httpx2`` (declared as a core dependency so the image
+matches the dev venv). Tests override :func:`get_google_client_factory` with a client on an
+``httpx2.MockTransport`` fake Google server, so no test talks to Google.
 """
 
 import re
@@ -13,7 +14,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 
-import httpx
+import httpx2
 from authlib.common.security import generate_token
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.httpx_client import AsyncOAuth2Client
@@ -53,12 +54,15 @@ def google_configured() -> bool:
     return bool(settings.google_client_id and secret is not None and secret.get_secret_value())
 
 
-def get_google_client_factory() -> GoogleClientFactory:
-    """FastAPI dependency returning a factory of configured OAuth clients."""
+def make_google_client_factory(
+    transport: httpx2.AsyncBaseTransport | None = None,
+) -> GoogleClientFactory:
+    """Factory of OAuth clients built from settings (``transport`` lets tests fake Google)."""
 
     def factory() -> AsyncOAuth2Client:
         settings = get_settings()
         secret = settings.google_client_secret
+        extra = {"transport": transport} if transport is not None else {}
         return AsyncOAuth2Client(
             client_id=settings.google_client_id,
             client_secret=secret.get_secret_value() if secret is not None else None,
@@ -66,9 +70,15 @@ def get_google_client_factory() -> GoogleClientFactory:
             scope=GOOGLE_SCOPE,
             code_challenge_method="S256",
             timeout=GOOGLE_HTTP_TIMEOUT_SEC,
+            **extra,
         )
 
     return factory
+
+
+def get_google_client_factory() -> GoogleClientFactory:
+    """FastAPI dependency (overridden in tests)."""
+    return make_google_client_factory()
 
 
 async def build_authorization(factory: GoogleClientFactory) -> tuple[str, str, str]:
@@ -93,7 +103,7 @@ async def exchange_code(factory: GoogleClientFactory, code: str, verifier: str) 
             data = response.json()
     except OAuthError as exc:
         raise GoogleLoginError("token_exchange_failed") from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx2.HTTPError, ValueError) as exc:
         raise GoogleLoginError("google_http_error") from exc
 
     sub = data.get("sub") if isinstance(data, dict) else None

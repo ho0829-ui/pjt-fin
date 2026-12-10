@@ -260,7 +260,7 @@ dependencies = [
     { name = "campus-common" },
     { name = "email-validator" },
     { name = "fastapi" },
-    { name = "httpx" },
+    { name = "httpx2" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -271,7 +271,7 @@ requires-dist = [
     { name = "campus-common", editable = "packages/common" },
     { name = "email-validator", specifier = ">=2.4.0" },
     { name = "fastapi", specifier = ">=0.115.0" },
-    { name = "httpx", specifier = ">=0.28.0" },
+    { name = "httpx2", specifier = ">=2.18.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
 ]
 
