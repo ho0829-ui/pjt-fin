@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from sqlalchemy import distinct, func, select
+from sqlalchemy import distinct, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,18 +54,40 @@ async def refresh_progress_scores(
 ) -> None:
     """experiment_progress 의 best_score·attempts 를 풀이 기록에서 다시 계산해 저장한다.
 
-    03-database.md §5 (D36-4): 두 값 모두 `context = experiment` 풀이만 센다.
+    03-database.md §5 (D36-4): 두 값 모두 `context = experiment` 풀이,
+    콘텐츠 퀴즈(`source = content`)만 센다.
     - best_score = round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 퀴즈 수)
       퀴즈가 0개이거나 그 실험의 퀴즈를 푼 적이 없으면 NULL
     - attempts   = 그 실험의 퀴즈 제출 횟수
     행이 없으면 in_progress 로 만들고, 있으면 status 는 건드리지 않는다 (뒤로 가지 않음).
+
+    같은 사용자가 두 퀴즈를 동시에 제출해도 진도가 덮어써지지 않게, 행을 먼저 만들고
+    `FOR UPDATE` 로 잠근 뒤 집계한다 (잠금은 행 하나라 교착 없음).
     """
-    in_experiment = (QuizAttempt.question_id == Question.id) & (
-        Question.experiment_id == experiment_id
+    await session.execute(
+        insert(ExperimentProgress)
+        .values(
+            user_id=user_id,
+            experiment_id=experiment_id,
+            status="in_progress",
+            best_score=None,
+            attempts=0,
+        )
+        .on_conflict_do_nothing(
+            index_elements=[ExperimentProgress.user_id, ExperimentProgress.experiment_id]
+        )
     )
-    total = await session.scalar(
-        select(func.count()).select_from(Question).where(Question.experiment_id == experiment_id)
+    await session.execute(
+        select(ExperimentProgress.user_id)
+        .where(
+            ExperimentProgress.user_id == user_id,
+            ExperimentProgress.experiment_id == experiment_id,
+        )
+        .with_for_update()
     )
+
+    content_question = (Question.experiment_id == experiment_id) & (Question.source == "content")
+    total = await session.scalar(select(func.count()).select_from(Question).where(content_question))
     correct_distinct, experiment_attempts = (
         await session.execute(
             select(
@@ -73,7 +95,7 @@ async def refresh_progress_scores(
                 func.count(),
             )
             .select_from(QuizAttempt)
-            .join(Question, in_experiment)
+            .join(Question, (QuizAttempt.question_id == Question.id) & content_question)
             .where(QuizAttempt.user_id == user_id, QuizAttempt.context == "experiment")
         )
     ).one()
@@ -83,20 +105,11 @@ async def refresh_progress_scores(
         else _round_half_up_percent(correct_distinct, total)
     )
 
-    stmt = insert(ExperimentProgress).values(
-        user_id=user_id,
-        experiment_id=experiment_id,
-        status="in_progress",
-        best_score=best_score,
-        attempts=experiment_attempts,
-    )
     await session.execute(
-        stmt.on_conflict_do_update(
-            index_elements=[ExperimentProgress.user_id, ExperimentProgress.experiment_id],
-            set_={
-                "best_score": stmt.excluded.best_score,
-                "attempts": stmt.excluded.attempts,
-                "updated_at": func.now(),
-            },
+        update(ExperimentProgress)
+        .where(
+            ExperimentProgress.user_id == user_id,
+            ExperimentProgress.experiment_id == experiment_id,
         )
+        .values(best_score=best_score, attempts=experiment_attempts, updated_at=func.now())
     )

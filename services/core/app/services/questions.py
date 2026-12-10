@@ -59,8 +59,13 @@ async def _publish_attempt_event(redis: Redis, fields: dict[str, str]) -> None:
     """지도교수 분석 트리거. 실패해도 채점 응답은 막지 않는다 (기록은 이미 저장됨)."""
     try:
         await redis.xadd(STREAM_EVENTS_ATTEMPT, fields)  # type: ignore[arg-type]
-    except RedisError:
-        logger.warning("events:attempt publish failed", extra={"attempt_id": fields["attempt_id"]})
+    except RedisError as exc:
+        # 공용 JsonLogFormatter 는 extra 키를 내보내지 않아 메시지에 넣는다
+        logger.warning(
+            "events:attempt publish failed attempt_id=%s (%s)",
+            fields["attempt_id"],
+            type(exc).__name__,
+        )
 
 
 async def submit_attempt(
@@ -96,7 +101,8 @@ async def submit_attempt(
         hint_level=body.hint_level,
         elapsed_ms=body.elapsed_ms,
     )
-    if body.context == "experiment":  # 진행 점수는 실험 맥락 풀이만 센다 (D36-4)
+    # 진행 점수는 실험 맥락 + 콘텐츠 퀴즈만 센다 (D36-4). AI 생성 문제로 빈 진도 행을 만들지 않는다
+    if body.context == "experiment" and question.source == "content":
         await repo.refresh_progress_scores(
             session, user_id=user.id, experiment_id=question.experiment_id
         )

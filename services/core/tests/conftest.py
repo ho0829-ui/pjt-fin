@@ -25,7 +25,7 @@ from tests._fixtures import DbClient
 from app.main import app
 from campus_common import create_engine, get_session, get_settings
 from campus_common.models import Base
-from campus_common.redis import close_redis, get_redis
+from campus_common.redis import STREAM_EVENTS_ATTEMPT, close_redis, get_redis
 
 COMMON_DIR = Path(__file__).resolve().parents[3] / "packages" / "common"
 
@@ -81,6 +81,9 @@ async def db_client(migrated_database_url: str) -> AsyncIterator[DbClient]:
     app.dependency_overrides[get_session] = _override_session
     ip = f"10.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
     transport = httpx.ASGITransport(app=app, client=(ip, 50000))
+    # 테스트가 개발용 Redis 의 events:attempt 에 넣은 항목만 끝나고 지운다 (Worker 가 소비하지 않게)
+    last = await get_redis().xrevrange(STREAM_EVENTS_ATTEMPT, count=1)
+    events_after = f"({last[0][0]}" if last else "-"
     try:
         async with (
             httpx.AsyncClient(transport=transport, base_url="http://test") as client,
@@ -93,8 +96,13 @@ async def db_client(migrated_database_url: str) -> AsyncIterator[DbClient]:
         async with engine.begin() as conn:
             await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
         await engine.dispose()
-        redis = get_redis()
-        keys = [k async for k in redis.scan_iter(match=f"rl:*:{ip}")]
-        if keys:
-            await redis.delete(*keys)
-        await close_redis()  # 클라이언트가 테스트 이벤트 루프에 묶이지 않게
+        try:
+            redis = get_redis()
+            keys = [k async for k in redis.scan_iter(match=f"rl:*:{ip}")]
+            if keys:
+                await redis.delete(*keys)
+            added = await redis.xrange(STREAM_EVENTS_ATTEMPT, min=events_after)
+            if added:
+                await redis.xdel(STREAM_EVENTS_ATTEMPT, *(entry_id for entry_id, _ in added))
+        finally:
+            await close_redis()  # 클라이언트가 테스트 이벤트 루프에 묶이지 않게

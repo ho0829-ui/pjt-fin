@@ -1,15 +1,22 @@
 """F-LAB 퀴즈 채점·힌트 API: POST /questions/{id}/attempts, GET /questions/{id}/hints/{level}."""
 
+import asyncio
+import logging
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 
 import jwt
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests._fixtures import DbClient
 from tests.openapi_contract import assert_matches_openapi
 from tests.test_experiments import CPU_CONFIG, _seed
 
+from app.main import app
+from app.repositories import questions as questions_repo
+from app.routers.questions import redis_client
 from campus_common import get_settings
 from campus_common.models import Experiment, ExperimentProgress, Question, QuizAttempt, User
 from campus_common.redis import STREAM_EVENTS_ATTEMPT, get_redis, rate_limit_key
@@ -131,12 +138,56 @@ async def test_attempt_rejects_wrong_answer_shape(
     assert res.json()["error"]["code"] == "VALIDATION_FAILED"
 
 
-@pytest.mark.parametrize("payload", [{"answer": "SJF", "hint_level": 4}, {"answer": "SJF", "x": 1}])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"answer": "SJF", "hint_level": 4},
+        {"answer": "SJF", "x": 1},
+        {"answer": "SJF", "hint_level": True},  # StrictInt: true 가 1 로 통과하지 않는다
+        {"answer": "SJF", "hint_level": "1"},
+        {"answer": "SJF", "elapsed_ms": 3_000_000_000},  # INTEGER(int32) 범위 밖 → 500 대신 400
+        {"answer": "SJF", "elapsed_ms": 1.5},
+    ],
+)
 async def test_attempt_validates_request_body(db_client: DbClient, payload: dict) -> None:
     await _seed(db_client)
     q = await _question_ids(db_client)
     res = await db_client.client.post(f"/api/v1/questions/{q['q1']}/attempts", json=payload)
     assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+async def test_attempt_accepts_int32_max_elapsed_ms(db_client: DbClient) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts",
+        json={"answer": "SJF", "elapsed_ms": 2_147_483_647},
+    )
+    assert res.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/questions/99999999999999999999/attempts",
+        "/api/v1/questions/9223372036854775808/hints/1",  # BIGINT 최대 + 1
+    ],
+)
+async def test_question_id_beyond_bigint_is_400(db_client: DbClient, path: str) -> None:
+    await _seed(db_client)
+    if path.endswith("attempts"):
+        res = await db_client.client.post(path, json={"answer": "SJF"})
+    else:
+        res = await db_client.client.get(path)
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+async def test_question_id_at_bigint_max_is_404(db_client: DbClient) -> None:
+    await _seed(db_client)
+    res = await db_client.client.get("/api/v1/questions/9223372036854775807/hints/1")
+    assert res.status_code == 404
 
 
 async def test_attempt_404_for_missing_or_draft_question(db_client: DbClient) -> None:
@@ -220,6 +271,40 @@ async def test_unverified_user_is_saved_without_event(
     assert await _latest_event() == before
 
 
+async def test_event_publish_failure_keeps_attempt(
+    db_client: DbClient,
+    make_token: Callable[[int], str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    user = await _user(db_client, verified=True)
+
+    class FailingRedis:
+        async def xadd(self, *args: object, **kwargs: object) -> None:
+            raise RedisConnectionError("down")
+
+    app.dependency_overrides[redis_client] = FailingRedis
+    try:
+        with caplog.at_level(logging.WARNING, logger="app.services.questions"):
+            res = await db_client.client.post(
+                f"/api/v1/questions/{q['q1']}/attempts",
+                json={"answer": "SJF"},
+                headers={"Authorization": f"Bearer {make_token(user.id)}"},
+            )
+    finally:
+        app.dependency_overrides.pop(redis_client, None)
+
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["saved"] is True
+    assert await db_client.session.get(QuizAttempt, data["attempt_id"]) is not None
+    assert (
+        f"events:attempt publish failed attempt_id={data['attempt_id']} (ConnectionError)"
+        in caplog.messages
+    )
+
+
 async def test_invalid_token_is_401_not_anonymous(
     db_client: DbClient, make_token: Callable[[int], str]
 ) -> None:
@@ -274,6 +359,106 @@ async def test_attempts_update_progress_scores(
     # 다음 실험 풀이로 다시 계산해도 복습에서 맞힌 q2 는 세지 않는다
     await submit("q1", "RR")
     assert await progress() == ("completed", 50, 4)
+
+
+async def _add_ai_question(db: DbClient, experiment_id: int) -> int:
+    question = Question(
+        experiment_id=experiment_id,
+        key="ai1",
+        kind="ox",
+        body="AI가 만든 오개념 재현 문제",
+        choices=None,
+        answer=True,
+        hints=["힌트"],
+        explanation="해설",
+        source="ai_generated",
+    )
+    db.session.add(question)
+    await db.session.commit()
+    return question.id
+
+
+async def test_progress_counts_content_questions_only(
+    db_client: DbClient, make_token: Callable[[int], str]
+) -> None:
+    ids = await _seed(db_client)
+    q = await _question_ids(db_client)
+    ai_id = await _add_ai_question(db_client, ids["published"])
+    user = await _user(db_client, verified=False)
+    user_id = user.id
+    auth = {"Authorization": f"Bearer {make_token(user_id)}"}
+
+    async def submit(qid: int, answer: object) -> None:
+        res = await db_client.client.post(
+            f"/api/v1/questions/{qid}/attempts", json={"answer": answer}, headers=auth
+        )
+        assert res.status_code == 200
+        assert res.json()["data"]["saved"] is True
+
+    # AI 생성 문제만 풀면 빈 진도 행을 만들지 않는다
+    await submit(ai_id, True)
+    assert await db_client.session.scalar(select(func.count()).select_from(ExperimentProgress)) == 0
+
+    # 콘텐츠 퀴즈 2/2 → 100 (AI 문제가 분모·횟수에 들어가지 않는다)
+    await submit(q["q1"], "SJF")
+    await submit(q["q2"], False)
+    await submit(ai_id, False)
+    db_client.session.expire_all()
+    row = await db_client.session.get(ExperimentProgress, (user_id, ids["published"]))
+    assert row is not None
+    assert (row.best_score, row.attempts) == (100, 2)
+
+
+async def test_concurrent_attempts_do_not_overwrite_progress(db_client: DbClient) -> None:
+    """두 세션이 같은 진도 행을 동시에 갱신: B는 A가 커밋할 때까지 기다렸다가 A의 풀이까지 센다.
+
+    잠금이 없으면 B는 A의 커밋 전 풀이를 못 보고 (50, 1)을 덮어쓴다 (리뷰 재현).
+    순서를 고정하려고 API 대신 저장소 함수를 두 세션으로 직접 부른다.
+    """
+    ids = await _seed(db_client)
+    q = await _question_ids(db_client)
+    user = await _user(db_client, verified=False)
+    user_id, experiment_id = user.id, ids["published"]
+    # 진도 행이 이미 있는 경우 (INSERT 충돌 대기 없이 FOR UPDATE 만으로 막아야 한다)
+    db_client.session.add(
+        ExperimentProgress(user_id=user_id, experiment_id=experiment_id, status="in_progress")
+    )
+    await db_client.session.commit()
+
+    factory = async_sessionmaker(db_client.session.bind, expire_on_commit=False)
+
+    async def submit(session: AsyncSession, key: str, answer: object) -> None:
+        await questions_repo.add_attempt(
+            session,
+            user_id=user_id,
+            question_id=q[key],
+            context="experiment",
+            answer=answer,
+            is_correct=True,
+            hint_level=0,
+            elapsed_ms=None,
+        )
+        await questions_repo.refresh_progress_scores(
+            session, user_id=user_id, experiment_id=experiment_id
+        )
+
+    async with factory() as first, factory() as second:
+        await submit(first, "q1", "SJF")  # 커밋 전, 진도 행을 잠근 상태
+
+        async def second_submit() -> None:
+            await submit(second, "q2", False)
+            await second.commit()
+
+        task = asyncio.create_task(second_submit())
+        await asyncio.sleep(0.3)
+        assert not task.done()  # A의 잠금을 기다린다
+        await first.commit()
+        await asyncio.wait_for(task, timeout=5)
+
+    db_client.session.expire_all()
+    row = await db_client.session.get(ExperimentProgress, (user_id, experiment_id))
+    assert row is not None
+    assert (row.best_score, row.attempts) == (100, 2)
 
 
 async def test_review_only_attempts_do_not_create_progress(

@@ -19,7 +19,9 @@ from campus_common.redis import get_redis
 
 router = APIRouter(tags=["questions"])
 
-QuestionId = Annotated[int, Path(ge=1)]
+BIGINT_MAX = (1 << 63) - 1  # questions.id (BIGINT) 범위를 넘으면 DB 오류(500)가 나지 않게 400
+
+QuestionId = Annotated[int, Path(ge=1, le=BIGINT_MAX)]
 HintLevel = Annotated[int, Path(ge=1, le=3)]
 Session = Annotated[AsyncSession, Depends(get_session)]
 OptionalUser = Annotated[User | None, Depends(get_current_user_optional)]
