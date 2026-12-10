@@ -35,6 +35,18 @@ class GbEvent(BigIntPKMixin, TimestampMixin, Base):
         nullable=False,
         server_default=text("'{}'::jsonb"),
     )
+    # Worker writes it with the final ranks (one transaction); /results opens after (D45 H5)
+    finalized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        # at most one live event (D45 H3): a concurrent second start hits this index
+        Index(
+            "uq_gb_events_single_live",
+            "status",
+            unique=True,
+            postgresql_where=text("status = 'live'"),
+        ),
+    )
 
 
 class GbQuestion(TimestampMixin, Base):
