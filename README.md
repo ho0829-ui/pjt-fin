@@ -66,7 +66,7 @@ pnpm mock
 ```
 
 - Prism 목업은 Core API와 동일한 `/api/v1/...` 경로를 받는다 (예: `GET http://localhost:4010/api/v1/campus/map`).
-- 404 에러 예시를 목업에서 확인할 때는 `Prefer: code=404` 헤더를 보낸다.
+- 목업은 `slug` 값과 상관없이 기본 예시를 돌려주며, 에러 응답은 `Prefer: code=404`, 다른 예시는 `Prefer: example=<이름>`(예: `Prefer: example=panel`) 헤더로 받는다.
 - Python 전체 테스트·린트:
   ```bash
   ./scripts/pytest-all.sh
