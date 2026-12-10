@@ -1,7 +1,17 @@
-# Local infrastructure only (1 stack per machine, started from the main checkout).
-# App services run locally via uv / pnpm per worktree (docs/spec/02-architecture.md).
-# The `full` profile (app service containers) will be added in F-BASE stage 2.
+# Local infrastructure (default) + app service containers (`full` profile).
+# Default stack runs 1 instance per machine from the main checkout; app services
+# normally run locally via uv / pnpm per worktree (docs/spec/02-architecture.md).
+# Use `docker compose --profile full up --build` from the main checkout for
+# full-container integration checks.
 name: campus
+
+x-app-env: &app-env
+  # Fixed to main-checkout container network addresses (overrides localhost in .env)
+  DATABASE_URL: postgresql+asyncpg://app:app@postgres:5432/campus
+  REDIS_URL: redis://redis:6379/0
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  AI_SERVICE_URL: http://ai:8001
 
 services:
   postgres:
@@ -46,6 +56,102 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  core:
+    profiles: [full]
+    build:
+      context: .
+      dockerfile: services/core/Dockerfile
+    container_name: campus-core
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    ports:
+      - "${CORE_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ai:
+    profiles: [full]
+    build:
+      context: .
+      dockerfile: services/ai/Dockerfile
+    container_name: campus-ai
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    ports:
+      - "${AI_PORT:-8001}:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ai/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  realtime:
+    profiles: [full]
+    build:
+      context: .
+      dockerfile: services/realtime/Dockerfile
+    container_name: campus-realtime
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    ports:
+      - "${RT_PORT:-8002}:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/rt/v1/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    profiles: [full]
+    build:
+      context: .
+      dockerfile: services/worker/Dockerfile
+    container_name: campus-worker
+    # TODO: 실제 Redis Streams 소비 루프가 추가되면 restart 정책을 설정한다 (현재는 스텁이라 기동 페이로드 출력 후 종료).
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    ports:
+      - "${WORKER_METRICS_PORT:-8003}:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
 
 volumes:
   postgres_data:
