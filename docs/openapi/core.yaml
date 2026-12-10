@@ -319,61 +319,96 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExperimentDetailResponse"
-              example:
-                data:
-                  id: 101
-                  slug: cpu-scheduling
-                  building_slug: os
-                  type_key: cpu_scheduler
-                  title: CPU 스케줄링 실험실
-                  is_flagship: true
-                  difficulty: 2
-                  config:
-                    algorithm: FCFS
-                    quantum: 2
-                    context_switch: 0
-                    processes:
-                      - id: P1
-                        arrival: 0
-                        burst: 14
-                      - id: P2
-                        arrival: 1
-                        burst: 3
-                      - id: P3
-                        arrival: 2
-                        burst: 1
-                      - id: P4
-                        arrival: 3
-                        burst: 1
-                  content: |
-                    ## 개념 소개
-                    CPU 스케줄링은 준비 큐에 있는 프로세스 중 다음에 CPU를 사용할 프로세스를 결정하는 정책이다.
-
-                    ## 실험 방법
-                    알고리즘(FCFS, SJF, SRTF, RR)과 타임 퀀텀을 바꿔가며 간트 차트와 평균 대기 시간을 비교한다.
-
-                    ## 관찰 포인트
-                    t=0에 혼자 도착한 긴 작업(P1) 뒤로 짧은 작업(P2~P4)이 줄을 설 때 호위 효과가 어떻게 나타나는지 관찰한다.
-
-                    ## 결과 해석
-                    비선점 SJF는 P1이 끝날 때까지 기다려 평균 대기 시간이 9.75틱이지만, RR(퀀텀 2)은 4.0틱으로 크게 줄어든다.
-
-                    ## 자주 하는 오해
-                    - "SJF는 항상 평균 대기 시간이 최소다" → 도착 시간이 다르면 비선점 SJF도 긴 작업 뒤에서 기다린다.
-                    - "RR은 항상 빠르다" → 길이가 비슷한 작업에 짧은 퀀텀을 주면 모두가 늦게 끝난다.
-                  concepts:
-                    - id: 1
-                      slug: process
-                      name: 프로세스
-                    - id: 2
+              examples:
+                cpu_scheduler:
+                  summary: 대표 시뮬레이터 (cpu_scheduler)
+                  value:
+                    data:
+                      id: 101
                       slug: cpu-scheduling
-                      name: CPU 스케줄링
-                    - id: 3
-                      slug: round-robin
-                      name: 라운드 로빈
-                    - id: 4
-                      slug: context-switch
-                      name: 문맥 교환
+                      building_slug: os
+                      type_key: cpu_scheduler
+                      title: CPU 스케줄링 실험실
+                      is_flagship: true
+                      difficulty: 2
+                      config:
+                        algorithm: FCFS
+                        quantum: 2
+                        context_switch: 0
+                        processes:
+                          - id: P1
+                            arrival: 0
+                            burst: 14
+                          - id: P2
+                            arrival: 1
+                            burst: 3
+                          - id: P3
+                            arrival: 2
+                            burst: 1
+                          - id: P4
+                            arrival: 3
+                            burst: 1
+                      content: |
+                        ## 개념 소개
+                        CPU 스케줄링은 준비 큐에 있는 프로세스 중 다음에 CPU를 사용할 프로세스를 결정하는 정책이다.
+
+                        ## 실험 방법
+                        알고리즘(FCFS, SJF, SRTF, RR)과 타임 퀀텀을 바꿔가며 간트 차트와 평균 대기 시간을 비교한다.
+
+                        ## 관찰 포인트
+                        t=0에 혼자 도착한 긴 작업(P1) 뒤로 짧은 작업(P2~P4)이 줄을 설 때 호위 효과가 어떻게 나타나는지 관찰한다.
+
+                        ## 결과 해석
+                        비선점 SJF는 P1이 끝날 때까지 기다려 평균 대기 시간이 9.75틱이지만, RR(퀀텀 2)은 4.0틱으로 크게 줄어든다.
+
+                        ## 자주 하는 오해
+                        - "SJF는 항상 평균 대기 시간이 최소다" → 도착 시간이 다르면 비선점 SJF도 긴 작업 뒤에서 기다린다.
+                        - "RR은 항상 빠르다" → 길이가 비슷한 작업에 짧은 퀀텀을 주면 모두가 늦게 끝난다.
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+                        - id: 2
+                          slug: cpu-scheduling
+                          name: CPU 스케줄링
+                        - id: 3
+                          slug: round-robin
+                          name: 라운드 로빈
+                        - id: 4
+                          slug: context-switch
+                          name: 문맥 교환
+                panel:
+                  summary: 일반 단계 카드 실험 (panel)
+                  value:
+                    data:
+                      id: 102
+                      slug: process-and-thread
+                      building_slug: os
+                      type_key: panel
+                      title: 프로세스와 스레드 비교
+                      is_flagship: false
+                      difficulty: 1
+                      config:
+                        steps:
+                          - title: 프로세스란 무엇인가
+                            body: "프로세스는 운영체제로부터 독립된 가상 메모리 공간(코드·데이터·힙·스택)을 할당받아 실행되는 작업 단위다."
+                          - title: 스레드가 공유하는 것과 따로 갖는 것
+                            body: "같은 프로세스 안의 스레드들은 코드·데이터·힙을 공유하고, 실행 흐름을 유지하기 위한 스택과 레지스터만 각자 갖는다."
+                          - title: 격리성과 전환 비용의 트레이드오프
+                            body: "프로세스는 메모리 격리가 강하지만 전환 비용이 크고, 스레드는 전환이 빠르지만 공유 자원 동기화가 필요하다."
+                      content: |
+                        ## 개념 소개
+                        프로세스와 스레드는 운영체제에서 작업을 실행하는 두 가지 기본 단위다.
+
+                        ## 실험 방법
+                        단계 카드를 차례대로 넘기며 메모리 구조와 전환 비용의 차이를 비교한다.
+
+                        ## 관찰 포인트
+                        스레드가 스택을 따로 두지 않으면 함수 호출 흐름이 어떻게 꼬일지 생각해 본다.
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
         "404":
           description: 존재하지 않는 실험 slug
           content:
@@ -522,16 +557,6 @@ components:
         - cache_toggle
         - panel
 
-    ExperimentConfig:
-      description: 실험 타입별 설정 (docs/openapi/schemas/experiment-types/*.json)
-      oneOf:
-        - $ref: "./schemas/experiment-types/cpu_scheduler.json"
-        - $ref: "./schemas/experiment-types/url_journey.json"
-        - $ref: "./schemas/experiment-types/db_index.json"
-        - $ref: "./schemas/experiment-types/hash_table.json"
-        - $ref: "./schemas/experiment-types/cache_toggle.json"
-        - $ref: "./schemas/experiment-types/panel.json"
-
     Building:
       type: object
       additionalProperties: false
@@ -675,18 +700,15 @@ components:
           items:
             $ref: "#/components/schemas/ExperimentSummary"
 
-    ExperimentDetail:
+    ExperimentDetailBase:
       type: object
-      additionalProperties: false
       required:
         - id
         - slug
         - building_slug
-        - type_key
         - title
         - is_flagship
         - difficulty
-        - config
         - content
         - concepts
       properties:
@@ -697,8 +719,6 @@ components:
           type: string
         building_slug:
           type: string
-        type_key:
-          $ref: "#/components/schemas/ExperimentTypeKey"
         title:
           type: string
         is_flagship:
@@ -707,8 +727,6 @@ components:
           type: integer
           minimum: 1
           maximum: 3
-        config:
-          $ref: "#/components/schemas/ExperimentConfig"
         content:
           type: string
           description: 실험 설명 본문 (Markdown)
@@ -716,6 +734,115 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ConceptSummary"
+
+    CpuSchedulerExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: cpu_scheduler
+            config:
+              $ref: "./schemas/experiment-types/cpu_scheduler.json"
+      unevaluatedProperties: false
+
+    UrlJourneyExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: url_journey
+            config:
+              $ref: "./schemas/experiment-types/url_journey.json"
+      unevaluatedProperties: false
+
+    DbIndexExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: db_index
+            config:
+              $ref: "./schemas/experiment-types/db_index.json"
+      unevaluatedProperties: false
+
+    HashTableExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: hash_table
+            config:
+              $ref: "./schemas/experiment-types/hash_table.json"
+      unevaluatedProperties: false
+
+    CacheToggleExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: cache_toggle
+            config:
+              $ref: "./schemas/experiment-types/cache_toggle.json"
+      unevaluatedProperties: false
+
+    PanelExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: panel
+            config:
+              $ref: "./schemas/experiment-types/panel.json"
+      unevaluatedProperties: false
+
+    ExperimentDetail:
+      description: type_key로 config 스키마를 구분하는 실험 상세 (discriminated union)
+      oneOf:
+        - $ref: "#/components/schemas/CpuSchedulerExperimentDetail"
+        - $ref: "#/components/schemas/UrlJourneyExperimentDetail"
+        - $ref: "#/components/schemas/DbIndexExperimentDetail"
+        - $ref: "#/components/schemas/HashTableExperimentDetail"
+        - $ref: "#/components/schemas/CacheToggleExperimentDetail"
+        - $ref: "#/components/schemas/PanelExperimentDetail"
+      discriminator:
+        propertyName: type_key
+        mapping:
+          cpu_scheduler: "#/components/schemas/CpuSchedulerExperimentDetail"
+          url_journey: "#/components/schemas/UrlJourneyExperimentDetail"
+          db_index: "#/components/schemas/DbIndexExperimentDetail"
+          hash_table: "#/components/schemas/HashTableExperimentDetail"
+          cache_toggle: "#/components/schemas/CacheToggleExperimentDetail"
+          panel: "#/components/schemas/PanelExperimentDetail"
 
     QuestionKind:
       type: string
