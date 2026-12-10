@@ -1,6 +1,7 @@
 """`events:content` consumer skeleton against the configured Redis (isolated stream keys)."""
 
 from collections.abc import AsyncIterator
+from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -8,6 +9,7 @@ import pytest
 from redis.asyncio import Redis
 from tests.content_helpers import sync, table_counts
 
+from app.content import consumer
 from app.content.consumer import (
     CONTENT_GROUP,
     ContentEvent,
@@ -17,7 +19,7 @@ from app.content.consumer import (
     parse_content_event,
 )
 from app.content.spec import Issue
-from app.content.sync import STATUS_INVALID, SyncReport
+from app.content.sync import STATUS_CONFLICT, STATUS_INVALID, STATUS_OK, SyncReport
 from campus_common.config import get_settings
 from campus_common.redis import dlq_stream
 
@@ -187,3 +189,111 @@ async def test_message_of_a_killed_worker_is_dead_lettered_by_the_safety_net(
     )
     assert (outcome.status, outcome.reason) == ("dlq", "max_retries(3): 4회 전달 후 실패")
     assert await _pending(redis, stream) == 0
+
+
+# --- content:sync:last (A3, D45 M9) ---------------------------------------------------------
+
+
+@pytest.fixture
+async def last_key(redis: Redis) -> AsyncIterator[str]:
+    name = f"test:content:sync:last:{uuid4().hex[:12]}"
+    yield name
+    await redis.delete(name)
+
+
+def _report(status: str, *, warnings: int = 0, errors: int = 0) -> SyncReport:
+    report = SyncReport(root="x", dry_run=False, only=None, force=False)
+    report.status = status
+    report.warnings.extend(Issue("content/os/a.md", "w", "warn") for _ in range(warnings))
+    report.errors.extend(Issue("content/os/a.md", "e", "bad") for _ in range(errors))
+    return report
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome"),
+    [(STATUS_OK, "done"), (STATUS_INVALID, "dlq"), (STATUS_CONFLICT, "dlq")],
+)
+async def test_report_results_overwrite_last_result(
+    redis: Redis, stream: str, last_key: str, status: str, outcome: str
+) -> None:
+    async def handler(event: ContentEvent) -> SyncReport:
+        return _report(status, warnings=2, errors=0 if status == STATUS_OK else 3)
+
+    await redis.hset(last_key, mapping={"message_id": "old", "stale": "x"})
+    await redis.xadd(stream, {"type": "sync", "only": "os", "force": "1", "requested_by": "admin"})
+    [result] = await consume_once(
+        redis, "w1", handler=handler, stream=stream, last_result_key=last_key
+    )
+    assert result.status == outcome
+    last = await redis.hgetall(last_key)
+    finished_at = last.pop("finished_at")
+    assert datetime.fromisoformat(finished_at).tzinfo is not None
+    assert last == {
+        "message_id": result.message_id,
+        "status": status,
+        "only": "os",
+        "force": "1",
+        "requested_by": "admin",
+        "total_changes": "0",
+        "warnings": "2",
+        "errors": "0" if status == STATUS_OK else "3",
+    }
+
+
+async def test_missing_values_are_empty_strings(
+    db_url: str, content_root: Path, redis: Redis, stream: str, last_key: str
+) -> None:
+    async def handler(event: ContentEvent) -> SyncReport:
+        return await sync(content_root, only=event.only, force=event.force)
+
+    await redis.xadd(stream, {"type": "sync"})
+    [result] = await consume_once(
+        redis, "w1", handler=handler, stream=stream, last_result_key=last_key
+    )
+    last = await redis.hgetall(last_key)
+    assert last["only"] == "" and last["requested_by"] == "" and last["force"] == "0"
+    assert last["status"] == "ok"
+    assert result.report is not None
+    assert last["total_changes"] == str(result.report.total_changes) != "0"
+
+
+async def test_failures_without_a_report_leave_last_result(
+    redis: Redis, stream: str, last_key: str
+) -> None:
+    async def failing(event: ContentEvent) -> SyncReport:
+        raise ConnectionError("db down")
+
+    await redis.hset(last_key, mapping={"message_id": "kept"})
+    await redis.xadd(stream, {"type": "nope"})  # bad message → DLQ, no report
+    await redis.xadd(stream, {"type": "sync"})
+    for _ in range(3):
+        await consume_once(
+            redis,
+            "w1",
+            handler=failing,
+            stream=stream,
+            reclaim_idle_ms=0,
+            max_retries=1,
+            last_result_key=last_key,
+        )
+    assert len(await redis.xrange(dlq_stream(stream))) == 2
+    assert await redis.hgetall(last_key) == {"message_id": "kept"}
+
+
+async def test_last_result_write_failure_keeps_the_outcome(
+    redis: Redis, stream: str, last_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def handler(event: ContentEvent) -> SyncReport:
+        return _report(STATUS_OK)
+
+    def broken(*_args: object) -> dict[str, str]:
+        raise ConnectionError("redis went away")
+
+    monkeypatch.setattr(consumer, "last_result_fields", broken)
+    await redis.xadd(stream, {"type": "sync"})
+    [result] = await consume_once(
+        redis, "w1", handler=handler, stream=stream, last_result_key=last_key
+    )
+    assert result.status == "done"
+    assert await _pending(redis, stream) == 0
+    assert await redis.exists(last_key) == 0

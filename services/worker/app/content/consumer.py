@@ -15,6 +15,12 @@ Sync is idempotent (content_hash), so redelivery is harmless. Validation errors 
 conflicts are permanent → ACK + `dlq:events:content`. Other exceptions stay pending and
 are retried by a later pass (XAUTOCLAIM); the failure of the last allowed delivery
 (1 + MAX_RETRIES) goes to the DLQ right away with the exception type as the reason.
+
+Every message that produced a sync report (`ok`, `invalid`, `conflict`) overwrites the Hash
+`content:sync:last` for the admin page (A3, 03-database.md, D45 M9): 9 string fields —
+integers in decimal, `force` "1"/"0", a missing `only`/`requested_by` as "". Failures
+without a report (bad message, retries used up) only go to the DLQ. Writing the Hash
+never changes the message outcome (a Redis error there is logged).
 """
 
 import json
@@ -29,13 +35,22 @@ from redis.exceptions import ResponseError
 
 from app.content.paths import ContentRootError
 from app.content.spec import SLUG_PATTERN
-from app.content.sync import SyncReport, SyncUsageError, run_sync
+from app.content.sync import (
+    STATUS_CONFLICT,
+    STATUS_INVALID,
+    STATUS_OK,
+    SyncReport,
+    SyncUsageError,
+    run_sync,
+)
 from campus_common.redis import STREAM_EVENTS_CONTENT, dlq_stream
 from campus_common.time import utc_now
 
 logger = logging.getLogger("app.content.consumer")
 
 CONTENT_GROUP = "content-sync"
+LAST_RESULT_KEY = "content:sync:last"
+_LAST_STATUSES = frozenset({STATUS_OK, STATUS_INVALID, STATUS_CONFLICT})
 MAX_RETRIES = 3
 DEFAULT_RECLAIM_IDLE_MS = 60_000
 DLQ_MAXLEN = 10_000
@@ -160,6 +175,40 @@ async def _to_dlq(
     logger.warning("events:content message=%s → %s (%s)", message_id, dlq_stream(stream), reason)
 
 
+def last_result_fields(message_id: str, event: ContentEvent, report: SyncReport) -> dict[str, str]:
+    """The `content:sync:last` Hash for one processed message (all values strings)."""
+    return {
+        "message_id": message_id,
+        "status": report.status,
+        "finished_at": utc_now().isoformat(),
+        "only": event.only or "",
+        "force": "1" if event.force else "0",
+        "requested_by": event.requested_by or "",
+        "total_changes": str(report.total_changes),
+        "warnings": str(len(report.warnings)),
+        "errors": str(len(report.errors)),
+    }
+
+
+async def _record_last_result(
+    redis: Redis, key: str, message_id: str, event: ContentEvent, report: SyncReport
+) -> None:
+    if report.status not in _LAST_STATUSES:
+        return
+    try:
+        async with redis.pipeline(transaction=True) as pipe:
+            pipe.delete(key)
+            pipe.hset(key, mapping=last_result_fields(message_id, event, report))
+            await pipe.execute()
+    except Exception as exc:  # never turns a finished message into a retry
+        logger.warning(
+            "events:content message=%s: %s not written (%s)",
+            message_id,
+            key,
+            type(exc).__name__,
+        )
+
+
 async def _process(
     redis: Redis,
     stream: str,
@@ -168,6 +217,7 @@ async def _process(
     fields: dict[str, str] | None,
     handler: SyncHandler,
     max_retries: int,
+    last_result_key: str = LAST_RESULT_KEY,
 ) -> ConsumeOutcome:
     if fields is None:  # trimmed/deleted while pending
         await redis.xack(stream, group, message_id)
@@ -207,9 +257,11 @@ async def _process(
         return ConsumeOutcome(message_id, "retry", type(exc).__name__)
     if report.ok:
         await redis.xack(stream, group, message_id)
+        await _record_last_result(redis, last_result_key, message_id, event, report)
         return ConsumeOutcome(message_id, "done", None, report)
     reason = f"{report.status}: errors={len(report.errors)}"
     await _to_dlq(redis, stream, group, message_id, fields, reason, report)
+    await _record_last_result(redis, last_result_key, message_id, event, report)
     return ConsumeOutcome(message_id, "dlq", reason, report)
 
 
@@ -224,6 +276,7 @@ async def consume_once(
     block_ms: int | None = None,
     reclaim_idle_ms: int = DEFAULT_RECLAIM_IDLE_MS,
     max_retries: int = MAX_RETRIES,
+    last_result_key: str = LAST_RESULT_KEY,
 ) -> list[ConsumeOutcome]:
     """Reclaim idle pending messages (retries), read new ones, process each once."""
     await ensure_group(redis, stream, group)
@@ -241,6 +294,8 @@ async def consume_once(
     outcomes: list[ConsumeOutcome] = []
     for message_id, fields in messages:
         outcomes.append(
-            await _process(redis, stream, group, message_id, fields, handler, max_retries)
+            await _process(
+                redis, stream, group, message_id, fields, handler, max_retries, last_result_key
+            )
         )
     return outcomes
