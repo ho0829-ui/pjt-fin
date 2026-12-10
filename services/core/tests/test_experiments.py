@@ -3,13 +3,14 @@
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 import jsonschema
 import pytest
 import yaml
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
-from tests.conftest import DbClient
+from tests._fixtures import DbClient
 
 from campus_common.models import (
     Building,
@@ -23,6 +24,8 @@ from campus_common.models import (
 OPENAPI_DIR = Path(__file__).resolve().parents[3] / "docs" / "openapi"
 CORE_YAML_URI = (OPENAPI_DIR / "core.yaml").as_uri()
 
+CPU_CONTENT = "## 개념 소개\n\nRR은 퀀텀마다 CPU를 넘긴다.\n"
+
 CPU_CONFIG = {
     "algorithm": "RR",
     "quantum": 2,
@@ -35,7 +38,8 @@ CPU_CONFIG = {
 
 
 def _retrieve(uri: str) -> Resource:
-    path = Path(uri.removeprefix("file://"))
+    # as_uri() 는 공백·한글을 퍼센트 인코딩한다 → 되돌려서 연다
+    path = Path(unquote(urlparse(uri).path))
     raw = path.read_text(encoding="utf-8")
     contents = json.loads(raw) if path.suffix == ".json" else yaml.safe_load(raw)
     return Resource.from_contents(contents, default_specification=DRAFT202012)
@@ -74,6 +78,7 @@ async def _seed(db: DbClient) -> dict[str, int]:
         type_key="cpu_scheduler",
         title="CPU 스케줄링",
         config=CPU_CONFIG,
+        content=CPU_CONTENT,
         is_flagship=True,
         difficulty=2,
         content_path="content/os/cpu-scheduling.md",
@@ -141,7 +146,7 @@ async def test_experiment_detail_returns_published_experiment(db_client: DbClien
     assert data["type_key"] == "cpu_scheduler"
     assert data["config"] == CPU_CONFIG
     assert data["is_flagship"] is True
-    assert data["content"] == ""  # 본문 컬럼 추가 전까지 (변경 요청)
+    assert data["content"] == CPU_CONTENT
     # 개념은 id 순
     assert [c["slug"] for c in data["concepts"]] == ["cpu-scheduling", "round-robin"]
 
@@ -184,11 +189,13 @@ async def test_questions_hide_answer_fields(db_client: DbClient) -> None:
 
 
 async def test_questions_empty_list(db_client: DbClient) -> None:
-    await _seed(db_client)
+    ids = await _seed(db_client)
+    published = await db_client.session.get(Experiment, ids["published"])
+    assert published is not None
     # 퀴즈가 없는 공개 실험
     exp = Experiment(
         slug="no-quiz",
-        building_id=(await db_client.session.get(Experiment, 1)).building_id,  # type: ignore[union-attr]
+        building_id=published.building_id,
         type_key="cpu_scheduler",
         title="퀴즈 없음",
         config=CPU_CONFIG,

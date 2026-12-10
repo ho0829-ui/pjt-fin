@@ -30,7 +30,7 @@ async def get_experiment_detail(session: AsyncSession, slug: str) -> ExperimentD
         title=experiment.title,
         is_flagship=experiment.is_flagship,
         difficulty=experiment.difficulty,
-        content=await repo.get_experiment_body(experiment),
+        content=experiment.content,
         concepts=[ConceptSummary(id=c.id, slug=c.slug, name=c.name) for c in concepts],
         type_key=experiment.type_key,  # type: ignore[arg-type]  # FK → experiment_types.key
         config=experiment.config,

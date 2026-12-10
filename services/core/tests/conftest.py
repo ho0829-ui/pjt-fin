@@ -10,7 +10,6 @@ import os
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,6 +19,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from tests._fixtures import DbClient
 
 from app.main import app
 from campus_common import create_engine, get_session, get_settings
@@ -43,7 +43,10 @@ async def _admin_execute(base_url: str, sql: str) -> None:
 
 @pytest.fixture(scope="session")
 def migrated_database_url() -> Iterator[str]:
-    base_url = os.environ.get("DATABASE_URL") or get_settings().database_url
+    base_url = os.environ.get("DATABASE_URL")
+    if not base_url:
+        configured = get_settings().database_url  # SecretStr | None (.env 로만 읽는 로컬)
+        base_url = configured.get_secret_value() if configured is not None else None
     if not base_url:
         raise RuntimeError("DATABASE_URL must be set to run DB tests")
     db_name = f"campus_test_{uuid4().hex[:12]}"
@@ -62,12 +65,6 @@ def migrated_database_url() -> Iterator[str]:
         yield url
     finally:
         asyncio.run(_admin_execute(base_url, f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)'))
-
-
-@dataclass
-class DbClient:
-    client: httpx.AsyncClient
-    session: AsyncSession  # 테스트 데이터 넣기용
 
 
 @pytest.fixture
