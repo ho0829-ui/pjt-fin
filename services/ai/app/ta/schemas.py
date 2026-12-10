@@ -37,6 +37,9 @@ class TaChatRequest(BaseModel):
     def _not_blank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("질문을 입력해 주세요")
+        if "\x00" in value:
+            # Postgres text cannot hold NUL; it also reaches history and search from here.
+            raise ValueError("질문에 허용되지 않는 문자(NUL)가 있어요")
         return value
 
     @field_validator("simulator_state")
@@ -49,10 +52,11 @@ class TaChatRequest(BaseModel):
             raise ValueError("simulator_state.type은 실험 타입 키여야 합니다")
         if "config" in value and not isinstance(value["config"], dict):
             raise ValueError("simulator_state.config는 객체여야 합니다")
-        if "t" in value:
-            t = value["t"]
-            if isinstance(t, bool) or not isinstance(t, int) or t < 0:
-                raise ValueError("simulator_state.t는 0 이상의 정수여야 합니다")
+        for key in ("t", "step"):
+            if key in value:
+                number = value[key]
+                if isinstance(number, bool) or not isinstance(number, int) or number < 0:
+                    raise ValueError(f"simulator_state.{key}는 0 이상의 정수여야 합니다")
         size = state_size_bytes(value)
         if size > SIMULATOR_STATE_MAX_BYTES:
             raise ValueError(

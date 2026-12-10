@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     embed_model: str | None = None
     embed_dim: int = 1536
-    ai_daily_budget_tokens: int | None = None
+    ai_daily_budget_tokens: int | None = Field(default=None, ge=0)
     ai_user_rpm: int | None = None
     ai_user_daily_limit: int = 30
 

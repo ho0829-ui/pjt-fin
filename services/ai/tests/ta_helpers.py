@@ -5,16 +5,25 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
 import jwt
+import pytest
 from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.llm.client import _deterministic_unit_vector
+from app.llm.client import (
+    ChatMessage,
+    EmbedResult,
+    MockLLMClient,
+    StreamChunk,
+    _deterministic_unit_vector,
+)
+from app.routers import ta as ta_router
 from campus_common.db import get_session_factory
 from campus_common.models.ai import RagChunk
 from campus_common.models.auth import User
@@ -282,3 +291,81 @@ async def execute_sql(sql: str, **params: Any) -> None:
 async def scalar(stmt: Any) -> Any:
     async with get_session_factory()() as session:
         return (await session.execute(stmt)).scalar()
+
+
+# --- LLM client stubs ---------------------------------------------------------------------
+
+
+class StubClient(MockLLMClient):
+    """Mock client with knobs: records prompts, scripted answer pieces, embed hooks, close."""
+
+    def __init__(
+        self,
+        *,
+        pieces: Sequence[str] | None = None,
+        reported_tokens_in: int = 0,
+        embed_error: BaseException | None = None,
+        on_embed: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        super().__init__(ok_chunk_delay_sec=0)
+        self.pieces = None if pieces is None else list(pieces)
+        self.reported_tokens_in = reported_tokens_in
+        self.embed_error = embed_error
+        self.on_embed = on_embed
+        self.calls: list[list[ChatMessage]] = []
+        self.embeds = 0
+        self.closed = False
+        self.stream_closed = False
+
+    def stream_chat(  # type: ignore[override]
+        self, messages: Sequence[ChatMessage], **kwargs: Any
+    ) -> AsyncIterator[StreamChunk]:
+        self.calls.append(list(messages))
+        if self.pieces is None:
+            return super().stream_chat(messages, **kwargs)
+        return self._scripted()
+
+    async def _scripted(self) -> AsyncIterator[StreamChunk]:
+        try:
+            for piece in self.pieces or []:
+                yield StreamChunk(text=piece)
+            yield StreamChunk(text="", done=True, tokens_in=self.reported_tokens_in, tokens_out=0)
+        finally:
+            self.stream_closed = True
+
+    async def embed(self, texts: Sequence[str]) -> EmbedResult:
+        self.embeds += 1
+        if self.on_embed is not None:
+            await self.on_embed()
+        if self.embed_error is not None:
+            raise self.embed_error
+        return await super().embed(texts)
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+def use_client(monkeypatch: pytest.MonkeyPatch, client: MockLLMClient) -> None:
+    monkeypatch.setattr(ta_router, "get_llm_client", lambda settings=None: client)
+
+
+def asgi_http_scope(method: str, path: str, token: str) -> dict[str, Any]:
+    """A raw ASGI scope (spec 2.3: the app must watch ``http.disconnect`` itself)."""
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [
+            (b"host", b"ai.test"),
+            (b"content-type", b"application/json"),
+            (b"authorization", f"Bearer {token}".encode()),
+        ],
+        "client": ("127.0.0.1", 50000),
+        "server": ("ai.test", 80),
+    }

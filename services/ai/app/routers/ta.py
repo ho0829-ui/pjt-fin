@@ -6,6 +6,7 @@ import time
 from typing import Annotated
 from uuid import UUID
 
+import anyio
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,17 +62,29 @@ async def chat_with_ta(
     try:
         plan = await service.prepare(session, redis, settings, client, ctx, started)
     except BaseException:
-        await client.aclose()
+        # prepare() already gave back the question and the budget reservation.
+        with anyio.CancelScope(shield=True):
+            await client.aclose()
+            await session.close()
         raise
-    finally:
-        # Give the connection back before streaming (the session is reopened if needed).
-        await session.close()
 
     if isinstance(plan, service.Refusal):
-        await client.aclose()
+        try:
+            await session.close()
+        finally:
+            await client.aclose()
         service.log_refusal(ctx, plan, started)
         return SSEResponse(service.refusal_stream(plan), headers=headers)
-    return SSEResponse(service.answer_stream(plan), headers=headers)
+
+    stream = service.answer_stream(plan)
+    try:
+        # Give the connection back before streaming (the session is reopened if needed).
+        await session.close()
+        return SSEResponse(stream, headers=headers)
+    except BaseException:
+        # No response will run the stream: settle, refund and close here.
+        await stream.aclose()
+        raise
 
 
 @router.get("/conversations/{conversation_id}", response_model=TaConversationResponse)

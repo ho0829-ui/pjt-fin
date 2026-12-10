@@ -4,19 +4,24 @@ Guests hold an opaque ``guest_token`` (``POST /auth/guest``), not an access JWT.
 that sends it as ``Authorization: Bearer <guest_token>`` gets 403 ``GUEST_NOT_ALLOWED`` while
 ``guest:{token}`` exists in Redis; an expired guest token is just an invalid token (401).
 Access JWTs always contain dots and guest tokens never do, so only dot-less bearer values
-cost a Redis lookup.
+cost a Redis lookup. If Redis is down the check is skipped (warning): a guest token is not
+a JWT, so ``get_current_user`` still refuses it with 401.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
 from fastapi import Depends, Request
+from redis.exceptions import RedisError
 
 from campus_common.auth import get_current_user, require_verified_user
 from campus_common.errors import AppError, ErrorCode
 from campus_common.models.auth import User
 from campus_common.redis import get_redis, guest_key
+
+logger = logging.getLogger(__name__)
 
 GUEST_TOKEN_MAX_LEN = 256
 GUEST_NOT_ALLOWED_MESSAGE = "게스트 계정은 AI 조교를 사용할 수 없어요. 로그인해 주세요."
@@ -32,7 +37,12 @@ async def reject_guest(request: Request) -> None:
         return
     if len(token) > GUEST_TOKEN_MAX_LEN:
         return
-    if await get_redis().exists(guest_key(token)):
+    try:
+        is_guest = await get_redis().exists(guest_key(token))
+    except RedisError:
+        logger.warning("guest check skipped: redis unavailable")
+        return
+    if is_guest:
         raise AppError(ErrorCode.GUEST_NOT_ALLOWED, 403, GUEST_NOT_ALLOWED_MESSAGE)
 
 

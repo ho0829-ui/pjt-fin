@@ -7,6 +7,14 @@ Used (looked up and stored) only when all hold:
   equality, key order ignored) and ``t`` / ``step`` are absent or 0 — then the screen is
   fully determined by the default config and one answer fits everyone.
 
+Such a shared answer is generated from the server's view of the screen
+(:func:`default_screen`), never from the client's ``simulator_state``: extra keys the
+client sends (``running``, ``ready_queue``…, or anything an attacker writes) do not reach
+the prompt, so they cannot shape an answer that is then served to other users.
+
+An entry is stored only for a complete, grounded answer (sources not empty, not cut at the
+output cap).
+
 A hit needs the same experiment, the same hint level, the same ``embed_model`` (a model
 change misses everything), an unexpired row (7 days), a row newer than the experiment's
 last change (``created_at >= experiments.updated_at``: content edits invalidate), and
@@ -49,6 +57,15 @@ def _at_start(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value == 0
 
 
+def default_screen(
+    simulator_state: Mapping[str, Any] | None, type_key: str, default_config: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """The screen a cacheable request stands for: none, or the default screen at ``t`` 0."""
+    if simulator_state is None:
+        return None
+    return {"type": type_key, "config": dict(default_config), "t": 0}
+
+
 def is_cache_eligible(
     *,
     has_experiment: bool,
@@ -75,6 +92,8 @@ async def lookup(
     embed_model: str,
     vector: Sequence[float],
 ) -> CachedAnswer | None:
+    # Filtered HNSW scans must keep looking past filtered-out rows (transaction-local).
+    await session.execute(select(func.set_config("hnsw.iterative_scan", "relaxed_order", True)))
     distance = TaSemcache.question_embedding.cosine_distance(list(vector)).label("distance")
     stmt = (
         select(TaSemcache.id, TaSemcache.answer, TaSemcache.sources, distance)

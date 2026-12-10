@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from tests.ta_helpers import (
     CHAT,
     CPU_CONFIG,
@@ -18,6 +22,8 @@ from tests.ta_helpers import (
     fetch_all,
 )
 
+from app import deps
+from campus_common.db import get_session_factory
 from campus_common.redis import get_redis, guest_key
 
 OK_BODY: dict[str, Any] = {
@@ -91,6 +97,7 @@ BIG_STATE = {"type": "cpu_scheduler", "config": CPU_CONFIG, "t": 0, "log": "가"
     [
         ({"message": "   "}, "message"),
         ({"message": "가" * 2001}, "message"),
+        ({"message": "RR이\x00 왜 느려?"}, "message"),
         ({"hint_level": 0}, "hint_level"),
         ({"hint_level": 4}, "hint_level"),
         ({"hint_level": "1"}, "hint_level"),
@@ -100,6 +107,9 @@ BIG_STATE = {"type": "cpu_scheduler", "config": CPU_CONFIG, "t": 0, "log": "가"
         ({"simulator_state": {"config": {}}}, "simulator_state"),
         ({"simulator_state": {"type": "quantum_computer"}}, "simulator_state"),
         ({"simulator_state": {"type": "cpu_scheduler", "t": -1}}, "simulator_state"),
+        ({"simulator_state": {"type": "cpu_scheduler", "step": -1}}, "simulator_state"),
+        ({"simulator_state": {"type": "cpu_scheduler", "step": True}}, "simulator_state"),
+        ({"simulator_state": {"type": "cpu_scheduler", "step": 1.5}}, "simulator_state"),
         ({"simulator_state": BIG_STATE}, "simulator_state"),
         ({"simulator_state": {"type": "url_journey"}}, "type"),
         ({"experiment_slug": None, "simulator_state": {"type": "panel"}}, "simulator_state"),
@@ -138,3 +148,37 @@ async def test_draft_or_unknown_experiment_is_404(ta_env: TaEnv, slug: str) -> N
     )
     assert response.status_code == 404
     assert _code(response) == "NOT_FOUND"
+
+
+async def test_db_errors_do_not_echo_bound_values(ta_env: TaEnv) -> None:
+    """Review #4: user text bound into a failing statement must not reach error logs."""
+    marker = "학습자 질문 본문 표식"
+    async with get_session_factory()() as session:
+        with pytest.raises(DBAPIError) as caught:
+            await session.execute(text("SELECT CAST(:v AS text)"), {"v": f"{marker}\x00"})
+    assert marker not in str(caught.value)
+    assert "hide_parameters" in str(caught.value)
+
+
+class _DownRedis:
+    async def exists(self, *keys: str) -> int:
+        raise RedisConnectionError("redis is down")
+
+
+@pytest.mark.parametrize(("method", "path"), [("GET", CONVERSATION), ("GET", USAGE)])
+async def test_guest_check_is_skipped_when_redis_is_down(
+    ta_env: TaEnv,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    method: str,
+    path: str,
+) -> None:
+    """Review follow-up #3: a dot-less bearer is then just an invalid token (401)."""
+    monkeypatch.setattr(deps, "get_redis", lambda: _DownRedis())
+    with caplog.at_level(logging.WARNING, logger="app.deps"):
+        response = await ta_env.client.request(
+            method, path, headers=bearer(secrets.token_urlsafe(32))
+        )
+    assert response.status_code == 401
+    assert _code(response) == "AUTH_REQUIRED"
+    assert "guest check skipped" in caplog.text

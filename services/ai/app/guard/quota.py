@@ -72,8 +72,14 @@ end
 return total
 """
 
+# INCRBY delta, but never below zero (e.g. the key expired or was reset meanwhile).
 _ADJUST_SCRIPT = """
-local total = redis.call('INCRBY', KEYS[1], ARGV[1])
+local current = tonumber(redis.call('GET', KEYS[1]) or '0')
+local delta = tonumber(ARGV[1])
+if current + delta < 0 then
+  delta = -current
+end
+local total = redis.call('INCRBY', KEYS[1], delta)
 if redis.call('TTL', KEYS[1]) < 0 then
   redis.call('EXPIRE', KEYS[1], ARGV[2])
 end
