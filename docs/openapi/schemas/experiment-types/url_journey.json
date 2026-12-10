@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UrlJourneyConfig",
+  "description": "URL을 치면 일어나는 일 시뮬레이터 설정 (docs/spec/11-experiment-types.md#url_journey)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "url": {
+      "type": "string",
+      "default": "https://campus.example/lab",
+      "description": "표시용 요청 URL"
+    },
+    "dns_cached": {
+      "type": "boolean",
+      "default": false,
+      "description": "true면 DNS 단계 생략"
+    },
+    "https": {
+      "type": "boolean",
+      "default": true,
+      "description": "false면 TLS 단계 생략"
+    },
+    "tls_version": {
+      "type": "string",
+      "enum": ["1.2", "1.3"],
+      "default": "1.3",
+      "description": "TLS 핸드셰이크 버전 (1.2: 2 RTT, 1.3: 1 RTT)"
+    },
+    "rtt_ms": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 500,
+      "default": 50,
+      "description": "왕복 지연 시간 (ms)"
+    },
+    "packet_loss": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.5,
+      "default": 0,
+      "description": "패킷 손실 확률 (0~0.5)"
+    },
+    "keep_alive": {
+      "type": "boolean",
+      "default": false,
+      "description": "두 번째 요청에서 연결 재사용 여부"
+    },
+    "seed": {
+      "type": "integer",
+      "default": 1,
+      "description": "패킷 손실 재현용 난수 시드"
+    }
+  }
+}

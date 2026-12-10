@@ -1,0 +1,933 @@
+openapi: 3.1.0
+info:
+  title: CS Campus Core API
+  version: 0.1.0
+  description: |
+    AI 기반 인터랙티브 CS 실험 캠퍼스 Core API 계약 (F-BASE 1차).
+    공통 규칙은 `docs/spec/04-api.md` §0을 따른다.
+servers:
+  - url: /
+    description: Same-origin API root (Vite proxy / CloudFront; Core API와 Prism 목업 모두 /api/v1 경로를 직접 사용)
+tags:
+  - name: campus
+    description: 캠퍼스 지도·연구동·시설 조회
+  - name: experiments
+    description: 실험 상세·예측 퀴즈 조회
+
+paths:
+  /api/v1/campus/map:
+    get:
+      operationId: getCampusMap
+      tags:
+        - campus
+      summary: 캠퍼스 지도 건물 목록 조회
+      description: |
+        연구동(lab) 4개, 연구동 예정 부지(arch), 시설(facility) 7개(모의 면접장 공사 중 포함)를
+        `sort_order` 순서로 반환한다. CDN 캐시 대상이므로 사용자별 값과 실시간 접속자 수는 포함하지 않는다.
+      responses:
+        "200":
+          description: 캠퍼스 건물 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CampusMapResponse"
+              example:
+                data:
+                  buildings:
+                    - id: 1
+                      slug: os
+                      kind: lab
+                      name: 운영체제 연구동
+                      status: open
+                      map_slot: lab-1
+                      theme: engine_room
+                      module_key: null
+                      color: "#F28C38"
+                      sort_order: 1
+                    - id: 2
+                      slug: network
+                      kind: lab
+                      name: 네트워크 연구동
+                      status: open
+                      map_slot: lab-2
+                      theme: harbor_post_office
+                      module_key: null
+                      color: "#3B8BEB"
+                      sort_order: 2
+                    - id: 3
+                      slug: db
+                      kind: lab
+                      name: 데이터베이스 연구동
+                      status: open
+                      map_slot: lab-3
+                      theme: archive_stacks
+                      module_key: null
+                      color: "#2FB57A"
+                      sort_order: 3
+                    - id: 4
+                      slug: ds
+                      kind: lab
+                      name: 자료구조 연구동
+                      status: open
+                      map_slot: lab-4
+                      theme: locker_room
+                      module_key: null
+                      color: "#9B6BE8"
+                      sort_order: 4
+                    - id: 5
+                      slug: arch
+                      kind: lab
+                      name: 컴퓨터구조 연구동
+                      status: planned
+                      map_slot: lab-5
+                      theme: null
+                      module_key: null
+                      color: "#64748B"
+                      sort_order: 5
+                    - id: 6
+                      slug: control-room
+                      kind: facility
+                      name: 관제실
+                      status: open
+                      map_slot: facility-1
+                      theme: null
+                      module_key: control_room
+                      color: "#38BDF8"
+                      sort_order: 6
+                    - id: 7
+                      slug: hall
+                      kind: facility
+                      name: 대강당
+                      status: open
+                      map_slot: facility-2
+                      theme: null
+                      module_key: golden_bell
+                      color: "#FFC24B"
+                      sort_order: 7
+                    - id: 8
+                      slug: my-lab
+                      kind: facility
+                      name: 내 연구실
+                      status: open
+                      map_slot: facility-3
+                      theme: null
+                      module_key: my_lab
+                      color: "#94A3B8"
+                      sort_order: 8
+                    - id: 9
+                      slug: library
+                      kind: facility
+                      name: 도서관
+                      status: open
+                      map_slot: facility-4
+                      theme: null
+                      module_key: library
+                      color: "#34D399"
+                      sort_order: 9
+                    - id: 10
+                      slug: lounge
+                      kind: facility
+                      name: 라운지
+                      status: open
+                      map_slot: facility-5
+                      theme: null
+                      module_key: lounge
+                      color: "#A78BFA"
+                      sort_order: 10
+                    - id: 11
+                      slug: conference
+                      kind: facility
+                      name: 학회장
+                      status: open
+                      map_slot: facility-6
+                      theme: null
+                      module_key: conference
+                      color: "#FB7185"
+                      sort_order: 11
+                    - id: 12
+                      slug: interview-hall
+                      kind: facility
+                      name: 모의 면접장
+                      status: construction
+                      map_slot: facility-7
+                      theme: null
+                      module_key: interview_hall
+                      color: "#9CA3AF"
+                      sort_order: 12
+        "429":
+          description: IP당 요청 수 제한 초과
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: RATE_LIMITED
+                  message: 요청이 너무 많아요. 잠시 후 다시 시도해 주세요.
+                  details: {}
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v0
+
+  /api/v1/buildings/{slug}:
+    get:
+      operationId: getBuildingDetail
+      tags:
+        - campus
+      summary: 연구동 상세 및 실험 목록 조회
+      description: |
+        특정 연구동의 메타데이터와 소속 실험 목록을 반환한다.
+        공개 엔드포인트이며 사용자별 진행 상태는 `GET /api/v1/me/progress`와 조합해 표시한다.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: "연구동 slug (예: os, network, db, ds)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: os
+      responses:
+        "200":
+          description: 연구동 상세와 실험 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BuildingDetailResponse"
+              example:
+                data:
+                  id: 1
+                  slug: os
+                  kind: lab
+                  name: 운영체제 연구동
+                  status: open
+                  map_slot: lab-1
+                  theme: engine_room
+                  module_key: null
+                  color: "#F28C38"
+                  sort_order: 1
+                  experiments:
+                    - id: 101
+                      slug: cpu-scheduling
+                      type_key: cpu_scheduler
+                      title: CPU 스케줄링 실험실
+                      is_flagship: true
+                      difficulty: 2
+                      sort_order: 1
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+                        - id: 2
+                          slug: cpu-scheduling
+                          name: CPU 스케줄링
+                        - id: 3
+                          slug: round-robin
+                          name: 라운드 로빈
+                        - id: 4
+                          slug: context-switch
+                          name: 문맥 교환
+                    - id: 102
+                      slug: process-and-thread
+                      type_key: panel
+                      title: 프로세스와 스레드 비교
+                      is_flagship: false
+                      difficulty: 1
+                      sort_order: 2
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+                    - id: 103
+                      slug: context-switching
+                      type_key: panel
+                      title: 문맥 교환의 비용
+                      is_flagship: false
+                      difficulty: 2
+                      sort_order: 3
+                      concepts:
+                        - id: 4
+                          slug: context-switch
+                          name: 문맥 교환
+                    - id: 104
+                      slug: deadlock-conditions
+                      type_key: panel
+                      title: 교착 상태 4가지 조건
+                      is_flagship: false
+                      difficulty: 2
+                      sort_order: 4
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+                    - id: 105
+                      slug: virtual-memory-paging
+                      type_key: panel
+                      title: 가상 메모리와 페이징
+                      is_flagship: false
+                      difficulty: 3
+                      sort_order: 5
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+                    - id: 106
+                      slug: mutex-and-semaphore
+                      type_key: panel
+                      title: 뮤텍스와 세마포어 동기화
+                      is_flagship: false
+                      difficulty: 3
+                      sort_order: 6
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+        "404":
+          description: 존재하지 않는 연구동 slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: 요청한 연구동을 찾을 수 없어요.
+                  details:
+                    slug: unknown-lab
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v1
+
+  /api/v1/experiments/{slug}:
+    get:
+      operationId: getExperimentDetail
+      tags:
+        - experiments
+      summary: 실험 상세 조회
+      description: |
+        실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠, 관련 개념을 반환한다.
+        예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로 별도 조회한다.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: "실험 slug (예: cpu-scheduling)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: cpu-scheduling
+      responses:
+        "200":
+          description: 실험 상세
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentDetailResponse"
+              examples:
+                cpu_scheduler:
+                  summary: 대표 시뮬레이터 (cpu_scheduler)
+                  value:
+                    data:
+                      id: 101
+                      slug: cpu-scheduling
+                      building_slug: os
+                      type_key: cpu_scheduler
+                      title: CPU 스케줄링 실험실
+                      is_flagship: true
+                      difficulty: 2
+                      config:
+                        algorithm: FCFS
+                        quantum: 2
+                        context_switch: 0
+                        processes:
+                          - id: P1
+                            arrival: 0
+                            burst: 14
+                          - id: P2
+                            arrival: 1
+                            burst: 3
+                          - id: P3
+                            arrival: 2
+                            burst: 1
+                          - id: P4
+                            arrival: 3
+                            burst: 1
+                      content: |
+                        ## 개념 소개
+                        CPU 스케줄링은 준비 큐에 있는 프로세스 중 다음에 CPU를 사용할 프로세스를 결정하는 정책이다.
+
+                        ## 실험 방법
+                        알고리즘(FCFS, SJF, SRTF, RR)과 타임 퀀텀을 바꿔가며 간트 차트와 평균 대기 시간을 비교한다.
+
+                        ## 관찰 포인트
+                        t=0에 혼자 도착한 긴 작업(P1) 뒤로 짧은 작업(P2~P4)이 줄을 설 때 호위 효과가 어떻게 나타나는지 관찰한다.
+
+                        ## 결과 해석
+                        비선점 SJF는 P1이 끝날 때까지 기다려 평균 대기 시간이 9.75틱이지만, RR(퀀텀 2)은 4.0틱으로 크게 줄어든다.
+
+                        ## 자주 하는 오해
+                        - "SJF는 항상 평균 대기 시간이 최소다" → 도착 시간이 다르면 비선점 SJF도 긴 작업 뒤에서 기다린다.
+                        - "RR은 항상 빠르다" → 길이가 비슷한 작업에 짧은 퀀텀을 주면 모두가 늦게 끝난다.
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+                        - id: 2
+                          slug: cpu-scheduling
+                          name: CPU 스케줄링
+                        - id: 3
+                          slug: round-robin
+                          name: 라운드 로빈
+                        - id: 4
+                          slug: context-switch
+                          name: 문맥 교환
+                panel:
+                  summary: 일반 단계 카드 실험 (panel)
+                  value:
+                    data:
+                      id: 102
+                      slug: process-and-thread
+                      building_slug: os
+                      type_key: panel
+                      title: 프로세스와 스레드 비교
+                      is_flagship: false
+                      difficulty: 1
+                      config:
+                        steps:
+                          - title: 프로세스란 무엇인가
+                            body: "프로세스는 운영체제로부터 독립된 가상 메모리 공간(코드·데이터·힙·스택)을 할당받아 실행되는 작업 단위다."
+                          - title: 스레드가 공유하는 것과 따로 갖는 것
+                            body: "같은 프로세스 안의 스레드들은 코드·데이터·힙을 공유하고, 실행 흐름을 유지하기 위한 스택과 레지스터만 각자 갖는다."
+                          - title: 격리성과 전환 비용의 트레이드오프
+                            body: "프로세스는 메모리 격리가 강하지만 전환 비용이 크고, 스레드는 전환이 빠르지만 공유 자원 동기화가 필요하다."
+                      content: |
+                        ## 개념 소개
+                        프로세스와 스레드는 운영체제에서 작업을 실행하는 두 가지 기본 단위다.
+
+                        ## 실험 방법
+                        단계 카드를 차례대로 넘기며 메모리 구조와 전환 비용의 차이를 비교한다.
+
+                        ## 관찰 포인트
+                        스레드가 스택을 따로 두지 않으면 함수 호출 흐름이 어떻게 꼬일지 생각해 본다.
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+        "404":
+          description: 존재하지 않는 실험 slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: 요청한 실험을 찾을 수 없어요.
+                  details:
+                    slug: unknown-experiment
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v2
+
+  /api/v1/experiments/{slug}/questions:
+    get:
+      operationId: getExperimentQuestions
+      tags:
+        - experiments
+      summary: 실험 예측 퀴즈 목록 조회
+      description: |
+        실험에 연결된 퀴즈 목록을 반환한다. 정답(`answer`), 해설(`explanation`), 힌트(`hints`),
+        오개념 키(`misconception`)는 응답에 포함하지 않는다.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: "실험 slug (예: cpu-scheduling)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: cpu-scheduling
+      responses:
+        "200":
+          description: 실험 예측 퀴즈 목록 (정답 제외)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentQuestionsResponse"
+              example:
+                data:
+                  questions:
+                    - id: 1001
+                      key: q1
+                      kind: predict
+                      body: "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?"
+                      choices:
+                        - RR
+                        - SJF
+                        - 같다
+        "404":
+          description: 존재하지 않는 실험 slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: NOT_FOUND
+                  message: 요청한 실험을 찾을 수 없어요.
+                  details:
+                    slug: unknown-experiment
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v3
+
+components:
+  schemas:
+    ErrorCode:
+      type: string
+      description: 04-api.md §0 표준 에러 코드
+      enum:
+        - VALIDATION_FAILED
+        - AUTH_REQUIRED
+        - AUTH_TOKEN_EXPIRED
+        - AUTH_INVALID_CREDENTIALS
+        - FORBIDDEN
+        - GUEST_NOT_ALLOWED
+        - EMAIL_NOT_VERIFIED
+        - NOT_FOUND
+        - EMAIL_TAKEN
+        - ALREADY_SUBMITTED
+        - INVALID_STATE
+        - ACCOUNT_LOCKED
+        - RATE_LIMITED
+        - AI_BUDGET_EXCEEDED
+        - AI_UNAVAILABLE
+
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - details
+        - trace_id
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+          description: 사용자에게 표시할 에러 메시지
+        details:
+          type: object
+          additionalProperties: true
+          description: 필드 오류 등 부가 정보
+        trace_id:
+          type: string
+          description: 요청 추적 ID
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+
+    BuildingKind:
+      type: string
+      enum:
+        - lab
+        - facility
+
+    BuildingStatus:
+      type: string
+      enum:
+        - open
+        - construction
+        - planned
+
+    LabTheme:
+      type: string
+      enum:
+        - engine_room
+        - harbor_post_office
+        - archive_stacks
+        - locker_room
+
+    ExperimentTypeKey:
+      type: string
+      enum:
+        - cpu_scheduler
+        - url_journey
+        - db_index
+        - hash_table
+        - cache_toggle
+        - panel
+
+    Building:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - kind
+        - name
+        - status
+        - map_slot
+        - theme
+        - module_key
+        - color
+        - sort_order
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        kind:
+          $ref: "#/components/schemas/BuildingKind"
+        name:
+          type: string
+        status:
+          $ref: "#/components/schemas/BuildingStatus"
+        map_slot:
+          type: string
+          description: 지도 슬롯 키 (연구동 lab-1~lab-5, 시설 facility-1~facility-7)
+        theme:
+          oneOf:
+            - $ref: "#/components/schemas/LabTheme"
+            - type: "null"
+        module_key:
+          type:
+            - string
+            - "null"
+          description: 시설 기능 모듈 키 (연구동은 null)
+        color:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          description: HEX 대표 색상
+        sort_order:
+          type: integer
+
+    ConceptSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - name
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        name:
+          type: string
+
+    ExperimentSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - type_key
+        - title
+        - is_flagship
+        - difficulty
+        - sort_order
+        - concepts
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        type_key:
+          $ref: "#/components/schemas/ExperimentTypeKey"
+        title:
+          type: string
+        is_flagship:
+          type: boolean
+        difficulty:
+          type: integer
+          minimum: 1
+          maximum: 3
+        sort_order:
+          type: integer
+        concepts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConceptSummary"
+
+    BuildingDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - kind
+        - name
+        - status
+        - map_slot
+        - theme
+        - module_key
+        - color
+        - sort_order
+        - experiments
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        kind:
+          $ref: "#/components/schemas/BuildingKind"
+        name:
+          type: string
+        status:
+          $ref: "#/components/schemas/BuildingStatus"
+        map_slot:
+          type: string
+        theme:
+          oneOf:
+            - $ref: "#/components/schemas/LabTheme"
+            - type: "null"
+        module_key:
+          type:
+            - string
+            - "null"
+        color:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+        sort_order:
+          type: integer
+        experiments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExperimentSummary"
+
+    ExperimentDetailBase:
+      type: object
+      required:
+        - id
+        - slug
+        - building_slug
+        - title
+        - is_flagship
+        - difficulty
+        - content
+        - concepts
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        building_slug:
+          type: string
+        title:
+          type: string
+        is_flagship:
+          type: boolean
+        difficulty:
+          type: integer
+          minimum: 1
+          maximum: 3
+        content:
+          type: string
+          description: 실험 설명 본문 (Markdown)
+        concepts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConceptSummary"
+
+    CpuSchedulerExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: cpu_scheduler
+            config:
+              $ref: "./schemas/experiment-types/cpu_scheduler.json"
+      unevaluatedProperties: false
+
+    UrlJourneyExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: url_journey
+            config:
+              $ref: "./schemas/experiment-types/url_journey.json"
+      unevaluatedProperties: false
+
+    DbIndexExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: db_index
+            config:
+              $ref: "./schemas/experiment-types/db_index.json"
+      unevaluatedProperties: false
+
+    HashTableExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: hash_table
+            config:
+              $ref: "./schemas/experiment-types/hash_table.json"
+      unevaluatedProperties: false
+
+    CacheToggleExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: cache_toggle
+            config:
+              $ref: "./schemas/experiment-types/cache_toggle.json"
+      unevaluatedProperties: false
+
+    PanelExperimentDetail:
+      allOf:
+        - $ref: "#/components/schemas/ExperimentDetailBase"
+        - type: object
+          required:
+            - type_key
+            - config
+          properties:
+            type_key:
+              type: string
+              const: panel
+            config:
+              $ref: "./schemas/experiment-types/panel.json"
+      unevaluatedProperties: false
+
+    ExperimentDetail:
+      description: type_key로 config 스키마를 구분하는 실험 상세 (discriminated union)
+      oneOf:
+        - $ref: "#/components/schemas/CpuSchedulerExperimentDetail"
+        - $ref: "#/components/schemas/UrlJourneyExperimentDetail"
+        - $ref: "#/components/schemas/DbIndexExperimentDetail"
+        - $ref: "#/components/schemas/HashTableExperimentDetail"
+        - $ref: "#/components/schemas/CacheToggleExperimentDetail"
+        - $ref: "#/components/schemas/PanelExperimentDetail"
+      discriminator:
+        propertyName: type_key
+        mapping:
+          cpu_scheduler: "#/components/schemas/CpuSchedulerExperimentDetail"
+          url_journey: "#/components/schemas/UrlJourneyExperimentDetail"
+          db_index: "#/components/schemas/DbIndexExperimentDetail"
+          hash_table: "#/components/schemas/HashTableExperimentDetail"
+          cache_toggle: "#/components/schemas/CacheToggleExperimentDetail"
+          panel: "#/components/schemas/PanelExperimentDetail"
+
+    QuestionKind:
+      type: string
+      enum:
+        - predict
+        - choice
+        - ox
+
+    QuestionItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - key
+        - kind
+        - body
+        - choices
+      properties:
+        id:
+          type: integer
+          format: int64
+        key:
+          type: string
+          description: "콘텐츠 퀴즈 고유 키 (예: q1)"
+        kind:
+          $ref: "#/components/schemas/QuestionKind"
+        body:
+          type: string
+          description: 문제 본문
+        choices:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: 선택지 목록 (ox는 null 가능)
+
+    CampusMapResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - buildings
+          properties:
+            buildings:
+              type: array
+              items:
+                $ref: "#/components/schemas/Building"
+
+    BuildingDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/BuildingDetail"
+
+    ExperimentDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/ExperimentDetail"
+
+    ExperimentQuestionsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - questions
+          properties:
+            questions:
+              type: array
+              items:
+                $ref: "#/components/schemas/QuestionItem"

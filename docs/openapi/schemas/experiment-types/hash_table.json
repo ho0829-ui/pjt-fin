@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HashTableConfig",
+  "description": "해시 테이블 시뮬레이터 설정 (docs/spec/11-experiment-types.md#hash_table)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "capacity": {
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 64,
+      "default": 8,
+      "description": "사물함(버킷) 수"
+    },
+    "hash": {
+      "type": "string",
+      "enum": ["mod", "multiplicative", "bad"],
+      "default": "mod",
+      "description": "해시 함수 (bad = 항상 같은 칸으로 매핑해 충돌 체험)"
+    },
+    "collision": {
+      "type": "string",
+      "enum": ["chaining", "linear_probing"],
+      "default": "chaining",
+      "description": "충돌 해결 방식"
+    },
+    "max_load_factor": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 1.0,
+      "default": 0.75,
+      "description": "임계 적재율 (초과 시 버킷 수 2배 리해시)"
+    },
+    "keys": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 64,
+      "default": [12, 7, 33, 21, 5],
+      "description": "초기 삽입할 키 목록 (정수 또는 문자열)",
+      "items": {
+        "oneOf": [
+          { "type": "integer" },
+          { "type": "string" }
+        ]
+      }
+    }
+  }
+}

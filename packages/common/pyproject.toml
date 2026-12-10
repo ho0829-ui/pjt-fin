@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "campus-common"
+version = "0.1.0"
+description = "Shared settings and time utilities for cs-campus services"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic-settings>=2.7.0",
+    "tzdata>=2025.1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["campus_common"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

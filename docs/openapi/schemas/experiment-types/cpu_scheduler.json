@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CpuSchedulerConfig",
+  "description": "CPU 스케줄링 시뮬레이터 설정 (docs/spec/11-experiment-types.md#cpu_scheduler)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "algorithm": {
+      "type": "string",
+      "enum": ["FCFS", "SJF", "SRTF", "RR"],
+      "default": "FCFS",
+      "description": "스케줄링 알고리즘 (SJF = 비선점, SRTF = 선점형 SJF)"
+    },
+    "quantum": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 2,
+      "description": "타임 퀀텀 (RR에서만 사용)"
+    },
+    "context_switch": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3,
+      "default": 0,
+      "description": "문맥 교환 1회에 드는 tick"
+    },
+    "processes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "실행할 프로세스 목록",
+      "default": [
+        { "id": "P1", "arrival": 0, "burst": 14 },
+        { "id": "P2", "arrival": 1, "burst": 3 },
+        { "id": "P3", "arrival": 2, "burst": 1 },
+        { "id": "P4", "arrival": 3, "burst": 1 }
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "arrival", "burst"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "프로세스 식별자 (예: P1)"
+          },
+          "arrival": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50,
+            "description": "도착 시각 (tick)"
+          },
+          "burst": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30,
+            "description": "CPU 실행 시간 (tick)"
+          }
+        }
+      }
+    }
+  }
+}

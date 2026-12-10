@@ -44,7 +44,6 @@ port() { echo $(( $1 + OFFSET )); }
 
 set_var WORKTREE_SLOT "$SLOT"
 set_var PORT_OFFSET "$OFFSET"
-set_var COMPOSE_PROJECT_NAME "campus-${SLUG//_/-}"
 set_var WEB_PORT "$(port 5173)"
 set_var CORE_PORT "$(port 8000)"
 set_var AI_PORT "$(port 8001)"

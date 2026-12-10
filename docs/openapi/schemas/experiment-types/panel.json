@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PanelConfig",
+  "description": "일반 실험(단계 카드) 설정 (docs/spec/11-experiment-types.md#panel)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["steps"],
+  "properties": {
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "description": "설명 단계 카드 목록",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "body"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "단계 카드 제목"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "description": "단계 카드 본문 (Markdown)"
+          },
+          "image": {
+            "type": "string",
+            "description": "선택적 이미지 경로"
+          },
+          "caption": {
+            "type": "string",
+            "description": "선택적 이미지 설명"
+          }
+        }
+      }
+    }
+  }
+}
