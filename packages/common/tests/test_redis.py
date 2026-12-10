@@ -1,5 +1,8 @@
 from datetime import UTC, datetime
 
+import pytest
+
+from campus_common import get_settings
 from campus_common import redis as rkeys
 
 
@@ -46,14 +49,47 @@ def test_redis_key_helpers_and_ttls() -> None:
     assert rkeys.PRESENCE_INST_TTL_SEC == 10
 
 
-def test_ai_redis_keys_use_kst_date_boundary() -> None:
-    before_kst_midnight = datetime(2026, 12, 10, 14, 59, 59, tzinfo=UTC)
-    at_kst_midnight = datetime(2026, 12, 10, 15, 0, 0, tzinfo=UTC)
+def test_ai_redis_keys_use_kst_date_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SERVICE_TZ", "Asia/Seoul")
+    get_settings.cache_clear()
+    try:
+        before_kst_midnight = datetime(2026, 12, 10, 14, 59, 59, tzinfo=UTC)
+        at_kst_midnight = datetime(2026, 12, 10, 15, 0, 0, tzinfo=UTC)
 
-    assert rkeys.ai_budget_key(before_kst_midnight) == "ai:budget:20261210"
-    assert rkeys.ai_budget_key(at_kst_midnight) == "ai:budget:20261211"
-    assert rkeys.ai_usage_key(42, before_kst_midnight) == "ai:usage:42:20261210"
-    assert rkeys.ai_usage_key(42, at_kst_midnight) == "ai:usage:42:20261211"
+        assert rkeys.ai_budget_key(before_kst_midnight) == "ai:budget:20261210"
+        assert rkeys.ai_budget_key(at_kst_midnight) == "ai:budget:20261211"
+        assert rkeys.ai_usage_key(42, before_kst_midnight) == "ai:usage:42:20261210"
+        assert rkeys.ai_usage_key(42, at_kst_midnight) == "ai:usage:42:20261211"
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_get_redis_rejects_url_change_until_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url_a = "redis://:pass-a@localhost:6379/5"
+    url_b = "redis://:pass-b@localhost:6379/6"
+
+    await rkeys.close_redis()
+    try:
+        monkeypatch.setenv("REDIS_URL", url_a)
+        get_settings.cache_clear()
+        client_a = rkeys.get_redis()
+        assert rkeys.get_redis() is client_a
+
+        monkeypatch.setenv("REDIS_URL", url_b)
+        get_settings.cache_clear()
+        with pytest.raises(RuntimeError, match="close_redis") as exc_info:
+            rkeys.get_redis()
+        assert "pass-a" not in str(exc_info.value)
+        assert "pass-b" not in str(exc_info.value)
+
+        await rkeys.close_redis()
+        client_b = rkeys.get_redis()
+        assert client_b is not client_a
+    finally:
+        await rkeys.close_redis()
+        get_settings.cache_clear()
 
 
 async def test_redis_client_ping() -> None:

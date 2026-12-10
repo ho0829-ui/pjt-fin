@@ -3,15 +3,16 @@ from pathlib import Path
 
 import pytest
 
-from campus_common import Settings, service_date, utc_now
+from campus_common import Settings, dispose_engine, get_engine, get_settings, service_date, utc_now
 from campus_common.config import _find_env_file
 
 
 def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ("ENV", "SERVICE_TZ", "EMBED_DIM", "LLM_MODE"):
+    for key in ("ENV", "SERVICE_TZ", "EMBED_DIM", "LLM_MODE", "AI_USER_DAILY_LIMIT", "REDIS_URL"):
         monkeypatch.delenv(key, raising=False)
 
     for key in (
+        "DATABASE_URL",
         "JWT_SECRET",
         "GOOGLE_CLIENT_SECRET",
         "INTERNAL_API_TOKEN",
@@ -26,20 +27,84 @@ def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch
     assert settings.service_tz == "Asia/Seoul"
     assert settings.embed_dim == 1536
     assert settings.llm_mode == "mock"
+    assert settings.database_url is None
+    assert settings.redis_url.get_secret_value() == "redis://localhost:6379/0"
     assert settings.jwt_secret is None
     assert settings.google_client_secret is None
     assert settings.internal_api_token is None
     assert settings.llm_api_key is None
     assert settings.ai_daily_budget_tokens is None
     assert settings.ai_user_rpm is None
+    assert settings.ai_user_daily_limit == 30
 
 
 def test_settings_secret_is_masked(monkeypatch: pytest.MonkeyPatch) -> None:
+    db_pass = "super-secret-db-pass-example"
+    redis_pass = "super-secret-redis-pass-example"
+    db_url = f"postgresql+asyncpg://produser:{db_pass}@db.internal:5432/campus"
+    redis_url = f"redis://:{redis_pass}@redis.internal:6379/0"
+
     monkeypatch.setenv("JWT_SECRET", "example-only-not-real")
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("REDIS_URL", redis_url)
+
     settings = Settings(_env_file=None)
+    rendered = repr(settings)
     assert settings.jwt_secret is not None
-    assert "example-only-not-real" not in repr(settings)
+    assert settings.database_url is not None
+    assert "example-only-not-real" not in rendered
+    assert db_pass not in rendered
+    assert redis_pass not in rendered
+    assert db_pass not in str(settings)
+    assert redis_pass not in str(settings)
     assert settings.jwt_secret.get_secret_value() == "example-only-not-real"
+    assert settings.database_url.get_secret_value() == db_url
+    assert settings.redis_url.get_secret_value() == redis_url
+
+
+def test_env_example_matches_settings_fields_1_to_1() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    env_example = repo_root / ".env.example"
+    assert env_example.is_file(), f".env.example not found at {env_example}"
+
+    env_keys: set[str] = set()
+    for raw_line in env_example.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, _ = line.partition("=")
+        env_keys.add(key.strip().lower())
+
+    settings_fields = set(Settings.model_fields.keys())
+    assert env_keys == settings_fields
+
+
+async def test_get_engine_rejects_url_change_until_disposed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url_a = "postgresql+asyncpg://user:pass-a@localhost:5432/campus_a"
+    url_b = "postgresql+asyncpg://user:pass-b@localhost:5432/campus_b"
+
+    await dispose_engine()
+    try:
+        monkeypatch.setenv("DATABASE_URL", url_a)
+        get_settings.cache_clear()
+        engine_a = get_engine()
+        assert get_engine() is engine_a
+
+        monkeypatch.setenv("DATABASE_URL", url_b)
+        get_settings.cache_clear()
+        with pytest.raises(RuntimeError, match="dispose_engine") as exc_info:
+            get_engine()
+        assert "pass-a" not in str(exc_info.value)
+        assert "pass-b" not in str(exc_info.value)
+
+        await dispose_engine()
+        engine_b = get_engine()
+        assert engine_b is not engine_a
+    finally:
+        await dispose_engine()
+        get_settings.cache_clear()
 
 
 def test_service_date_uses_kst_boundary() -> None:

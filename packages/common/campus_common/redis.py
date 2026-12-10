@@ -32,12 +32,22 @@ _redis_url: str | None = None
 
 
 def get_redis() -> Redis:
-    """Return the cached async Redis client for the configured REDIS_URL."""
+    """Return the cached async Redis client for the configured REDIS_URL.
+
+    Refuses URL changes while a client is still cached so connections are never
+    leaked; call ``await close_redis()`` before switching ``REDIS_URL``.
+    """
     global _redis_client, _redis_url
-    url = get_settings().redis_url
-    if _redis_client is None or _redis_url != url:
-        _redis_client = Redis.from_url(url, decode_responses=True)
-        _redis_url = url
+    url = get_settings().redis_url.get_secret_value()
+    if _redis_client is not None:
+        if _redis_url != url:
+            raise RuntimeError(
+                "REDIS_URL changed while a Redis client is still active; "
+                "call close_redis() before switching URLs."
+            )
+        return _redis_client
+    _redis_client = Redis.from_url(url, decode_responses=True)
+    _redis_url = url
     return _redis_client
 
 
