@@ -1,0 +1,18 @@
+[project]
+name = "campus-worker"
+version = "0.1.0"
+description = "CS Campus background worker (Redis Streams consumer)"
+requires-python = ">=3.12"
+dependencies = [
+    "campus-common",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+campus-common = { workspace = true }
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
