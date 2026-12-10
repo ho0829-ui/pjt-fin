@@ -10,12 +10,26 @@ from tests._fixtures import DbClient
 from tests.openapi_contract import assert_matches_openapi
 from tests.test_experiments import CPU_CONFIG, _seed
 
-from app.services.questions import ANON_RATE_LIMIT_ENV, DEFAULT_ANON_RATE_LIMIT
 from campus_common import get_settings
 from campus_common.models import Experiment, ExperimentProgress, Question, QuizAttempt, User
 from campus_common.redis import STREAM_EVENTS_ATTEMPT, get_redis, rate_limit_key
 
 TEST_JWT_SECRET = "test-jwt-secret-for-core-questions"
+ANON_RATE_LIMIT_ENV = "QUIZ_ANON_RATE_LIMIT_PER_MIN"
+
+
+def _anon_limit() -> int:
+    return get_settings().quiz_anon_rate_limit_per_min
+
+
+@pytest.fixture
+def anon_limit_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    def _set(value: str) -> None:
+        monkeypatch.setenv(ANON_RATE_LIMIT_ENV, value)
+        get_settings.cache_clear()
+
+    yield _set
+    get_settings.cache_clear()
 
 
 @pytest.fixture
@@ -78,7 +92,7 @@ async def test_anonymous_attempt_is_graded_but_not_saved(db_client: DbClient) ->
     assert data["is_correct"] is False
     assert data["correct_answer"] == "SJF"  # 틀려도 정답·해설을 준다
     assert data["explanation"] == "SECRET-EXPLANATION"
-    assert res.headers["X-RateLimit-Remaining"] == str(DEFAULT_ANON_RATE_LIMIT - 1)
+    assert res.headers["X-RateLimit-Remaining"] == str(_anon_limit() - 1)
     assert await db_client.session.scalar(select(func.count()).select_from(QuizAttempt)) == 0
 
 
@@ -286,7 +300,7 @@ async def test_anonymous_rate_limit_returns_429(db_client: DbClient) -> None:
     await _seed(db_client)
     q = await _question_ids(db_client)
     redis = get_redis()
-    await redis.set(rate_limit_key("quiz-attempt", db_client.ip), DEFAULT_ANON_RATE_LIMIT, ex=60)
+    await redis.set(rate_limit_key("quiz-attempt", db_client.ip), _anon_limit(), ex=60)
 
     res = await db_client.client.post(
         f"/api/v1/questions/{q['q1']}/attempts", json={"answer": "SJF"}
@@ -296,6 +310,8 @@ async def test_anonymous_rate_limit_returns_429(db_client: DbClient) -> None:
     error = res.json()["error"]
     assert error["code"] == "RATE_LIMITED"
     assert 1 <= error["details"]["retry_after_sec"] <= 60
+    assert res.headers["Retry-After"] == str(error["details"]["retry_after_sec"])
+    assert res.headers["X-RateLimit-Remaining"] == "0"
 
     # 힌트는 따로 센다
     hint = await db_client.client.get(f"/api/v1/questions/{q['q1']}/hints/1")
@@ -318,10 +334,12 @@ async def test_logged_in_user_is_not_rate_limited(
     assert res.status_code == 200
 
 
-async def test_rate_limit_reads_env(db_client: DbClient, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_rate_limit_reads_env(
+    db_client: DbClient, anon_limit_env: Callable[[str], None]
+) -> None:
     await _seed(db_client)
     q = await _question_ids(db_client)
-    monkeypatch.setenv(ANON_RATE_LIMIT_ENV, "2")
+    anon_limit_env("2")
     url = f"/api/v1/questions/{q['q1']}/hints/1"
     codes = [(await db_client.client.get(url)).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
@@ -334,8 +352,41 @@ async def test_rate_limit_counts_down(db_client: DbClient) -> None:
     remaining = [
         (await db_client.client.get(url)).headers["X-RateLimit-Remaining"] for _ in range(3)
     ]
-    assert remaining == [str(DEFAULT_ANON_RATE_LIMIT - n) for n in (1, 2, 3)]
+    assert remaining == [str(_anon_limit() - n) for n in (1, 2, 3)]
     assert await get_redis().ttl(rate_limit_key("quiz-hint", db_client.ip)) > 0
+
+
+async def test_rate_limit_zero_disables(
+    db_client: DbClient, anon_limit_env: Callable[[str], None]
+) -> None:
+    """공용 enforce_rate_limit 규칙: 0이면 제한 없음 (헤더도 없음)."""
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    anon_limit_env("0")
+    res = await db_client.client.get(f"/api/v1/questions/{q['q1']}/hints/1")
+    assert res.status_code == 200
+    assert "X-RateLimit-Remaining" not in res.headers
+
+
+async def test_rate_limit_uses_forwarded_client_ip(
+    db_client: DbClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TRUSTED_PROXY_HOPS 뒤에서는 X-Forwarded-For의 사용자 IP로 센다 (공용 get_client_ip)."""
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "1")
+    get_settings.cache_clear()
+    try:
+        await db_client.client.get(
+            f"/api/v1/questions/{q['q1']}/hints/1", headers={"X-Forwarded-For": "203.0.113.7"}
+        )
+        redis = get_redis()
+        assert await redis.exists(rate_limit_key("quiz-hint", "203.0.113.7")) == 1
+        assert await redis.exists(rate_limit_key("quiz-hint", db_client.ip)) == 0
+        await redis.delete(rate_limit_key("quiz-hint", "203.0.113.7"))
+    finally:
+        monkeypatch.delenv("TRUSTED_PROXY_HOPS")
+        get_settings.cache_clear()
 
 
 # ---------- 힌트 ----------

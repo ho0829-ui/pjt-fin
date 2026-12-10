@@ -12,8 +12,9 @@ from app.schemas.questions import (
     QuestionHintResponse,
 )
 from app.services import questions as service
-from campus_common import get_current_user_optional, get_session
+from campus_common import get_client_ip, get_current_user_optional, get_session
 from campus_common.models import User
+from campus_common.rate_limit import RATE_LIMIT_REMAINING_HEADER
 from campus_common.redis import get_redis
 
 router = APIRouter(tags=["questions"])
@@ -31,18 +32,14 @@ def redis_client() -> Redis:
 RedisClient = Annotated[Redis, Depends(redis_client)]
 
 
-def _client_ip(request: Request) -> str:
-    # 운영에서는 uvicorn --proxy-headers 로 실제 사용자 IP가 들어온다 (변경 요청)
-    return request.client.host if request.client else "unknown"
-
-
 async def _limit_anonymous(
     request: Request, response: Response, redis: Redis, user: User | None, scope: str
 ) -> None:
     if user is not None:
         return
-    status = await service.check_anon_rate_limit(redis, scope, _client_ip(request))
-    response.headers["X-RateLimit-Remaining"] = str(status.remaining)
+    remaining = await service.limit_anonymous(redis, scope, get_client_ip(request))
+    if remaining is not None:
+        response.headers[RATE_LIMIT_REMAINING_HEADER] = str(remaining)
 
 
 @router.post("/questions/{id}/attempts", response_model=QuestionAttemptResponse)

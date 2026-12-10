@@ -1,8 +1,6 @@
 """Business logic for the `questions` domain: 채점·힌트·비로그인 요청 수 제한."""
 
 import logging
-import os
-from dataclasses import dataclass
 from typing import Any
 
 from redis.asyncio import Redis
@@ -11,52 +9,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.repositories import questions as repo
 from app.schemas.questions import QuestionAttemptRequest, QuestionAttemptResult, QuestionHint
-from campus_common import AppError, ErrorCode, utc_now
+from campus_common import AppError, ErrorCode, enforce_rate_limit, get_settings, utc_now
 from campus_common.models import Question, User
-from campus_common.redis import STREAM_EVENTS_ATTEMPT, rate_limit_key
+from campus_common.redis import STREAM_EVENTS_ATTEMPT
 
 logger = logging.getLogger(__name__)
 
-# 비로그인 채점·힌트: IP당 1분 N회 (D37, 기본 30). 공용 헬퍼는 F-AUTH에서 common 으로 옮겨진다
-ANON_RATE_LIMIT_ENV = "QUIZ_ANON_RATE_LIMIT_PER_MIN"
-DEFAULT_ANON_RATE_LIMIT = 30
-ANON_RATE_WINDOW_SEC = 60
-
-
-def anon_rate_limit() -> int:
-    raw = os.environ.get(ANON_RATE_LIMIT_ENV, "")
-    return int(raw) if raw.isdigit() and int(raw) > 0 else DEFAULT_ANON_RATE_LIMIT
-
-
+# 비로그인 채점·힌트: IP당 1분 N회 (D37, QUIZ_ANON_RATE_LIMIT_PER_MIN). 공용 rate_limit 사용
 RATE_SCOPE_ATTEMPT = "quiz-attempt"
 RATE_SCOPE_HINT = "quiz-hint"
 
 
-@dataclass(frozen=True)
-class RateLimitStatus:
-    remaining: int
-
-
-async def check_anon_rate_limit(redis: Redis, scope: str, ip: str) -> RateLimitStatus:
-    """고정 1분 창 카운터 (`rl:{scope}:{ip}`). 넘으면 429 RATE_LIMITED.
-
-    AppError 는 헤더를 실을 수 없어 Retry-After 는 details.retry_after_sec 로 준다 (변경 요청).
-    """
-    key = rate_limit_key(scope, ip)
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.incr(key)
-        pipe.expire(key, ANON_RATE_WINDOW_SEC, nx=True)
-        pipe.ttl(key)
-        count, _, ttl = await pipe.execute()
-    limit = anon_rate_limit()
-    if count > limit:
-        raise AppError(
-            ErrorCode.RATE_LIMITED,
-            429,
-            "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
-            {"retry_after_sec": max(int(ttl), 1)},
-        )
-    return RateLimitStatus(remaining=limit - int(count))
+async def limit_anonymous(redis: Redis, scope: str, client_ip: str) -> int | None:
+    """비로그인 요청 1회를 센다. 넘으면 429 RATE_LIMITED(+Retry-After). 남은 횟수를 돌려준다."""
+    result = await enforce_rate_limit(
+        redis, scope, client_ip, get_settings().quiz_anon_rate_limit_per_min
+    )
+    return None if result is None else result.remaining
 
 
 async def _get_question_or_404(session: AsyncSession, question_id: int) -> Question:
