@@ -20,7 +20,7 @@ evals/                     # 평가 질문 20개
 - GMS 키 전까지 `LLM_MODE=mock`. 목업과 실제는 **같은 인터페이스**(`llm/client.py`)를 구현하고, 모드는 환경 변수로만 바꾼다 (06-ai.md §0)
 - 모델 호출은 반드시 `llm/client.py`를 통해서만 (모델 교체 대비)
 - 점검 결과·로그에 키·토큰 값을 출력하지 않는다 (있다/없다만)
-- 게스트·비로그인 요청은 `GUEST_NOT_ALLOWED` / `AUTH_REQUIRED`
+- 게스트·비로그인 요청은 `GUEST_NOT_ALLOWED` / `AUTH_REQUIRED`, 이메일 미인증은 `EMAIL_NOT_VERIFIED`
 - `/internal/*`는 `packages/common`의 내부 토큰 의존성(`X-Internal-Token`)으로만 보호한다. 사용자 토큰으로는 호출할 수 없다
 - 호출 전 순서: 요청 수 제한 → 일일 예산 → 의미 기반 캐시 → LLM
 - 예산 초과 시 `AI_BUDGET_EXCEEDED` + `questions.hints`의 정적 힌트 반환

@@ -30,7 +30,8 @@
 - 페이지네이션: 커서 (`?cursor=&limit=20`)
 - 요청 수 제한 헤더: `X-RateLimit-Remaining`, `Retry-After`
 - 모든 요청·로그에 `trace_id`
-- 비로그인 허용 API: 지도, 연구동, 실험 조회, 퀴즈 조회(채점 결과 저장 안 함) — D13
+- 비로그인 허용 API: 지도, 연구동, 실험 조회, 퀴즈 조회·채점·힌트 (기록은 저장하지 않음, IP당 요청 수 제한) — D13, D32
+- 이메일 미인증 계정: 로그인과 학습 기록 저장은 가능. **AI(조교·지도교수)만 이메일 인증 필요** → 403 `EMAIL_NOT_VERIFIED` (D32)
 
 ## 1. Core API (`/api/v1`)
 ### 인증
@@ -38,9 +39,10 @@
 |---|---|---|---|
 | POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → 인증 메일 | 공개 |
 | POST | `/auth/verify-email` | `{token}` | 공개 |
-| POST | `/auth/login` | → access + refresh 쿠키 | 공개 |
+| POST | `/auth/verify-email/resend` | `{email}` → 인증 메일 재발송. 계정 존재·인증 여부와 무관하게 같은 응답, 요청 수 제한 | 공개 |
+| POST | `/auth/login` | → access + refresh 쿠키. 미인증 계정도 로그인 가능 (응답 `user.email_verified`) | 공개 |
 | GET | `/auth/google/start` | PKCE 시작, 구글로 리디렉트 | 공개 |
-| GET | `/auth/google/callback` | 토큰 발급 후 프론트로 리디렉트 | 공개 |
+| GET | `/auth/google/callback` | refresh 쿠키**만** 설정하고 프론트 `/auth/google/done`(S06)으로 리디렉트. URL에 토큰을 넣지 않는다. 구글 계정은 가입 시 인증된 것으로 처리 | 공개 |
 | POST | `/auth/refresh` | | 쿠키 |
 | POST | `/auth/logout` | refresh 폐기 | 로그인 |
 | POST | `/auth/password/forgot` | 재설정 메일 (계정 존재 여부와 무관하게 같은 응답) | 공개 |
@@ -67,8 +69,8 @@
 | GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠, 개념 |
 | PUT | `/experiments/{slug}/progress` | 진행 상태 + last_state 저장 |
 | GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외) |
-| POST | `/questions/{id}/attempts` | 채점 결과 + 해설. 저장 후 `events:attempt` 발행 |
-| GET | `/questions/{id}/hints/{level}` | 힌트 1~3, 열람 단계 기록 |
+| POST | `/questions/{id}/attempts` | 채점 결과 + 해설. 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
+| GET | `/questions/{id}/hints/{level}` | 힌트 1~3. 로그인 시 열람 단계 기록 |
 | GET | `/concepts/{slug}` | 개념 + 선행 개념 + 관련 실험 |
 
 ### 지도교수
@@ -126,7 +128,7 @@
 ## 2. AI Service (`/ai/v1`)
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/ta/chat` | 조교 질문, **SSE** | 로그인 (게스트·비로그인 불가) |
+| POST | `/ta/chat` | 조교 질문, **SSE** | 로그인 + 이메일 인증 (게스트·비로그인·미인증 불가) |
 | GET | `/ta/conversations/{id}` | 대화 기록 | 로그인 |
 | GET | `/me/usage` | 오늘 사용량·남은 횟수·`ai_mode`(`mock`/`live`) | 로그인 |
 | GET | `/health` | 서비스 상태 + `llm_mode` (비밀값 없음, ALB 헬스체크) | 공개 |

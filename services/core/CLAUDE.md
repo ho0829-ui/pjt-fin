@@ -20,12 +20,15 @@ tests/test_<도메인>.py
 - DB 모델·세션·에러·인증 의존성은 `packages/common`에서 가져온다 (여기서 정의 금지)
 - 응답·에러 형식은 04-api.md 공통 규칙. 새 에러 코드는 변경 요청으로
 - 비밀번호: Argon2. 로그인 실패 카운트·잠금은 Redis `auth:fail:{email}`
-- `/auth/password/forgot`은 계정 존재 여부와 무관하게 같은 응답
+- `/auth/password/forgot`, `/auth/verify-email/resend`는 계정 존재·인증 여부와 무관하게 같은 응답 (요청 수 제한 포함)
+- 미인증 계정도 로그인 허용. `events:attempt`는 이메일 인증 사용자만 발행 (지도교수 = AI)
+- Google callback은 refresh 쿠키만 설정하고 `/auth/google/done`으로 리디렉트. access 토큰을 URL에 넣지 않는다
+- 로컬 메일은 `MAIL_BACKEND=smtp`(Mailpit), 운영은 `ses`
 - `/auth/test-token`은 `ENV=test`일 때만 라우터 등록
 - 캐시: 키 `cache:<도메인>:<식별자>`, TTL 명시, 쓰기 시 무효화
 - 목록 API는 커서 페이지네이션 헬퍼 사용
 - 무거운 후처리(지도교수 분석, 조회수 반영)는 Redis Streams 발행만 하고 바로 응답
-- 비로그인 허용 API(지도·연구동·실험·퀴즈 조회)는 기록을 저장하지 않는다
+- 비로그인 허용 API(지도·연구동·실험 조회, 퀴즈 조회·채점·힌트)는 기록을 저장하지 않는다. 채점은 IP당 요청 수 제한
 
 ## 골든벨 (04-api.md 골든벨 진행)
 - `join`은 멱등: 같은 `user_id`·`guest_id`면 기존 참가자를 돌려주고 새 티켓만 발급 (부분 UNIQUE 제약)

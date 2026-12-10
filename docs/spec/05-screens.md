@@ -10,9 +10,10 @@
 | S01 | 랜딩 🖥📱 | 인트로 영상, 한 줄 소개, 로그인·둘러보기, 골든벨 배너 | `GET /golden-bell/events` |
 | S02 | 로그인 🖥📱 | 이메일·비밀번호, Google, 비밀번호 찾기, 잠금 안내 | `POST /auth/login`, `GET /auth/google/start` |
 | S03 | 회원가입 🖥📱 | 이메일, 비밀번호(강도), 닉네임 → 인증 메일 안내 | `POST /auth/signup` |
-| S04 | 이메일 인증 결과 🖥📱 | 성공·만료 | `POST /auth/verify-email` |
+| S04 | 이메일 인증 결과 🖥📱 | 성공·만료(인증 메일 다시 받기 버튼) | `POST /auth/verify-email`, `POST /auth/verify-email/resend` |
 | S05 | 비밀번호 찾기·재설정 🖥📱 | | `/auth/password/*` |
-| S06 | Google 처리 🖥📱 | 로딩 후 이동 | `/auth/google/callback` |
+| S06 | Google 처리 🖥📱 (`/auth/google/done`) | 로딩 → access 발급 → 이동. 실패 시 S02로 | `POST /auth/refresh` (쿠키는 callback이 설정) |
+- 로그인 후 이메일 미인증이면 상단에 인증 안내 배너 (AI 기능을 쓰려면 인증 필요, 재발송 버튼)
 
 ## B. 캠퍼스
 | ID | 화면 | 주요 요소 | API |
@@ -20,14 +21,14 @@
 | S10 | 캠퍼스 지도 🖥📱 | 조감도, 연구동·시설 핀(이름·인원), 접속자 캐릭터(도로 경로 이동), 공사 부지, 골든벨 배너, 단말기 | `GET /campus/map`, WS campus |
 | S11 | 진입 전환 🖥📱 | 전환 영상(건너뛰기) → S12 | 정적 (CDN) |
 | S12 | 3D 연구실 🖥📱 | 실험대 슬롯(대표 강조), 진행 표시. 모바일은 품질 단계 적용, 저사양은 2D 목록 | `GET /buildings/{slug}` |
-| S13 | 실험 🖥📱 | 2D 패널: ① 설명 ② 예측 ③ 조작 ④ 결과. 조교 패널. 지도교수 과제 배너(미리 세팅된 config) | `/experiments/*`, `/questions/*`, `POST /ai/v1/ta/chat` |
+| S13 | 실험 🖥📱 | 2D 패널: ① 설명 ② 예측 ③ 조작 ④ 결과. 조교 패널. 지도교수 과제 배너(미리 세팅된 config, `?assignment={id}`). 비로그인: 채점·힌트는 되지만 "기록이 저장되지 않아요" 안내, 조교 패널은 로그인 유도 | `/experiments/*`, `/questions/*`, `POST /ai/v1/ta/chat` |
 | S14 | 퀴즈 결과 | 정답·해설, 지도교수 알림 | (S13) |
 
 ## C. 연구원 단말기 (데스크톱 오버레이 / 모바일 전체 화면)
 | ID | 화면 | API |
 |---|---|---|
 | T1 | 홈: 오늘의 복습, 지도교수 과제, 골든벨 | `/advisor/reviews/today`, `/advisor/assignments`, `/golden-bell/events` |
-| T2 | 조교 채팅: 힌트 단계, 정답 보기, 출처, 남은 횟수, 목업 모드 배지(`ai_mode=mock`) | `/ai/v1/ta/chat`, `/ai/v1/me/usage` |
+| T2 | 조교 채팅: 힌트 단계, 정답 보기, 출처, 남은 횟수, 목업 모드 배지(`ai_mode=mock`), 미인증 안내(`EMAIL_NOT_VERIFIED`) | `/ai/v1/ta/chat`, `/ai/v1/me/usage` |
 | T3 | 지도교수 과제함 → S13 | `/advisor/assignments/*` |
 | T4 | 학습 노선도 (지하철 노선도형 개념 지도) | `/me/progress`, `/concepts/{slug}` |
 | T5 | 내 연구실 요약 → S20 | `/me/lab` |
