@@ -14,7 +14,8 @@ export interface paths {
         /**
          * 캠퍼스 지도 건물 목록 조회
          * @description 연구동(lab) 4개, 연구동 예정 부지(arch), 시설(facility) 7개(모의 면접장 공사 중 포함)를
-         *     `sort_order` 순서로 반환한다. CDN 캐시 대상이므로 사용자별 값과 실시간 접속자 수는 포함하지 않는다.
+         *     `sort_order` 순서로 반환한다. 사용자별 값과 실시간 접속자 수는 포함하지 않는다.
+         *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["getCampusMap"];
         put?: never;
@@ -35,7 +36,8 @@ export interface paths {
         /**
          * 연구동 상세 및 실험 목록 조회
          * @description 특정 연구동의 메타데이터와 소속 실험 목록을 반환한다.
-         *     공개 엔드포인트이며 사용자별 진행 상태는 `GET /api/v1/me/progress?building_slug={slug}`와 조합해 표시한다.
+         *     사용자별 진행 상태는 `GET /api/v1/me/progress?building_slug={slug}`와 조합해 표시한다.
+         *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["getBuildingDetail"];
         put?: never;
@@ -55,8 +57,9 @@ export interface paths {
         };
         /**
          * 실험 상세 조회
-         * @description 실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠, 관련 개념을 반환한다.
+         * @description 실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠(`experiments.content`), 관련 개념을 반환한다.
          *     예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로, 이어하기 상태는 `GET /api/v1/experiments/{slug}/progress`로 별도 조회한다.
+         *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["getExperimentDetail"];
         put?: never;
@@ -108,6 +111,7 @@ export interface paths {
          * 실험 예측 퀴즈 목록 조회
          * @description 실험에 연결된 퀴즈 목록을 반환한다. 정답(`answer`), 해설(`explanation`), 힌트(`hints`),
          *     오개념 키(`misconception`)는 응답에 포함하지 않는다.
+         *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["getExperimentQuestions"];
         put?: never;
@@ -150,8 +154,8 @@ export interface paths {
         /**
          * 퀴즈 단계별 정적 힌트 조회
          * @description 로그인 선택. 퀴즈의 정적 힌트(1~3단계)를 반환한다.
-         *     - 로그인 사용자: 열람한 힌트 단계를 서버에 기록한다.
-         *     - 비로그인 사용자: 기록을 저장하지 않고 힌트만 반환하며, IP당 요청 수 제한이 적용된다.
+         *     - 힌트 열람은 따로 저장하지 않는다. 답하기 전에 본 최대 단계는 채점 제출(`POST /questions/{id}/attempts`)의 `hint_level`로 기록된다 (D37).
+         *     - 비로그인 사용자: IP당 요청 수 제한(기본 1분 30회, `QUIZ_ANON_RATE_LIMIT_PER_MIN`)이 적용된다 (D37).
          */
         get: operations["getQuestionHint"];
         put?: never;
@@ -174,6 +178,7 @@ export interface paths {
          * @description 학습 노선도(T4) 구성에 필요한 전체 개념 노드와 선행 개념 slug 목록을 반환한다.
          *     `building_slug` 쿼리로 특정 연구동의 개념만 필터링할 수 있다.
          *     `prerequisite_slugs`에는 다른 연구동의 선행 개념 slug가 포함될 수 있다.
+         *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["listConcepts"];
         put?: never;
@@ -195,6 +200,7 @@ export interface paths {
          * 개념 상세, 선행·후속 개념 및 관련 실험 조회
          * @description 특정 개념의 기본 정보, 선행 개념(`prerequisites`), 이 개념을 선행으로 갖는 후속 개념(`next_concepts`),
          *     관련 실험 목록(`experiments`)을 반환한다(T4).
+         *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["getConceptDetail"];
         put?: never;
@@ -261,9 +267,30 @@ export interface paths {
          *     - `overall` / `buildings`: 전체 및 연구동별 실험 진척도
          *     - `recent_experiments`: 최근 방문한 실험 최대 5개 (`last_visited_at` 내림차순)
          *     - `weak_concepts`: 정답률(`accuracy`, 0~1)이 낮은 약점 개념 최대 5개
-         *     - `advisor_summary`: 미완료 지도교수 과제 수, 현재 시각 이전 도래한 복습 개념 수(`due_reviews_count`), 최근 과제 요약
+         *     - `advisor_summary`: 미완료 지도교수 과제 수, 오늘(KST 날짜 기준, `next_review_at < 내일 0시(KST)`) 복습 대상 개념 수(`due_reviews_count`), 최근 과제 요약
          */
         get: operations["getMyLab"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 학회 제출물 목록 조회 (커서 페이지네이션)
+         * @description 로그인 필수. 내가 학회장(S23)에 제출한 실험 목록(`conference_submissions`)을 최신순 커서 페이지네이션으로 반환한다(S20).
+         *     임시 저장(`draft`)을 제외한 제출 완료 상태(`reviewing`, `accepted`, `rejected`)와 검수 의견(`review_note`)을 포함한다.
+         */
+        get: operations["getMySubmissions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -303,6 +330,11 @@ export interface components {
         AdvisorAssignmentKind: "misconception_lab" | "review";
         /** @enum {string} */
         AdvisorAssignmentStatus: "assigned" | "done" | "expired";
+        /**
+         * @description 내 학회 제출물 검수 상태 (`conference_submissions.status`)
+         * @enum {string}
+         */
+        MySubmissionStatus: "reviewing" | "accepted" | "rejected";
         Building: {
             /** Format: int64 */
             id: number;
@@ -469,7 +501,7 @@ export interface components {
             experiment_id: number;
             experiment_slug: string;
             status: components["schemas"]["ProgressStatus"];
-            /** @description 서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null */
+            /** @description 서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수(`context=experiment`만 집계) / 그 실험의 퀴즈 수). 퀴즈가 0개인 실험이거나 풀이 이력이 없으면 null (D36) */
             best_score: number | null;
             /** @description 서버 계산: 그 실험의 퀴즈 제출 횟수 (`context=experiment`) */
             attempts: number;
@@ -549,7 +581,7 @@ export interface components {
             experiment_slug: string;
             building_slug: string;
             status: components["schemas"]["ProgressStatus"];
-            /** @description 서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null */
+            /** @description 서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수(`context=experiment`만 집계) / 그 실험의 퀴즈 수). 퀴즈가 0개인 실험이거나 풀이 이력이 없으면 null (D36) */
             best_score: number | null;
             /** @description 서버 계산: 그 실험의 퀴즈 제출 횟수 (`context=experiment`) */
             attempts: number;
@@ -602,8 +634,12 @@ export interface components {
             title: string;
             type_key: components["schemas"]["ExperimentTypeKey"];
             status: components["schemas"]["ProgressStatus"];
+            /** @description 서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수(`context=experiment`만 집계) / 그 실험의 퀴즈 수). 퀴즈가 0개인 실험이거나 풀이 이력이 없으면 null (D36) */
             best_score: number | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description `last_visited_at`이 있는 진행만 포함(최근 방문 순)
+             */
             last_visited_at: string;
         };
         WeakConceptItem: {
@@ -623,8 +659,8 @@ export interface components {
             experiment_slug: string;
             experiment_title: string;
             kind: components["schemas"]["AdvisorAssignmentKind"];
-            /** @description 사용자에게 표시할 오개념 설명 */
-            misconception: string;
+            /** @description 오개념 과제가 아니면(kind=review) null */
+            misconception: string | null;
             status: components["schemas"]["AdvisorAssignmentStatus"];
             /** Format: date-time */
             due_at: string | null;
@@ -632,10 +668,21 @@ export interface components {
         AdvisorSummary: {
             /** @description `status=assigned` 상태인 미완료 지도교수 과제 수 */
             pending_assignments_count: number;
-            /** @description `review_schedules.next_review_at`이 현재 시각 이전인 복습 대상 개념 수 */
+            /** @description `review_schedules.next_review_at < 내일 0시(KST)`인 오늘의 복습 대상 개념 수 (`GET /advisor/reviews/today`와 같은 KST 날짜 기준, D36) */
             due_reviews_count: number;
             /** @description 최근 배정된 지도교수 과제 요약 목록 */
             recent_assignments: components["schemas"]["AdvisorAssignmentSummary"][];
+        };
+        MySubmissionItem: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+            type_key: components["schemas"]["ExperimentTypeKey"];
+            status: components["schemas"]["MySubmissionStatus"];
+            /** @description 검수 의견 (검수 완료 전이면 null) */
+            review_note: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         MyLabSummary: {
             overall: components["schemas"]["LabOverallProgress"];
@@ -692,6 +739,12 @@ export interface components {
         };
         MyLabResponse: {
             data: components["schemas"]["MyLabSummary"];
+        };
+        MySubmissionsResponse: {
+            data: {
+                submissions: components["schemas"]["MySubmissionItem"][];
+            };
+            meta: components["schemas"]["PaginationMeta"];
         };
         /**
          * @description 04-api.md §0 표준 에러 코드 (INTERNAL_ERROR 포함)
@@ -988,10 +1041,18 @@ export interface components {
                  * @example {
                  *       "error": {
                  *         "code": "VALIDATION_FAILED",
-                 *         "message": "입력값을 다시 확인해 주세요.",
+                 *         "message": "입력값을 확인해 주세요.",
                  *         "details": {
-                 *           "field": "status",
-                 *           "reason": "in_progress 또는 completed만 허용됩니다."
+                 *           "errors": [
+                 *             {
+                 *               "loc": [
+                 *                 "body",
+                 *                 "status"
+                 *               ],
+                 *               "msg": "Input should be 'in_progress' or 'completed'",
+                 *               "type": "literal_error"
+                 *             }
+                 *           ]
                  *         },
                  *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u400"
                  *       }
@@ -2130,6 +2191,41 @@ export interface operations {
                     "application/json": components["schemas"]["MyLabResponse"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getMySubmissions: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 이전 응답의 `meta.next_cursor` 값
+                 * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 학회 제출물 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MySubmissionsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];

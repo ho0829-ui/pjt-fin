@@ -201,7 +201,7 @@ export interface components {
             role: components["schemas"]["TaMessageRole"];
             content: string;
             hint_level: number | null;
-            /** @description assistant 응답의 의미 기반 캐시 적중 여부 (user 메시지는 null) */
+            /** @description assistant 메시지만 값이 있고 user 메시지는 null(DB에는 false로 저장되지만 응답에서 null로 바꿈) */
             cache_hit: boolean | null;
             /** Format: date-time */
             created_at: string;
@@ -220,7 +220,7 @@ export interface components {
             service_date: string;
             /** @description 오늘 사용한 AI 질문 횟수 */
             used_today: number;
-            /** @description 사용자당 일일 AI 질문 한도 */
+            /** @description 사용자당 일일 AI 질문 한도 — `AI_USER_DAILY_LIMIT`(기본 30, KST 날짜 기준) */
             daily_limit: number;
             /** @description 오늘 남은 AI 질문 횟수 */
             remaining: number;
@@ -420,10 +420,18 @@ export interface components {
                  * @example {
                  *       "error": {
                  *         "code": "VALIDATION_FAILED",
-                 *         "message": "입력값을 다시 확인해 주세요.",
+                 *         "message": "입력값을 확인해 주세요.",
                  *         "details": {
-                 *           "field": "status",
-                 *           "reason": "in_progress 또는 completed만 허용됩니다."
+                 *           "errors": [
+                 *             {
+                 *               "loc": [
+                 *                 "body",
+                 *                 "status"
+                 *               ],
+                 *               "msg": "Input should be 'in_progress' or 'completed'",
+                 *               "type": "literal_error"
+                 *             }
+                 *           ]
                  *         },
                  *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u400"
                  *       }
@@ -667,8 +675,8 @@ export interface operations {
                      *       "data": {
                      *         "service_date": "2026-12-10",
                      *         "used_today": 4,
-                     *         "daily_limit": 20,
-                     *         "remaining": 16,
+                     *         "daily_limit": 30,
+                     *         "remaining": 26,
                      *         "ai_mode": "mock",
                      *         "budget_exceeded": false
                      *       }
