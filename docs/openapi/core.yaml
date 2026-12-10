@@ -82,7 +82,7 @@ paths:
                       map_slot: lab-5
                       theme: null
                       module_key: null
-                      color: "#64748B"
+                      color: "#788DA4"
                       sort_order: 5
                     - id: 6
                       slug: control-room
@@ -92,7 +92,7 @@ paths:
                       map_slot: facility-1
                       theme: null
                       module_key: control_room
-                      color: "#38BDF8"
+                      color: "#22C7D6"
                       sort_order: 6
                     - id: 7
                       slug: hall
@@ -112,7 +112,7 @@ paths:
                       map_slot: facility-3
                       theme: null
                       module_key: my_lab
-                      color: "#94A3B8"
+                      color: "#DDE6F0"
                       sort_order: 8
                     - id: 9
                       slug: library
@@ -122,7 +122,7 @@ paths:
                       map_slot: facility-4
                       theme: null
                       module_key: library
-                      color: "#34D399"
+                      color: "#D8BC8E"
                       sort_order: 9
                     - id: 10
                       slug: lounge
@@ -132,7 +132,7 @@ paths:
                       map_slot: facility-5
                       theme: null
                       module_key: lounge
-                      color: "#A78BFA"
+                      color: "#F07167"
                       sort_order: 10
                     - id: 11
                       slug: conference
@@ -142,7 +142,7 @@ paths:
                       map_slot: facility-6
                       theme: null
                       module_key: conference
-                      color: "#FB7185"
+                      color: "#DF67AD"
                       sort_order: 11
                     - id: 12
                       slug: interview-hall
@@ -152,7 +152,7 @@ paths:
                       map_slot: facility-7
                       theme: null
                       module_key: interview_hall
-                      color: "#9CA3AF"
+                      color: "#A69E92"
                       sort_order: 12
         "429":
           description: IP당 요청 수 제한 초과
