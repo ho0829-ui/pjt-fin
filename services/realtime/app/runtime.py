@@ -13,6 +13,8 @@ from redis.asyncio import Redis
 from app.campus.buildings import BuildingSlugs, DbSlugLoader, SlugLoader
 from app.campus.presence import CampusPresence
 from app.campus.router import build_campus_router
+from app.golden_bell.hub import GoldenBellHub
+from app.golden_bell.router import build_golden_bell_router
 from app.logfilter import install_ws_log_filter
 from app.settings import RealtimeConfig
 from app.ws.lifecycle import install_sigterm_drain, new_instance_id, run_ticker
@@ -44,6 +46,9 @@ class Runtime:
         self.presence = CampusPresence(
             instance_id=self.instance_id, config=config, manager=self.manager
         )
+        self.golden_bell = GoldenBellHub(
+            instance_id=self.instance_id, config=config, redis_url=redis_url
+        )
         self._redis_url = redis_url
         self._database_url = database_url
         self._slug_loader = slug_loader
@@ -63,6 +68,8 @@ class Runtime:
             socket_connect_timeout=REDIS_SOCKET_TIMEOUT_SEC,
         )
         self.presence.bind(self.redis)
+        self.golden_bell.bind(self.redis)
+        self.golden_bell.start()
         loader = self._slug_loader
         if loader is None and self._database_url:
             self._db_loader = DbSlugLoader(self._database_url)
@@ -72,7 +79,8 @@ class Runtime:
         self.slugs.loader = loader
         await self.slugs.refresh()
         self.ticker_task = asyncio.create_task(
-            run_ticker(self.config.tick_sec, [self.presence.tick]), name="rt-ticker"
+            run_ticker(self.config.tick_sec, [self.presence.tick, self.golden_bell.tick]),
+            name="rt-ticker",
         )
         self._slug_task = asyncio.create_task(
             self.slugs.run(self.config.slug_refresh_sec), name="rt-buildings"
@@ -112,6 +120,7 @@ class Runtime:
         await asyncio.gather(*tasks, return_exceptions=True)
         self.ticker_task = None
         self._slug_task = None
+        await self.golden_bell.stop()
 
     async def _leave_presence(self) -> None:
         try:
@@ -162,5 +171,6 @@ def build_app(
     )
     install_ws_log_filter()  # after create_app (it resets logging)
     app.include_router(build_campus_router(runtime.manager, runtime.presence, runtime.slugs))
+    app.include_router(build_golden_bell_router(runtime.manager, runtime.golden_bell))
     app.state.rt = runtime
     return app

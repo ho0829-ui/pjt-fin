@@ -60,7 +60,9 @@ class Connection:
         self._config = config
         self._stats = stats
         self._loop = asyncio.get_running_loop()
-        self._queue: asyncio.Queue[str] = asyncio.Queue(maxsize=config.send_queue_size)
+        # a queued Close = "close after the messages queued before it" (send_then_close)
+        self._queue: asyncio.Queue[str | Close] = asyncio.Queue(maxsize=config.send_queue_size)
+        self._close_queued = False
         self._bucket = TokenBucket(config.rate_capacity, config.rate_refill_per_sec, self.now())
         self._wake: asyncio.Future[None] = self._loop.create_future()
         self._sender: asyncio.Task[None] | None = None
@@ -77,7 +79,7 @@ class Connection:
     # --- outbound -------------------------------------------------------------------------
     def send(self, text: str) -> bool:
         """Queue one message. A full queue means the client is not reading: close it."""
-        if self.closing:
+        if self.closing or self._close_queued:
             return False
         try:
             self._queue.put_nowait(text)
@@ -87,9 +89,23 @@ class Connection:
             return False
         return True
 
+    def send_then_close(self, close: Close) -> None:
+        """Close with ``close`` once every message queued so far is sent (golden bell
+        ``ended`` → 1000). Later ``send`` calls are dropped."""
+        if self.closing or self._close_queued:
+            return
+        self._close_queued = True
+        try:
+            self._queue.put_nowait(close)
+        except asyncio.QueueFull:
+            self.request_close(close)
+
     async def _send_loop(self) -> None:
         while True:
             text = await self._queue.get()
+            if isinstance(text, Close):
+                self.request_close(text)
+                return
             try:
                 async with asyncio.timeout(self._config.send_timeout_sec):
                     await self.ws.send_text(text)
