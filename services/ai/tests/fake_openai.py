@@ -5,11 +5,42 @@ Used exclusively by tests so no external network or real sockets are touched.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import httpx
+
+
+class TrackingSSEByteStream(httpx.AsyncByteStream):
+    """Async SSE byte stream that records ``aclose()`` and supports slow/failing tails."""
+
+    def __init__(
+        self,
+        encoded_events: list[bytes],
+        *,
+        after_first_delay_sec: float = 0.0,
+        fail_after_first: Exception | None = None,
+    ) -> None:
+        self._encoded_events = encoded_events
+        self._after_first_delay_sec = after_first_delay_sec
+        self._fail_after_first = fail_after_first
+        self.closed: bool = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for idx, event in enumerate(self._encoded_events):
+            if idx > 0:
+                if self._after_first_delay_sec > 0:
+                    await asyncio.sleep(self._after_first_delay_sec)
+                if self._fail_after_first is not None:
+                    raise self._fail_after_first
+            yield event
+
+    async def aclose(self) -> None:
+        self.closed = True
+
 
 EmbedMode = Literal[
     "support_dimensions",
@@ -40,17 +71,23 @@ class FakeOpenAIServer:
     chat_include_usage: bool = True
     reject_max_tokens: bool = False
     bad_input_sentinel: str | None = None
+    bad_input_status: int = 400
 
     stream_chunks: list[str] = field(default_factory=lambda: ["안녕", "하세요", "!"])
     stream_include_usage: bool = True
     stream_reject_options: bool = False
+    stream_reject_status: int = 400
+    stream_after_first_delay_sec: float = 0.0
+    stream_fail_after_first: Exception | None = None
 
     embed_model: str = "text-embedding-3-small"
     embed_mode: EmbedMode = "support_dimensions"
+    embed_reject_status: int = 400
     embed_default_dim_without_param: int = 1536
 
     echo_auth_in_error: bool = False
     requests: list[RecordedRequest] = field(default_factory=list)
+    opened_streams: list[TrackingSSEByteStream] = field(default_factory=list)
 
     def _maybe_raise_or_error(
         self,
@@ -118,7 +155,7 @@ class FakeOpenAIServer:
                 for m in messages
             ):
                 return httpx.Response(
-                    400,
+                    self.bad_input_status,
                     json={
                         "error": {
                             "message": "input too long",
@@ -130,7 +167,7 @@ class FakeOpenAIServer:
         if body.get("stream"):
             if self.stream_reject_options and "stream_options" in body:
                 return httpx.Response(
-                    400,
+                    self.stream_reject_status,
                     json={
                         "error": {
                             "message": "Unknown parameter: 'stream_options'",
@@ -180,10 +217,16 @@ class FakeOpenAIServer:
                 }
             lines.append(f"data: {json.dumps(final_chunk, ensure_ascii=False)}\n\n")
             lines.append("data: [DONE]\n\n")
+            byte_stream = TrackingSSEByteStream(
+                [line.encode("utf-8") for line in lines],
+                after_first_delay_sec=self.stream_after_first_delay_sec,
+                fail_after_first=self.stream_fail_after_first,
+            )
+            self.opened_streams.append(byte_stream)
             return httpx.Response(
                 200,
                 headers={"content-type": "text/event-stream; charset=utf-8"},
-                content="".join(lines).encode("utf-8"),
+                stream=byte_stream,
             )
 
         payload: dict[str, Any] = {
@@ -216,7 +259,7 @@ class FakeOpenAIServer:
         inputs = [raw_input] if isinstance(raw_input, str) else list(raw_input)
         if self.bad_input_sentinel is not None and self.bad_input_sentinel in inputs:
             return httpx.Response(
-                400,
+                self.bad_input_status,
                 json={
                     "error": {
                         "message": "input too long",
@@ -231,7 +274,7 @@ class FakeOpenAIServer:
             "reject_dimensions_return_3072",
         ):
             return httpx.Response(
-                400,
+                self.embed_reject_status,
                 json={
                     "error": {
                         "message": "Unknown parameter: 'dimensions'",

@@ -9,7 +9,7 @@ import argparse
 import asyncio
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -20,6 +20,7 @@ from app.llm.client import (
     LLMClient,
     LLMEmbeddingDimensionError,
     LLMMode,
+    StreamChunk,
     get_llm_client,
     get_missing_live_config,
 )
@@ -160,13 +161,16 @@ async def _check_chat(client: LLMClient, timeout_sec: float) -> LlmCheckItem:
 async def _check_streaming(client: LLMClient, timeout_sec: float) -> LlmCheckItem:
     start = time.perf_counter()
     ttft_ms: int | None = None
+    stream: AsyncIterator[StreamChunk] | None = None
     try:
         async with asyncio.timeout(timeout_sec):
-            async for chunk in client.stream_chat(
+            stream = client.stream_chat(
                 [{"role": "user", "content": "Reply with OK."}],
-            ):
-                if chunk.text and ttft_ms is None:
+            )
+            async for chunk in stream:
+                if chunk.text:
                     ttft_ms = _elapsed_ms(start)
+                    break
     except TimeoutError:
         return LlmCheckItem(
             ok=False,
@@ -181,6 +185,11 @@ async def _check_streaming(client: LLMClient, timeout_sec: float) -> LlmCheckIte
             detail=f"스트리밍 점검 실패 ({type(exc).__name__})",
             latency_ms=_elapsed_ms(start),
         )
+    finally:
+        if stream is not None:
+            aclose = getattr(stream, "aclose", None)
+            if callable(aclose):
+                await aclose()
 
     if ttft_ms is None:
         return LlmCheckItem(

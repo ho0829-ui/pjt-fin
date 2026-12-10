@@ -37,7 +37,7 @@ async def test_mock_embed_deterministic_unit_vector() -> None:
     res1 = await client.embed(["CPU scheduling RR", "TCP congestion control"])
     res2 = await client.embed(["CPU scheduling RR", "TCP congestion control"])
 
-    assert res1.model == "mock-embed"
+    assert res1.model == "mock"
     assert len(res1.vectors) == 2
     assert res1.vectors[0] == res2.vectors[0]
     assert res1.vectors[1] == res2.vectors[1]
@@ -71,7 +71,7 @@ async def test_mock_chat_and_stream_ok_order_and_determinism() -> None:
     assert chat_res1.text
     assert chat_res1.tokens_in >= 1
     assert chat_res1.tokens_out == estimate_tokens(chat_res1.text)
-    assert chat_res1.model == "mock-chat"
+    assert chat_res1.model == "mock"
 
     other_res = await client.chat([{"role": "user", "content": "B-Tree란?"}])
     assert other_res.text != chat_res1.text
@@ -86,7 +86,7 @@ async def test_mock_chat_and_stream_ok_order_and_determinism() -> None:
     assert final_chunk.text == ""
     assert final_chunk.tokens_in == chat_res1.tokens_in
     assert final_chunk.tokens_out == chat_res1.tokens_out
-    assert final_chunk.model == "mock-chat"
+    assert final_chunk.model == "mock"
     assert "".join(c.text for c in text_chunks) == chat_res1.text
     assert sleeps and all(delay <= 0.03 for delay in sleeps)
     assert await client.ping() == 0
@@ -203,3 +203,28 @@ def test_get_llm_client_factory_and_missing_live_config(
     assert "LLM_BASE_URL" in caplog.text
     assert "LLM_API_KEY" in caplog.text
     assert "EMBED_MODEL" in caplog.text
+
+
+async def test_mock_mode_always_reports_mock_model_names_regardless_of_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LLM_MODE", "mock")
+    monkeypatch.setenv("LLM_MOCK_SCENARIO", "ok")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("EMBED_MODEL", "text-embedding-3-small")
+    get_settings.cache_clear()
+    try:
+        client = get_llm_client()
+        assert isinstance(client, MockLLMClient)
+
+        embed_res = await client.embed(["hello"])
+        assert embed_res.model == "mock"
+
+        chat_res = await client.chat([{"role": "user", "content": "hello"}])
+        assert chat_res.model == "mock"
+
+        chunks = [c async for c in client.stream_chat([{"role": "user", "content": "hello"}])]
+        assert chunks[-1].done is True
+        assert chunks[-1].model == "mock"
+    finally:
+        get_settings.cache_clear()
