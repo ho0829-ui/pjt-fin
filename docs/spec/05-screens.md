@@ -10,8 +10,8 @@
 | S01 | 랜딩 🖥📱 | `/` | 인트로 영상, 한 줄 소개, 로그인·둘러보기, 골든벨 배너 | `GET /golden-bell/events` |
 | S02 | 로그인 🖥📱 | `/login` | 이메일·비밀번호, Google, 비밀번호 찾기, 잠금 안내 | `POST /auth/login`, `GET /auth/google/start` |
 | S03 | 회원가입 🖥📱 | `/signup` | 이메일, 비밀번호(강도), 닉네임 → 인증 메일 안내 | `POST /auth/signup` |
-| S04 | 이메일 인증 결과 🖥📱 | `/auth/verify-email` | 인증 메일 링크 대상(`?token=` 쿼리 수신). 성공·만료(인증 메일 다시 받기 버튼) | `POST /auth/verify-email`, `POST /auth/verify-email/resend` |
-| S05 | 비밀번호 찾기·재설정 🖥📱 | `/auth/password` | 재설정 메일 링크 대상(`?token=` 쿼리 수신). 요청 폼·재설정 폼 | `/auth/password/*` |
+| S04 | 이메일 인증 결과 🖥📱 | `/auth/verify-email` | 인증 메일 링크 대상(토큰은 `#token=` 프래그먼트로 받음. 서버·CDN 로그와 Referer에 남지 않게). 성공·만료(인증 메일 다시 받기 버튼) | `POST /auth/verify-email`, `POST /auth/verify-email/resend` |
+| S05 | 비밀번호 찾기·재설정 🖥📱 | `/auth/password` | 재설정 메일 링크 대상(토큰은 `#token=` 프래그먼트로 받음). 요청 폼·재설정 폼 | `/auth/password/*` |
 | S06 | Google 처리 🖥📱 | `/auth/google/done` | 로딩 → access 발급 → 이동. 실패 시 S02로 | `POST /auth/refresh` (쿠키는 callback이 설정) |
 - 로그인 후 이메일 미인증이면 상단에 인증 안내 배너 (AI 기능을 쓰려면 인증 필요, 재발송 버튼)
 
