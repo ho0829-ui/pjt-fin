@@ -68,14 +68,16 @@
 - [x] ✅ `.gitignore`: `.env*`(단 `.env.example` 제외), `*.tfstate*`, `.terraform/`, `node_modules/`, `__pycache__/`, `*.blend`, `*.blend1`, 원본 영상, `.claude/settings.local.json`
 - [x] ✅ `.env.example` (모든 환경 변수 이름과 설명, 비밀값은 비움)
 - [x] ✅ 각 디렉토리 `CLAUDE.md` 배치 (`packages/common`, `infra`, `loadtest` 포함), `docs/ownership.md`
-- [ ] ✅ 모노레포 뼈대 (`docs/spec/02-architecture.md`의 구조)
-- [ ] ✅ `docker-compose.yml`: 기본 = postgres(pgvector 이미지, `container_name: campus-postgres`)·redis·mailpit, `full` 프로필 = 각 서비스. 최상단 `name: campus`
+- [x] ✅ 모노레포 뼈대 (`docs/spec/02-architecture.md`의 구조)
+- [x] ✅ `docker-compose.yml`: 기본 = postgres(pgvector 이미지, `container_name: campus-postgres`)·redis·mailpit, `full` 프로필 = 각 서비스. 최상단 `name: campus`
 - [ ] ✅ pre-commit: `ruff`, `ruff format`, **`gitleaks`(비밀값 커밋 차단)**, 프론트 `eslint`/`prettier`
-- [ ] ✅ CI: 린트 → 테스트 → 빌드 (서비스별 경로 필터)
-- [ ] ✅ `docs/openapi/*.yaml` 초안 (예시 응답 포함) + **Prism 목업 서버**(`pnpm mock`) → 프론트가 백엔드 없이 개발 가능. 1차는 최기영이 먼저 쓸 `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`
-- [ ] ✅ `docs/openapi/schemas/experiment-types/*.json` (11-experiment-types.md 기준)
-- [ ] ✅ `packages/common`: 설정, DB 세션, 모델, 에러 형식, 인증 의존성, `service_date()`
-- [ ] ✅ Core 도메인 라우터를 `docs/ownership.md` 표대로 빈 파일로 모두 등록 (이후 `main.py` 충돌 없음)
+  - `ruff`·`ruff format`·`gitleaks` 완료(PR #6). 프론트 `eslint`/`prettier`는 `apps/web`이 생긴 뒤 추가
+- [x] ✅ CI: 린트 → 테스트 → 빌드 (서비스별 경로 필터)
+- [x] ✅ `docs/openapi/*.yaml` 초안 (예시 응답 포함) + **Prism 목업 서버**(`pnpm mock`) → 프론트가 백엔드 없이 개발 가능. 1차는 최기영이 먼저 쓸 `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`
+- [x] ✅ `docs/openapi/schemas/experiment-types/*.json` (11-experiment-types.md 기준)
+- [x] ✅ `packages/common`: 설정, DB 세션, 모델, 에러 형식, 인증 의존성, `service_date()`
+- [x] ✅ Core 도메인 라우터를 `docs/ownership.md` 표대로 빈 파일로 모두 등록 (이후 `main.py` 충돌 없음)
+- [x] ✅ AI 목업 클라이언트 + GMS 연결 점검 (`services/ai/app/llm/`, CLI `uv run python -m app.llm.check`, `GET /ai/v1/admin/llm-check`) — Prometheus `ai_llm_up`은 F-CTRL
 
 ---
 
