@@ -40,6 +40,8 @@ A = 최재호, B = 최기영. 기능 ID는 `docs/spec/10-roles-schedule.md`.
 | `control_room` | `/control-room/*` | A |
 | `content_admin` | `/admin/content/sync` | A |
 
+`services/core/tests/conftest.py`(도메인 공용 테스트 픽스처)는 A·B 공용이다. 바꿀 때는 상대의 리뷰를 받는다 (D38).
+
 ## 백엔드: 나머지 서비스
 | 경로 | 담당 |
 |---|---|
