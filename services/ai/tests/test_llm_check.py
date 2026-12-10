@@ -476,3 +476,26 @@ async def test_run_llm_check_closes_only_internally_created_client(
     assert isinstance(res, LlmCheckResult)
     assert res.ok is True
     assert closed_count == 1
+
+
+async def test_check_streaming_passes_on_fast_first_token_with_slow_tail_and_closes_stream() -> (
+    None
+):
+    server = FakeOpenAIServer(
+        stream_chunks=["OK", " slow-tail"],
+        stream_after_first_delay_sec=5.0,
+    )
+    client = _make_live_client(server)
+    try:
+        result = await run_llm_check(
+            settings=_make_live_settings(),
+            client=client,
+            timeout_sec=0.2,
+        )
+        assert result.ok is True
+        assert result.checks.streaming.ok is True
+        assert "TTFT" in result.checks.streaming.detail
+        assert len(server.opened_streams) == 1
+        assert server.opened_streams[0].closed is True
+    finally:
+        await client.aclose()
