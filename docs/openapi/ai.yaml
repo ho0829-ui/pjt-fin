@@ -427,6 +427,79 @@ paths:
         "503":
           $ref: "#/components/responses/AiUnavailable"
 
+  /ai/v1/internal/embed:
+    get:
+      operationId: getEmbedModel
+      tags:
+        - internal
+      summary: 현재 임베딩 모델 확인 (내부 전용)
+      description: |
+        내부 전용 API(Worker → AI Service). LLM을 호출하지 않고 현재 임베딩 모델 이름과 차원을 반환한다.
+        - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다.
+        - Worker는 임베딩을 부르기 전에 이 값과 `rag_chunks.embed_model`을 비교해 다시 임베딩할 청크를 고른다(06-ai.md §1).
+        - `model`은 목업 모드에서 항상 `mock`, live 모드에서는 설정값 `EMBED_MODEL`이다(D36).
+      security:
+        - internalToken: []
+      responses:
+        "200":
+          description: 현재 임베딩 모델
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedModelInfoResponse"
+              example:
+                data:
+                  model: mock
+                  dim: 1536
+                  ai_mode: mock
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+    post:
+      operationId: embedTexts
+      tags:
+        - internal
+      summary: 텍스트 임베딩 (내부 전용, 콘텐츠 파이프라인)
+      description: |
+        내부 전용 API(Worker → AI Service, 콘텐츠 청크 임베딩 — F-TA-2).
+        - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다.
+        - 외부(CloudFront)에서는 `/ai/v1/internal/*` 경로 자체가 403으로 차단된다.
+        - 상한: `texts` 1~64개, 각 1~4,000자, 글자 수 합계 100,000자. 넘으면 400 `VALIDATION_FAILED`.
+        - `embeddings[i]`는 `texts[i]`의 벡터(순서 유지), 길이 = `dim`(1536, D33).
+        - 목업 모드: 텍스트 해시로 만든 결정적 단위 벡터, `model: mock`(`LLM_MOCK_SCENARIO`와 무관하게 성공).
+        - 일일 AI 예산(`ai:budget:{date}`)에 넣지도 막지도 않는다. `tokens`는 응답과 로그에 남긴다.
+        - 임베딩 서버 연결 실패·시간 초과·5xx·차원 불일치는 503 `AI_UNAVAILABLE`(차원 불일치는 `details.actual_dimensions`·`expected_dimensions`).
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmbedRequest"
+            example:
+              texts:
+                - "CPU 스케줄링 실험실 — 개념 소개\n\nCPU 스케줄링은 준비 큐의 프로세스 중 다음에 CPU를 쓸 프로세스를 고르는 일이다."
+      responses:
+        "200":
+          description: 입력 순서대로의 임베딩 벡터
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmbedResponse"
+              example:
+                data:
+                  model: mock
+                  dim: 1536
+                  embeddings:
+                    - [0.0123, -0.0456, 0.0078]
+                  tokens: 52
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/AiUnavailable"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -865,6 +938,85 @@ components:
           description: 1차 검수 사유 및 피드백
         ai_mode:
           $ref: "#/components/schemas/AiMode"
+
+    EmbedRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - texts
+      properties:
+        texts:
+          type: array
+          minItems: 1
+          maxItems: 64
+          description: 임베딩할 텍스트 (글자 수 합계 100,000자 이하)
+          items:
+            type: string
+            minLength: 1
+            maxLength: 4000
+
+    EmbedResult:
+      type: object
+      additionalProperties: false
+      required:
+        - model
+        - dim
+        - embeddings
+        - tokens
+      properties:
+        model:
+          type: string
+          description: "`rag_chunks.embed_model`에 저장할 모델 이름 (목업은 항상 `mock`)"
+        dim:
+          type: integer
+          minimum: 1
+          description: 벡터 차원 (1536, D33)
+        embeddings:
+          type: array
+          description: "`texts`와 같은 순서의 벡터 목록"
+          items:
+            type: array
+            items:
+              type: number
+        tokens:
+          type: integer
+          minimum: 0
+          description: 사용 토큰 수 (목업은 글자 수로 추정)
+
+    EmbedModelInfo:
+      type: object
+      additionalProperties: false
+      required:
+        - model
+        - dim
+        - ai_mode
+      properties:
+        model:
+          type: string
+          description: "현재 임베딩 모델 이름 (목업 `mock`, live `EMBED_MODEL`)"
+        dim:
+          type: integer
+          minimum: 1
+        ai_mode:
+          $ref: "#/components/schemas/AiMode"
+
+    EmbedResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/EmbedResult"
+
+    EmbedModelInfoResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/EmbedModelInfo"
 
     TaConversationResponse:
       type: object
