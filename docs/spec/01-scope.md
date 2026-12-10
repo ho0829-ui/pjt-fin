@@ -12,17 +12,17 @@
 - 대표 시뮬레이터는 개발 시작 전까지 바꿀 수 있음 (대안: 데드락, TCP handshake 단독, 트랜잭션 격리 수준, 정렬 레이스)
 - 이후 연구는 데이터(콘텐츠 파일)만 추가해서 늘린다
 
-## 시설
-| slug | 이름 | 상태 | 첫 범위 |
-|---|---|---|---|
-| `control-room` | 관제실 | open | ✅ 실시간 지표 + 캐시 끄기 체험 (`cache_toggle`) |
-| `hall` | 대강당 | open | ✅ 골든벨 |
-| `my-lab` | 내 연구실 | open | ✅ 학습 기록 화면 |
-| `library` | 도서관 | open | ✅ 콘텐츠 위키 + 검색 |
-| `lounge` | 라운지 | open | 핵심 기능 이후 (게시판) |
-| `conference` | 학회장 | open | 핵심 기능 이후 (내가 만든 실험 공유) |
-| `interview-hall` | 모의 면접장 | construction | ❌ 확장 1순위 (공사 부지로 표시) |
-| (연구동 부지) | 컴퓨터구조 연구동 | planned | ❌ 확장 예정 |
+## 시설 및 확장 부지
+| slug | 이름 | kind | 상태 | 색 | 첫 범위 |
+|---|---|---|---|---|---|
+| `control-room` | 관제실 | `facility` | open | `#22C7D6` | ✅ 실시간 지표 + 캐시 끄기 체험 (`cache_toggle`) |
+| `hall` | 대강당 | `facility` | open | `#FFC24B` | ✅ 골든벨 |
+| `my-lab` | 내 연구실 | `facility` | open | `#DDE6F0` | ✅ 학습 기록 화면 |
+| `library` | 도서관 | `facility` | open | `#D8BC8E` | ✅ 콘텐츠 위키 + 검색 |
+| `lounge` | 라운지 | `facility` | open | `#F07167` | 핵심 기능 이후 (게시판) |
+| `conference` | 학회장 | `facility` | open | `#DF67AD` | 핵심 기능 이후 (내가 만든 실험 공유) |
+| `interview-hall` | 모의 면접장 | `facility` | construction | `#A69E92` | ❌ 확장 1순위 (공사 부지로 표시) |
+| `arch` | 컴퓨터구조 연구동 | `lab` | planned | `#788DA4` | ❌ 확장 예정 (연구동 부지, `map_slot: lab-5`) |
 
 ## 기능 범위
 | 기능 | 첫 범위 (반드시) | 여유 되면 |
