@@ -288,3 +288,134 @@ async def test_live_stream_unrelated_400_does_not_disable_stream_options() -> No
         assert sent_opts == [True, False, True]
     finally:
         await client.aclose()
+
+
+async def test_live_stream_closes_upstream_on_early_aclose_and_exception() -> None:
+    # 1) Caller reads only the first chunk and closes early with aclose().
+    server = FakeOpenAIServer(stream_chunks=["첫", "둘", "셋"])
+    client = _make_live_client(server)
+    try:
+        agen = client.stream_chat([{"role": "user", "content": "조기 종료"}])
+        first = await anext(agen)
+        assert first.text == "첫"
+        assert first.done is False
+        assert len(server.opened_streams) == 1
+        assert server.opened_streams[0].closed is False
+
+        await agen.aclose()
+        assert server.opened_streams[0].closed is True
+    finally:
+        await client.aclose()
+
+    # 2) Upstream raises an error mid-stream -> upstream stream is still closed.
+    server_err = FakeOpenAIServer(
+        stream_chunks=["첫", "둘"],
+        stream_fail_after_first=RuntimeError("mid-stream failure"),
+    )
+    client_err = _make_live_client(server_err)
+    try:
+        received: list[str] = []
+        with pytest.raises(RuntimeError, match="mid-stream failure"):
+            async for chunk in client_err.stream_chat([{"role": "user", "content": "예외"}]):
+                received.append(chunk.text)
+        assert received == ["첫"]
+        assert len(server_err.opened_streams) == 1
+        assert server_err.opened_streams[0].closed is True
+    finally:
+        await client_err.aclose()
+
+
+async def test_live_422_fallback_for_embed_and_stream_and_memory_rule() -> None:
+    # 1) Embedding 422 on dimensions -> retries once without dimensions, succeeds, remembers.
+    embed_server = FakeOpenAIServer(
+        embed_mode="reject_dimensions_return_1536",
+        embed_reject_status=422,
+    )
+    embed_client = _make_live_client(embed_server)
+    try:
+        res1 = await embed_client.embed(["first"])
+        assert len(res1.vectors[0]) == DEFAULT_EMBED_DIM
+        assert len(embed_server.requests) == 2
+        assert (embed_server.requests[0].body or {}).get("dimensions") == DEFAULT_EMBED_DIM
+        assert "dimensions" not in (embed_server.requests[1].body or {})
+
+        res2 = await embed_client.embed(["second"])
+        assert len(res2.vectors[0]) == DEFAULT_EMBED_DIM
+        assert len(embed_server.requests) == 3
+        assert "dimensions" not in (embed_server.requests[2].body or {})
+    finally:
+        await embed_client.aclose()
+
+    # 2) Stream 422 on stream_options -> retries once without stream_options, succeeds, remembers.
+    stream_server = FakeOpenAIServer(
+        stream_chunks=["422", "폴백"],
+        stream_reject_options=True,
+        stream_reject_status=422,
+    )
+    stream_client = _make_live_client(stream_server)
+    try:
+        first = [c async for c in stream_client.stream_chat([{"role": "user", "content": "첫"}])]
+        assert "".join(c.text for c in first[:-1]) == "422폴백"
+        assert first[-1].done is True
+        assert len(stream_server.requests) == 2
+        assert "stream_options" in (stream_server.requests[0].body or {})
+        assert "stream_options" not in (stream_server.requests[1].body or {})
+
+        second = [c async for c in stream_client.stream_chat([{"role": "user", "content": "둘"}])]
+        assert "".join(c.text for c in second[:-1]) == "422폴백"
+        assert len(stream_server.requests) == 3
+        assert "stream_options" not in (stream_server.requests[2].body or {})
+    finally:
+        await stream_client.aclose()
+
+    # 3) Unrelated 422 (retry also fails) must NOT mark dimensions or stream_options unsupported.
+    unrelated_embed_server = FakeOpenAIServer(
+        embed_mode="support_dimensions",
+        embed_default_dim_without_param=3072,
+        bad_input_sentinel="BAD 422",
+        bad_input_status=422,
+    )
+    unrelated_embed_client = _make_live_client(unrelated_embed_server)
+    try:
+        with pytest.raises(LLMUnavailableError):
+            await unrelated_embed_client.embed(["BAD 422"])
+
+        ok_res = await unrelated_embed_client.embed(["normal"])
+        assert len(ok_res.vectors[0]) == DEFAULT_EMBED_DIM
+        assert ["dimensions" in (req.body or {}) for req in unrelated_embed_server.requests] == [
+            True,
+            False,
+            True,
+        ]
+    finally:
+        await unrelated_embed_client.aclose()
+
+    unrelated_stream_server = FakeOpenAIServer(
+        stream_chunks=["정상"],
+        stream_include_usage=True,
+        bad_input_sentinel="BAD 422",
+        bad_input_status=422,
+    )
+    unrelated_stream_client = _make_live_client(unrelated_stream_server)
+    try:
+        with pytest.raises(LLMUnavailableError):
+            _ = [
+                c
+                async for c in unrelated_stream_client.stream_chat(
+                    [{"role": "user", "content": "BAD 422"}]
+                )
+            ]
+
+        chunks = [
+            c
+            async for c in unrelated_stream_client.stream_chat(
+                [{"role": "user", "content": "normal"}]
+            )
+        ]
+        assert chunks[-1].done is True
+        assert chunks[-1].tokens_in == 11
+        assert [
+            "stream_options" in (req.body or {}) for req in unrelated_stream_server.requests
+        ] == [True, False, True]
+    finally:
+        await unrelated_stream_client.aclose()
