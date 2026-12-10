@@ -32,13 +32,15 @@
 - [ ] ⚠️ **SES 샌드박스**: 등록된 주소로만 발송됨. 운영 전환 신청(심사 시간 걸림) 또는 시연 계정 주소를 미리 등록
 
 ### AI
-- [ ] ⏳ GMS 키 수령 → 지원 모델, OpenAI 호환 여부, 사용량 한도 확인
-- [ ] ✅ 임베딩 모델 확정 → **벡터 차원 확정** (바꾸면 전체 재임베딩)
-- [ ] ✅ 일일 예산 상한 수치 결정 (GMS 한도 기준)
+- [ ] ⏳ GMS 키 수령 → 지원 모델, OpenAI 호환 여부, 사용량 한도 확인. **그 전까지 AI는 목업 모드** (`LLM_MODE=mock`, 06-ai.md §0)
+- [ ] ⏳ 키 수령 즉시: `LLM_MODE=live` + GMS 연결 점검(`uv run python -m app.llm.check`) → 콘텐츠 재임베딩
+- [x] ✅ **벡터 차원 1536 확정** (D33). 임베딩 모델은 키 수령 후 고르고, 1536이 아니면 `dimensions=1536`으로 맞춘다
+- [ ] ✅ 일일 예산 상한 수치 결정 (GMS 한도 기준, 키 수령 후)
 
 ### GitHub
-- [ ] ✅ 저장소 생성, 짝을 협업자로 초대
-- [ ] ✅ main 브랜치 보호: PR 필수, CI 통과 필수, force push 금지
+- [x] ✅ 저장소 생성: `ho0829-ui/pjt-fin` (public — 무료 계정은 public이어야 브랜치 보호를 쓸 수 있다. 그래서 gitleaks 필수)
+- [ ] ✅ 최기영을 협업자(write)로 초대 — 명세 PR 머지 후
+- [ ] ✅ main ruleset: PR 필수, 승인 1명, CI 통과 필수, force push·삭제 금지, **우회 = 저장소 관리자(최재호)** → 최기영 PR은 최재호 승인, 최재호 PR은 CI 후 직접 머지 (D22)
 - [ ] ✅ GitHub Actions Secrets 등록 (AWS 역할, 키 등). 가능하면 OIDC로 AWS 역할 연결 (장기 키 저장 안 함)
 - [ ] 💡 이슈 템플릿: 기능(화면 ID), 버그, 명세 변경 요청
 
@@ -46,9 +48,10 @@
 
 ## 2. 로컬 개발 환경 (두 사람 모두)
 
-- [ ] Docker Desktop (메모리 넉넉하게: worktree 여러 개 + DB)
-- [ ] Python 3.12, `uv`
+- [ ] Docker Desktop (메모리 4GB 이상. 인프라만 컨테이너로 띄우므로 충분 — 02-architecture.md 로컬 개발 환경)
+- [ ] `uv` → Python 3.12는 `uv python install 3.12`
 - [ ] Node LTS, `pnpm`
+- [ ] Windows라면 WSL2 안에서 저장소·도구를 모두 실행 (경로·줄바꿈·파일 감시 문제 방지)
 - [ ] Terraform, AWS CLI v2
 - [ ] k6
 - [ ] Blender (에셋 담당)
@@ -58,35 +61,39 @@
 
 ---
 
-## 3. 저장소 초기화 (병렬 개발 시작 전에 한 사람이)
+## 3. 저장소 초기화 (F-BASE, 최재호 — 병렬 개발 시작 전)
 
+- [x] ✅ `docs/spec/` 전체 커밋 → 이 시점부터 명세는 PR로만 수정
+- [x] ✅ `.gitignore`: `.env*`(단 `.env.example` 제외), `*.tfstate*`, `.terraform/`, `node_modules/`, `__pycache__/`, `*.blend`, `*.blend1`, 원본 영상, `.claude/settings.local.json`
+- [x] ✅ `.env.example` (모든 환경 변수 이름과 설명, 비밀값은 비움)
+- [x] ✅ 각 디렉토리 `CLAUDE.md` 배치 (`packages/common`, `infra`, `loadtest` 포함), `docs/ownership.md`
 - [ ] ✅ 모노레포 뼈대 (`docs/spec/02-architecture.md`의 구조)
-- [ ] ✅ `.gitignore`: `.env*`(단 `.env.example` 제외), `*.tfstate*`, `.terraform/`, `node_modules/`, `__pycache__/`, `*.blend`, `*.blend1`, 원본 영상
-- [ ] ✅ `.env.example` (모든 환경 변수 이름과 설명, 값은 비움)
+- [ ] ✅ `docker-compose.yml`: 기본 = postgres(pgvector 이미지, `container_name: campus-postgres`)·redis·mailpit, `full` 프로필 = 각 서비스. 최상단 `name: campus`
 - [ ] ✅ pre-commit: `ruff`, `ruff format`, **`gitleaks`(비밀값 커밋 차단)**, 프론트 `eslint`/`prettier`
-- [ ] ✅ `docker-compose.yml`: postgres(pgvector 이미지), redis, 각 서비스
 - [ ] ✅ CI: 린트 → 테스트 → 빌드 (서비스별 경로 필터)
-- [ ] ✅ `docs/openapi/*.yaml` 초안 + **목업 서버**(Prism 또는 MSW) → 프론트가 백엔드 없이 개발 가능
-- [ ] ✅ `packages/common`: 설정, DB 세션, 모델, 에러 형식, 인증 의존성
-- [ ] ✅ 각 디렉토리 `CLAUDE.md` 배치
-- [ ] ✅ `docs/spec/` 전체 커밋 → 이 시점부터 명세는 PR로만 수정
+- [ ] ✅ `docs/openapi/*.yaml` 초안 (예시 응답 포함) + **Prism 목업 서버**(`pnpm mock`) → 프론트가 백엔드 없이 개발 가능. 1차는 최기영이 먼저 쓸 `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`
+- [ ] ✅ `docs/openapi/schemas/experiment-types/*.json` (11-experiment-types.md 기준)
+- [ ] ✅ `packages/common`: 설정, DB 세션, 모델, 에러 형식, 인증 의존성, `service_date()`
+- [ ] ✅ Core 도메인 라우터를 `docs/ownership.md` 표대로 빈 파일로 모두 등록 (이후 `main.py` 충돌 없음)
 
 ---
 
 ## 4. Orca·병렬 개발에서 조심할 것
 
 ### worktree 함정
-- [ ] ⚠️ **`.env`는 worktree에 자동으로 복사되지 않는다** (git이 추적하지 않는 파일). 새 worktree마다 복사 스크립트 실행 (`scripts/setup-worktree.sh`)
-- [ ] ⚠️ **포트 충돌**: worktree마다 docker compose를 띄우면 5432·6379·8000 포트가 겹친다.
-  - 공용 DB·Redis는 하나만 띄우고 각 worktree는 앱만 실행, 또는
-  - `COMPOSE_PROJECT_NAME`과 포트 오프셋을 worktree별로 다르게
+- [ ] ⚠️ **`.env`는 worktree에 자동으로 복사되지 않는다** (git이 추적하지 않는 파일). 새 worktree마다 `scripts/setup-worktree.sh <메인 경로> <슬롯 1~9>`
+- [ ] ⚠️ **포트 충돌**: 인프라(postgres·redis·mailpit)는 메인에서만 띄우고, worktree는 앱만 실행 (앱 포트 = 기본 + 슬롯×10)
+- [ ] ⚠️ **DB는 worktree마다 따로** (`campus_<worktree 이름>`): 하나를 공유하면 브랜치마다 다른 마이그레이션 때문에 Alembic이 깨진다
+- [ ] ⚠️ Redis Pub/Sub은 DB 번호와 무관하게 공유 → 골든벨·접속자 기능은 한 worktree에서만 동시에 실행
+- [ ] ⚠️ Google 로그인은 메인(슬롯 0)에서만 (리디렉션 URI가 포트까지 일치해야 함)
 - [ ] ⚠️ `node_modules`가 worktree마다 생겨 디스크를 많이 쓴다 → pnpm(공유 저장소) 사용
-- [ ] 💡 worktree 이름 = 브랜치 이름 = 기능 ID로 통일
+- [ ] 💡 worktree 이름 = 브랜치 이름 = 기능 ID로 통일 (대문자가 있어도 스크립트가 소문자로 바꾼다)
 
 ### 충돌 함정
-- [ ] ⚠️ **DB 마이그레이션은 한 사람만 생성** (Alembic head가 갈라지면 머지 지옥)
-- [ ] ⚠️ **락 파일(`uv.lock`, `pnpm-lock.yaml`) 충돌**: 의존성 추가는 한 PR에 모아서, 머지 전 rebase
-- [ ] ⚠️ `packages/common`, `docs/openapi` 수정은 공용 담당자만 → 다른 에이전트가 건드리면 PR 거절
+- [ ] ⚠️ **DB 마이그레이션은 최재호만 생성** (Alembic head가 갈라지면 머지 지옥)
+- [ ] ⚠️ **락 파일(`uv.lock`, `pnpm-lock.yaml`) 충돌**: 의존성 추가는 한 PR에 모아서, 머지 직전 rebase 후 다시 생성
+- [ ] ⚠️ 공용 영역(🔒) 수정은 최재호의 작업 지시서에서만 → 다른 세션이 건드리면 PR 거절 (`docs/ownership.md`)
+- [ ] ⚠️ 라우터 등록(`services/core/app/main.py`)·화면 라우트(`apps/web/src/routes.tsx`)는 뼈대 단계에서 전부 미리 등록 → 이후 각자 자기 파일만 수정
 - [ ] 💡 매일 저녁 main 머지, 각 worktree는 아침에 main을 rebase
 
 ### 에이전트 행동 함정
@@ -141,6 +148,14 @@
 ## 7. 아직 안 정한 것
 
 - [ ] 서비스 이름
-- [ ] GMS 모델·임베딩 차원·일일 예산
-- [ ] 역할 분담 최종 확정 (`docs/spec/10-roles-schedule.md`의 안을 기준으로)
+- [ ] GMS 모델·일일 예산 (임베딩 차원은 1536으로 확정 — D33)
 - [ ] 도메인
+- [x] ~~최기영 GitHub ID~~ → `kyzxyzxyz` (write 권한으로 초대)
+- [ ] 최기영 OS (로컬 환경 안내에 반영)
+- [x] ~~역할 분담 최종 확정~~ → D21
+- [ ] **발표 현장 조건 (보류, 최재호가 추후 결정)**
+  - 게스트 발급 IP당 제한: 강당 Wi-Fi는 공인 IP 하나를 공유해 청중 대부분이 막힐 수 있다
+  - 발표 중 k6 부하의 인증: `/auth/test-token`은 `ENV=test` 전용이라 운영(발표) 환경에서는 쓸 수 없다
+  - 관제실 캐시 끄기의 "시연 환경"이 ENV 값(local/test/prod)에 없다
+  - 가상 사용자·게스트의 지도교수 실행 제외, 실제 사용자의 실행 빈도 제한 (AI 비용)
+  - SES 운영 전환 신청 시점 (샌드박스에서는 청중이 가입해도 인증 메일을 못 받는다)

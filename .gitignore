@@ -32,6 +32,17 @@ assets-src/
 *.mov
 *.mp4
 
+# 테스트·빌드 산출물
+coverage/
+htmlcov/
+.coverage
+playwright-report/
+test-results/
+*.log
+
+# Claude Code 개인 설정 (공용 설정 .claude/settings.json 은 커밋)
+.claude/settings.local.json
+
 # OS / 에디터
 .DS_Store
 .idea/

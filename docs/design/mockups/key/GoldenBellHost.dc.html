@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>G7 골든벨 호스트 화면</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+body{margin:0}
+a{color:#ffc24b}a:hover{color:#ffd77f}
+</style>
+</helmet>
+<div style="width: 1440px; height: 810px; position: relative; overflow: hidden; background: #0d0b08; font-family: 'Noto Sans KR', sans-serif; color: #f7f3ea; display: grid; grid-template-columns: 280px minmax(0, 1fr) 320px; gap: 24px; padding: 32px; box-sizing: border-box">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 14px; letter-spacing: 3px; color: #ffc24b">CS GOLDEN BELL</span>
+<div style="background: #f7f3ea; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px">
+<div style="width: 200px; height: 200px; background-image: repeating-linear-gradient(0deg, #0d0b08 0 10px, transparent 10px 20px), repeating-linear-gradient(90deg, #0d0b08 0 10px, transparent 10px 20px); opacity: 0.85"></div>
+<span style="color: #0d0b08; font-size: 14px; font-weight: 700">QR로 참여하기 · 게스트 가능</span>
+</div>
+<div style="background: #1a160f; border: 1px solid #2e271a; border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 13px; color: #a89e8a">생존 / 참가</span>
+<b style="font-family: 'JetBrains Mono', monospace; font-size: 34px">412 <span style="font-size: 18px; color: #a89e8a">/ 1,284</span></b>
+</div>
+<div style="margin-top: auto; background: #1a160f; border: 1px solid #2e271a; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px">
+<span style="color: #a89e8a; font-weight: 700">실시간 서버 상태</span>
+<span style="display: flex; justify-content: space-between"><span>초당 답안</span><b style="font-family: 'JetBrains Mono', monospace">3,120/s</b></span>
+<span style="display: flex; justify-content: space-between"><span>Realtime 서버</span><b style="font-family: 'JetBrains Mono', monospace; color: #4ade80">6대 ↑</b></span>
+<span style="display: flex; justify-content: space-between"><span>응답 p95</span><b style="font-family: 'JetBrains Mono', monospace">84ms</b></span>
+<span style="display: flex; justify-content: space-between"><span>유실 답안</span><b style="font-family: 'JetBrains Mono', monospace">0</b></span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; align-items: center; justify-content: space-between">
+<span style="font-size: 18px; color: #a89e8a">문제 <b style="color: #f7f3ea; font-family: 'JetBrains Mono', monospace">7</b> / 10 · <span style="color: #3b8beb">네트워크</span></span>
+<div style="width: 84px; height: 84px; border-radius: 42px; border: 6px solid #ffc24b; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 30px; font-weight: 500">08</div>
+</div>
+<h1 style="margin: 0; font-size: 40px; line-height: 1.35; font-weight: 700">TCP 3-way handshake에서 서버가 두 번째로 보내는 패킷은?</h1>
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="position: relative; height: 64px; background: #1a160f; border: 1px solid #2e271a; border-radius: 12px; overflow: hidden; display: flex; align-items: center; padding: 0 20px; gap: 16px"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: 12%; background: rgba(255,194,75,0.18)"></span><b style="position: relative; font-family: 'JetBrains Mono', monospace; color: #ffc24b">A</b><span style="position: relative; font-size: 22px; flex: 1">SYN</span><span style="position: relative; font-family: 'JetBrains Mono', monospace; color: #a89e8a">12%</span></div>
+<div style="position: relative; height: 64px; background: #1a160f; border: 1px solid #2e271a; border-radius: 12px; overflow: hidden; display: flex; align-items: center; padding: 0 20px; gap: 16px"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: 61%; background: rgba(255,194,75,0.18)"></span><b style="position: relative; font-family: 'JetBrains Mono', monospace; color: #ffc24b">B</b><span style="position: relative; font-size: 22px; flex: 1">SYN + ACK</span><span style="position: relative; font-family: 'JetBrains Mono', monospace; color: #a89e8a">61%</span></div>
+<div style="position: relative; height: 64px; background: #1a160f; border: 1px solid #2e271a; border-radius: 12px; overflow: hidden; display: flex; align-items: center; padding: 0 20px; gap: 16px"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: 22%; background: rgba(255,194,75,0.18)"></span><b style="position: relative; font-family: 'JetBrains Mono', monospace; color: #ffc24b">C</b><span style="position: relative; font-size: 22px; flex: 1">ACK</span><span style="position: relative; font-family: 'JetBrains Mono', monospace; color: #a89e8a">22%</span></div>
+<div style="position: relative; height: 64px; background: #1a160f; border: 1px solid #2e271a; border-radius: 12px; overflow: hidden; display: flex; align-items: center; padding: 0 20px; gap: 16px"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: 5%; background: rgba(255,194,75,0.18)"></span><b style="position: relative; font-family: 'JetBrains Mono', monospace; color: #ffc24b">D</b><span style="position: relative; font-size: 22px; flex: 1">FIN</span><span style="position: relative; font-family: 'JetBrains Mono', monospace; color: #a89e8a">5%</span></div>
+</div>
+<span style="font-size: 14px; color: #a89e8a">실시간 선택 비율 · 정답은 시간이 끝나면 공개돼요</span>
+</div>
+<div style="background: #1a160f; border: 1px solid #2e271a; border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px">
+<b style="font-size: 16px">실시간 순위</b>
+<sc-for list="{{ranks}}" as="r" hint-placeholder-count="10">
+<div style="display: flex; align-items: center; gap: 12px; font-size: 15px; padding: 6px 0; border-bottom: 1px solid #2e271a">
+<b style="width: 24px; font-family: 'JetBrains Mono', monospace; color: #ffc24b">{{r.rank}}</b><span style="flex: 1">{{r.name}}</span><span style="font-family: 'JetBrains Mono', monospace; color: #a89e8a">{{r.score}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":810}}'>
+class Component extends DCLogic {
+renderVals() {
+const names = ['패킷여행자', '커널패닉', '게스트_곰', '인덱스왕', '스레드세이프', '게스트_하늘', '데드락탈출', 'RR장인', '해시충돌', '게스트_코코'];
+return { ranks: names.map((n, i) => ({ rank: i + 1, name: n, score: 7000 - i * 230 })) };
+}
+}
+</script>
+</body>
+</html>

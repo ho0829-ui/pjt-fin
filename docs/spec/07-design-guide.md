@@ -1,6 +1,7 @@
 # 07. 디자인 가이드
 
-시안: https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z (핵심 장면: S10 지도, S13 실험, G7 골든벨)
+시안: `docs/design/mockups/` (핵심 장면: `key/CampusMap` S10 지도, `key/Experiment` S13 실험, `key/GoldenBellHost` G7 골든벨)
+원본 캔버스: https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z (비공개, 최재호 소유. 최기영에게 공유 필요)
 
 ## 1. 시각 언어
 | 요소 | 규칙 |

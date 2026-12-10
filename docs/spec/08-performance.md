@@ -19,7 +19,8 @@
 | `quiz.js` | 퀴즈 제출 (쓰기 경로) |
 | `golden_bell.js` | WebSocket N명 접속 → 문제마다 동시 답안 |
 | `ta.js` | 조교 질문 (예산·캐시 동작 확인, 소량) |
-- 인증: `/auth/test-token` (테스트 환경 전용)
+- 인증: `/auth/test-token` (테스트 환경 전용). 발표·운영 환경에서의 부하 테스트 인증은 미정 (handoff-checklist §7 보류)
+- WebSocket 1만 연결은 노트북 한 대로 만들기 어렵다 → 부하 생성기를 큰 EC2 인스턴스 또는 여러 대로 나눈다
 - 기록: 개선 전/후 수치와 Grafana 스크린샷을 `docs/perf/`에 저장 → 발표 자료
 
 ## 시연 시나리오 (참고용)

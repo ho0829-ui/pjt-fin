@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>E 작은 행성</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+body{margin:0}
+a{color:#ffd36e}a:hover{color:#ffe7ad}
+</style>
+</helmet>
+<div style="width: 720px; height: 480px; position: relative; overflow: hidden; background: #10122e; font-family: 'Noto Sans KR', sans-serif; color: #f2f0ff">
+<svg width="720" height="480" viewBox="0 0 720 480" style="position: absolute; left: 0; top: 0" aria-hidden="true">
+<g fill="#ffffff" fill-opacity="0.7">
+<circle cx="60" cy="60" r="1.5"/><circle cx="140" cy="130" r="1"/><circle cx="230" cy="50" r="1.5"/><circle cx="520" cy="70" r="1"/><circle cx="610" cy="140" r="1.5"/><circle cx="670" cy="40" r="1"/><circle cx="420" cy="30" r="1"/><circle cx="90" cy="220" r="1"/><circle cx="650" cy="250" r="1"/>
+</g>
+<circle cx="360" cy="640" r="380" fill="#3d3f8f"/>
+<circle cx="360" cy="640" r="380" fill="none" stroke="#8c8ff0" stroke-width="2" stroke-opacity="0.6"/>
+<g transform="rotate(-38 360 640)"><rect x="340" y="200" width="40" height="64" rx="4" fill="#e3734b"/><text x="360" y="188" text-anchor="middle" font-size="13" fill="#f2f0ff">하드웨어</text></g>
+<g transform="rotate(-18 360 640)"><rect x="342" y="170" width="36" height="94" rx="4" fill="#5b8def"/><text x="360" y="158" text-anchor="middle" font-size="13" fill="#f2f0ff">운영체제</text></g>
+<g transform="rotate(0 360 640)"><rect x="325" y="214" width="70" height="50" rx="25" fill="#ffd36e"/><text x="360" y="202" text-anchor="middle" font-size="13" fill="#ffd36e">대강당 · 골든벨</text></g>
+<g transform="rotate(18 360 640)"><rect x="340" y="186" width="40" height="78" rx="4" fill="#5fc08a"/><text x="360" y="174" text-anchor="middle" font-size="13" fill="#f2f0ff">네트워크</text></g>
+<g transform="rotate(38 360 640)"><rect x="338" y="206" width="44" height="58" rx="4" fill="#c58af0"/><text x="360" y="194" text-anchor="middle" font-size="13" fill="#f2f0ff">DB</text></g>
+<path d="M90 390 Q120 350 165 345" stroke="#ffd36e" stroke-width="2" fill="none"/>
+<path d="M165 345 l-10 -6 M165 345 l-8 9" stroke="#ffd36e" stroke-width="2" fill="none"/>
+<path d="M630 390 Q600 350 555 345" stroke="#ffd36e" stroke-width="2" fill="none"/>
+<path d="M555 345 l10 -6 M555 345 l8 9" stroke="#ffd36e" stroke-width="2" fill="none"/>
+</svg>
+<div style="position: absolute; left: 24px; top: 16px; font-family: 'Space Grotesk', sans-serif; font-size: 12px; letter-spacing: 3px">PLANET CS</div>
+<div style="position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 13px; color: #ffd36e">드래그해서 행성을 굴리면 반대편 연구동이 나타나요</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":720,"height":480}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

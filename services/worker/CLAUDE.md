@@ -5,12 +5,13 @@
 ## 소비자
 | 스트림 | 처리 |
 |---|---|
-| `gb:{id}:answers` | 채점 → `gb:{id}:board` 갱신 → 일정 개수/시간마다 `gb_answers` 일괄 INSERT |
+| `gb:{id}:answers` | 채점 → 정답이면 `gb:{id}:correct:{seq}` 추가 + `gb:{id}:board` 점수 갱신, `gb:{id}:dist:{seq}` 선택지 인원 증가 → 일정 개수/시간마다 `gb_answers` 일괄 INSERT (`ON CONFLICT DO NOTHING`) |
 | `events:attempt` | AI Service `/internal/advisor/run` 호출 |
 | `events:content` | 콘텐츠 파싱 → DB 반영 → 변경 청크만 재임베딩 |
 | `events:views` | 조회수 주기 반영 |
 
 ## 규칙
+- AI Service 호출은 `AI_SERVICE_URL`(내부 주소) + `X-Internal-Token` 헤더로만. 공개 도메인(CloudFront)을 거치지 않는다
 - 모든 스트림은 소비자 그룹 사용, 처리 후 ACK
 - 재시도 N회 후 실패 메시지는 `dlq:<스트림>`으로
 - 처리는 **멱등**하게 (같은 메시지를 두 번 처리해도 결과 동일)
