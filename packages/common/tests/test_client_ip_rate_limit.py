@@ -4,6 +4,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import Depends
+from pydantic import ValidationError
 
 from campus_common import Settings, create_app, get_settings, ip_rate_limit
 from campus_common.client_ip import UNKNOWN_CLIENT_IP, get_client_ip, resolve_client_ip
@@ -44,8 +45,18 @@ def test_auth_and_quiz_settings_defaults_and_env_example() -> None:
         "TRUSTED_PROXY_HOPS=0",
         "GUEST_RATE_LIMIT_PER_MIN=60",
         "QUIZ_ANON_RATE_LIMIT_PER_MIN=30",
+        "RT_MAX_CONNECTIONS_PER_IP=200",
     ):
         assert f"\n{line}\n" in example
+
+
+def test_rt_max_connections_per_ip_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).rt_max_connections_per_ip == 200
+    monkeypatch.setenv("RT_MAX_CONNECTIONS_PER_IP", "0")  # 0 = unlimited (load tests)
+    assert Settings(_env_file=None).rt_max_connections_per_ip == 0
+    monkeypatch.setenv("RT_MAX_CONNECTIONS_PER_IP", "-1")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
 
 
 async def test_fixed_window_rate_limit() -> None:

@@ -137,7 +137,7 @@
 
 ## Redis 키
 - 서버 여러 대가 같이 세는 값(접속자 수)은 **서버별 키 + 짧은 TTL**로 둔다 (D34). 서버가 죽으면 그 서버 몫이 TTL로 사라져 숫자가 틀어지지 않는다
-- `{instance}` = Realtime 서버 인스턴스 ID (시작할 때 생성)
+- `{instance}` = Realtime 서버 인스턴스 ID (프로세스가 시작할 때마다 새로 만든다: `rt-<랜덤 12 hex>`. 재시작한 서버는 이전 항목을 이어 쓰지 않고, 이전 항목은 TTL로 사라진다)
 
 | 키 | 자료구조 | TTL | 용도 |
 |---|---|---|---|
@@ -162,6 +162,6 @@
 | `gb:{id}:broadcast` | Pub/Sub 채널 | — | 서버 간 방송 (상태 변경·순위) |
 | `gb:ticket:{ticket}` | String | 30초, 1회용 | `ws_ticket` → 참가자·역할(player/host). `GETDEL`로 소비 |
 | `gb:{id}:online:{instance}` | Counter | 10초 (1초마다 갱신) | 서버별 접속 인원. 합계 = 살아 있는 서버 키의 합 |
-| `presence:inst:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{building_slug: 인원}` |
-| `presence:instances` | Sorted Set | — | 서버 목록, 점수 = 마지막 갱신 시각. 최근 10초 안에 갱신한 서버의 해시만 합산 |
+| `presence:inst:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{building_slug: 인원, _total: 그 서버의 캠퍼스 연결 수(건물 밖 포함)}`. 인원 0인 건물은 넣지 않는다. 1초마다 통째로 바꿔 쓴다 |
+| `presence:instances` | Sorted Set | — | 서버 목록, 점수 = 마지막 갱신 시각(Redis `TIME` ms — 서버 간 시계 차이 없음). 최근 10초 안에 갱신한 서버의 해시만 합산하고, 그보다 오래된 항목은 갱신할 때 지운다. 정상 종료하는 서버는 자기 항목과 해시를 바로 지운다 |
 | `views:post:{id}` | Counter | — | 조회수 (Worker가 주기 반영) |

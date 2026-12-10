@@ -1,7 +1,3 @@
-from campus_common import create_app
+from app.runtime import build_app
 
-app = create_app(
-    "realtime",
-    health_path="/rt/v1/health",
-    title="CS Campus Realtime Service",
-)
+app = build_app()
