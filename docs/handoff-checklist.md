@@ -40,7 +40,8 @@
 ### GitHub
 - [x] ✅ 저장소 생성: `ho0829-ui/pjt-fin` (public — 무료 계정은 public이어야 브랜치 보호를 쓸 수 있다. 그래서 gitleaks 필수)
 - [ ] ✅ 최기영을 협업자(write)로 초대 — 명세 PR 머지 후
-- [ ] ✅ main ruleset: PR 필수, 승인 1명, CI 통과 필수, force push·삭제 금지, **우회 = 저장소 관리자(최재호)** → 최기영 PR은 최재호 승인, 최재호 PR은 CI 후 직접 머지 (D22)
+- [x] ✅ main ruleset: PR 필수, 승인 1명, CI 통과 필수, force push·삭제 금지, **우회 = 저장소 관리자(최재호)** → 최기영 PR은 최재호 승인, 최재호 PR은 CI 후 직접 머지 (D22)
+  - 필수 체크는 집계 job `ci` 하나. 머지 전에 브랜치가 main 최신이어야 한다(뒤처지면 PR의 "Update branch")
 - [ ] ✅ GitHub Actions Secrets 등록 (AWS 역할, 키 등). 가능하면 OIDC로 AWS 역할 연결 (장기 키 저장 안 함)
 - [ ] 💡 이슈 템플릿: 기능(화면 ID), 버그, 명세 변경 요청
 
@@ -152,6 +153,7 @@
 - [ ] 도메인
 - [x] ~~최기영 GitHub ID~~ → `kyzxyzxyz` (write 권한으로 초대)
 - [ ] 최기영 OS (로컬 환경 안내에 반영)
+- [ ] 힌트 열람 기록 저장 위치 (DB 또는 Redis). API 계약에는 영향 없음 — F-LAB 백엔드 구현 전에 정한다
 - [x] ~~역할 분담 최종 확정~~ → D21
 - [ ] **발표 현장 조건 (보류, 최재호가 추후 결정)**
   - 게스트 발급 IP당 제한: 강당 Wi-Fi는 공인 IP 하나를 공유해 청중 대부분이 막힐 수 있다

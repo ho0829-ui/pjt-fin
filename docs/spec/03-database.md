@@ -79,9 +79,13 @@
 **question_concepts** (PK: question_id, concept_id)
 
 ## 5. 학습 기록
-**experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score, attempts, last_state jsonb(이어하기), last_visited_at
+**experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score NULL, attempts, last_state jsonb(이어하기), last_visited_at
+- `best_score`: 0~100 정수. 그 실험의 퀴즈를 푼 적이 없으면 NULL. round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 그 실험의 퀴즈 수)
+- `attempts`: 그 실험의 퀴즈 제출 횟수(`quiz_attempts.context = experiment`). 두 값 모두 서버가 계산한다
+- 상태는 뒤로 가지 않는다. `completed` 다음에 `in_progress`가 와도 `completed`를 유지한다. 행이 없으면 `not_started`로 본다
 
-**quiz_attempts**: id, user_id, question_id, context(`experiment`/`review`/`advisor`), answer jsonb, is_correct, hint_level(0~3), elapsed_ms, created_at
+**quiz_attempts**: id, user_id, question_id, context(`experiment`/`review`/`advisor`), answer jsonb, is_correct, hint_level(0~3), elapsed_ms NULL, created_at
+- `hint_level`은 클라이언트가 보낸 값(답하기 전에 본 최대 힌트 단계). `elapsed_ms`는 클라이언트가 보내지 않으면 NULL
 - 인덱스: `(user_id, created_at DESC)`, `(question_id, is_correct)`
 - 커지면 월별 파티셔닝 (ADR-12, 후순위)
 
