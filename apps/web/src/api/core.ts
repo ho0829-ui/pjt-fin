@@ -2041,7 +2041,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "data": {
-                     *         "guest_token": "gst_EXAMPLEonly-3q2-7wQfF0b1n0T9vYyQ6r8mP4sT2u",
+                     *         "guest_token": "EXAMPLEonly-3q2-7wQfF0b1n0T9vYyQ6r8mP4sT2uXy",
                      *         "guest_id": "7f0c4d2e-9b1a-4c3d-8e5f-6a7b8c9d0e1f",
                      *         "nickname": "골든벨도전",
                      *         "expires_at": "2026-12-10T06:00:00Z"
