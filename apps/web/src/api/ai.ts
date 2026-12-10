@@ -132,12 +132,18 @@ export interface paths {
          *     - 외부(CloudFront)에서는 `/ai/v1/internal/*` 경로 자체가 403으로 차단된다.
          *     - `events:attempt`, 골든벨 종료, 매일 복습 스케줄 트리거로 실행되어 오개념 재현 과제(`advisor_assignments`)와 복습 일정(`review_schedules`)을 생성·갱신한다.
          *     - **경계**: 과제·복습 일정을 쓰는 곳은 이 API뿐이다(Core `/advisor/*`는 읽기만, 완료 처리만 예외). Worker는 메시지를 전달만 하고 판단은 여기서 한다
-         *       - `trigger=attempt`: Worker가 `events:attempt` 메시지마다 `{user_id, trigger, attempt_id}`로 부른다(04-api.md §4). 오답이면 오개념 분석 → 과제, 맞든 틀리든 그 문제 개념의 복습 간격을 갱신한다
+         *       - `trigger=attempt`: Worker가 `events:attempt` 메시지마다 `{user_id, trigger, attempt_id}`로 부른다(04-api.md §4). `attempt_id`가 없으면 `400`. 처리 순서:
+         *         1. 이메일 미인증·탈퇴 사용자면 `skipped`(`not_verified`) — 여기서 끝(복습도 갱신하지 않음)
+         *         2. **복습 간격 갱신**: 맞든 틀리든 그 문제 개념의 `review_schedules`를 갱신한다. LLM을 쓰지 않으므로 사용자 일일 상한·전체 예산과 무관하게 **항상** 한다. 같은 `attempt_id`로 다시 와도 한 번만 반영한다(커밋 뒤 Redis `advisor:reviewed:{attempt_id}`, 2일)
+         *         3. **오개념 분석·과제 배정**(오답일 때만): 이 단계에만 사용자 일일 상한 `ADVISOR_USER_DAILY_RUNS`(기본 20, KST, `advisor:runs:{user}:{date}` — 이 단계를 시작할 때만 +1), 전체 일일 AI 예산 `ai:budget:{date}`(지도교수 LLM 토큰도 이 예산), 중복 검사를 적용한다
          *       - `trigger=golden_bell`: 값만 정해 둔다(이번 범위에서 Worker가 보내지 않음). `trigger=schedule`: Worker 일일 작업(KST)
-         *     - **과제 설정**: `simulator_config`는 저장 전에 그 실험 타입의 `experiment_types.config_schema`(`docs/openapi/schemas/experiment-types/<key>.json`)로 검증한 **전체 설정**(기본 `config`에 병합한 결과, `misconceptions[].config`와 같은 규칙)이다. 검증에 실패한 설정은 저장하지 않는다
+         *     - **과제 설정**: `simulator_config`는 저장 전에 그 실험 타입의 `experiment_types.config_schema`(`docs/openapi/schemas/experiment-types/<key>.json`)로 검증한 **전체 설정**(기본 `config`에 병합한 결과, `misconceptions[].config`와 같은 규칙)이다. 검증에 실패한 설정은 저장하지 않는다. 과제는 `cache_toggle`을 뺀 5개 타입 실험에만 만든다(`cache_toggle`은 퀴즈가 없다)
          *     - **중복 방지**: 같은 (사용자, 실험, `misconception_id`)에 `assigned` 과제가 있으면 새로 만들지 않는다(`reason = duplicate`) → 메시지가 다시 와도 무해하다
-         *     - **실행하지 않는 경우**는 오류가 아니라 `200 status=skipped` + `reason`이다(Worker는 ACK): 이메일 미인증·탈퇴 사용자(`not_verified`), 사용자당 하루 실행 상한 `ADVISOR_USER_DAILY_RUNS`(기본 20, KST, `advisor:runs:{user}:{date}`) 초과(`daily_limit`), 전체 일일 AI 예산 `ai:budget:{date}` 초과(`budget_exceeded`, 지도교수 LLM 토큰도 이 예산에 넣는다), 중복(`duplicate`), 할 일 없음(`nothing_to_do`)
-         *     - `400`(형식 오류·없는 `attempt_id`)은 Worker가 바로 DLQ로 보낸다. `403`·`503`·연결 실패는 Worker가 재시도한다
+         *     - **결과**
+         *       - `completed`: 과제 단계(3)까지 실행했다(`agent_runs`에 기록)
+         *       - `skipped` + `reason`: 과제 단계를 실행하지 않았다. 오류가 아니다(Worker는 ACK). `not_verified`, `daily_limit`, `budget_exceeded`, `duplicate`, `nothing_to_do`(맞힌 풀이·오개념으로 이어질 것이 없음). `reviews_updated`는 2단계에서 실제로 갱신한 수
+         *       - `failed`: **영구 실패**에만 쓴다 — 만든 설정이 스키마 검증에 실패하고 콘텐츠 설정 폴백도 실패, 5단계 루프 소진. `agent_runs`에 `failed`로 기록하고 Worker는 ACK(DLQ 아님, 다시 해도 같은 결과)
+         *     - **오류**: `400`(형식 오류, `trigger=attempt`인데 `attempt_id` 없음, 없는 `attempt_id`) → Worker가 바로 DLQ. 일시 장애(LLM·DB 연결·시간 초과)는 `503 AI_UNAVAILABLE` → Worker가 재시도(3회 후 DLQ). `403`도 재시도(설정 문제)
          */
         post: operations["runAdvisorAgent"];
         delete?: never;
@@ -244,7 +250,10 @@ export interface components {
          * @enum {string}
          */
         AdvisorTrigger: "attempt" | "golden_bell" | "schedule";
-        /** @enum {string} */
+        /**
+         * @description `completed` = 과제 단계까지 실행, `skipped` = 과제 단계를 실행하지 않음(`reason`), `failed` = 영구 실패(`agent_runs`에 기록, Worker는 ACK). 일시 장애는 이 값이 아니라 HTTP 503
+         * @enum {string}
+         */
         AdvisorRunStatus: "completed" | "skipped" | "failed";
         /**
          * @description AI 1차 검수 결과 (`reviewing`은 검수 전 상태이므로 결과값이 아니다)
@@ -347,7 +356,7 @@ export interface components {
             trigger: components["schemas"]["AdvisorTrigger"];
             /**
              * Format: int64
-             * @description `trigger=attempt`일 때 대상 풀이 기록 ID (`quiz_attempts.id`)
+             * @description `trigger=attempt`일 때 대상 풀이 기록 ID (`quiz_attempts.id`). `trigger=attempt`인데 없으면 400
              */
             attempt_id?: number | null;
             /**
@@ -364,7 +373,7 @@ export interface components {
         AdvisorRunResult: {
             /**
              * Format: int64
-             * @description `agent_runs.id` (실행 전에 건너뛰었으면 null)
+             * @description `agent_runs.id` (과제 단계를 실행하지 않았으면 null)
              */
             agent_run_id: number | null;
             status: components["schemas"]["AdvisorRunStatus"];
@@ -372,7 +381,7 @@ export interface components {
             reason: components["schemas"]["AdvisorSkipReason"] | null;
             /** @description 이번 실행으로 새로 배정된 `advisor_assignments.id` 목록 */
             assignment_ids: number[];
-            /** @description 갱신된 `review_schedules` 레코드 수 */
+            /** @description 갱신된 `review_schedules` 레코드 수 (과제 단계를 건너뛰어도 실제 갱신 수) */
             reviews_updated: number;
             /** @description 에이전트 루프에서 사용한 총 토큰 수 */
             tokens: number;
@@ -1066,25 +1075,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "data": {
-                     *         "mode": "hybrid",
-                     *         "embed_model": "mock",
-                     *         "hits": [
-                     *           {
-                     *             "chunk_id": 9101,
-                     *             "experiment_slug": "cpu-scheduling",
-                     *             "experiment_title": "CPU 스케줄링 실험실",
-                     *             "building_slug": "os",
-                     *             "heading": "자주 하는 오해",
-                     *             "content": "- \"RR은 항상 빠르다\" → 길이가 비슷한 작업에 짧은 퀀텀을 주면 모두가 늦게 끝난다.",
-                     *             "score": 0.0328
-                     *           }
-                     *         ]
-                     *       }
-                     *     }
-                     */
                     "application/json": components["schemas"]["ChunkSearchResponse"];
                 };
             };
