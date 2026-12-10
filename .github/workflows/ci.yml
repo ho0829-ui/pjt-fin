@@ -1,0 +1,322 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.filter.outputs.python }}
+      openapi: ${{ steps.filter.outputs.openapi }}
+      web: ${{ steps.filter.outputs.web }}
+      docker: ${{ steps.filter.outputs.docker }}
+      has_web: ${{ steps.filter.outputs.has_web }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Filter changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          if [[ -f apps/web/package.json ]]; then
+            has_web=true
+          else
+            has_web=false
+          fi
+
+          python=false
+          openapi=false
+          web=false
+          docker=false
+
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            python=true
+            openapi=true
+            web="${has_web}"
+            docker=true
+          else
+            changed_files="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+            echo "Changed files:"
+            printf '%s\n' "${changed_files}"
+
+            if grep -Eq '^\.github/workflows/ci\.yml$' <<< "${changed_files}"; then
+              python=true
+              openapi=true
+              web="${has_web}"
+              docker=true
+            else
+              if grep -Eq '^(packages/|services/|scripts/|pyproject\.toml$|uv\.lock$|\.python-version$)' <<< "${changed_files}"; then
+                python=true
+              fi
+              if grep -Eq '^(docs/openapi/|redocly\.yaml$|package\.json$|pnpm-lock\.yaml$)' <<< "${changed_files}"; then
+                openapi=true
+              fi
+              if [[ "${has_web}" == "true" ]] && grep -Eq '^(apps/web/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "${changed_files}"; then
+                web=true
+              fi
+              if grep -Eq '^(services/|packages/|pyproject\.toml$|uv\.lock$|\.dockerignore$|\.python-version$)' <<< "${changed_files}"; then
+                docker=true
+              fi
+            fi
+          fi
+
+          {
+            echo "python=${python}"
+            echo "openapi=${openapi}"
+            echo "web=${web}"
+            echo "docker=${docker}"
+            echo "has_web=${has_web}"
+          } >> "${GITHUB_OUTPUT}"
+
+          echo "outputs: python=${python} openapi=${openapi} web=${web} docker=${docker} has_web=${has_web}"
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/repo:ro" \
+            -w /repo \
+            -e GIT_CONFIG_COUNT=1 \
+            -e GIT_CONFIG_KEY_0=safe.directory \
+            -e GIT_CONFIG_VALUE_0='*' \
+            ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            git --redact --verbose /repo
+
+  python:
+    name: Python lint & test
+    needs:
+      - changes
+    if: ${{ needs.changes.outputs.python == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+          POSTGRES_DB: campus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d campus"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://app:app@localhost:5432/campus
+      REDIS_URL: redis://localhost:6379/0
+      ENV: test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Sync Python workspace
+        run: uv sync --frozen --all-packages
+
+      - name: Lint with ruff
+        run: uv run ruff check .
+
+      - name: Check formatting with ruff
+        run: uv run ruff format --check .
+
+      - name: Run Alembic migrations
+        if: ${{ hashFiles('packages/common/alembic.ini') != '' }}
+        run: uv run --directory packages/common alembic upgrade head
+
+      - name: Run pytest across all packages and services
+        run: ./scripts/pytest-all.sh
+
+  openapi:
+    name: OpenAPI lint
+    needs:
+      - changes
+    if: ${{ needs.changes.outputs.openapi == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint OpenAPI specs
+        run: pnpm lint:api
+
+  web:
+    name: Web lint, test & build
+    needs:
+      - changes
+    if: ${{ needs.changes.outputs.has_web == 'true' && needs.changes.outputs.web == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint web app
+        run: pnpm --dir apps/web run --if-present lint
+
+      - name: Test web app
+        run: pnpm --dir apps/web run --if-present test
+
+      - name: Build web app
+        run: pnpm --dir apps/web run --if-present build
+
+  docker:
+    name: Docker build (${{ matrix.service }})
+    needs:
+      - changes
+      - python
+    if: >-
+      ${{ always() && !cancelled() &&
+      (needs.python.result == 'success' || needs.python.result == 'skipped') &&
+      needs.changes.outputs.docker == 'true' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - core
+          - ai
+          - realtime
+          - worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build ${{ matrix.service }} image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          push: false
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  ci:
+    name: ci
+    needs:
+      - changes
+      - secrets
+      - python
+      - openapi
+      - web
+      - docker
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required job results
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          SECRETS_RESULT: ${{ needs.secrets.result }}
+          PYTHON_RESULT: ${{ needs.python.result }}
+          OPENAPI_RESULT: ${{ needs.openapi.result }}
+          WEB_RESULT: ${{ needs.web.result }}
+          DOCKER_RESULT: ${{ needs.docker.result }}
+        run: |
+          set -euo pipefail
+
+          echo "Job results:"
+          echo "  changes: ${CHANGES_RESULT}"
+          echo "  secrets: ${SECRETS_RESULT}"
+          echo "  python:  ${PYTHON_RESULT}"
+          echo "  openapi: ${OPENAPI_RESULT}"
+          echo "  web:     ${WEB_RESULT}"
+          echo "  docker:  ${DOCKER_RESULT}"
+
+          failed=0
+
+          if [[ "${CHANGES_RESULT}" != "success" ]]; then
+            echo "::error::changes job must succeed (got: ${CHANGES_RESULT})"
+            failed=1
+          fi
+
+          if [[ "${SECRETS_RESULT}" != "success" ]]; then
+            echo "::error::secrets job must succeed (got: ${SECRETS_RESULT})"
+            failed=1
+          fi
+
+          for pair in \
+            "python:${PYTHON_RESULT}" \
+            "openapi:${OPENAPI_RESULT}" \
+            "web:${WEB_RESULT}" \
+            "docker:${DOCKER_RESULT}"
+          do
+            job="${pair%%:*}"
+            result="${pair#*:}"
+            if [[ "${result}" != "success" && "${result}" != "skipped" ]]; then
+              echo "::error::${job} job did not pass (got: ${result})"
+              failed=1
+            fi
+          done
+
+          exit "${failed}"
