@@ -101,6 +101,10 @@ def read_bytes_under(root: Path, path: Path, *, max_bytes: int = MAX_FILE_BYTES)
 
 def decode_utf8(data: bytes) -> str:
     try:
-        return data.decode("utf-8-sig")
+        text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise UnsafeFileError(f"UTF-8 파일이 아닙니다 (byte {exc.start})") from None
+    if "\x00" in text:
+        # Valid UTF-8, but Postgres TEXT cannot store it: a validation error, not a DB error.
+        raise UnsafeFileError(f"NUL 문자(\\x00)가 들어 있습니다 (byte {data.index(0)})")
+    return text

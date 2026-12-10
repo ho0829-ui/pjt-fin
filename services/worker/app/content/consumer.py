@@ -8,11 +8,13 @@ after a committed sync (F-TA-2). Prometheus metrics come with F-CTRL. Message fi
     only          building slug, optional — same meaning as `--only`
     force         "0" | "1", optional — same as `--force`
     ref           git commit sha, optional (logged only)
-    requested_by  "ci" | "admin" | …, optional (logged only)
+    requested_by  "ci" | "admin" | …, optional (logged only; 1–64 of [0-9A-Za-z._:@-],
+                  anything else — e.g. a newline — makes the message invalid)
 
 Sync is idempotent (content_hash), so redelivery is harmless. Validation errors and
 conflicts are permanent → ACK + `dlq:events:content`. Other exceptions stay pending and
-are retried by a later pass (XAUTOCLAIM) until MAX_RETRIES, then go to the DLQ.
+are retried by a later pass (XAUTOCLAIM); the failure of the last allowed delivery
+(1 + MAX_RETRIES) goes to the DLQ right away with the exception type as the reason.
 """
 
 import json
@@ -41,6 +43,7 @@ _DLQ_ISSUE_LIMIT = 20
 
 _SLUG_RE = re.compile(SLUG_PATTERN)
 _REF_RE = re.compile(r"^[0-9A-Za-z._/-]{1,100}$")
+_REQUESTED_BY_RE = re.compile(r"^[0-9A-Za-z._:@-]{1,64}$")
 _BOOL = {"0": False, "1": True, "false": False, "true": True, "": False}
 
 
@@ -81,7 +84,10 @@ def parse_content_event(fields: Mapping[str, str]) -> ContentEvent:
     ref = fields.get("ref") or None
     if ref is not None and not _REF_RE.fullmatch(ref):
         raise InvalidContentEvent("ref 형식이 맞지 않습니다")
-    requested_by = (fields.get("requested_by") or "")[:32] or None
+    requested_by = fields.get("requested_by") or None
+    if requested_by is not None and not _REQUESTED_BY_RE.fullmatch(requested_by):
+        # Logged as-is, so no control characters / newlines (forged log lines).
+        raise InvalidContentEvent("requested_by 형식이 맞지 않습니다")
     return ContentEvent(
         type=event_type, only=only, force=_BOOL[force_raw], ref=ref, requested_by=requested_by
     )
@@ -168,7 +174,9 @@ async def _process(
         return ConsumeOutcome(message_id, "done", "deleted")
     deliveries = await _deliveries(redis, stream, group, message_id)
     if deliveries > max_retries + 1:
-        reason = f"max_retries: {deliveries - 1}회 재시도 후 실패"
+        # Safety net: earlier deliveries never finished (worker killed mid-processing),
+        # so the failure below could not route the message to the DLQ.
+        reason = f"max_retries({max_retries}): {deliveries - 1}회 전달 후 실패"
         await _to_dlq(redis, stream, group, message_id, fields, reason)
         return ConsumeOutcome(message_id, "dlq", reason)
     try:
@@ -184,6 +192,12 @@ async def _process(
         await _to_dlq(redis, stream, group, message_id, fields, reason)
         return ConsumeOutcome(message_id, "dlq", reason)
     except Exception as exc:  # transient (DB/IO): leave pending for a later retry
+        if deliveries >= max_retries + 1:
+            # Last allowed delivery: DLQ now. Type name only — driver messages can carry
+            # SQL parameters (content, answers).
+            reason = f"max_retries({max_retries}): {type(exc).__name__}"
+            await _to_dlq(redis, stream, group, message_id, fields, reason)
+            return ConsumeOutcome(message_id, "dlq", reason)
         logger.warning(
             "events:content message=%s failed (%s), delivery %d — will retry",
             message_id,

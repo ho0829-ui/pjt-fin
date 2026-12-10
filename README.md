@@ -87,7 +87,7 @@ pnpm mock
   ```bash
   uv run --directory services/core uvicorn app.main:app --reload --port 8000
   uv run --directory services/ai uvicorn app.main:app --reload --port 8001
-  uv run --directory services/realtime uvicorn app.main:app --reload --port 8002
+  uv run --directory services/realtime uvicorn app.main:app --reload --port 8002 --ws-max-size 4096
   uv run --directory services/worker python -m app --check
   ```
 
