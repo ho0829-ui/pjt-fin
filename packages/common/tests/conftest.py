@@ -15,7 +15,10 @@ COMMON_DIR = Path(__file__).resolve().parents[1]
 
 
 def _get_base_database_url() -> str:
-    url = os.environ.get("DATABASE_URL") or get_settings().database_url
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        configured = get_settings().database_url
+        url = configured.get_secret_value() if configured is not None else None
     if not url:
         raise RuntimeError("DATABASE_URL must be set to run DB tests")
     return url

@@ -21,7 +21,8 @@ target_metadata = Base.metadata
 def _get_database_url() -> str:
     url = config.get_main_option("sqlalchemy.url") or os.environ.get("DATABASE_URL")
     if not url:
-        url = get_settings().database_url
+        configured = get_settings().database_url
+        url = configured.get_secret_value() if configured is not None else None
     if not url:
         raise RuntimeError("DATABASE_URL is not configured for Alembic")
     return url

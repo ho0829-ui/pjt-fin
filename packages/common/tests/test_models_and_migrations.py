@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -11,11 +12,14 @@ from campus_common.db import create_engine
 from campus_common.models import (
     Base,
     Building,
+    Concept,
     Experiment,
     ExperimentProgress,
     ExperimentType,
     GbEvent,
     GbParticipant,
+    Post,
+    PostTag,
     Question,
     QuizAttempt,
     User,
@@ -136,12 +140,156 @@ async def test_db_constraints_enforced(temp_database_url: str) -> None:
             session.add(User(email="test@example.com", password_hash=None, nickname="google1"))
             await session.commit()
 
-            # CheckConstraint on gb_participants (user_id XOR guest_id)
+            # Soft-deleted local user allows re-registration with the same email
+            u1.deleted_at = datetime.now(UTC)
+            await session.commit()
+            u_rejoin = User(email="TEST@example.com", password_hash="hash3", nickname="rejoin")
+            session.add(u_rejoin)
+            await session.commit()
+            await session.refresh(u_rejoin)
+            u_rejoin_id = u_rejoin.id
+
+            # CheckConstraint & partial UNIQUEs on gb_participants (user_id XOR guest_id)
             event = GbEvent(title="Test Bell", scheduled_at=datetime.now(UTC))
             session.add(event)
+            await session.commit()
+            await session.refresh(event)
+            event_id = event.id
+
+            # Both NULL fails CHECK
+            session.add(GbParticipant(event_id=event_id, user_id=None, guest_id=None))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # Both non-NULL fails CHECK
+            guest_uuid = uuid4()
+            session.add(GbParticipant(event_id=event_id, user_id=u_rejoin_id, guest_id=guest_uuid))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # Partial UNIQUE (event_id, user_id)
+            session.add(GbParticipant(event_id=event_id, user_id=u_rejoin_id, guest_id=None))
+            await session.commit()
+            session.add(GbParticipant(event_id=event_id, user_id=u_rejoin_id, guest_id=None))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # Partial UNIQUE (event_id, guest_id)
+            session.add(
+                GbParticipant(
+                    event_id=event_id,
+                    user_id=None,
+                    guest_id=guest_uuid,
+                    guest_nickname="guest1",
+                )
+            )
+            await session.commit()
+            session.add(
+                GbParticipant(
+                    event_id=event_id,
+                    user_id=None,
+                    guest_id=guest_uuid,
+                    guest_nickname="guest2",
+                )
+            )
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # Setup building, concept, experiment_type, experiment, post for post_tags & questions
+            building = Building(
+                slug="net",
+                kind="lab",
+                name="네트워크 연구동",
+                status="open",
+                map_slot="lab-2",
+                theme="control_tower",
+                color="#3B82F6",
+            )
+            exp_type = ExperimentType(
+                key="tcp_flow",
+                name="TCP 흐름 제어",
+                config_schema={"type": "object"},
+            )
+            session.add_all([building, exp_type])
             await session.flush()
 
-            session.add(GbParticipant(event_id=event.id, user_id=None, guest_id=None))
+            concept = Concept(slug="tcp-cwnd", name="혼잡 윈도우", building_id=building.id)
+            experiment = Experiment(
+                slug="tcp-handshake",
+                building_id=building.id,
+                type_key=exp_type.key,
+                title="TCP 핸드셰이크",
+                config={},
+                difficulty=1,
+                content_path="content/network/tcp-handshake.md",
+                content_hash="hash-tcp",
+            )
+            post = Post(
+                user_id=u_rejoin_id,
+                category="qna",
+                title="질문",
+                body="본문",
+            )
+            session.add_all([concept, experiment, post])
+            await session.commit()
+            await session.refresh(concept)
+            await session.refresh(experiment)
+            await session.refresh(post)
+            concept_id = concept.id
+            experiment_id = experiment.id
+            post_id = post.id
+
+            # post_tags CHECK: both NULL fails
+            session.add(PostTag(post_id=post_id, concept_id=None, experiment_id=None))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # post_tags CHECK: both non-NULL fails
+            session.add(
+                PostTag(post_id=post_id, concept_id=concept_id, experiment_id=experiment_id)
+            )
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # post_tags CHECK: exactly one set succeeds
+            session.add(PostTag(post_id=post_id, concept_id=concept_id, experiment_id=None))
+            session.add(PostTag(post_id=post_id, concept_id=None, experiment_id=experiment_id))
+            await session.commit()
+
+            # questions UNIQUE (experiment_id, key)
+            session.add(
+                Question(
+                    experiment_id=experiment_id,
+                    key="q1",
+                    kind="predict",
+                    body="문제 1",
+                    choices=["A", "B"],
+                    answer="A",
+                    hints=["h1", "h2", "h3"],
+                    explanation="해설",
+                    source="content",
+                )
+            )
+            await session.commit()
+            session.add(
+                Question(
+                    experiment_id=experiment_id,
+                    key="q1",
+                    kind="predict",
+                    body="중복 키 문제",
+                    choices=["A", "B"],
+                    answer="B",
+                    hints=["h1", "h2", "h3"],
+                    explanation="해설",
+                    source="content",
+                )
+            )
             with pytest.raises(IntegrityError):
                 await session.commit()
             await session.rollback()
@@ -237,3 +385,85 @@ async def test_progress_best_score_and_attempt_elapsed_ms_nullable_and_roundtrip
 
     check = run_alembic(temp_database_url, "check")
     assert check.returncode == 0, check.stdout + check.stderr
+
+
+async def test_experiment_content_migration_roundtrip(temp_database_url: str) -> None:
+    up1 = run_alembic(temp_database_url, "upgrade", "head")
+    assert up1.returncode == 0, up1.stderr
+
+    check1 = run_alembic(temp_database_url, "check")
+    assert check1.returncode == 0, check1.stdout + check1.stderr
+
+    engine = create_engine(temp_database_url)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    try:
+        async with session_factory() as session:
+            building = Building(
+                slug="db",
+                kind="lab",
+                name="데이터베이스 연구동",
+                status="open",
+                map_slot="lab-3",
+                theme="archive",
+                color="#10B981",
+            )
+            exp_type = ExperimentType(
+                key="btree_index",
+                name="B+Tree 인덱스",
+                config_schema={"type": "object"},
+            )
+            session.add_all([building, exp_type])
+            await session.flush()
+
+            exp_default = Experiment(
+                slug="btree-default",
+                building_id=building.id,
+                type_key=exp_type.key,
+                title="기본 본문 실험",
+                config={},
+                difficulty=1,
+                content_path="content/db/btree-default.md",
+                content_hash="h1",
+            )
+            exp_with_body = Experiment(
+                slug="btree-body",
+                building_id=building.id,
+                type_key=exp_type.key,
+                title="본문 포함 실험",
+                config={},
+                difficulty=2,
+                content="# B+Tree\n\n인덱스 탐색 원리를 실험합니다.",
+                content_path="content/db/btree-body.md",
+                content_hash="h2",
+            )
+            session.add_all([exp_default, exp_with_body])
+            await session.commit()
+            await session.refresh(exp_default)
+            await session.refresh(exp_with_body)
+
+            assert exp_default.content == ""
+            assert exp_with_body.content == "# B+Tree\n\n인덱스 탐색 원리를 실험합니다."
+    finally:
+        await engine.dispose()
+
+    down = run_alembic(temp_database_url, "downgrade", "0003_progress_attempt_nullable")
+    assert down.returncode == 0, down.stderr
+
+    conn = await asyncpg.connect(_to_asyncpg_dsn(temp_database_url))
+    try:
+        cols = {
+            row["column_name"]
+            for row in await conn.fetch(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'experiments'"
+            )
+        }
+        assert "content" not in cols
+    finally:
+        await conn.close()
+
+    up2 = run_alembic(temp_database_url, "upgrade", "head")
+    assert up2.returncode == 0, up2.stderr
+
+    check2 = run_alembic(temp_database_url, "check")
+    assert check2.returncode == 0, check2.stdout + check2.stderr
