@@ -66,13 +66,13 @@ jobs:
               web="${has_web}"
               docker=true
             else
-              if grep -Eq '^(packages/|services/|scripts/|pyproject\.toml$|uv\.lock$|\.python-version$)' <<< "${changed_files}"; then
+              if grep -Eq '^(packages/|services/|scripts/|docs/openapi/|pyproject\.toml$|uv\.lock$|\.python-version$)' <<< "${changed_files}"; then
                 python=true
               fi
               if grep -Eq '^(docs/openapi/|redocly\.yaml$|package\.json$|pnpm-lock\.yaml$)' <<< "${changed_files}"; then
                 openapi=true
               fi
-              if [[ "${has_web}" == "true" ]] && grep -Eq '^(apps/web/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "${changed_files}"; then
+              if [[ "${has_web}" == "true" ]] && grep -Eq '^(apps/web/|docs/spec/05-screens\.md$|docs/ownership\.md$|docs/openapi/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "${changed_files}"; then
                 web=true
               fi
               if grep -Eq '^(services/|packages/|pyproject\.toml$|uv\.lock$|\.dockerignore$|\.python-version$)' <<< "${changed_files}"; then
@@ -219,13 +219,22 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint web app
-        run: pnpm --dir apps/web run --if-present lint
+        run: pnpm --dir apps/web run lint
+
+      - name: Typecheck web app
+        run: pnpm --dir apps/web run typecheck
+
+      - name: Check web formatting
+        run: pnpm --dir apps/web run format:check
 
       - name: Test web app
-        run: pnpm --dir apps/web run --if-present test
+        run: pnpm --dir apps/web run test
 
       - name: Build web app
-        run: pnpm --dir apps/web run --if-present build
+        run: pnpm --dir apps/web run build
+
+      - name: Check generated API types
+        run: pnpm --dir apps/web gen:api && git diff --exit-code -- apps/web/src/api
 
   docker:
     name: Docker build (${{ matrix.service }})
