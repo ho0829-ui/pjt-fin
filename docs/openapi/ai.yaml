@@ -30,9 +30,15 @@ paths:
       summary: AI 조교 질문 (SSE 스트리밍)
       description: |
         로그인 및 이메일 인증이 필수다(비로그인 401 `AUTH_REQUIRED`, 게스트 403 `GUEST_NOT_ALLOWED`, 이메일 미인증 403 `EMAIL_NOT_VERIFIED`).
-        힌트 3단계(1: 되묻기, 2: 개념 힌트 + 관련 실험 안내, 3: 정답 + 설명 + 출처)에 따라 하이브리드 RAG 기반 답변을 SSE(`text/event-stream`)로 스트리밍한다.
+        게스트는 `Authorization: Bearer <guest_token>`으로 판별한다(Redis `guest:{token}`이 있을 때 403, 만료된 게스트 토큰은 401 `AUTH_REQUIRED`).
+        힌트 3단계(1: 되묻기, 2: 개념 힌트 + 관련 실험 안내, 3: 정답 + 설명 + 출처)에 따라 하이브리드 RAG 기반 답변을 SSE(`text/event-stream`)로 스트리밍한다. 3단계는 요청의 `hint_level`이 3일 때만 답한다.
         - 목업 모드(`LLM_MODE=mock`)에서도 동일한 이벤트 순서(`meta` → `token`… → `sources` → `done`)로 정적 힌트와 검색 청크 소제목을 조립해 스트리밍한다.
-        - `simulator_state`가 실험 기본 설정과 다르면 의미 기반 캐시(`ta_semcache`)를 조회하거나 저장하지 않는다.
+        - 오류 전달
+          - 스트림 시작 전 HTTP 오류: 400 `VALIDATION_FAILED`, 401·403(위), 404 `NOT_FOUND`(없거나 draft인 실험, 없거나 남의 대화), 429는 분당 요청 수 제한 `RATE_LIMITED`(`Retry-After`)만, 503 `AI_UNAVAILABLE`(실제 모드 LLM 설정 누락).
+          - 하루 질문 한도(`AI_USER_DAILY_LIMIT`)나 전역 일일 예산을 다 쓰면 200 SSE로 `error` 이벤트 하나만 보낸다(`meta` 없음): `{"code": "AI_BUDGET_EXCEEDED", "fallback_hint": ...}`. 이 질문은 사용량에 세지 않는다.
+          - 스트림이 시작된 뒤 LLM 장애는 `meta` 뒤 `error` `AI_UNAVAILABLE`(+ `fallback_hint`)로 끝나고, 그 질문은 사용량에서 환불된다.
+          - `fallback_hint`는 그 실험 퀴즈 정적 힌트(`questions.hints`) 중 요청 단계의 것이다. 실험이나 퀴즈가 없으면 null.
+        - 의미 기반 캐시(`ta_semcache`)는 실험 질문이고 대화의 첫 질문이며, `simulator_state`가 null이거나 `config`가 실험 기본 config(`experiments.config`)와 같고(JSON 값 비교, 키 순서 무관) `t`·`step`이 없거나 0일 때만 조회·저장한다. 캐시 적중도 하루 사용량 1회로 센다.
       security:
         - bearerAuth: []
       requestBody:
@@ -78,7 +84,9 @@ paths:
             - `event: token` — `{"text": "<토큰 청크>"}` (반복)
             - `event: sources` — `[{"experiment_slug": "<slug>", "heading": "<소제목>"}]`
             - `event: done` — `{"tokens_in": integer, "tokens_out": integer}`
-            - `event: error` — 스트림 도중 오류 발생 시 `{"code": "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE" | "INTERNAL_ERROR", "fallback_hint": "<정적 힌트 또는 null>"}`
+            - `event: error` — `{"code": "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE" | "INTERNAL_ERROR", "fallback_hint": "<정적 힌트 또는 null>"}`. 스트림을 끝낸다(뒤에 `sources`·`done` 없음)
+              - 전체 일일 예산·사용자 일일 한도 초과: `meta` 없이 `error` 하나 (`AI_BUDGET_EXCEEDED`)
+              - 스트림 시작 뒤 LLM 장애·예상하지 못한 오류: `meta` 다음 `error` (`AI_UNAVAILABLE`·`INTERNAL_ERROR`). 받은 `token`은 버리고 `fallback_hint`를 보여 준다
           content:
             text/event-stream:
               schema:
