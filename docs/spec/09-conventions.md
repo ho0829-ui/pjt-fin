@@ -9,6 +9,11 @@
 - 로그: JSON, `trace_id` 필수. 비밀값·토큰·비밀번호 로그 금지
 - 마이그레이션: `packages/common/migrations`에서만 (공용 담당자)
 
+## 시간 (D34)
+- 저장·API: UTC (`timestamptz`, ISO 8601)
+- 날짜 경계("오늘", 일일 한도, 작업 일지 파일명): **서비스 날짜 = KST**. 백엔드는 `packages/common`의 `service_date()`만 쓴다
+- 화면 표시: KST
+
 ## 프론트 (apps/web)
 - TypeScript strict, React, Vite, R3F + drei, TanStack Query(서버 상태), Zustand(UI 상태), Tailwind
 - API 타입은 `docs/openapi`에서 생성 (`pnpm gen:api`). 손으로 타입 작성 금지

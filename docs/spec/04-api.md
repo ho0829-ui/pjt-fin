@@ -12,6 +12,7 @@
 - 인증: `Authorization: Bearer <access>` (15분). Refresh는 httpOnly·Secure·SameSite=Lax 쿠키, rotation
 - 게스트: `guest_token` — 골든벨 Realtime 접속에만 사용
 - JSON `snake_case`, 시간 ISO 8601 UTC, ID 숫자, 콘텐츠는 slug
+- 날짜로 끊는 값("오늘의 복습", 일일 AI 한도)은 서비스 날짜(KST) 기준 (D34)
 - 성공: `{ "data": ..., "meta": { "next_cursor": "..." } }`
 - 에러:
 ```json

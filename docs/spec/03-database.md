@@ -3,6 +3,7 @@
 ## 원칙
 - PK: `BIGINT` identity. 콘텐츠(연구동·실험·개념)는 `slug` 병행
 - 모든 테이블 `created_at`, `updated_at` (`timestamptz`, UTC)
+- **서비스 날짜 = KST** (D34): "오늘"·일일 한도처럼 날짜로 끊는 값은 한국 시간 기준 날짜를 쓴다 (`packages/common`의 `service_date()`). 저장되는 시각은 그대로 UTC
 - 확장 데이터(실험 설정)는 `JSONB`, 형식은 `experiment_types.config_schema`로 앱에서 검증
 - PostgreSQL = 오래 남는 기록 / Redis = 빠르게 변하고 사라지는 상태
 - 마이그레이션은 `packages/common`에서만, 최재호만 생성
@@ -118,6 +119,9 @@
 **conference_submissions**: id, user_id, title, abstract, type_key FK, config jsonb(타입 스키마로 검증), status(`draft`/`reviewing`/`accepted`/`rejected`), review_note, post_id FK NULL(채택 시 라운지 토론 글 자동 생성), like_count
 
 ## Redis 키
+- 서버 여러 대가 같이 세는 값(접속자 수)은 **서버별 키 + 짧은 TTL**로 둔다 (D34). 서버가 죽으면 그 서버 몫이 TTL로 사라져 숫자가 틀어지지 않는다
+- `{instance}` = Realtime 서버 인스턴스 ID (시작할 때 생성)
+
 | 키 | 자료구조 | TTL | 용도 |
 |---|---|---|---|
 | `auth:refresh:{jti}` | String | 14일 | Refresh 토큰 유효성 |
@@ -126,8 +130,8 @@
 | `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 |
 | `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`) |
 | `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 |
-| `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산 |
-| `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 |
+| `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산. `date` = 서비스 날짜(KST, `YYYYMMDD`) → 자정(KST)에 초기화 |
+| `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 (날짜 기준 동일) |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |
 | `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`, `seq`, `deadline_ts`, `started_at` — 진행 상태의 유일한 원천 |
 | `gb:{id}:alive` | Set | 〃 | 생존 참가자 |
@@ -138,6 +142,7 @@
 | `gb:{id}:answers` | Stream | 〃 | 답안 큐 |
 | `gb:{id}:broadcast` | Pub/Sub 채널 | — | 서버 간 방송 (상태 변경·순위) |
 | `gb:ticket:{ticket}` | String | 30초, 1회용 | `ws_ticket` → 참가자·역할(player/host). `GETDEL`로 소비 |
-| `gb:{id}:online` | Set/Counter | 〃 | 접속 인원 |
-| `presence:{building}` | Counter | — | 연구동별 접속자 |
+| `gb:{id}:online:{instance}` | Counter | 10초 (1초마다 갱신) | 서버별 접속 인원. 합계 = 살아 있는 서버 키의 합 |
+| `presence:inst:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{building_slug: 인원}` |
+| `presence:instances` | Sorted Set | — | 서버 목록, 점수 = 마지막 갱신 시각. 최근 10초 안에 갱신한 서버의 해시만 합산 |
 | `views:post:{id}` | Counter | — | 조회수 (Worker가 주기 반영) |
