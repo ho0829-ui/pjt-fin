@@ -10,6 +10,7 @@
 - 확장: `vector`(pgvector), `pg_trgm` — 첫 마이그레이션에서 생성
 
 ## 도메인 지도
+관계도(ERD)는 `03-database-erd.md`.
 ```
 [사용자]   users ─ oauth_accounts
 [캠퍼스]   buildings ─< experiments >─ experiment_types
@@ -75,7 +76,7 @@
 - `answer`: `predict`·`choice` = 선택지 문자열, `ox` = `true`/`false`
 - `misconception`: 틀리면 드러나는 오개념 id (`experiments.misconceptions[].id`)
 
-**question_concepts**: question_id, concept_id
+**question_concepts** (PK: question_id, concept_id)
 
 ## 5. 학습 기록
 **experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score, attempts, last_state jsonb(이어하기), last_visited_at
@@ -94,12 +95,12 @@
 **ta_semcache** (의미 기반 캐시): id, experiment_id, hint_level, question, question_embedding `vector(1536)`, answer, sources jsonb, embed_model, hit_count, created_at, expires_at(7일)
 - 인덱스: question_embedding HNSW(cosine), (experiment_id, hint_level)
 
-**ta_messages**: id, user_id, experiment_id, conversation_id uuid, role(`user`/`assistant`), content, hint_level, tokens_in, tokens_out, cache_hit, latency_ms, created_at
+**ta_messages**: id, user_id, experiment_id NULL(단말기 T2에서 실험 밖 질문), conversation_id uuid, role(`user`/`assistant`), content, hint_level, tokens_in, tokens_out, cache_hit, latency_ms, created_at
 
 **agent_runs**: id, user_id, trigger(`attempt`/`golden_bell`/`schedule`), steps jsonb(도구 호출 순서·결과 요약), status, tokens, created_at
 
 ## 7. 지도교수
-**advisor_assignments**: id, user_id, experiment_id, kind(`misconception_lab`/`review`), simulator_config jsonb, misconception text, reason text, status(`assigned`/`done`/`expired`), due_at, agent_run_id FK
+**advisor_assignments**: id, user_id, experiment_id, kind(`misconception_lab`/`review`), simulator_config jsonb, misconception_id NULL(`experiments.misconceptions[].id`), misconception text(사용자에게 보여줄 설명), reason text, status(`assigned`/`done`/`expired`), due_at, agent_run_id FK
 **review_schedules** (PK: user_id, concept_id): next_review_at, interval_days, ease, streak
 
 ## 8. 골든벨
@@ -111,7 +112,7 @@
 
 ## 9. 라운지
 - **posts**: id, user_id, category(`question`/`free`/`conference`), title, body, view_count, like_count, comment_count, deleted_at
-- **post_tags**: post_id, concept_id NULL, experiment_id NULL
+- **post_tags**: id, post_id, concept_id NULL, experiment_id NULL — CHECK(concept_id 또는 experiment_id 중 하나)
 - **comments**: id, post_id, user_id, parent_id NULL(대댓글), body, deleted_at
 - **post_likes**: post_id, user_id (PK)
 
