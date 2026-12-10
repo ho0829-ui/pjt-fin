@@ -282,8 +282,8 @@ class MockLLMClient:
         *,
         scenario: MockScenario = "ok",
         embed_dim: int = DEFAULT_EMBED_DIM,
-        model: str = "mock-chat",
-        embed_model: str = "mock-embed",
+        model: str = "mock",
+        embed_model: str = "mock",
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         ok_chunk_delay_sec: float = MOCK_OK_CHUNK_DELAY_SEC,
         slow_first_chunk_delay_sec: float = MOCK_SLOW_FIRST_CHUNK_DELAY_SEC,
@@ -519,9 +519,10 @@ class LiveLLMClient:
                     **kwargs,
                     stream_options={"include_usage": True},
                 )
-            except openai.BadRequestError:
+            except (openai.BadRequestError, openai.UnprocessableEntityError) as exc:
                 logger.info(
-                    "LLM endpoint returned 400 with stream_options; retrying once without it"
+                    "LLM endpoint returned %s with stream_options; retrying once without it",
+                    exc.status_code,
                 )
                 try:
                     stream = await self._client.chat.completions.create(**kwargs)
@@ -562,6 +563,8 @@ class LiveLLMClient:
                         usage_out = int(usage.completion_tokens)
         except openai.OpenAIError as exc:
             raise self._translate_error(exc, operation="stream_chat") from None
+        finally:
+            await stream.close()
 
         full_text = "".join(output_parts)
         yield StreamChunk(
@@ -584,9 +587,10 @@ class LiveLLMClient:
                     input=text_list,
                     dimensions=self._embed_dim,
                 )
-            except openai.BadRequestError:
+            except (openai.BadRequestError, openai.UnprocessableEntityError) as exc:
                 logger.info(
-                    "Embedding endpoint returned 400 with dimensions=%d; retrying once without it",
+                    "Embedding endpoint returned %s with dimensions=%d; retrying once without it",
+                    exc.status_code,
                     self._embed_dim,
                 )
                 try:
@@ -679,8 +683,8 @@ def get_llm_client(settings: Settings | None = None) -> LLMClient:
         return MockLLMClient(
             scenario=cfg.llm_mock_scenario,
             embed_dim=cfg.embed_dim,
-            model=cfg.llm_model or "mock-chat",
-            embed_model=cfg.embed_model or "mock-embed",
+            model="mock",
+            embed_model="mock",
         )
 
     missing = get_missing_live_config(cfg)
