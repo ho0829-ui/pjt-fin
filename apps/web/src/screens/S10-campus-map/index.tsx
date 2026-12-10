@@ -76,6 +76,7 @@ export default function ScreenS10() {
                 title="지도를 불러오지 못했어요"
                 description={error instanceof ApiError ? error.message : undefined}
                 code={error instanceof ApiError ? error.code : undefined}
+                traceId={error instanceof ApiError ? error.traceId : undefined}
                 action={
                   <button
                     type="button"

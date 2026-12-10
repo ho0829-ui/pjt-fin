@@ -171,7 +171,7 @@ describe("S10 캠퍼스 지도", () => {
     renderMap();
 
     expect(await screen.findByText("지도를 불러오지 못했어요")).toBeInTheDocument();
-    expect(screen.getByText("INTERNAL_ERROR")).toBeInTheDocument();
+    expect(screen.getByText("INTERNAL_ERROR · t-1")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("link", { name: "도서관" })).toBeInTheDocument();
