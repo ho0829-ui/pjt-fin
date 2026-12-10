@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DbIndexConfig",
+  "description": "데이터베이스 인덱스 시뮬레이터 설정 (docs/spec/11-experiment-types.md#db_index)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "rows": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 1000000,
+      "default": 100000,
+      "description": "테이블 행 수"
+    },
+    "index": {
+      "type": "string",
+      "enum": ["none", "btree"],
+      "default": "none",
+      "description": "인덱스 유형"
+    },
+    "query": {
+      "type": "string",
+      "enum": ["point", "range"],
+      "default": "point",
+      "description": "조회 유형 (point = WHERE id = ?, range = BETWEEN)"
+    },
+    "selectivity": {
+      "type": "number",
+      "minimum": 0.0001,
+      "maximum": 1,
+      "default": 0.01,
+      "description": "range 조회 시 결과 행 비율"
+    },
+    "fanout": {
+      "type": "integer",
+      "minimum": 4,
+      "maximum": 200,
+      "default": 100,
+      "description": "B+트리 노드당 자식 수"
+    },
+    "rows_per_page": {
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 200,
+      "default": 100,
+      "description": "페이지당 행 수"
+    }
+  }
+}
