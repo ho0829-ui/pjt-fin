@@ -234,7 +234,14 @@ jobs:
         run: pnpm --dir apps/web run build
 
       - name: Check generated API types
-        run: pnpm --dir apps/web gen:api && git diff --exit-code -- apps/web/src/api
+        run: |
+          pnpm --dir apps/web gen:api
+          if [ -n "$(git status --porcelain -- apps/web/src/api)" ]; then
+            git status --porcelain -- apps/web/src/api
+            git --no-pager diff -- apps/web/src/api
+            echo "::error::apps/web/src/api is out of date with docs/openapi. Run 'pnpm gen:api' and commit the result."
+            exit 1
+          fi
 
   docker:
     name: Docker build (${{ matrix.service }})
