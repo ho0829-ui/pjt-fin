@@ -28,6 +28,7 @@ from campus_common.models.auth import User
 
 JWT_ALGORITHM = "HS256"
 JWT_LEEWAY_SEC = 10
+_INT64_MAX = (1 << 63) - 1
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -38,15 +39,38 @@ def decode_access_token(token: str) -> int:
     if secret is None or not secret.get_secret_value():
         raise RuntimeError("JWT_SECRET is not configured")
 
+    secret_value = secret.get_secret_value()
     try:
         payload = jwt.decode(
             token,
-            secret.get_secret_value(),
+            secret_value,
             algorithms=[JWT_ALGORITHM],
             leeway=JWT_LEEWAY_SEC,
             options={"require": ["sub", "exp", "iat", "type"]},
         )
     except jwt.ExpiredSignatureError as exc:
+        try:
+            expired_payload = jwt.decode(
+                token,
+                secret_value,
+                algorithms=[JWT_ALGORITHM],
+                options={
+                    "verify_exp": False,
+                    "require": ["sub", "exp", "iat", "type"],
+                },
+            )
+        except jwt.InvalidTokenError as inner_exc:
+            raise AppError(
+                ErrorCode.AUTH_REQUIRED,
+                401,
+                "로그인이 필요해요.",
+            ) from inner_exc
+        if expired_payload.get("type") != "access":
+            raise AppError(
+                ErrorCode.AUTH_REQUIRED,
+                401,
+                "로그인이 필요해요.",
+            ) from exc
         raise AppError(
             ErrorCode.AUTH_TOKEN_EXPIRED,
             401,
@@ -63,11 +87,11 @@ def decode_access_token(token: str) -> int:
         raise AppError(ErrorCode.AUTH_REQUIRED, 401, "로그인이 필요해요.")
 
     sub = payload.get("sub")
-    if not isinstance(sub, str) or not sub.isdigit():
+    if not isinstance(sub, str) or not sub.isascii() or not sub.isdigit():
         raise AppError(ErrorCode.AUTH_REQUIRED, 401, "로그인이 필요해요.")
 
     user_id = int(sub)
-    if user_id <= 0:
+    if not (1 <= user_id <= _INT64_MAX):
         raise AppError(ErrorCode.AUTH_REQUIRED, 401, "로그인이 필요해요.")
     return user_id
 

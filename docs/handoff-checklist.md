@@ -35,7 +35,7 @@
 - [ ] ⏳ GMS 키 수령 → 지원 모델, OpenAI 호환 여부, 사용량 한도 확인. **그 전까지 AI는 목업 모드** (`LLM_MODE=mock`, 06-ai.md §0)
 - [ ] ⏳ 키 수령 즉시: `LLM_MODE=live` + GMS 연결 점검(`uv run python -m app.llm.check`) → 콘텐츠 재임베딩
 - [x] ✅ **벡터 차원 1536 확정** (D33). 임베딩 모델은 키 수령 후 고르고, 1536이 아니면 `dimensions=1536`으로 맞춘다
-- [ ] ✅ 일일 예산 상한 수치 결정 (GMS 한도 기준, 키 수령 후)
+- [ ] ✅ 일일 예산 상한(`AI_DAILY_BUDGET_TOKENS`) 및 사용자당 일일 질문 한도(`AI_USER_DAILY_LIMIT`, 기본 30) 수치 조정 (GMS 한도 기준, 키 수령 후)
 
 ### GitHub
 - [x] ✅ 저장소 생성: `ho0829-ui/pjt-fin` (public — 무료 계정은 public이어야 브랜치 보호를 쓸 수 있다. 그래서 gitleaks 필수)
@@ -68,14 +68,16 @@
 - [x] ✅ `.gitignore`: `.env*`(단 `.env.example` 제외), `*.tfstate*`, `.terraform/`, `node_modules/`, `__pycache__/`, `*.blend`, `*.blend1`, 원본 영상, `.claude/settings.local.json`
 - [x] ✅ `.env.example` (모든 환경 변수 이름과 설명, 비밀값은 비움)
 - [x] ✅ 각 디렉토리 `CLAUDE.md` 배치 (`packages/common`, `infra`, `loadtest` 포함), `docs/ownership.md`
-- [ ] ✅ 모노레포 뼈대 (`docs/spec/02-architecture.md`의 구조)
-- [ ] ✅ `docker-compose.yml`: 기본 = postgres(pgvector 이미지, `container_name: campus-postgres`)·redis·mailpit, `full` 프로필 = 각 서비스. 최상단 `name: campus`
+- [x] ✅ 모노레포 뼈대 (`docs/spec/02-architecture.md`의 구조)
+- [x] ✅ `docker-compose.yml`: 기본 = postgres(pgvector 이미지, `container_name: campus-postgres`)·redis·mailpit, `full` 프로필 = 각 서비스. 최상단 `name: campus`
 - [ ] ✅ pre-commit: `ruff`, `ruff format`, **`gitleaks`(비밀값 커밋 차단)**, 프론트 `eslint`/`prettier`
-- [ ] ✅ CI: 린트 → 테스트 → 빌드 (서비스별 경로 필터)
-- [ ] ✅ `docs/openapi/*.yaml` 초안 (예시 응답 포함) + **Prism 목업 서버**(`pnpm mock`) → 프론트가 백엔드 없이 개발 가능. 1차는 최기영이 먼저 쓸 `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`
-- [ ] ✅ `docs/openapi/schemas/experiment-types/*.json` (11-experiment-types.md 기준)
-- [ ] ✅ `packages/common`: 설정, DB 세션, 모델, 에러 형식, 인증 의존성, `service_date()`
-- [ ] ✅ Core 도메인 라우터를 `docs/ownership.md` 표대로 빈 파일로 모두 등록 (이후 `main.py` 충돌 없음)
+  - `ruff`·`ruff format`·`gitleaks` 완료(PR #6). 프론트 `eslint`/`prettier`는 `apps/web`이 생긴 뒤 추가
+- [x] ✅ CI: 린트 → 테스트 → 빌드 (서비스별 경로 필터)
+- [x] ✅ `docs/openapi/*.yaml` 초안 (예시 응답 포함) + **Prism 목업 서버**(`pnpm mock`) → 프론트가 백엔드 없이 개발 가능. 1차는 최기영이 먼저 쓸 `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`
+- [x] ✅ `docs/openapi/schemas/experiment-types/*.json` (11-experiment-types.md 기준)
+- [x] ✅ `packages/common`: 설정, DB 세션, 모델, 에러 형식, 인증 의존성, `service_date()`
+- [x] ✅ Core 도메인 라우터를 `docs/ownership.md` 표대로 빈 파일로 모두 등록 (이후 `main.py` 충돌 없음)
+- [x] ✅ AI 목업 클라이언트 + GMS 연결 점검 (`services/ai/app/llm/`, CLI `uv run python -m app.llm.check`, `GET /ai/v1/admin/llm-check`) — Prometheus `ai_llm_up`은 F-CTRL
 
 ---
 
@@ -153,7 +155,9 @@
 - [ ] 도메인
 - [x] ~~최기영 GitHub ID~~ → `kyzxyzxyz` (write 권한으로 초대)
 - [ ] 최기영 OS (로컬 환경 안내에 반영)
-- [ ] 힌트 열람 기록 저장 위치 (DB 또는 Redis). API 계약에는 영향 없음 — F-LAB 백엔드 구현 전에 정한다
+- [x] ~~힌트 열람 기록 저장 위치~~ → 따로 저장하지 않고 채점 제출의 `quiz_attempts.hint_level`로 기록 (D37)
+- [ ] Docker 이미지에서 마이그레이션 실행 경로 (F-INFRA)
+- [ ] Worker 이미지에 `content/` 포함 (F-TA 콘텐츠 파이프라인)
 - [x] ~~역할 분담 최종 확정~~ → D21
 - [ ] **발표 현장 조건 (보류, 최재호가 추후 결정)**
   - 게스트 발급 IP당 제한: 강당 Wi-Fi는 공인 IP 하나를 공유해 청중 대부분이 막힐 수 있다

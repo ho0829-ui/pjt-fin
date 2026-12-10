@@ -59,6 +59,7 @@
 | misconceptions jsonb | 오개념 목록 `[{id, text, config}]` — 지도교수가 참고 (콘텐츠 머리말) |
 | is_flagship bool | |
 | difficulty smallint | 1~3 |
+| content text | 실험 설명 마크다운 본문 (`NOT NULL DEFAULT ''`, 콘텐츠 동기화가 `content/<연구동>/<slug>.md` 머리말을 뺀 본문 적재. Core `GET /experiments/{slug}`가 반환 — D36) |
 | content_path | `content/os/cpu-scheduling.md` |
 | content_hash | 변경 감지 → 재임베딩 |
 | status | `draft` / `published` |
@@ -80,7 +81,7 @@
 
 ## 5. 학습 기록
 **experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score NULL, attempts, last_state jsonb(이어하기), last_visited_at
-- `best_score`: 0~100 정수. 그 실험의 퀴즈를 푼 적이 없으면 NULL. round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 그 실험의 퀴즈 수)
+- `best_score`: 0~100 정수. `round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 그 실험의 퀴즈 수)`. 분자는 `quiz_attempts.context = experiment` 풀이만 센다. 퀴즈가 0개인 실험이거나 그 실험의 퀴즈를 푼 적이 없으면 NULL (D36)
 - `attempts`: 그 실험의 퀴즈 제출 횟수(`quiz_attempts.context = experiment`). 두 값 모두 서버가 계산한다
 - 상태는 뒤로 가지 않는다. `completed` 다음에 `in_progress`가 와도 `completed`를 유지한다. 행이 없으면 `not_started`로 본다
 
@@ -104,7 +105,7 @@
 **agent_runs**: id, user_id, trigger(`attempt`/`golden_bell`/`schedule`), steps jsonb(도구 호출 순서·결과 요약), status, tokens, created_at
 
 ## 7. 지도교수
-**advisor_assignments**: id, user_id, experiment_id, kind(`misconception_lab`/`review`), simulator_config jsonb, misconception_id NULL(`experiments.misconceptions[].id`), misconception text(사용자에게 보여줄 설명), reason text, status(`assigned`/`done`/`expired`), due_at, agent_run_id FK
+**advisor_assignments**: id, user_id, experiment_id, kind(`misconception_lab`/`review`), simulator_config jsonb, misconception_id NULL(`experiments.misconceptions[].id`), misconception text NULL(사용자에게 보여줄 설명, 오개념 과제가 아니면 NULL), reason text, status(`assigned`/`done`/`expired`), due_at, agent_run_id FK
 **review_schedules** (PK: user_id, concept_id): next_review_at, interval_days, ease, streak
 
 ## 8. 골든벨

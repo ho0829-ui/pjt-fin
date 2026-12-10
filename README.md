@@ -12,7 +12,7 @@ SSAFY 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) · 발표
 | 1 | `CLAUDE.md` | 모든 에이전트 공통 규칙 |
 | 2 | `docs/ownership.md` | 경로별 담당 (누가 무엇을 고칠 수 있는지) |
 | 3 | `docs/handoff-checklist.md` | 시작 전 체크리스트, 주의사항, 아직 안 정한 것 |
-| 4 | `docs/spec/00-overview.md` | 프로젝트 요약, 확정 결정 목록 (D01~D34) |
+| 4 | `docs/spec/00-overview.md` | 프로젝트 요약, 확정 결정 목록 (D01~D37) |
 | 5 | `docs/spec/01-scope.md` | 연구동·시설·실험·기능 범위 |
 | 6 | `docs/spec/02-architecture.md` | 서비스 구조, 로컬 개발 환경, 기술 선택 기록(ADR) |
 | 7 | `docs/spec/03-database.md` | DB 스키마, Redis 키 |
@@ -64,15 +64,19 @@ uvx pre-commit install
 # 4. DB 마이그레이션 (packages/common Alembic 설정 머지 후 실행)
 uv run --directory packages/common alembic upgrade head
 
-# 5. OpenAPI 린트 및 Prism 목업 서버 실행 (.env의 MOCK_PORT, 기본 4010)
+# 5. OpenAPI 린트, 프론트 API 타입 생성 및 Prism 목업 서버 실행 (Core: MOCK_PORT 기본 4010, AI: MOCK_PORT+1 기본 4011)
 pnpm lint:api
+pnpm gen:api
 pnpm mock
 ```
 
-- pre-commit 전체 수동 검사: `uvx pre-commit run --all-files` (ruff, ruff-format, gitleaks, YAML·대용량 파일 검사)
+- pre-commit 전체 수동 검사: `uvx pre-commit run --all-files` (ruff, ruff-format, gitleaks, YAML·대용량 파일, 프론트 eslint·prettier 검사)
 
-- Prism 목업은 Core API와 동일한 `/api/v1/...` 경로를 받는다 (예: `GET http://localhost:4010/api/v1/campus/map`).
+- `pnpm mock`은 Core API(`MOCK_PORT`, 기본 `4010`, `/api/v1/...`)와 AI Service(`MOCK_PORT + 1`, 기본 `4011`, `/ai/v1/...`) Prism 목업을 함께 띄운다 (예: `GET http://localhost:4010/api/v1/campus/map`, `GET http://localhost:4011/ai/v1/me/usage`).
+- 로그인 필수 API(`/me/lab`, `/me/progress`, `/ai/v1/*` 등)는 Prism에서 `Authorization: Bearer dev`(아무 값) 헤더를 함께 보내야 `401 AUTH_REQUIRED` 없이 응답을 받는다.
 - 목업은 `slug` 값과 상관없이 기본 예시를 돌려주며, 에러 응답은 `Prefer: code=404`, 다른 예시는 `Prefer: example=<이름>`(예: `Prefer: example=panel`) 헤더로 받는다.
+- 한계: Prism은 SSE(`/ai/v1/ta/chat`)를 실시간 스트리밍하지 못한다(예시 본문을 한 번에 반환). 스트리밍 동작 확인은 AI 서비스를 `LLM_MODE=mock`으로 직접 실행한다.
+- 프론트 API 타입 생성은 루트에서 `pnpm gen:api`로 실행한다 (`pnpm --dir apps/web gen:api`).
 - Python 전체 테스트·린트:
   ```bash
   ./scripts/pytest-all.sh
@@ -96,7 +100,7 @@ scripts/setup-worktree.sh <메인 저장소 경로> <슬롯 1~9>
 uv sync --all-packages
 pnpm install
 uv run --directory packages/common alembic upgrade head  # packages/common Alembic 설정 머지 후
-pnpm mock   # worktree .env의 MOCK_PORT(4010 + 슬롯×10)로 실행
+pnpm mock   # worktree .env의 MOCK_PORT(4010 + 슬롯×10, AI는 MOCK_PORT+1)로 실행
 ```
 
 ### 전체 컨테이너 실행 (`full` 프로필)
@@ -113,4 +117,20 @@ docker compose --profile full up -d --build
 docker compose --profile full rm -sf core ai realtime worker
 ```
 
+> 현재 4개 서비스 Docker 이미지에는 Alembic(`alembic.ini`·`migrations/`)이 포함되어 있지 않다. 마이그레이션 실행 경로는 F-INFRA에서 정한다.
+>
 > `docker compose down`(특히 `-v`)은 공유 인프라 컨테이너와 DB 볼륨까지 내리므로 쓰지 않는다.
+
+### GMS 연결 점검
+GMS 키가 나오기 전에는 기본값 `LLM_MODE=mock`으로 동작하며, `LLM_MOCK_SCENARIO` (`ok`, `slow`, `error`, `budget_exceeded`)로 화면 상태를 점검할 수 있다.
+키를 받은 뒤 `.env`에 `LLM_MODE=live`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `EMBED_MODEL`을 설정하고 아래 CLI 또는 관리자 API로 5개 항목(설정·연결·채팅·스트리밍·임베딩 1536차원)을 확인한다.
+
+```bash
+# 표 형식 출력 (전체 통과 시 exit 0, 실패 시 exit 1)
+cd services/ai && uv run python -m app.llm.check
+
+# JSON 출력
+cd services/ai && uv run python -m app.llm.check --json
+```
+
+- 관리자 API: `GET /ai/v1/admin/llm-check` (`role=admin` 필요, 비밀값은 출력하지 않음).

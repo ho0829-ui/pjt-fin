@@ -54,7 +54,7 @@ set_var DOMAIN "http://localhost:$(port 5173)"
 set_var AI_SERVICE_URL "http://localhost:$(port 8001)"
 # DB 이름과 Redis DB 번호만 바꾸고 계정·호스트·포트는 메인 값을 그대로 쓴다 (서버는 공유)
 sed -i.bak -E "s|^(DATABASE_URL=.*/)[^/?]*(\?.*)?$|\1${DB_NAME}\2|" .env
-sed -i.bak -E "s|^(REDIS_URL=.*/)[0-9]+$|\1${SLOT}|" .env
+sed -i.bak -E "s|^(REDIS_URL=.*/)[0-9]+(\?.*)?$|\1${SLOT}\2|" .env
 rm -f .env.bak
 
 # DB 생성 (메인에서 띄운 campus-postgres 컨테이너 필요)
@@ -66,7 +66,7 @@ if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx campus-postgres; then
     docker exec campus-postgres createdb -U app "$DB_NAME"
     echo "DB 생성: ${DB_NAME}"
   fi
-  echo "다음: uv run alembic upgrade head (packages/common)"
+  echo "다음: uv run --directory packages/common alembic upgrade head"
 else
   echo "⚠️  campus-postgres 컨테이너가 실행 중이 아닙니다. 메인에서 'docker compose up -d' 후 이 스크립트를 다시 실행하세요." >&2
 fi
