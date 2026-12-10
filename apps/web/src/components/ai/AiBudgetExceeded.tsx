@@ -7,13 +7,20 @@ interface AiBudgetExceededProps {
   action?: ReactNode;
   /** 바깥 여백. 패널 안에 넣을 때는 "p-0" */
   className?: string;
+  /** 제목 태그. 전체 화면(E02)에서는 "h1" */
+  titleAs?: "p" | "h1" | "h2" | "h3";
 }
 
 /** AI 일일 예산 초과(AI_BUDGET_EXCEEDED) → 정적 힌트로 대체 (06-ai.md §4, E02) */
-export function AiBudgetExceeded({ hint, action, className = "p-6" }: AiBudgetExceededProps) {
+export function AiBudgetExceeded({
+  hint,
+  action,
+  className = "p-6",
+  titleAs: Title = "p",
+}: AiBudgetExceededProps) {
   return (
     <div role="status" className={`flex flex-col items-start gap-3 ${className}`}>
-      <p className="font-medium text-ink-strong">오늘 AI 사용 한도에 도달했어요</p>
+      <Title className="font-medium text-ink-strong">오늘 AI 사용 한도에 도달했어요</Title>
       {hint ? (
         <div className="w-full rounded-panel-sm border border-line bg-card p-4">
           <p className="mb-1 text-xs text-ink-subtle">대신 정적 힌트를 보여드려요</p>

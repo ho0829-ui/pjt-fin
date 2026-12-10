@@ -15,6 +15,7 @@ describe("aiStateForCode", () => {
     ["AUTH_REQUIRED", { kind: "access", reason: "anonymous" }],
     ["AI_UNAVAILABLE", { kind: "error", code: "AI_UNAVAILABLE" }],
     ["RATE_LIMITED", { kind: "error", code: "RATE_LIMITED" }],
+    ["NETWORK_ERROR", { kind: "error", code: "NETWORK_ERROR" }],
   ])("%s → %o", (code, expected) => {
     expect(aiStateForCode(code)).toEqual(expected);
   });
@@ -63,6 +64,9 @@ describe("AiAccessNotice", () => {
     finish();
     expect(await screen.findByRole("button", { name: "인증 메일을 보냈어요" })).toBeDisabled();
     expect(onResend).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/메일함을 확인해 주세요/)).toHaveAttribute("aria-live", "polite");
+    // 버튼은 live region 밖에 있다 (문구가 바뀔 때 안내 전체가 다시 읽히지 않게)
+    expect(screen.getByRole("button").closest("[aria-live],[role=status],[role=alert]")).toBeNull();
   });
 
   it("미인증: 재발송이 실패하면 안내하고 다시 누를 수 있다", async () => {
@@ -70,7 +74,10 @@ describe("AiAccessNotice", () => {
     inRouter(<AiAccessNotice reason="email_not_verified" onResend={onResend} />);
 
     await userEvent.click(screen.getByRole("button", { name: "인증 메일 다시 받기" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("메일을 보내지 못했어요");
+    expect(await screen.findByText(/메일을 보내지 못했어요/)).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
     expect(screen.getByRole("button", { name: "인증 메일 다시 받기" })).toBeEnabled();
   });
 

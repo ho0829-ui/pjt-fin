@@ -11,6 +11,7 @@ export default function ScreenE02() {
         <span className="font-mono text-sm text-ink-subtle">AI_BUDGET_EXCEEDED</span>
         <AiBudgetExceeded
           className="p-0"
+          titleAs="h1"
           action={
             <Link
               to="/campus"

@@ -103,6 +103,14 @@ describe("라우터 동작", () => {
     expect(boundary?.children).toHaveLength(SCREENS.filter((s) => !("phaseOf" in s)).length);
   });
 
+  it("/errors/ai-budget은 E02 예산 초과 화면(제목 h1)을 보여준다", async () => {
+    renderAt("/errors/ai-budget");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "오늘 AI 사용 한도에 도달했어요" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "캠퍼스 지도로" })).toHaveAttribute("href", "/campus");
+  });
+
   it("없는 경로는 E01 404 화면을 보여준다", async () => {
     renderAt("/no-such-building");
     expect(

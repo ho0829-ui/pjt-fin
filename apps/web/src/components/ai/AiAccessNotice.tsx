@@ -8,6 +8,8 @@ interface AiAccessNoticeProps {
   /** 인증 메일 재발송 (`POST /auth/verify-email/resend`). 인증 PR에서 연결한다 */
   onResend?: () => Promise<unknown>;
   loginHref?: string;
+  /** 바깥 여백. 패널 안에 넣을 때는 "p-0" */
+  className?: string;
 }
 
 type ResendStatus = "idle" | "sending" | "sent" | "failed";
@@ -31,7 +33,12 @@ const buttonClass =
   "inline-flex min-h-touch items-center rounded-panel-sm border border-panel-line px-4 text-sm hover:bg-card disabled:opacity-60";
 
 /** AI를 쓸 수 없는 이유 안내: 이메일 미인증(EMAIL_NOT_VERIFIED)·게스트·비로그인 */
-export function AiAccessNotice({ reason, onResend, loginHref = "/login" }: AiAccessNoticeProps) {
+export function AiAccessNotice({
+  reason,
+  onResend,
+  loginHref = "/login",
+  className = "p-6",
+}: AiAccessNoticeProps) {
   const [status, setStatus] = useState<ResendStatus>("idle");
   const { title, description } = COPY[reason];
 
@@ -47,7 +54,7 @@ export function AiAccessNotice({ reason, onResend, loginHref = "/login" }: AiAcc
   }
 
   return (
-    <div role="status" className="flex flex-col items-start gap-2 p-6">
+    <div className={`flex flex-col items-start gap-2 ${className}`}>
       <p className="font-medium text-ink-strong">{title}</p>
       <p className="text-sm text-ink-muted">{description}</p>
       {reason === "email_not_verified" ? (
@@ -65,11 +72,14 @@ export function AiAccessNotice({ reason, onResend, loginHref = "/login" }: AiAcc
                   ? "인증 메일을 보냈어요"
                   : "인증 메일 다시 받기"}
             </button>
-            {status === "failed" && (
-              <p role="alert" className="text-xs text-ink-subtle">
-                메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요.
-              </p>
-            )}
+            {/* 정적 안내는 그대로 두고, 바뀌는 결과 문구만 읽어 준다 */}
+            <p aria-live="polite" className="text-xs text-ink-subtle empty:hidden">
+              {status === "sent"
+                ? "인증 메일을 보냈어요. 메일함을 확인해 주세요."
+                : status === "failed"
+                  ? "메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요."
+                  : ""}
+            </p>
           </>
         )
       ) : (
