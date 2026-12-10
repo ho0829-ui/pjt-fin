@@ -41,23 +41,29 @@
 
 ## 1. Core API (`/api/v1`)
 ### 인증
+성공 응답 `AuthSession` = `{access_token, token_type:"Bearer", expires_in, user: Me}`, `Me` = `{id, email, nickname, role, email_verified, auth_provider(local/google), created_at}`. 메일 링크의 1회용 토큰은 URL fragment(`#token=`)에 담는다.
+
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → 인증 메일 | 공개 |
-| POST | `/auth/verify-email` | `{token}` | 공개 |
-| POST | `/auth/verify-email/resend` | `{email}` → 인증 메일 재발송. 계정 존재·인증 여부와 무관하게 같은 응답, 요청 수 제한 | 공개 |
-| POST | `/auth/login` | → access + refresh 쿠키. 미인증 계정도 로그인 가능 (응답 `user.email_verified`) | 공개 |
-| GET | `/auth/google/start` | PKCE 시작, 구글로 리디렉트 | 공개 |
-| GET | `/auth/google/callback` | refresh 쿠키**만** 설정하고 프론트 `/auth/google/done`(S06)으로 리디렉트. URL에 토큰을 넣지 않는다. 구글 계정은 가입 시 인증된 것으로 처리 | 공개 |
-| POST | `/auth/refresh` | | 쿠키 |
-| POST | `/auth/logout` | refresh 폐기 | 로그인 |
-| POST | `/auth/password/forgot` | 재설정 메일 (계정 존재 여부와 무관하게 같은 응답) | 공개 |
-| POST | `/auth/password/reset` | `{token, new_password}` | 공개 |
-| POST | `/auth/guest` | `{nickname}` → guest_token (IP당 발급 제한) | 공개 |
-| POST | `/auth/test-token` | 부하 테스트용 대량 발급 | **테스트 환경 전용, 운영에서 라우트 미등록** |
+| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → `201 AuthSession` + refresh 쿠키(자동 로그인, 미인증) + 인증 메일. 같은 이메일의 로컬 계정이 있으면 409 `EMAIL_TAKEN`. IP당 1분 20회 | 공개 |
+| POST | `/auth/verify-email` | `{token}` → `200 {user}`. 1회용. 무효·만료·사용됨은 400 `VALIDATION_FAILED`(loc `token`, type `token_invalid`) | 공개 |
+| POST | `/auth/verify-email/resend` | `{email}` → 항상 `202 {accepted:true}`, 인증되지 않은 로컬 계정에만 응답 뒤 발송. 계정 존재·인증 여부와 무관하게 같은 응답. IP당 1분 5회 + 같은 주소 1분 1회 | 공개 |
+| POST | `/auth/login` | → `200 AuthSession` + refresh 쿠키. 미인증 계정도 로그인 가능 (`user.email_verified`). 없는 계정·틀린 비밀번호는 같은 401 `AUTH_INVALID_CREDENTIALS`. 이메일별 5회 실패 → 15분 423 `ACCOUNT_LOCKED`(`Retry-After`). IP당 1분 30회 | 공개 |
+| GET | `/auth/google/start` | PKCE(S256)·state 생성, `oauth_state` 쿠키 설정 후 구글로 302. IP당 1분 20회 | 공개 |
+| GET | `/auth/google/callback` | state 쿠키·Redis 확인(1회용) → refresh 쿠키**만** 설정하고 프론트 `/auth/google/done`(S06)으로 302. URL에 토큰을 넣지 않는다. 실패는 `/auth/google/done?error=AUTH_REQUIRED`. **구글이 `email_verified=true`를 준 경우 인증된 것으로 처리**. 로컬 계정과 연결하지 않음. IP당 1분 20회 | 공개 |
+| POST | `/auth/refresh` | → `200 AuthSession` + 회전된 refresh 쿠키. `Origin`이 서비스 출처와 달라 403 `FORBIDDEN`, 쿠키 무효·폐기는 401 `AUTH_REQUIRED`(쿠키 삭제). 회전된 토큰 재사용 = 세션 전체 폐기 (동시 refresh는 10초 유예: access만, 쿠키 유지) | 쿠키 |
+| POST | `/auth/logout` | refresh 세션 폐기 + 쿠키 삭제 → 204. Bearer 불필요(쿠키 + `Origin` 검사), 쿠키가 없거나 무효여도 204 | 쿠키 |
+| POST | `/auth/password/forgot` | `{email}` → 항상 `202`, 로컬 계정에만 재설정 메일(30분·1회용) (계정 존재 여부와 무관하게 같은 응답). IP당 1분 5회 + 같은 주소 1분 1회 | 공개 |
+| POST | `/auth/password/reset` | `{token, new_password}` → `200 {reset:true}`. 모든 refresh 세션 폐기·잠금 해제·이메일 인증 처리. 비밀번호 규칙 위반이면 토큰을 소비하지 않음. IP당 1분 10회 | 공개 |
+| POST | `/auth/guest` | `{nickname}` → `201 {guest_token, guest_id, nickname, expires_at}` (3시간). IP당 1분 `GUEST_RATE_LIMIT_PER_MIN`회(기본 60, 0 = 제한 없음) | 공개 |
+| POST | `/auth/test-token` | `{count≤1000, email_verified, ttl_minutes≤180}` → 부하 테스트용 access 대량 발급 + `X-Internal-Token` | **테스트 환경 전용, 운영에서 라우트 미등록** |
+
+- 비밀번호: 8~128자, 영문·숫자 각 1자 이상, Argon2id(m=19MiB, t=2, p=1). 닉네임: NFKC·앞뒤 공백 제거 후 2~12자 한글·영문·숫자·`_`, 예약어·욕설 금지
+- refresh 쿠키: `refresh_token`, HttpOnly, SameSite=Lax, `Path=/api/v1/auth`, 14일(회전마다 연장), `DOMAIN`이 https면 Secure
+- 클라이언트 IP: `TRUSTED_PROXY_HOPS`(운영 2 = CloudFront → ALB)만큼 `X-Forwarded-For` 오른쪽에서 읽는다. ALB는 CloudFront 경유 요청만 받아야 한다
 
 ### 내 정보 / 내 연구실
-| GET | `/me` | PATCH `/me` (닉네임) | DELETE `/me` (소프트 삭제) |
+| GET | `/me` → `Me` | PATCH `/me` `{nickname}` → `Me` | DELETE `/me` → 204 (소프트 삭제: 이메일·비밀번호 해시 NULL, 구글 연결 삭제, refresh 세션 전부 폐기) |
 |---|---|---|---|
 
 | 메서드 | 경로 | 설명 |
@@ -72,10 +78,10 @@
 |---|---|---|
 | GET | `/campus/map` | 연구동·시설 목록, 상태, 부지, 색. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/buildings/{slug}` | 연구동 상세 + 실험 목록. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
-| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠(`experiments.content`), 개념. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠(`experiments.content`), 개념. `status=published` 실험만, 그 외(draft·없는 slug)는 404 `NOT_FOUND` (D38). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/experiments/{slug}/progress` | 이어하기용 내 진행 상태 (`last_state` 포함). 기록이 없으면 200 `status: not_started`. 로그인 |
 | PUT | `/experiments/{slug}/progress` | `status`(`in_progress`·`completed`만) + `last_state` 저장. 상태는 뒤로 가지 않는다(`completed`면 유지하고 `last_state`·`last_visited_at`만 갱신). `best_score`·`attempts`는 서버가 계산 (03-database §5). 로그인 |
-| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). `source=content` 문제만(AI가 만든 문제는 지도교수 과제로만 제공), published 실험만·그 외 404 (D38). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | POST | `/questions/{id}/attempts` | `{answer, context, hint_level, elapsed_ms}` (`context`: `experiment`/`review`/`advisor`, 기본 `experiment`) → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인 선택 — 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
 | GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 선택 — 열람 기록은 따로 저장하지 않고 채점 제출의 `hint_level`로 남긴다 (D37) |
 | GET | `/concepts` | 전체 개념 그래프 (T4 노선도). 개념마다 `prerequisite_slugs`, `?building_slug=`. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |

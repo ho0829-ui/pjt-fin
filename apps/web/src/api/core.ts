@@ -4,6 +4,296 @@
  */
 
 export interface paths {
+    "/api/v1/auth/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이메일·비밀번호·닉네임 가입 (자동 로그인 + 인증 메일)
+         * @description 로컬 계정을 만들고 바로 로그인 상태로 응답한다(`201` + refresh 쿠키). 인증 메일은 응답 뒤에 보낸다.
+         *     - 이메일은 앞뒤 공백 제거 + 소문자로 저장·비교한다. 같은 이메일의 로컬 계정이 있으면 `409 EMAIL_TAKEN`
+         *     - 구글 계정과는 같은 이메일이어도 별도 계정이다(연결 안 함, D11)
+         *     - 인증 메일 링크: `{DOMAIN}/auth/verify-email#token=…` (토큰은 URL fragment, 24시간·1회용)
+         *     - IP당 1분 20회 제한
+         */
+        post: operations["signup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이메일 인증 (메일 링크의 토큰, 1회용)
+         * @description S04가 `location.hash`의 `token`을 보낸다. 성공하면 토큰은 사라진다(1회용).
+         *     토큰이 없거나 만료·사용됨이면 `400 VALIDATION_FAILED` (`details.errors[0].loc = ["body","token"]`, `type = token_invalid`) → S04는 "인증 메일 다시 받기"를 보여준다.
+         */
+        post: operations["verifyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/verify-email/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 인증 메일 재발송 (계정 존재·인증 여부와 무관하게 같은 응답)
+         * @description 항상 `202 {"data":{"accepted":true}}`. 실제 발송은 응답 뒤에 하며, 인증되지 않은 로컬 계정에만 보낸다.
+         *     요청 수 제한: IP당 1분 5회 + 같은 주소 1분 1회(없는 주소에도 똑같이 적용).
+         */
+        post: operations["resendVerificationEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 이메일·비밀번호 로그인 (access + refresh 쿠키)
+         * @description 미인증 계정도 로그인할 수 있다(`user.email_verified=false`, D32).
+         *     - 없는 이메일·구글 전용 계정·틀린 비밀번호는 모두 같은 `401 AUTH_INVALID_CREDENTIALS` (응답 시간도 같게 처리)
+         *     - 이메일별 5회 실패 → 15분 잠금 `423 ACCOUNT_LOCKED` (없는 이메일에도 동일). 잠긴 동안은 맞는 비밀번호도 423
+         *     - IP당 1분 30회 제한
+         *     - 같은 브라우저에 이전 refresh 쿠키가 있으면 그 세션은 폐기한다
+         */
+        post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Google 로그인 시작 (Authorization Code + PKCE S256)
+         * @description 브라우저를 이 주소로 이동시킨다(`location.href`). 서버가 `state`·`code_verifier`를 만들어 verifier는 Redis에 두고(10분, 1회용),
+         *     `oauth_state` 쿠키(HttpOnly, SameSite=Lax, Path=/api/v1/auth/google, 10분)를 설정한 뒤 Google로 `302` 한다.
+         *     Google 설정이 없으면 `{DOMAIN}/auth/google/done?error=AUTH_REQUIRED`로 `302`. IP당 1분 20회 제한.
+         */
+        get: operations["startGoogleLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/google/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Google 콜백 — refresh 쿠키만 설정하고 S06으로 이동
+         * @description `state`가 `oauth_state` 쿠키와 같고 Redis에 남아 있어야 하며(1회용), code는 PKCE verifier와 함께 교환한다.
+         *     - 성공: refresh 쿠키만 설정하고 `{DOMAIN}/auth/google/done`으로 `302`. **URL에 토큰을 넣지 않는다.** S06이 `POST /auth/refresh`로 access를 받는다
+         *     - 실패(거부, state 불일치·재사용, 교환 실패): 쿠키 없이 `{DOMAIN}/auth/google/done?error=AUTH_REQUIRED`
+         *     - `oauth_accounts(google, sub)`로 사용자를 찾고 없으면 만든다. Google이 `email_verified=true`를 준 경우에만 인증된 것으로 처리
+         *     - 로컬 계정과는 같은 이메일이어도 연결하지 않는다(D11)
+         *     - IP당 1분 20회 제한
+         */
+        get: operations["googleLoginCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * refresh 쿠키로 access 재발급 (rotation)
+         * @description refresh 쿠키(HttpOnly, SameSite=Lax, Path=/api/v1/auth, 14일 슬라이딩)를 회전하고 새 access를 준다. S06과 access 만료 후 재시도에 쓴다.
+         *     - CSRF 방어: `Origin`(없으면 `Referer`)이 서비스 출처와 같아야 한다. 다르거나 없으면 `403 FORBIDDEN`
+         *     - 이미 회전된 refresh를 다시 쓰면 재사용으로 보고 그 세션 전체를 폐기 → `401 AUTH_REQUIRED` + 쿠키 삭제
+         *     - 두 탭이 동시에 refresh하면 10초 안의 직전 토큰은 access만 새로 주고 쿠키는 그대로 둔다(`Set-Cookie` 없음)
+         *     - 쿠키가 없거나 무효·만료·폐기, 탈퇴한 계정이면 `401 AUTH_REQUIRED` + 쿠키 삭제 → 다시 로그인
+         */
+        post: operations["refreshSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 로그아웃 (refresh 세션 폐기, 멱등)
+         * @description Bearer 없이 refresh 쿠키와 `Origin` 검사만으로 그 세션을 폐기하고 쿠키를 지운다(access가 만료된 뒤에도 로그아웃 가능).
+         *     쿠키가 없거나 무효여도 `204`. `Origin`이 다르거나 없으면 `403 FORBIDDEN`.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 비밀번호 재설정 메일 (계정 존재 여부와 무관하게 같은 응답)
+         * @description 항상 `202`. 로컬 계정이 있을 때만 응답 뒤에 메일을 보낸다(구글 전용 계정은 보내지 않음).
+         *     링크: `{DOMAIN}/auth/password#token=…` (30분·1회용). 요청 수 제한: IP당 1분 5회 + 같은 주소 1분 1회.
+         */
+        post: operations["forgotPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 비밀번호 재설정 (메일 토큰, 1회용)
+         * @description 성공하면 비밀번호를 바꾸고, 로그인 잠금을 풀고, 그 사용자의 **모든 refresh 세션을 폐기**한다. 메일함 소유가 증명되므로 이메일도 인증 처리한다.
+         *     비밀번호 규칙 위반(`400`, loc `new_password`)이면 토큰을 소비하지 않는다. 토큰 무효·만료·사용됨은 `400` (loc `token`, type `token_invalid`).
+         *     IP당 1분 10회 제한.
+         */
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/guest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 게스트 토큰 발급 (골든벨 전용, 3시간)
+         * @description `guest:{token}`(3시간)에 `guest_id`·`nickname`을 저장한다. 골든벨 `join`에만 쓴다(D12).
+         *     IP당 1분 `GUEST_RATE_LIMIT_PER_MIN`회(기본 60, 0 = 제한 없음. 발표장처럼 공인 IP 하나를 공유하면 올린다).
+         */
+        post: operations["issueGuestToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/test-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 부하 테스트용 access 대량 발급 (ENV=test 전용)
+         * @description **`ENV=test`일 때만 라우트가 등록된다. 운영(local·prod)에서는 `404`.** 추가로 `X-Internal-Token`이 맞아야 한다(틀리면 `403`).
+         *     `k6-0001@loadtest.invalid` … 형식의 부하 테스트 사용자를 만들거나 재사용하고 access 토큰을 준다. 이 사용자들은 비밀번호로 로그인할 수 없다.
+         */
+        post: operations["issueLoadTestTokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내 정보 */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        /**
+         * 탈퇴 (소프트 삭제)
+         * @description `deleted_at`을 기록하고 이메일·비밀번호 해시를 지우며 구글 연결을 삭제한다(같은 이메일·구글 계정으로 새로 가입 가능).
+         *     모든 refresh 세션을 폐기하고 refresh 쿠키를 지운다. access 토큰은 다음 요청부터 `401`.
+         */
+        delete: operations["deleteMe"];
+        options?: never;
+        head?: never;
+        /** 닉네임 변경 */
+        patch: operations["updateMe"];
+        trace?: never;
+    };
     "/api/v1/campus/map": {
         parameters: {
             query?: never;
@@ -59,6 +349,7 @@ export interface paths {
          * 실험 상세 조회
          * @description 실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠(`experiments.content`), 관련 개념을 반환한다.
          *     예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로, 이어하기 상태는 `GET /api/v1/experiments/{slug}/progress`로 별도 조회한다.
+         *     `status=published` 실험만 반환하고, 그 외(draft·없는 slug)는 404 `NOT_FOUND`(D38).
          *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["getExperimentDetail"];
@@ -111,6 +402,8 @@ export interface paths {
          * 실험 예측 퀴즈 목록 조회
          * @description 실험에 연결된 퀴즈 목록을 반환한다. 정답(`answer`), 해설(`explanation`), 힌트(`hints`),
          *     오개념 키(`misconception`)는 응답에 포함하지 않는다.
+         *     콘텐츠에서 온 문제(`source=content`)만 포함한다. AI가 만든 문제는 지도교수 과제로만 제공한다.
+         *     `status=published` 실험만, 그 외(draft·없는 slug)는 404 `NOT_FOUND`(D38).
          *     개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
          */
         get: operations["getExperimentQuestions"];
@@ -303,6 +596,123 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * Format: email
+         * @description 이메일. 서버가 앞뒤 공백 제거 + 소문자로 정규화한다
+         */
+        Email: string;
+        /** @description 8~128자, 영문과 숫자 각 1자 이상 (Argon2id로 저장) */
+        NewPassword: string;
+        /**
+         * @description 2~12자, 한글(완성형)·영문·숫자·`_`. 서버가 NFKC 정규화 + 앞뒤 공백 제거 후 검사한다.
+         *     예약어(관리자·운영자·admin·조교·지도교수 등)와 욕설은 `400 VALIDATION_FAILED`
+         */
+        Nickname: string;
+        /** @description 메일 링크 `#token=` 값 (서버에는 SHA-256만 저장, 1회용) */
+        OneTimeToken: string;
+        /** @enum {string} */
+        AuthProvider: "local" | "google";
+        /** @enum {string} */
+        UserRole: "researcher" | "admin";
+        Me: {
+            id: number;
+            /** @description 로컬 계정은 로그인 아이디, 구글 계정은 구글 이메일 (없을 수 있음) */
+            email: string | null;
+            nickname: string;
+            role: components["schemas"]["UserRole"];
+            /** @description false면 AI 기능(조교·지도교수)이 `403 EMAIL_NOT_VERIFIED` (D32) */
+            email_verified: boolean;
+            auth_provider: components["schemas"]["AuthProvider"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        AuthSession: {
+            /** @description HS256 JWT (`sub`·`iat`·`exp`·`type=access`, D35). 메모리에만 보관한다 */
+            access_token: string;
+            /** @enum {string} */
+            token_type: "Bearer";
+            /** @description access 유효 시간(초, 기본 900) */
+            expires_in: number;
+            user: components["schemas"]["Me"];
+        };
+        SignupRequest: {
+            email: components["schemas"]["Email"];
+            password: components["schemas"]["NewPassword"];
+            nickname: components["schemas"]["Nickname"];
+        };
+        LoginRequest: {
+            email: components["schemas"]["Email"];
+            password: string;
+        };
+        EmailRequest: {
+            email: components["schemas"]["Email"];
+        };
+        VerifyEmailRequest: {
+            token: components["schemas"]["OneTimeToken"];
+        };
+        ResetPasswordRequest: {
+            token: components["schemas"]["OneTimeToken"];
+            new_password: components["schemas"]["NewPassword"];
+        };
+        GuestRequest: {
+            nickname: components["schemas"]["Nickname"];
+        };
+        UpdateMeRequest: {
+            nickname: components["schemas"]["Nickname"];
+        };
+        TokenBatchRequest: {
+            /** @default 1 */
+            count: number;
+            /** @default false */
+            email_verified: boolean;
+            /** @default 15 */
+            ttl_minutes: number;
+        };
+        GuestSession: {
+            /** @description 골든벨 `join`에 보내는 게스트 토큰 (3시간) */
+            guest_token: string;
+            /** Format: uuid */
+            guest_id: string;
+            nickname: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        TokenBatchItem: {
+            user_id: number;
+            access_token: string;
+        };
+        AuthSessionResponse: {
+            data: components["schemas"]["AuthSession"];
+        };
+        MeResponse: {
+            data: components["schemas"]["Me"];
+        };
+        VerifyEmailResponse: {
+            data: {
+                user: components["schemas"]["Me"];
+            };
+        };
+        AcceptedResponse: {
+            data: {
+                /** @enum {boolean} */
+                accepted: true;
+            };
+        };
+        PasswordResetResponse: {
+            data: {
+                /** @enum {boolean} */
+                reset: true;
+            };
+        };
+        GuestSessionResponse: {
+            data: components["schemas"]["GuestSession"];
+        };
+        TokenBatchResponse: {
+            data: {
+                expires_in: number;
+                tokens: components["schemas"]["TokenBatchItem"][];
+            };
+        };
         /** @enum {string} */
         BuildingKind: "lab" | "facility";
         /** @enum {string} */
@@ -1010,21 +1420,107 @@ export interface components {
         };
     };
     responses: {
-        /** @description 요청 수 제한 초과 */
-        RateLimited: {
+        /** @description 접수됨 (계정 존재·상태와 무관하게 항상 같은 응답) */
+        Accepted: {
             headers: {
-                "Retry-After": components["headers"]["RetryAfter"];
                 "X-RateLimit-Remaining": components["headers"]["XRateLimitRemaining"];
                 [name: string]: unknown;
             };
             content: {
                 /**
                  * @example {
+                 *       "data": {
+                 *         "accepted": true
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["AcceptedResponse"];
+            };
+        };
+        /** @description 이미 가입된 이메일 (로컬 계정) */
+        EmailTaken: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
                  *       "error": {
-                 *         "code": "RATE_LIMITED",
-                 *         "message": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
+                 *         "code": "EMAIL_TAKEN",
+                 *         "message": "이미 가입된 이메일이에요.",
                  *         "details": {},
-                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u429"
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u409"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 이메일 또는 비밀번호 불일치 (없는 계정과 구분하지 않음) */
+        InvalidCredentials: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "AUTH_INVALID_CREDENTIALS",
+                 *         "message": "이메일 또는 비밀번호가 맞지 않아요.",
+                 *         "details": {},
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u411"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 로그인 5회 실패로 잠김 (15분) */
+        AccountLocked: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "ACCOUNT_LOCKED",
+                 *         "message": "로그인에 여러 번 실패해 잠시 잠겼어요. 15분 뒤에 다시 시도해 주세요.",
+                 *         "details": {
+                 *           "retry_after_sec": 900
+                 *         },
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u423"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 입력값 오류 또는 메일 토큰 무효·만료·사용됨 (`loc = ["body","token"]`, `type = token_invalid`) */
+        InvalidOneTimeToken: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "VALIDATION_FAILED",
+                 *         "message": "링크가 만료되었거나 이미 사용되었어요.",
+                 *         "details": {
+                 *           "errors": [
+                 *             {
+                 *               "loc": [
+                 *                 "body",
+                 *                 "token"
+                 *               ],
+                 *               "msg": "링크가 만료되었거나 이미 사용되었어요.",
+                 *               "type": "token_invalid"
+                 *             }
+                 *           ]
+                 *         },
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u400"
                  *       }
                  *     }
                  */
@@ -1061,19 +1557,21 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description 요청한 리소스를 찾을 수 없음 */
-        NotFound: {
+        /** @description 요청 수 제한 초과 */
+        RateLimited: {
             headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                "X-RateLimit-Remaining": components["headers"]["XRateLimitRemaining"];
                 [name: string]: unknown;
             };
             content: {
                 /**
                  * @example {
                  *       "error": {
-                 *         "code": "NOT_FOUND",
-                 *         "message": "요청한 리소스를 찾을 수 없어요.",
+                 *         "code": "RATE_LIMITED",
+                 *         "message": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
                  *         "details": {},
-                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u405"
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u429"
                  *       }
                  *     }
                  */
@@ -1098,6 +1596,25 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
+        /** @description 요청한 리소스를 찾을 수 없음 */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "NOT_FOUND",
+                 *         "message": "요청한 리소스를 찾을 수 없어요.",
+                 *         "details": {},
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u405"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
     };
     parameters: {
         /**
@@ -1114,20 +1631,579 @@ export interface components {
     requestBodies: never;
     headers: {
         /**
-         * @description 다음 요청을 다시 시도하기까지 대기할 시간 (초)
-         * @example 60
+         * @description `refresh_token=…; Max-Age=1209600; Path=/api/v1/auth; HttpOnly; SameSite=lax` (+ `Secure` when DOMAIN is https)
+         * @example refresh_token=header.payload.signature; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=lax
          */
-        RetryAfter: number;
+        RefreshCookieSet: string;
+        /**
+         * @description refresh 쿠키 삭제 (`Max-Age=0`)
+         * @example refresh_token=""; expires=Thu, 10 Dec 2026 03:00:00 GMT; HttpOnly; Max-Age=0; Path=/api/v1/auth; SameSite=lax
+         */
+        RefreshCookieClear: string;
+        /**
+         * @description `oauth_state` 쿠키 (HttpOnly, SameSite=Lax, Path=/api/v1/auth/google, 10분)
+         * @example oauth_state=state-example; HttpOnly; Max-Age=600; Path=/api/v1/auth/google; SameSite=lax
+         */
+        OAuthStateCookieSet: string;
+        /**
+         * @description 이동할 주소
+         * @example http://localhost:5173/auth/google/done
+         */
+        RedirectLocation: string;
         /**
          * @description 현재 제한 창에서 남은 요청 가능 횟수
          * @example 0
          */
         XRateLimitRemaining: number;
+        /**
+         * @description 다음 요청을 다시 시도하기까지 대기할 시간 (초)
+         * @example 60
+         */
+        RetryAfter: number;
     };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    signup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "email": "newbie@example.com",
+                 *       "password": "campus2026",
+                 *       "nickname": "신입연구원"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SignupRequest"];
+            };
+        };
+        responses: {
+            /** @description 가입 완료, 로그인 상태 (미인증) */
+            201: {
+                headers: {
+                    "Set-Cookie": components["headers"]["RefreshCookieSet"];
+                    "X-RateLimit-Remaining": components["headers"]["XRateLimitRemaining"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "access_token": "header.payload.signature",
+                     *         "token_type": "Bearer",
+                     *         "expires_in": 900,
+                     *         "user": {
+                     *           "id": 42,
+                     *           "email": "newbie@example.com",
+                     *           "nickname": "신입연구원",
+                     *           "role": "researcher",
+                     *           "email_verified": false,
+                     *           "auth_provider": "local",
+                     *           "created_at": "2026-12-10T03:00:00Z"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AuthSessionResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["EmailTaken"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    verifyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "token": "3q2-7wEXAMPLEonlyQfF0b1n0T9vYyQ6r8mP4sT2uV5w"
+                 *     }
+                 */
+                "application/json": components["schemas"]["VerifyEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description 인증 완료 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "user": {
+                     *           "id": 42,
+                     *           "email": "newbie@example.com",
+                     *           "nickname": "신입연구원",
+                     *           "role": "researcher",
+                     *           "email_verified": true,
+                     *           "auth_provider": "local",
+                     *           "created_at": "2026-12-10T03:00:00Z"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["VerifyEmailResponse"];
+                };
+            };
+            400: components["responses"]["InvalidOneTimeToken"];
+        };
+    };
+    resendVerificationEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "email": "newbie@example.com"
+                 *     }
+                 */
+                "application/json": components["schemas"]["EmailRequest"];
+            };
+        };
+        responses: {
+            202: components["responses"]["Accepted"];
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "email": "newbie@example.com",
+                 *       "password": "campus2026"
+                 *     }
+                 */
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description 로그인 성공 */
+            200: {
+                headers: {
+                    "Set-Cookie": components["headers"]["RefreshCookieSet"];
+                    "X-RateLimit-Remaining": components["headers"]["XRateLimitRemaining"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "access_token": "header.payload.signature",
+                     *         "token_type": "Bearer",
+                     *         "expires_in": 900,
+                     *         "user": {
+                     *           "id": 42,
+                     *           "email": "newbie@example.com",
+                     *           "nickname": "신입연구원",
+                     *           "role": "researcher",
+                     *           "email_verified": false,
+                     *           "auth_provider": "local",
+                     *           "created_at": "2026-12-10T03:00:00Z"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AuthSessionResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["InvalidCredentials"];
+            423: components["responses"]["AccountLocked"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    startGoogleLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Google 동의 화면 또는 S06(실패)로 이동 */
+            302: {
+                headers: {
+                    Location: components["headers"]["RedirectLocation"];
+                    "Set-Cookie": components["headers"]["OAuthStateCookieSet"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    googleLoginCallback: {
+        parameters: {
+            query?: {
+                /** @description Google authorization code */
+                code?: string;
+                /** @description `/auth/google/start`가 만든 state */
+                state?: string;
+                /** @description Google이 보낸 오류 (예 `access_denied`) */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description S06(`/auth/google/done`)으로 이동 */
+            302: {
+                headers: {
+                    Location: components["headers"]["RedirectLocation"];
+                    "Set-Cookie": components["headers"]["RefreshCookieSet"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    refreshSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 새 access 토큰 (refresh 쿠키 회전) */
+            200: {
+                headers: {
+                    "Set-Cookie": components["headers"]["RefreshCookieSet"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "access_token": "header.payload.signature",
+                     *         "token_type": "Bearer",
+                     *         "expires_in": 900,
+                     *         "user": {
+                     *           "id": 43,
+                     *           "email": "googler@gmail.com",
+                     *           "nickname": "Google연구원",
+                     *           "role": "researcher",
+                     *           "email_verified": true,
+                     *           "auth_provider": "google",
+                     *           "created_at": "2026-12-10T03:05:00Z"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AuthSessionResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 로그아웃 완료 (refresh 쿠키 삭제) */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["RefreshCookieClear"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    forgotPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "email": "newbie@example.com"
+                 *     }
+                 */
+                "application/json": components["schemas"]["EmailRequest"];
+            };
+        };
+        responses: {
+            202: components["responses"]["Accepted"];
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "token": "9xQ-EXAMPLEonlyResetT0kenZ1a2b3c4d5e6f7g8h9i0",
+                 *       "new_password": "newpass2026"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description 재설정 완료 (다시 로그인 필요) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "reset": true
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PasswordResetResponse"];
+                };
+            };
+            400: components["responses"]["InvalidOneTimeToken"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    issueGuestToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "nickname": "골든벨도전"
+                 *     }
+                 */
+                "application/json": components["schemas"]["GuestRequest"];
+            };
+        };
+        responses: {
+            /** @description 게스트 세션 */
+            201: {
+                headers: {
+                    "X-RateLimit-Remaining": components["headers"]["XRateLimitRemaining"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "guest_token": "gst_EXAMPLEonly-3q2-7wQfF0b1n0T9vYyQ6r8mP4sT2u",
+                     *         "guest_id": "7f0c4d2e-9b1a-4c3d-8e5f-6a7b8c9d0e1f",
+                     *         "nickname": "골든벨도전",
+                     *         "expires_at": "2026-12-10T06:00:00Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GuestSessionResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    issueLoadTestTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "count": 2,
+                 *       "email_verified": true,
+                 *       "ttl_minutes": 60
+                 *     }
+                 */
+                "application/json": components["schemas"]["TokenBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description 발급된 access 토큰 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "expires_in": 3600,
+                     *         "tokens": [
+                     *           {
+                     *             "user_id": 1001,
+                     *             "access_token": "header.payload.signature"
+                     *           },
+                     *           {
+                     *             "user_id": 1002,
+                     *             "access_token": "header.payload.signature"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TokenBatchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 정보 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 42,
+                     *         "email": "newbie@example.com",
+                     *         "nickname": "신입연구원",
+                     *         "role": "researcher",
+                     *         "email_verified": true,
+                     *         "auth_provider": "local",
+                     *         "created_at": "2026-12-10T03:00:00Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    deleteMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 탈퇴 완료 */
+            204: {
+                headers: {
+                    "Set-Cookie": components["headers"]["RefreshCookieClear"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "nickname": "캐시마스터"
+                 *     }
+                 */
+                "application/json": components["schemas"]["UpdateMeRequest"];
+            };
+        };
+        responses: {
+            /** @description 바뀐 내 정보 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 42,
+                     *         "email": "newbie@example.com",
+                     *         "nickname": "캐시마스터",
+                     *         "role": "researcher",
+                     *         "email_verified": true,
+                     *         "auth_provider": "local",
+                     *         "created_at": "2026-12-10T03:00:00Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     getCampusMap: {
         parameters: {
             query?: never;

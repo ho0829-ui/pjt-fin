@@ -7,6 +7,7 @@ from campus_common.auth import (
     require_internal_token,
     require_verified_user,
 )
+from campus_common.client_ip import get_client_ip
 from campus_common.config import Settings, get_settings
 from campus_common.db import (
     create_engine,
@@ -23,6 +24,7 @@ from campus_common.logging import (
     generate_trace_id,
     get_trace_id,
 )
+from campus_common.rate_limit import enforce_rate_limit, ip_rate_limit
 from campus_common.time import service_date, service_timezone, utc_now
 
 __all__ = [
@@ -36,7 +38,9 @@ __all__ = [
     "create_engine",
     "decode_access_token",
     "dispose_engine",
+    "enforce_rate_limit",
     "generate_trace_id",
+    "get_client_ip",
     "get_current_user",
     "get_current_user_optional",
     "get_engine",
@@ -44,6 +48,7 @@ __all__ = [
     "get_session_factory",
     "get_settings",
     "get_trace_id",
+    "ip_rate_limit",
     "register_exception_handlers",
     "require_admin",
     "require_internal_token",
