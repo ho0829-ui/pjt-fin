@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     google_client_id: str | None = None
     google_client_secret: SecretStr | None = None
     google_redirect_uri: str = "http://localhost:5173/api/v1/auth/google/callback"
+    # Client IP: number of trusted reverse proxies that append to X-Forwarded-For.
+    # 0 = use the socket peer. Prod (CloudFront -> ALB) = 2.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=10)
+    # POST /auth/guest requests per client IP per minute (0 = unlimited)
+    guest_rate_limit_per_min: int = Field(default=60, ge=0)
 
     # Mail
     mail_backend: Literal["smtp", "ses"] = "smtp"
