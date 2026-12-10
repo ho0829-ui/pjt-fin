@@ -92,11 +92,15 @@ export class CpuSchedulerConfigError extends Error {
 
 /** 설정 일부만 줘도 동작하게 기본값을 채운다 (공통 규칙: 모든 필드는 기본값이 있다) */
 export function withDefaults(config: Partial<CpuSchedulerConfig> = {}): CpuSchedulerConfig {
+  const processes: unknown = config.processes ?? DEFAULT_CONFIG.processes;
   return {
     algorithm: config.algorithm ?? DEFAULT_CONFIG.algorithm,
     quantum: config.quantum ?? DEFAULT_CONFIG.quantum,
     context_switch: config.context_switch ?? DEFAULT_CONFIG.context_switch,
-    processes: (config.processes ?? DEFAULT_CONFIG.processes).map((p) => ({ ...p })),
+    // 배열이 아니면(콘텐츠 JSON 오류) 그대로 넘겨 validateConfig가 에러를 내게 한다
+    processes: Array.isArray(processes)
+      ? processes.map((p: CpuSchedulerConfig["processes"][number]) => ({ ...p }))
+      : (processes as CpuSchedulerConfig["processes"]),
   };
 }
 
@@ -113,12 +117,16 @@ export function validateConfig(config: CpuSchedulerConfig): void {
   if (!isIntIn(context_switch, 0, 3)) {
     throw new CpuSchedulerConfigError("context_switch는 0~3 정수");
   }
+  if (!Array.isArray(processes)) throw new CpuSchedulerConfigError("processes는 배열");
   if (processes.length < 1 || processes.length > 8) {
     throw new CpuSchedulerConfigError("프로세스는 1~8개");
   }
   const ids = new Set<string>();
   for (const p of processes) {
-    if (!p.id) throw new CpuSchedulerConfigError("프로세스 id가 비어 있음");
+    // TS 호출자는 타입으로 막히지만 콘텐츠 JSON(verify-content)은 그대로 들어온다
+    if (typeof p.id !== "string" || p.id.trim() === "") {
+      throw new CpuSchedulerConfigError("프로세스 id는 비어 있지 않은 문자열");
+    }
     if (ids.has(p.id)) throw new CpuSchedulerConfigError(`프로세스 id 중복: ${p.id}`);
     ids.add(p.id);
     if (!isIntIn(p.arrival, 0, 50))

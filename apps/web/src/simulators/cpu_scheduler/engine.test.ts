@@ -81,6 +81,14 @@ describe("content/_template.md 기대값 (D29 정답 검증의 기준)", () => {
 });
 
 describe("기본값·검증", () => {
+  it.each([
+    ["id가 숫자", { processes: [{ id: 123, arrival: 0, burst: 1 }] }],
+    ["id가 공백", { processes: [{ id: "   ", arrival: 0, burst: 1 }] }],
+    ["processes가 배열 아님", { processes: { id: "P1" } }],
+  ])("콘텐츠 JSON 오류(%s)는 설정 에러", (_, config) => {
+    expect(() => run(config as never)).toThrow(CpuSchedulerConfigError);
+  });
+
   it("설정 없이도 동작한다 (스키마 기본값 = FCFS 템플릿)", () => {
     expect(run().avg_wait).toBe(10.75);
     expect(run({ algorithm: "RR" }).config.quantum).toBe(2);
@@ -292,6 +300,37 @@ describe("simulator_state", () => {
     });
     expect(state.config.algorithm).toBe("RR");
     expect(JSON.parse(JSON.stringify(state))).toEqual(state); // 직렬화 가능
+  });
+
+  it("문맥 교환 중에는 교환 대상을 switching_to로 담는다 (FCFS, context_switch 2, t=14)", () => {
+    const state = toSimulatorState(run({ algorithm: "FCFS", context_switch: 2 }), 14);
+    expect(state).toMatchObject({
+      t: 14,
+      running: null,
+      switching_to: "P2",
+      ready_queue: ["P3", "P4"],
+      gantt: [["P1", 0, 14]],
+    });
+    // P2는 어딘가에 반드시 보인다
+    const visible = [state.running, state.switching_to, ...state.ready_queue];
+    expect(visible).toContain("P2");
+  });
+
+  it("교환 중이 아니면 switching_to는 null", () => {
+    expect(toSimulatorState(run({ algorithm: "RR", quantum: 2 }), 5).switching_to).toBeNull();
+  });
+
+  it.each([
+    [Number.NaN, 0],
+    [-3, 0],
+    [2.9, 2],
+    [Number.POSITIVE_INFINITY, "makespan"],
+  ] as const)("t=%s → 0 이상 정수로 고정 (JSON에서 null이 되지 않게)", (t, expected) => {
+    const r = run();
+    const state = toSimulatorState(r, t);
+    const want = expected === "makespan" ? r.makespan : expected;
+    expect(state.t).toBe(want);
+    expect(JSON.parse(JSON.stringify(state)).t).toBe(want);
   });
 
   it("끝난 뒤(t = makespan)에는 모두 남은 시간 0", () => {

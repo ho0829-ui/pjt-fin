@@ -11,6 +11,8 @@ export type CompactSegment = [label: string, start: number, end: number];
 export interface CpuSchedulerState extends SimulatorStateBase<"cpu_scheduler", CpuSchedulerConfig> {
   ready_queue: string[];
   running: string | null;
+  /** 문맥 교환 중이면 교환 대상 프로세스 (큐에서 이미 빠져 running·ready_queue에 없다) */
+  switching_to: string | null;
   remaining: Record<string, number>;
   gantt: CompactSegment[];
   /** 앞에서 생략한 간트 구간 수 (0 = 생략 없음) */
@@ -25,9 +27,12 @@ const compact = (s: GanttSegment): CompactSegment => [
 
 const byteLength = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** 실행 결과의 시각 t(0 ≤ t ≤ makespan) 상태를 simulator_state로 만든다 */
+/**
+ * 실행 결과의 시각 t(0 ≤ t ≤ makespan) 상태를 simulator_state로 만든다.
+ * NaN은 0으로 둔다 (JSON에서 null이 되어 `t: integer ≥ 0` 계약을 어긴다).
+ */
 export function toSimulatorState(result: CpuSchedulerResult, t: number): CpuSchedulerState {
-  const at = Math.max(0, Math.min(Math.trunc(t), result.makespan));
+  const at = Number.isNaN(t) ? 0 : Math.max(0, Math.min(Math.trunc(t), result.makespan));
   const frame = result.frames[at];
   const finished = Object.fromEntries(result.processes.map((p) => [p.id, 0]));
 
@@ -42,6 +47,7 @@ export function toSimulatorState(result: CpuSchedulerResult, t: number): CpuSche
     t: at,
     ready_queue: frame?.ready_queue ?? [],
     running: frame?.running ?? null,
+    switching_to: frame?.switching_to ?? null,
     remaining: frame?.remaining ?? finished,
     gantt,
     gantt_from: 0,
