@@ -11,7 +11,8 @@
 - **타이머를 두지 않는다**: 단계 전환은 호스트 조작(Core 관리자 API)으로만 일어나고, 마감은 `deadline_ts`와 서버 시각 비교로 판단
 - 서버 간 방송은 Redis Pub/Sub (`gb:{id}:broadcast`)
 - 캠퍼스 접속자 합계는 Pub/Sub 없이 서버마다 1초에 한 번 Redis에서 직접 더한다 (`presence:instances`의 최근 10초 서버들의 `presence:inst:{instance}` 합)
-- 답안 검증 순서: phase=`question` → seq 일치 → 서버 시각 ≤ `deadline_ts` → 생존자 → `SADD gb:{id}:answered:{seq}`가 1 → Stream 추가 → `ack`. 같은 `answer_id` 재전송은 `ack`만 다시. 채점은 Worker
+- 답안 검증은 Lua 하나로 원자적으로: phase=`question` → seq 일치 → 서버 수신 시각 ≤ `deadline_ts` + `GB_ANSWER_GRACE_MS` → 생존자 → `HSETNX gb:{id}:answered:{seq}`(참가자 → `answer_id`) → `XADD gb:{id}:answers` → `HINCRBY gb:{id}:dist:{seq}` → `ack`. 이미 낸 참가자가 같은 `answer_id`면 `ack`만 다시, 다르면 `rejected already_answered`. 거부는 연결을 닫지 않고 `rejected{reason}`(형식 오류만 4400). 채점은 Worker
+- 골든벨 `ping` → `pong{server_ts}`. 시간을 담는 S→C 메시지는 `server_ts`(epoch ms)를 포함
 - 접속·재연결 직후 `state`를 먼저 보낸다 (현재 단계·내 생존 여부·점수)
 - 캠퍼스 접속자는 1초 단위로 묶어서 전송 (개별 이동 방송 금지)
 - 접속자 수는 **서버별로 센다**: 1초마다 `presence:inst:{instance}`(TTL 10초)와 `gb:{id}:online:{instance}`를 갱신하고, 합계는 최근 10초 안에 갱신한 서버 것만 더한다 → 서버가 죽어도 숫자가 남지 않는다

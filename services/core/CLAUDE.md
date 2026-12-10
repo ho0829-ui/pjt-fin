@@ -33,4 +33,6 @@ tests/test_<도메인>.py
 ## 골든벨 (04-api.md 골든벨 진행)
 - `join`은 멱등: 같은 `user_id`·`guest_id`면 기존 참가자를 돌려주고 새 티켓만 발급 (부분 UNIQUE 제약)
 - 관리자 진행 API(`start`/`next`/`reveal`/`end`)는 `gb:{id}:state`를 바꾸고 `gb:{id}:broadcast`로 방송한다. 잘못된 순서(예: 마감 전 `reveal`)는 409 `INVALID_STATE`
-- `reveal`은 해당 문제의 채점 대기 메시지가 0이 될 때까지 최대 3초 기다린 뒤 탈락을 계산한다
+- `reveal`은 마감 + `GB_ANSWER_GRACE_MS`가 지난 뒤에만. 채점 대기(`HLEN answered:{seq}` − `SCARD graded:{seq}`)가 0이 될 때까지 최대 3초 기다리고, 남으면 409 `grading_pending`(일부만 채점된 채로 탈락시키지 않는다)
+- `end`는 `gb:{id}:answers`에 `kind=end`를 넣는다. 최종 순위는 Worker가 저장하고, 그 전까지 `results`는 409 `not_finalized`
+- 게스트는 `join`·`results`에만 `Authorization: Bearer <guest_token>`(점 없는 값 = Redis `guest:{token}`)
