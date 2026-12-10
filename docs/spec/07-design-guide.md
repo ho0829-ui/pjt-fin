@@ -9,6 +9,7 @@
 | 연구동 색 | OS `#F28C38` · 네트워크 `#3B8BEB` · DB `#2FB57A` · 자료구조 `#9B6BE8` — 핀, 연구실 조명, 노선도, 퀴즈 태그에 **같은 색 반복** |
 | 시설 색 | 관제실 `#22C7D6` · 대강당(골든벨) `#FFC24B` · 내 연구실 `#DDE6F0` · 도서관 `#D8BC8E` · 라운지 `#F07167` · 학회장 `#DF67AD` — 연구동 4색과 겹치지 않는 비충돌 팔레트 |
 | 공사·예정 부지 색 | 모의 면접장(공사 중) `#A69E92` · 컴퓨터구조 연구동(예정, `arch`) `#788DA4` — 저채도 점선 테두리(`border-dashed`) 핀으로 운영 건물보다 시각 위계 하향 |
+| 바탕·글자 중립색 | 아래 중립색 10종 토큰(`base`~`live`)만 사용 — 화면에서 임의 HEX 금지 |
 | 패널 | 실사 배경 위 반투명 어두운 패널 (`rgba(12,16,22,0.75~0.9)`), 1px 밝은 테두리(10~12% 흰색 또는 건물 대표 색), 모서리 10~16px |
 | 데이터 표현 | 데이터·패킷·프로세스·접속자는 **빛나는 입자/블록**으로 통일 |
 | 글꼴 | 제목 Space Grotesk(영문)·Noto Sans KR(한글), 수치·코드 JetBrains Mono |
@@ -32,6 +33,22 @@
 | 연구동 (`planned`) | `arch` | 컴퓨터구조 연구동 | `#788DA4` | 블루프린트 슬레이트 (확장 예정 부지) · 점선 핀 |
 
 > 참고 시안 (경량 WebP 프리뷰): [`docs/design/references/campus-aerial-palette-v1.webp`](../design/references/campus-aerial-palette-v1.webp), [`docs/design/references/facility-buildings-study-v1.webp`](../design/references/facility-buildings-study-v1.webp). 최기영(B) 검토 후 미세 조정이 필요하면 `07-design-guide.md`·`01-scope.md`·`docs/openapi/core.yaml`을 함께 갱신한다.
+
+### 바탕·글자 중립색 (Tailwind 테마 기준)
+핵심 시안(`docs/design/mockups/key/CampusMap.dc.html`)에서 추출한 다크 UI 중립·상태 토큰이다.
+
+| 토큰 (`--color-*`) | HEX | 용도 |
+|---|---|---|
+| `base` | `#0C1016` | 앱 기본 바탕 및 반투명 패널 원색 (`rgba(12,16,22,0.75~0.9)`) |
+| `device` | `#10151C` | 연구원 단말기 바탕 |
+| `device-frame` | `#262C35` | 연구원 단말기 외곽 프레임 |
+| `card` | `#1A2230` | 단말기·대시보드 내부 카드 바탕 |
+| `line` | `#2C3746` | 입력창·카드 구분선 |
+| `ink-strong` | `#F4F6F8` | 기본 본문·제목·포커스 외곽선 |
+| `ink` | `#C9D1D9` | 보조 본문·핀 부가 정보 |
+| `ink-muted` | `#A3ADB9` | 설명문·플레이스홀더·비활성 탭 |
+| `ink-subtle` | `#8B96A3` | 섹션 라벨·캡션 |
+| `live` | `#4ADE80` | 실시간 접속·활성 상태 점 표시 |
 
 ## 2. 장면별 톤
 | 장면 | 톤 |

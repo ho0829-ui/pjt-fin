@@ -18,7 +18,7 @@ tags:
   - name: concepts
     description: 개념 그래프·선행 개념·관련 실험 조회
   - name: my_lab
-    description: 내 연구실·진척도·풀이 기록 조회
+    description: 내 연구실·진척도·풀이 기록·학회 제출물 조회
 
 paths:
   /api/v1/campus/map:
@@ -29,10 +29,9 @@ paths:
       summary: 캠퍼스 지도 건물 목록 조회
       description: |
         연구동(lab) 4개, 연구동 예정 부지(arch), 시설(facility) 7개(모의 면접장 공사 중 포함)를
-        `sort_order` 순서로 반환한다. CDN 캐시 대상이므로 사용자별 값과 실시간 접속자 수는 포함하지 않는다.
-      security:
-        - {}
-        - bearerAuth: []
+        `sort_order` 순서로 반환한다. 사용자별 값과 실시간 접속자 수는 포함하지 않는다.
+        개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
+      security: []
       responses:
         "200":
           description: 캠퍼스 건물 목록
@@ -174,10 +173,9 @@ paths:
       summary: 연구동 상세 및 실험 목록 조회
       description: |
         특정 연구동의 메타데이터와 소속 실험 목록을 반환한다.
-        공개 엔드포인트이며 사용자별 진행 상태는 `GET /api/v1/me/progress?building_slug={slug}`와 조합해 표시한다.
-      security:
-        - {}
-        - bearerAuth: []
+        사용자별 진행 상태는 `GET /api/v1/me/progress?building_slug={slug}`와 조합해 표시한다.
+        개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
+      security: []
       parameters:
         - name: slug
           in: path
@@ -296,11 +294,10 @@ paths:
         - experiments
       summary: 실험 상세 조회
       description: |
-        실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠, 관련 개념을 반환한다.
+        실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠(`experiments.content`), 관련 개념을 반환한다.
         예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로, 이어하기 상태는 `GET /api/v1/experiments/{slug}/progress`로 별도 조회한다.
-      security:
-        - {}
-        - bearerAuth: []
+        개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
+      security: []
       parameters:
         - name: slug
           in: path
@@ -636,9 +633,8 @@ paths:
       description: |
         실험에 연결된 퀴즈 목록을 반환한다. 정답(`answer`), 해설(`explanation`), 힌트(`hints`),
         오개념 키(`misconception`)는 응답에 포함하지 않는다.
-      security:
-        - {}
-        - bearerAuth: []
+        개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
+      security: []
       parameters:
         - name: slug
           in: path
@@ -754,8 +750,8 @@ paths:
       summary: 퀴즈 단계별 정적 힌트 조회
       description: |
         로그인 선택. 퀴즈의 정적 힌트(1~3단계)를 반환한다.
-        - 로그인 사용자: 열람한 힌트 단계를 서버에 기록한다.
-        - 비로그인 사용자: 기록을 저장하지 않고 힌트만 반환하며, IP당 요청 수 제한이 적용된다.
+        - 힌트 열람은 따로 저장하지 않는다. 답하기 전에 본 최대 단계는 채점 제출(`POST /questions/{id}/attempts`)의 `hint_level`로 기록된다 (D37).
+        - 비로그인 사용자: IP당 요청 수 제한(기본 1분 30회, `QUIZ_ANON_RATE_LIMIT_PER_MIN`)이 적용된다 (D37).
       security:
         - {}
         - bearerAuth: []
@@ -804,6 +800,15 @@ paths:
                       hint: "비선점 스케줄러는 실행 중인 작업을 빼앗지 않아요. 긴 작업이 먼저 CPU를 잡으면 짧은 작업들이 줄줄이 기다리죠(호위 효과). RR은 퀀텀마다 CPU를 돌려줘요."
                       max_level: 3
                       has_next: true
+                level_3:
+                  summary: 3단계 힌트 (풀이 핵심, 마지막 단계)
+                  value:
+                    data:
+                      question_id: 1001
+                      level: 3
+                      hint: "P1이 끝날 때까지 14틱을 기다리는 비선점 SJF의 평균 대기 시간은 9.75틱, 2틱씩 나눠 실행하는 RR(퀀텀 2)은 4.0틱이므로 RR이 더 짧아요."
+                      max_level: 3
+                      has_next: false
         "400":
           $ref: "./components/common.yaml#/components/responses/BadRequest"
         "401":
@@ -823,9 +828,8 @@ paths:
         학습 노선도(T4) 구성에 필요한 전체 개념 노드와 선행 개념 slug 목록을 반환한다.
         `building_slug` 쿼리로 특정 연구동의 개념만 필터링할 수 있다.
         `prerequisite_slugs`에는 다른 연구동의 선행 개념 slug가 포함될 수 있다.
-      security:
-        - {}
-        - bearerAuth: []
+        개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
+      security: []
       parameters:
         - name: building_slug
           in: query
@@ -883,9 +887,8 @@ paths:
       description: |
         특정 개념의 기본 정보, 선행 개념(`prerequisites`), 이 개념을 선행으로 갖는 후속 개념(`next_concepts`),
         관련 실험 목록(`experiments`)을 반환한다(T4).
-      security:
-        - {}
-        - bearerAuth: []
+        개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
+      security: []
       parameters:
         - name: slug
           in: path
@@ -1087,7 +1090,7 @@ paths:
         - `overall` / `buildings`: 전체 및 연구동별 실험 진척도
         - `recent_experiments`: 최근 방문한 실험 최대 5개 (`last_visited_at` 내림차순)
         - `weak_concepts`: 정답률(`accuracy`, 0~1)이 낮은 약점 개념 최대 5개
-        - `advisor_summary`: 미완료 지도교수 과제 수, 현재 시각 이전 도래한 복습 개념 수(`due_reviews_count`), 최근 과제 요약
+        - `advisor_summary`: 미완료 지도교수 과제 수, 오늘(KST 날짜 기준, `next_review_at < 내일 0시(KST)`) 복습 대상 개념 수(`due_reviews_count`), 최근 과제 요약
       security:
         - bearerAuth: []
       responses:
@@ -1179,6 +1182,82 @@ paths:
         "429":
           $ref: "./components/common.yaml#/components/responses/RateLimited"
 
+  /api/v1/me/submissions:
+    get:
+      operationId: getMySubmissions
+      tags:
+        - my_lab
+      summary: 내 학회 제출물 목록 조회 (커서 페이지네이션)
+      description: |
+        로그인 필수. 내가 학회장(S23)에 제출한 실험 목록(`conference_submissions`)을 최신순 커서 페이지네이션으로 반환한다(S20).
+        임시 저장(`draft`)을 제외한 제출 완료 상태(`reviewing`, `accepted`, `rejected`)와 검수 의견(`review_note`)을 포함한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "./components/common.yaml#/components/parameters/CursorParam"
+        - $ref: "./components/common.yaml#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: 내 학회 제출물 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MySubmissionsResponse"
+              examples:
+                with_submissions:
+                  summary: 제출물 목록 (채택·검수 중)
+                  value:
+                    data:
+                      submissions:
+                        - id: 88
+                          title: "호위 효과가 극대화되는 CPU 스케줄링 비교"
+                          type_key: cpu_scheduler
+                          status: accepted
+                          review_note: "CPU 스케줄링 호위 효과 재현 설정이 유효하며 CS 개념 설명이 명확합니다."
+                          created_at: "2026-12-10T02:10:00Z"
+                        - id: 87
+                          title: "패킷 손실률 20%에서 TCP 재전송 관찰"
+                          type_key: url_journey
+                          status: reviewing
+                          review_note: null
+                          created_at: "2026-12-09T11:45:00Z"
+                    meta:
+                      next_cursor: eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0wOVQxMTo0NTowMFoiLCJpZCI6ODd9
+                rejected_feedback:
+                  summary: 반려 검수 의견 포함 (마지막 페이지)
+                  value:
+                    data:
+                      submissions:
+                        - id: 86
+                          title: "해시 테이블 충돌 실험 초안"
+                          type_key: hash_table
+                          status: rejected
+                          review_note: "관찰 포인트 설명이 부족합니다. 적재율 변화에 따른 충돌 횟수 비교를 보완해 주세요."
+                          created_at: "2026-12-08T09:30:00Z"
+                        - id: 85
+                          title: "B+트리 인덱스 탐색 단계 비교"
+                          type_key: db_index
+                          status: accepted
+                          review_note: "인덱스 유무에 따른 탐색 비용 대비가 잘 드러납니다."
+                          created_at: "2026-12-07T06:20:00Z"
+                    meta:
+                      next_cursor: null
+                empty:
+                  summary: 제출물 없음
+                  value:
+                    data:
+                      submissions: []
+                    meta:
+                      next_cursor: null
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1251,6 +1330,14 @@ components:
         - assigned
         - done
         - expired
+
+    MySubmissionStatus:
+      type: string
+      description: 내 학회 제출물 검수 상태 (`conference_submissions.status`)
+      enum:
+        - reviewing
+        - accepted
+        - rejected
 
     Building:
       type: object
@@ -1659,7 +1746,7 @@ components:
             - "null"
           minimum: 0
           maximum: 100
-          description: "서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null"
+          description: "서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수(`context=experiment`만 집계) / 그 실험의 퀴즈 수). 퀴즈가 0개인 실험이거나 풀이 이력이 없으면 null (D36)"
         attempts:
           type: integer
           minimum: 0
@@ -1836,7 +1923,7 @@ components:
             - "null"
           minimum: 0
           maximum: 100
-          description: "서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null"
+          description: "서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수(`context=experiment`만 집계) / 그 실험의 퀴즈 수). 퀴즈가 0개인 실험이거나 풀이 이력이 없으면 null (D36)"
         attempts:
           type: integer
           minimum: 0
@@ -1987,9 +2074,11 @@ components:
             - "null"
           minimum: 0
           maximum: 100
+          description: "서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수(`context=experiment`만 집계) / 그 실험의 퀴즈 수). 퀴즈가 0개인 실험이거나 풀이 이력이 없으면 null (D36)"
         last_visited_at:
           type: string
           format: date-time
+          description: "`last_visited_at`이 있는 진행만 포함(최근 방문 순)"
 
     WeakConceptItem:
       type: object
@@ -2046,8 +2135,10 @@ components:
         kind:
           $ref: "#/components/schemas/AdvisorAssignmentKind"
         misconception:
-          type: string
-          description: 사용자에게 표시할 오개념 설명
+          type:
+            - string
+            - "null"
+          description: "오개념 과제가 아니면(kind=review) null"
         status:
           $ref: "#/components/schemas/AdvisorAssignmentStatus"
         due_at:
@@ -2071,12 +2162,41 @@ components:
         due_reviews_count:
           type: integer
           minimum: 0
-          description: "`review_schedules.next_review_at`이 현재 시각 이전인 복습 대상 개념 수"
+          description: "`review_schedules.next_review_at < 내일 0시(KST)`인 오늘의 복습 대상 개념 수 (`GET /advisor/reviews/today`와 같은 KST 날짜 기준, D36)"
         recent_assignments:
           type: array
           items:
             $ref: "#/components/schemas/AdvisorAssignmentSummary"
           description: 최근 배정된 지도교수 과제 요약 목록
+
+    MySubmissionItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - type_key
+        - status
+        - review_note
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        type_key:
+          $ref: "./components/common.yaml#/components/schemas/ExperimentTypeKey"
+        status:
+          $ref: "#/components/schemas/MySubmissionStatus"
+        review_note:
+          type:
+            - string
+            - "null"
+          description: 검수 의견 (검수 완료 전이면 null)
+        created_at:
+          type: string
+          format: date-time
 
     MyLabSummary:
       type: object
@@ -2259,3 +2379,23 @@ components:
       properties:
         data:
           $ref: "#/components/schemas/MyLabSummary"
+
+    MySubmissionsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - submissions
+          properties:
+            submissions:
+              type: array
+              items:
+                $ref: "#/components/schemas/MySubmissionItem"
+        meta:
+          $ref: "./components/common.yaml#/components/schemas/PaginationMeta"

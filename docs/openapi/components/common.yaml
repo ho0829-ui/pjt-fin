@@ -144,10 +144,14 @@ components:
           example:
             error:
               code: VALIDATION_FAILED
-              message: 입력값을 다시 확인해 주세요.
+              message: 입력값을 확인해 주세요.
               details:
-                field: status
-                reason: "in_progress 또는 completed만 허용됩니다."
+                errors:
+                  - loc:
+                      - body
+                      - status
+                    msg: "Input should be 'in_progress' or 'completed'"
+                    type: literal_error
               trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u400
 
     Unauthorized:
