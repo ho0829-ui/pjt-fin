@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: CS Campus Core API
-  version: 0.1.0
+  version: 0.2.0
   description: |
-    AI 기반 인터랙티브 CS 실험 캠퍼스 Core API 계약 (F-BASE 1차).
+    AI 기반 인터랙티브 CS 실험 캠퍼스 Core API 계약 (F-BASE 2차).
     공통 규칙은 `docs/spec/04-api.md` §0을 따른다.
 servers:
   - url: /
@@ -12,7 +12,13 @@ tags:
   - name: campus
     description: 캠퍼스 지도·연구동·시설 조회
   - name: experiments
-    description: 실험 상세·예측 퀴즈 조회
+    description: 실험 상세·예측 퀴즈·진행 상태 조회 및 저장
+  - name: questions
+    description: 퀴즈 채점·힌트 조회
+  - name: concepts
+    description: 개념 그래프·선행 개념·관련 실험 조회
+  - name: my_lab
+    description: 내 연구실·진척도·풀이 기록 조회
 
 paths:
   /api/v1/campus/map:
@@ -24,6 +30,9 @@ paths:
       description: |
         연구동(lab) 4개, 연구동 예정 부지(arch), 시설(facility) 7개(모의 면접장 공사 중 포함)를
         `sort_order` 순서로 반환한다. CDN 캐시 대상이므로 사용자별 값과 실시간 접속자 수는 포함하지 않는다.
+      security:
+        - {}
+        - bearerAuth: []
       responses:
         "200":
           description: 캠퍼스 건물 목록
@@ -155,17 +164,7 @@ paths:
                       color: "#A69E92"
                       sort_order: 12
         "429":
-          description: IP당 요청 수 제한 초과
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              example:
-                error:
-                  code: RATE_LIMITED
-                  message: 요청이 너무 많아요. 잠시 후 다시 시도해 주세요.
-                  details: {}
-                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v0
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
 
   /api/v1/buildings/{slug}:
     get:
@@ -175,7 +174,10 @@ paths:
       summary: 연구동 상세 및 실험 목록 조회
       description: |
         특정 연구동의 메타데이터와 소속 실험 목록을 반환한다.
-        공개 엔드포인트이며 사용자별 진행 상태는 `GET /api/v1/me/progress`와 조합해 표시한다.
+        공개 엔드포인트이며 사용자별 진행 상태는 `GET /api/v1/me/progress?building_slug={slug}`와 조합해 표시한다.
+      security:
+        - {}
+        - bearerAuth: []
       parameters:
         - name: slug
           in: path
@@ -280,19 +282,12 @@ paths:
                         - id: 1
                           slug: process
                           name: 프로세스
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
         "404":
-          description: 존재하지 않는 연구동 slug
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              example:
-                error:
-                  code: NOT_FOUND
-                  message: 요청한 연구동을 찾을 수 없어요.
-                  details:
-                    slug: unknown-lab
-                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v1
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
 
   /api/v1/experiments/{slug}:
     get:
@@ -302,7 +297,10 @@ paths:
       summary: 실험 상세 조회
       description: |
         실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠, 관련 개념을 반환한다.
-        예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로 별도 조회한다.
+        예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로, 이어하기 상태는 `GET /api/v1/experiments/{slug}/progress`로 별도 조회한다.
+      security:
+        - {}
+        - bearerAuth: []
       parameters:
         - name: slug
           in: path
@@ -409,19 +407,225 @@ paths:
                         - id: 1
                           slug: process
                           name: 프로세스
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
         "404":
-          description: 존재하지 않는 실험 slug
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/experiments/{slug}/progress:
+    get:
+      operationId: getExperimentProgress
+      tags:
+        - experiments
+      summary: 실험 진행 상태 및 이어하기 상태 조회
+      description: |
+        로그인 필수. 특정 실험의 진행 상태와 이어하기용 `last_state`를 반환한다(S13).
+        아직 진행 기록이 없는 실험이면 404가 아니라 200으로 `status: not_started`,
+        `best_score: null`, `attempts: 0`, `last_state: null`을 반환한다.
+        존재하지 않는 실험 slug일 때만 404를 반환한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: "실험 slug (예: cpu-scheduling)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: cpu-scheduling
+      responses:
+        "200":
+          description: 실험 진행 상태 (기록이 없으면 not_started 기본값)
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/ExperimentProgressResponse"
+              examples:
+                in_progress:
+                  summary: 진행 중인 실험 (이어하기 상태 포함)
+                  value:
+                    data:
+                      experiment_id: 101
+                      experiment_slug: cpu-scheduling
+                      status: in_progress
+                      best_score: 100
+                      attempts: 2
+                      last_state:
+                        type: cpu_scheduler
+                        config:
+                          algorithm: RR
+                          quantum: 2
+                          context_switch: 0
+                          processes:
+                            - id: P1
+                              arrival: 0
+                              burst: 14
+                            - id: P2
+                              arrival: 1
+                              burst: 3
+                            - id: P3
+                              arrival: 2
+                              burst: 1
+                            - id: P4
+                              arrival: 3
+                              burst: 1
+                        t: 7
+                        ready_queue:
+                          - P3
+                          - P4
+                        running: P1
+                        remaining:
+                          P1: 11
+                          P2: 1
+                          P3: 0
+                          P4: 0
+                        gantt:
+                          - process: P1
+                            start: 0
+                            end: 2
+                          - process: P2
+                            start: 2
+                            end: 4
+                          - process: P3
+                            start: 4
+                            end: 5
+                          - process: P4
+                            start: 5
+                            end: 6
+                          - process: P1
+                            start: 6
+                            end: 7
+                      last_visited_at: "2026-12-10T03:25:00Z"
+                      updated_at: "2026-12-10T03:25:00Z"
+                not_started:
+                  summary: 진행 기록 없음 (초기 상태)
+                  value:
+                    data:
+                      experiment_id: 101
+                      experiment_slug: cpu-scheduling
+                      status: not_started
+                      best_score: null
+                      attempts: 0
+                      last_state: null
+                      last_visited_at: null
+                      updated_at: null
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+    put:
+      operationId: upsertExperimentProgress
+      tags:
+        - experiments
+      summary: 실험 진행 상태 및 이어하기 상태 저장
+      description: |
+        로그인 필수. 실험 진행 상태(`status`)와 이어하기용 시뮬레이터 상태(`last_state`, 11-experiment-types.md 형식, JSON 직렬화 4KB 이내)를 저장한다.
+        - 요청 `status`는 `in_progress` 또는 `completed`만 허용한다(`not_started`는 400 `VALIDATION_FAILED`).
+        - 상태는 뒤로 가지 않는다: 이미 `completed`인 실험에 `in_progress`가 와도 `completed`를 유지하고 `last_state`와 `last_visited_at`만 갱신한다.
+        - `best_score`(0~100 정수 또는 null)와 `attempts`는 서버가 퀴즈 풀이 기록에서 계산한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: "실험 slug (예: cpu-scheduling)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: cpu-scheduling
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExperimentProgressUpdateRequest"
+            example:
+              status: in_progress
+              last_state:
+                type: cpu_scheduler
+                config:
+                  algorithm: RR
+                  quantum: 2
+                  context_switch: 0
+                  processes:
+                    - id: P1
+                      arrival: 0
+                      burst: 14
+                    - id: P2
+                      arrival: 1
+                      burst: 3
+                    - id: P3
+                      arrival: 2
+                      burst: 1
+                    - id: P4
+                      arrival: 3
+                      burst: 1
+                t: 7
+                ready_queue:
+                  - P3
+                  - P4
+                running: P1
+      responses:
+        "200":
+          description: 저장된 실험 진행 상태
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExperimentProgressResponse"
               example:
-                error:
-                  code: NOT_FOUND
-                  message: 요청한 실험을 찾을 수 없어요.
-                  details:
-                    slug: unknown-experiment
-                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v2
+                data:
+                  experiment_id: 101
+                  experiment_slug: cpu-scheduling
+                  status: in_progress
+                  best_score: 100
+                  attempts: 2
+                  last_state:
+                    type: cpu_scheduler
+                    config:
+                      algorithm: RR
+                      quantum: 2
+                      context_switch: 0
+                      processes:
+                        - id: P1
+                          arrival: 0
+                          burst: 14
+                        - id: P2
+                          arrival: 1
+                          burst: 3
+                        - id: P3
+                          arrival: 2
+                          burst: 1
+                        - id: P4
+                          arrival: 3
+                          burst: 1
+                    t: 7
+                    ready_queue:
+                      - P3
+                      - P4
+                    running: P1
+                  last_visited_at: "2026-12-10T03:25:00Z"
+                  updated_at: "2026-12-10T03:25:00Z"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
 
   /api/v1/experiments/{slug}/questions:
     get:
@@ -432,6 +636,9 @@ paths:
       description: |
         실험에 연결된 퀴즈 목록을 반환한다. 정답(`answer`), 해설(`explanation`), 힌트(`hints`),
         오개념 키(`misconception`)는 응답에 포함하지 않는다.
+      security:
+        - {}
+        - bearerAuth: []
       parameters:
         - name: slug
           in: path
@@ -459,73 +666,528 @@ paths:
                         - RR
                         - SJF
                         - 같다
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
         "404":
-          description: 존재하지 않는 실험 slug
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/questions/{id}/attempts:
+    post:
+      operationId: submitQuestionAttempt
+      tags:
+        - questions
+      summary: 퀴즈 답안 제출 및 채점
+      description: |
+        로그인 선택. 퀴즈 답안을 채점하고 정답(`correct_answer`)과 해설(`explanation`)을 정오 여부와 무관하게 반환한다(S13 ④ 결과).
+        - 로그인 사용자: `quiz_attempts`에 풀이 기록을 저장하고(`saved: true`), 이메일 인증 계정에 한해 Redis Stream `events:attempt`를 발행해 지도교수 분석을 트리거한다.
+        - 비로그인 사용자: 풀이 기록을 저장하지 않고(`attempt_id: null`, `saved: false`) 채점 결과와 해설만 반환하며, IP당 요청 수 제한이 적용된다.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "퀴즈 ID (예: 1001)"
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          example: 1001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuestionAttemptRequest"
+            example:
+              answer: RR
+              context: experiment
+              hint_level: 1
+              elapsed_ms: 18400
+      responses:
+        "200":
+          description: 채점 결과 및 해설
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorResponse"
+                $ref: "#/components/schemas/QuestionAttemptResponse"
+              examples:
+                correct_logged_in:
+                  summary: 로그인 사용자 정답 (저장됨)
+                  value:
+                    data:
+                      attempt_id: 5001
+                      saved: true
+                      question_id: 1001
+                      is_correct: true
+                      correct_answer: RR
+                      explanation: "P1(실행 14)이 t=0에 혼자 도착하므로 비선점 SJF는 P1을 끝까지 실행하고, 그동안 P2·P3·P4가 기다린다. RR은 2틱마다 CPU를 넘겨 짧은 작업이 먼저 끝난다. 평균 대기 시간: FCFS 10.75, SJF 9.75, RR(퀀텀 2) 4.0, SRTF 1.75."
+                      created_at: "2026-12-10T03:20:00Z"
+                wrong_anonymous:
+                  summary: 비로그인 사용자 오답 (저장 안 됨)
+                  value:
+                    data:
+                      attempt_id: null
+                      saved: false
+                      question_id: 1001
+                      is_correct: false
+                      correct_answer: RR
+                      explanation: "P1(실행 14)이 t=0에 혼자 도착하므로 비선점 SJF는 P1을 끝까지 실행하고, 그동안 P2·P3·P4가 기다린다. RR은 2틱마다 CPU를 넘겨 짧은 작업이 먼저 끝난다. 평균 대기 시간: FCFS 10.75, SJF 9.75, RR(퀀텀 2) 4.0, SRTF 1.75."
+                      created_at: "2026-12-10T03:21:00Z"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "404":
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/questions/{id}/hints/{level}:
+    get:
+      operationId: getQuestionHint
+      tags:
+        - questions
+      summary: 퀴즈 단계별 정적 힌트 조회
+      description: |
+        로그인 선택. 퀴즈의 정적 힌트(1~3단계)를 반환한다.
+        - 로그인 사용자: 열람한 힌트 단계를 서버에 기록한다.
+        - 비로그인 사용자: 기록을 저장하지 않고 힌트만 반환하며, IP당 요청 수 제한이 적용된다.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: "퀴즈 ID (예: 1001)"
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+          example: 1001
+        - name: level
+          in: path
+          required: true
+          description: "힌트 단계 (1: 되묻기, 2: 개념 힌트, 3: 풀이 핵심)"
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 3
+          example: 1
+      responses:
+        "200":
+          description: 해당 단계의 정적 힌트
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionHintResponse"
+              examples:
+                level_1:
+                  summary: 1단계 힌트 (되묻기)
+                  value:
+                    data:
+                      question_id: 1001
+                      level: 1
+                      hint: "P1이 혼자 먼저 도착했을 때, 비선점 SJF는 P1을 언제 멈출 수 있을까요?"
+                      max_level: 3
+                      has_next: true
+                level_2:
+                  summary: 2단계 힌트 (개념 힌트)
+                  value:
+                    data:
+                      question_id: 1001
+                      level: 2
+                      hint: "비선점 스케줄러는 실행 중인 작업을 빼앗지 않아요. 긴 작업이 먼저 CPU를 잡으면 짧은 작업들이 줄줄이 기다리죠(호위 효과). RR은 퀀텀마다 CPU를 돌려줘요."
+                      max_level: 3
+                      has_next: true
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "404":
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/concepts:
+    get:
+      operationId: listConcepts
+      tags:
+        - concepts
+      summary: 개념 그래프 전체 목록 조회
+      description: |
+        학습 노선도(T4) 구성에 필요한 전체 개념 노드와 선행 개념 slug 목록을 반환한다.
+        `building_slug` 쿼리로 특정 연구동의 개념만 필터링할 수 있다.
+        `prerequisite_slugs`에는 다른 연구동의 선행 개념 slug가 포함될 수 있다.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: building_slug
+          in: query
+          required: false
+          description: "연구동 slug 필터 (예: os, network, db, ds)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: os
+      responses:
+        "200":
+          description: 개념 그래프 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConceptListResponse"
               example:
-                error:
-                  code: NOT_FOUND
-                  message: 요청한 실험을 찾을 수 없어요.
-                  details:
-                    slug: unknown-experiment
-                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u0v3
+                data:
+                  concepts:
+                    - id: 1
+                      slug: process
+                      name: 프로세스
+                      building_slug: os
+                      prerequisite_slugs: []
+                    - id: 2
+                      slug: cpu-scheduling
+                      name: CPU 스케줄링
+                      building_slug: os
+                      prerequisite_slugs:
+                        - process
+                    - id: 3
+                      slug: round-robin
+                      name: 라운드 로빈
+                      building_slug: os
+                      prerequisite_slugs:
+                        - cpu-scheduling
+                        - context-switch
+                    - id: 4
+                      slug: context-switch
+                      name: 문맥 교환
+                      building_slug: os
+                      prerequisite_slugs:
+                        - process
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/concepts/{slug}:
+    get:
+      operationId: getConceptDetail
+      tags:
+        - concepts
+      summary: 개념 상세, 선행·후속 개념 및 관련 실험 조회
+      description: |
+        특정 개념의 기본 정보, 선행 개념(`prerequisites`), 이 개념을 선행으로 갖는 후속 개념(`next_concepts`),
+        관련 실험 목록(`experiments`)을 반환한다(T4).
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: "개념 slug (예: cpu-scheduling)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: cpu-scheduling
+      responses:
+        "200":
+          description: 개념 상세
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConceptDetailResponse"
+              example:
+                data:
+                  id: 2
+                  slug: cpu-scheduling
+                  name: CPU 스케줄링
+                  building_slug: os
+                  prerequisites:
+                    - id: 1
+                      slug: process
+                      name: 프로세스
+                      building_slug: os
+                  next_concepts:
+                    - id: 3
+                      slug: round-robin
+                      name: 라운드 로빈
+                      building_slug: os
+                  experiments:
+                    - id: 101
+                      slug: cpu-scheduling
+                      type_key: cpu_scheduler
+                      title: CPU 스케줄링 실험실
+                      is_flagship: true
+                      difficulty: 2
+                      sort_order: 1
+                      concepts:
+                        - id: 1
+                          slug: process
+                          name: 프로세스
+                        - id: 2
+                          slug: cpu-scheduling
+                          name: CPU 스케줄링
+                        - id: 3
+                          slug: round-robin
+                          name: 라운드 로빈
+                        - id: 4
+                          slug: context-switch
+                          name: 문맥 교환
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "404":
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/me/progress:
+    get:
+      operationId: getMyProgress
+      tags:
+        - my_lab
+      summary: 내 실험별 진행 상태 목록 조회
+      description: |
+        로그인 필수. 사용자의 실험별 진행 상태 목록을 반환한다(S12·T4·S20용 경량 목록으로 `last_state`는 포함하지 않는다).
+        S12에서는 `building_slug` 쿼리로 해당 연구동 실험만 필터링해 `GET /api/v1/buildings/{slug}` 결과와 합쳐 표시한다.
+        개별 실험의 `last_state` 이어하기는 `GET /api/v1/experiments/{slug}/progress`를 사용한다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: building_slug
+          in: query
+          required: false
+          description: "연구동 slug 필터 (예: os). 생략 시 전체 연구동의 진행 기록을 반환"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: os
+      responses:
+        "200":
+          description: 실험별 진행 상태 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyProgressResponse"
+              example:
+                data:
+                  progress:
+                    - experiment_id: 101
+                      experiment_slug: cpu-scheduling
+                      building_slug: os
+                      status: in_progress
+                      best_score: 100
+                      attempts: 2
+                      last_visited_at: "2026-12-10T03:25:00Z"
+                    - experiment_id: 102
+                      experiment_slug: process-and-thread
+                      building_slug: os
+                      status: completed
+                      best_score: 100
+                      attempts: 1
+                      last_visited_at: "2026-12-09T14:10:00Z"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/me/attempts:
+    get:
+      operationId: getMyAttempts
+      tags:
+        - my_lab
+      summary: 내 퀴즈 풀이 기록 조회 (커서 페이지네이션)
+      description: |
+        로그인 필수. 사용자의 퀴즈 풀이 기록(`quiz_attempts`)을 최신순 커서 페이지네이션으로 반환한다(S20).
+        `experiment_slug`와 `is_correct`로 선택 필터링할 수 있다.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: experiment_slug
+          in: query
+          required: false
+          description: "실험 slug 필터 (예: cpu-scheduling)"
+          schema:
+            type: string
+            pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          example: cpu-scheduling
+        - name: is_correct
+          in: query
+          required: false
+          description: "정오 필터 (true: 정답만, false: 오답만)"
+          schema:
+            type: boolean
+          example: false
+        - $ref: "./components/common.yaml#/components/parameters/CursorParam"
+        - $ref: "./components/common.yaml#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: 퀴즈 풀이 기록 목록
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyAttemptsResponse"
+              example:
+                data:
+                  attempts:
+                    - id: 5001
+                      question_id: 1001
+                      question_key: q1
+                      question_body: "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?"
+                      experiment_slug: cpu-scheduling
+                      experiment_title: CPU 스케줄링 실험실
+                      building_slug: os
+                      context: experiment
+                      answer: RR
+                      is_correct: true
+                      hint_level: 1
+                      elapsed_ms: 18400
+                      created_at: "2026-12-10T03:20:00Z"
+                    - id: 5000
+                      question_id: 1001
+                      question_key: q1
+                      question_body: "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?"
+                      experiment_slug: cpu-scheduling
+                      experiment_title: CPU 스케줄링 실험실
+                      building_slug: os
+                      context: experiment
+                      answer: SJF
+                      is_correct: false
+                      hint_level: 0
+                      elapsed_ms: 11200
+                      created_at: "2026-12-10T03:15:00Z"
+                meta:
+                  next_cursor: eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoxNTowMFoiLCJpZCI6NTAwMH0
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/me/lab:
+    get:
+      operationId: getMyLab
+      tags:
+        - my_lab
+      summary: 내 연구실 대시보드 요약 조회
+      description: |
+        로그인 필수. 내 연구실(S20)과 단말기 요약(T5)을 구성하는 5개 블록을 반환한다.
+        - `overall` / `buildings`: 전체 및 연구동별 실험 진척도
+        - `recent_experiments`: 최근 방문한 실험 최대 5개 (`last_visited_at` 내림차순)
+        - `weak_concepts`: 정답률(`accuracy`, 0~1)이 낮은 약점 개념 최대 5개
+        - `advisor_summary`: 미완료 지도교수 과제 수, 현재 시각 이전 도래한 복습 개념 수(`due_reviews_count`), 최근 과제 요약
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 내 연구실 요약
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyLabResponse"
+              example:
+                data:
+                  overall:
+                    total_experiments: 24
+                    completed_experiments: 3
+                    in_progress_experiments: 2
+                    completion_rate: 0.125
+                  buildings:
+                    - building_slug: os
+                      building_name: 운영체제 연구동
+                      color: "#F28C38"
+                      total_experiments: 6
+                      completed_experiments: 2
+                      in_progress_experiments: 1
+                    - building_slug: network
+                      building_name: 네트워크 연구동
+                      color: "#3B8BEB"
+                      total_experiments: 6
+                      completed_experiments: 1
+                      in_progress_experiments: 1
+                    - building_slug: db
+                      building_name: 데이터베이스 연구동
+                      color: "#2FB57A"
+                      total_experiments: 6
+                      completed_experiments: 0
+                      in_progress_experiments: 0
+                    - building_slug: ds
+                      building_name: 자료구조 연구동
+                      color: "#9B6BE8"
+                      total_experiments: 6
+                      completed_experiments: 0
+                      in_progress_experiments: 0
+                  recent_experiments:
+                    - experiment_id: 101
+                      experiment_slug: cpu-scheduling
+                      building_slug: os
+                      title: CPU 스케줄링 실험실
+                      type_key: cpu_scheduler
+                      status: in_progress
+                      best_score: 100
+                      last_visited_at: "2026-12-10T03:25:00Z"
+                    - experiment_id: 102
+                      experiment_slug: process-and-thread
+                      building_slug: os
+                      title: 프로세스와 스레드 비교
+                      type_key: panel
+                      status: completed
+                      best_score: 100
+                      last_visited_at: "2026-12-09T14:10:00Z"
+                  weak_concepts:
+                    - concept_id: 2
+                      concept_slug: cpu-scheduling
+                      concept_name: CPU 스케줄링
+                      building_slug: os
+                      wrong_count: 2
+                      total_attempts: 3
+                      accuracy: 0.333
+                    - concept_id: 3
+                      concept_slug: round-robin
+                      concept_name: 라운드 로빈
+                      building_slug: os
+                      wrong_count: 1
+                      total_attempts: 2
+                      accuracy: 0.5
+                  advisor_summary:
+                    pending_assignments_count: 1
+                    due_reviews_count: 2
+                    recent_assignments:
+                      - id: 301
+                        experiment_slug: cpu-scheduling
+                        experiment_title: CPU 스케줄링 실험실
+                        kind: misconception_lab
+                        misconception: "SJF는 도착 시간과 상관없이 항상 평균 대기 시간이 가장 짧다"
+                        status: assigned
+                        due_at: "2026-12-12T14:59:59Z"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "Core API가 발급하는 액세스 토큰 (`Authorization: Bearer <access>`, 유효기간 15분)"
+
   schemas:
-    ErrorCode:
-      type: string
-      description: 04-api.md §0 표준 에러 코드
-      enum:
-        - VALIDATION_FAILED
-        - AUTH_REQUIRED
-        - AUTH_TOKEN_EXPIRED
-        - AUTH_INVALID_CREDENTIALS
-        - FORBIDDEN
-        - GUEST_NOT_ALLOWED
-        - EMAIL_NOT_VERIFIED
-        - NOT_FOUND
-        - EMAIL_TAKEN
-        - ALREADY_SUBMITTED
-        - INVALID_STATE
-        - ACCOUNT_LOCKED
-        - RATE_LIMITED
-        - AI_BUDGET_EXCEEDED
-        - AI_UNAVAILABLE
-
-    ErrorDetail:
-      type: object
-      additionalProperties: false
-      required:
-        - code
-        - message
-        - details
-        - trace_id
-      properties:
-        code:
-          $ref: "#/components/schemas/ErrorCode"
-        message:
-          type: string
-          description: 사용자에게 표시할 에러 메시지
-        details:
-          type: object
-          additionalProperties: true
-          description: 필드 오류 등 부가 정보
-        trace_id:
-          type: string
-          description: 요청 추적 ID
-
-    ErrorResponse:
-      type: object
-      additionalProperties: false
-      required:
-        - error
-      properties:
-        error:
-          $ref: "#/components/schemas/ErrorDetail"
-
     BuildingKind:
       type: string
       enum:
@@ -547,15 +1209,48 @@ components:
         - archive_stacks
         - locker_room
 
-    ExperimentTypeKey:
+    ProgressStatus:
+      type: string
+      description: 실험 진행 상태 (`experiment_progress.status`)
+      enum:
+        - not_started
+        - in_progress
+        - completed
+
+    ProgressUpdateStatus:
+      type: string
+      description: 진행 상태 저장 요청에서 허용하는 상태 (`not_started` 불가)
+      enum:
+        - in_progress
+        - completed
+
+    AttemptContext:
+      type: string
+      description: 퀴즈 풀이 맥락 (`quiz_attempts.context`)
+      enum:
+        - experiment
+        - review
+        - advisor
+
+    QuizAnswer:
+      description: "`predict`·`choice`는 선택지 문자열, `ox`는 boolean"
+      oneOf:
+        - type: string
+          minLength: 1
+        - type: boolean
+
+    AdvisorAssignmentKind:
       type: string
       enum:
-        - cpu_scheduler
-        - url_journey
-        - db_index
-        - hash_table
-        - cache_toggle
-        - panel
+        - misconception_lab
+        - review
+
+    AdvisorAssignmentStatus:
+      type: string
+      enum:
+        - assigned
+        - done
+        - expired
 
     Building:
       type: object
@@ -618,6 +1313,50 @@ components:
         name:
           type: string
 
+    ConceptRef:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - name
+        - building_slug
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        name:
+          type: string
+        building_slug:
+          type: string
+
+    ConceptGraphItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - name
+        - building_slug
+        - prerequisite_slugs
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        name:
+          type: string
+        building_slug:
+          type: string
+        prerequisite_slugs:
+          type: array
+          items:
+            type: string
+          description: 선행 개념 slug 목록 (타 연구동 개념 포함 가능)
+
     ExperimentSummary:
       type: object
       additionalProperties: false
@@ -637,7 +1376,7 @@ components:
         slug:
           type: string
         type_key:
-          $ref: "#/components/schemas/ExperimentTypeKey"
+          $ref: "./components/common.yaml#/components/schemas/ExperimentTypeKey"
         title:
           type: string
         is_flagship:
@@ -880,6 +1619,496 @@ components:
             type: string
           description: 선택지 목록 (ox는 null 가능)
 
+    ExperimentProgressUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          $ref: "#/components/schemas/ProgressUpdateStatus"
+        last_state:
+          description: 이어하기용 시뮬레이터 상태 (JSON 직렬화 시 4KB 이내). 생략 시 기존 값 유지, null 전달 시 초기화
+          oneOf:
+            - $ref: "./components/common.yaml#/components/schemas/SimulatorState"
+            - type: "null"
+
+    ExperimentProgress:
+      type: object
+      additionalProperties: false
+      required:
+        - experiment_id
+        - experiment_slug
+        - status
+        - best_score
+        - attempts
+        - last_state
+        - last_visited_at
+        - updated_at
+      properties:
+        experiment_id:
+          type: integer
+          format: int64
+        experiment_slug:
+          type: string
+        status:
+          $ref: "#/components/schemas/ProgressStatus"
+        best_score:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: "서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null"
+        attempts:
+          type: integer
+          minimum: 0
+          description: "서버 계산: 그 실험의 퀴즈 제출 횟수 (`context=experiment`)"
+        last_state:
+          description: 이어하기용 시뮬레이터 상태 (JSON 직렬화 시 4KB 이내)
+          oneOf:
+            - $ref: "./components/common.yaml#/components/schemas/SimulatorState"
+            - type: "null"
+        last_visited_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: 마지막 방문 시각 (ISO 8601 UTC, 기록 없으면 null)
+        updated_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: 마지막 갱신 시각 (ISO 8601 UTC, 기록 없으면 null)
+
+    QuestionAttemptRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - answer
+      properties:
+        answer:
+          $ref: "#/components/schemas/QuizAnswer"
+        context:
+          $ref: "#/components/schemas/AttemptContext"
+          default: experiment
+        hint_level:
+          type: integer
+          minimum: 0
+          maximum: 3
+          default: 0
+          description: 답하기 전에 본 최대 힌트 단계 (0~3). 로그인 시 `quiz_attempts.hint_level`에 저장
+        elapsed_ms:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          description: 문제 풀이에 걸린 시간 (밀리초)
+
+    QuestionAttemptResult:
+      type: object
+      additionalProperties: false
+      required:
+        - attempt_id
+        - saved
+        - question_id
+        - is_correct
+        - correct_answer
+        - explanation
+        - created_at
+      properties:
+        attempt_id:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: 저장된 풀이 기록 ID (`quiz_attempts.id`). 비로그인 시 null
+        saved:
+          type: boolean
+          description: 풀이 기록 DB 저장 여부 (로그인 true, 비로그인 false)
+        question_id:
+          type: integer
+          format: int64
+        is_correct:
+          type: boolean
+        correct_answer:
+          $ref: "#/components/schemas/QuizAnswer"
+          description: 정답 (채점 응답에서만 반환)
+        explanation:
+          type: string
+          description: 해설 (채점 후 정오와 무관하게 항상 반환)
+        created_at:
+          type: string
+          format: date-time
+          description: 채점 시각 (ISO 8601 UTC)
+
+    QuestionHint:
+      type: object
+      additionalProperties: false
+      required:
+        - question_id
+        - level
+        - hint
+        - max_level
+        - has_next
+      properties:
+        question_id:
+          type: integer
+          format: int64
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+        hint:
+          type: string
+          description: 해당 단계의 정적 힌트 문구
+        max_level:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: 이 퀴즈가 제공하는 최대 힌트 단계
+        has_next:
+          type: boolean
+          description: 다음 단계 힌트 존재 여부
+
+    ConceptDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - slug
+        - name
+        - building_slug
+        - prerequisites
+        - next_concepts
+        - experiments
+      properties:
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        name:
+          type: string
+        building_slug:
+          type: string
+        prerequisites:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConceptRef"
+          description: 이 개념을 배우기 전에 필요한 선행 개념 목록
+        next_concepts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConceptRef"
+          description: 이 개념을 선행으로 갖는 후속 개념 목록
+        experiments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExperimentSummary"
+          description: 이 개념과 연결된 실험 목록
+
+    MyProgressItem:
+      type: object
+      additionalProperties: false
+      required:
+        - experiment_id
+        - experiment_slug
+        - building_slug
+        - status
+        - best_score
+        - attempts
+        - last_visited_at
+      properties:
+        experiment_id:
+          type: integer
+          format: int64
+        experiment_slug:
+          type: string
+        building_slug:
+          type: string
+        status:
+          $ref: "#/components/schemas/ProgressStatus"
+        best_score:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+          description: "서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null"
+        attempts:
+          type: integer
+          minimum: 0
+          description: "서버 계산: 그 실험의 퀴즈 제출 횟수 (`context=experiment`)"
+        last_visited_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: 마지막 방문 시각 (ISO 8601 UTC)
+
+    MyAttemptItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - question_id
+        - question_key
+        - question_body
+        - experiment_slug
+        - experiment_title
+        - building_slug
+        - context
+        - answer
+        - is_correct
+        - hint_level
+        - elapsed_ms
+        - created_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        question_id:
+          type: integer
+          format: int64
+        question_key:
+          type: string
+          description: "콘텐츠 퀴즈 고유 키 (예: q1)"
+        question_body:
+          type: string
+        experiment_slug:
+          type: string
+        experiment_title:
+          type: string
+        building_slug:
+          type: string
+        context:
+          $ref: "#/components/schemas/AttemptContext"
+        answer:
+          $ref: "#/components/schemas/QuizAnswer"
+          description: 사용자가 제출한 답안
+        is_correct:
+          type: boolean
+        hint_level:
+          type: integer
+          minimum: 0
+          maximum: 3
+        elapsed_ms:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+
+    LabOverallProgress:
+      type: object
+      additionalProperties: false
+      required:
+        - total_experiments
+        - completed_experiments
+        - in_progress_experiments
+        - completion_rate
+      properties:
+        total_experiments:
+          type: integer
+          minimum: 0
+        completed_experiments:
+          type: integer
+          minimum: 0
+        in_progress_experiments:
+          type: integer
+          minimum: 0
+        completion_rate:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 전체 실험 완료율 (0~1)
+
+    BuildingProgressSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - building_slug
+        - building_name
+        - color
+        - total_experiments
+        - completed_experiments
+        - in_progress_experiments
+      properties:
+        building_slug:
+          type: string
+        building_name:
+          type: string
+        color:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+        total_experiments:
+          type: integer
+          minimum: 0
+        completed_experiments:
+          type: integer
+          minimum: 0
+        in_progress_experiments:
+          type: integer
+          minimum: 0
+
+    RecentExperimentItem:
+      type: object
+      additionalProperties: false
+      required:
+        - experiment_id
+        - experiment_slug
+        - building_slug
+        - title
+        - type_key
+        - status
+        - best_score
+        - last_visited_at
+      properties:
+        experiment_id:
+          type: integer
+          format: int64
+        experiment_slug:
+          type: string
+        building_slug:
+          type: string
+        title:
+          type: string
+        type_key:
+          $ref: "./components/common.yaml#/components/schemas/ExperimentTypeKey"
+        status:
+          $ref: "#/components/schemas/ProgressStatus"
+        best_score:
+          type:
+            - integer
+            - "null"
+          minimum: 0
+          maximum: 100
+        last_visited_at:
+          type: string
+          format: date-time
+
+    WeakConceptItem:
+      type: object
+      additionalProperties: false
+      required:
+        - concept_id
+        - concept_slug
+        - concept_name
+        - building_slug
+        - wrong_count
+        - total_attempts
+        - accuracy
+      properties:
+        concept_id:
+          type: integer
+          format: int64
+        concept_slug:
+          type: string
+        concept_name:
+          type: string
+        building_slug:
+          type: string
+        wrong_count:
+          type: integer
+          minimum: 0
+        total_attempts:
+          type: integer
+          minimum: 1
+        accuracy:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: "개념별 정답률 (0~1, 맞힌 횟수 / 총 풀이 횟수)"
+
+    AdvisorAssignmentSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - experiment_slug
+        - experiment_title
+        - kind
+        - misconception
+        - status
+        - due_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        experiment_slug:
+          type: string
+        experiment_title:
+          type: string
+        kind:
+          $ref: "#/components/schemas/AdvisorAssignmentKind"
+        misconception:
+          type: string
+          description: 사용자에게 표시할 오개념 설명
+        status:
+          $ref: "#/components/schemas/AdvisorAssignmentStatus"
+        due_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+
+    AdvisorSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - pending_assignments_count
+        - due_reviews_count
+        - recent_assignments
+      properties:
+        pending_assignments_count:
+          type: integer
+          minimum: 0
+          description: "`status=assigned` 상태인 미완료 지도교수 과제 수"
+        due_reviews_count:
+          type: integer
+          minimum: 0
+          description: "`review_schedules.next_review_at`이 현재 시각 이전인 복습 대상 개념 수"
+        recent_assignments:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdvisorAssignmentSummary"
+          description: 최근 배정된 지도교수 과제 요약 목록
+
+    MyLabSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - overall
+        - buildings
+        - recent_experiments
+        - weak_concepts
+        - advisor_summary
+      properties:
+        overall:
+          $ref: "#/components/schemas/LabOverallProgress"
+        buildings:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuildingProgressSummary"
+        recent_experiments:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/RecentExperimentItem"
+          description: 최근 방문한 실험 (최대 5개, `last_visited_at` 내림차순)
+        weak_concepts:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/WeakConceptItem"
+          description: 정답률이 낮은 약점 개념 (최대 5개)
+        advisor_summary:
+          $ref: "#/components/schemas/AdvisorSummary"
+
     CampusMapResponse:
       type: object
       additionalProperties: false
@@ -915,6 +2144,15 @@ components:
         data:
           $ref: "#/components/schemas/ExperimentDetail"
 
+    ExperimentProgressResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/ExperimentProgress"
+
     ExperimentQuestionsResponse:
       type: object
       additionalProperties: false
@@ -931,3 +2169,93 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/QuestionItem"
+
+    QuestionAttemptResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/QuestionAttemptResult"
+
+    QuestionHintResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/QuestionHint"
+
+    ConceptListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - concepts
+          properties:
+            concepts:
+              type: array
+              items:
+                $ref: "#/components/schemas/ConceptGraphItem"
+
+    ConceptDetailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/ConceptDetail"
+
+    MyProgressResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - progress
+          properties:
+            progress:
+              type: array
+              items:
+                $ref: "#/components/schemas/MyProgressItem"
+
+    MyAttemptsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - attempts
+          properties:
+            attempts:
+              type: array
+              items:
+                $ref: "#/components/schemas/MyAttemptItem"
+        meta:
+          $ref: "./components/common.yaml#/components/schemas/PaginationMeta"
+
+    MyLabResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/MyLabSummary"
