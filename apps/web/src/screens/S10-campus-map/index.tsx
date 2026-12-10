@@ -32,7 +32,19 @@ export default function ScreenS10() {
 
   return (
     <div className="relative h-dvh overflow-hidden bg-base">
-      <div
+      <header className="absolute inset-x-0 top-0 z-10 flex h-16 items-center justify-between border-b border-panel-line bg-panel px-4 backdrop-blur-sm md:px-7">
+        <h1 className="font-display text-lg font-bold tracking-wide md:text-xl">{SERVICE_NAME}</h1>
+        {/* 접속자 수: WS campus(F-RT) 연결 후 표시 */}
+        <Link
+          to="/my-lab"
+          className="inline-flex min-h-touch items-center rounded-panel-sm border border-panel-line px-4 text-sm hover:bg-card"
+        >
+          내 연구실
+        </Link>
+      </header>
+
+      {/* 헤더를 먼저 둬서 Tab 순서가 헤더 → 핀이 되게 한다 */}
+      <main
         ref={scrollerRef}
         className="h-full [scrollbar-width:none] overflow-auto"
         data-testid="campus-map-scroller"
@@ -54,18 +66,7 @@ export default function ScreenS10() {
             return position ? <BuildingPin key={b.id} building={b} position={position} /> : null;
           })}
         </div>
-      </div>
-
-      <header className="absolute inset-x-0 top-0 flex h-16 items-center justify-between border-b border-panel-line bg-panel px-4 backdrop-blur-sm md:px-7">
-        <h1 className="font-display text-lg font-bold tracking-wide md:text-xl">{SERVICE_NAME}</h1>
-        {/* 접속자 수: WS campus(F-RT) 연결 후 표시 */}
-        <Link
-          to="/my-lab"
-          className="inline-flex min-h-touch items-center rounded-panel-sm border border-panel-line px-4 text-sm hover:bg-card"
-        >
-          내 연구실
-        </Link>
-      </header>
+      </main>
 
       {(isPending || isError || buildings?.length === 0) && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center p-6">

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 
@@ -151,6 +151,42 @@ describe("S10 캠퍼스 지도", () => {
     await userEvent.click(hall);
     expect(hall).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/골든벨 준비 중이에요/)).toBeVisible();
+  });
+
+  it("안내는 포커스와 상관없이 바깥을 누르거나 Esc로 닫힌다", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(200, { data: { buildings: BUILDINGS } })),
+    );
+    renderMap();
+
+    const hall = await screen.findByRole("button", { name: "대강당" });
+    await userEvent.click(hall);
+    // Safari·iOS처럼 버튼이 포커스를 받지 못한 경우
+    hall.blur();
+    fireEvent.click(hall);
+    expect(hall).toHaveAttribute("aria-expanded", "true");
+    fireEvent.pointerDown(document.body);
+    expect(hall).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(hall);
+    expect(hall).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(hall).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("Tab 순서는 헤더(내 연구실)가 핀보다 먼저다", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(200, { data: { buildings: BUILDINGS } })),
+    );
+    renderMap();
+    await screen.findByRole("button", { name: "대강당" });
+
+    await userEvent.tab();
+    const headerLink = within(screen.getByRole("banner")).getByRole("link", { name: "내 연구실" });
+    expect(headerLink).toHaveFocus();
+    expect(screen.getByRole("main")).toBeInTheDocument();
   });
 
   it("에러면 에러 코드와 다시 시도 버튼을 보여주고, 다시 시도하면 지도를 그린다", async () => {

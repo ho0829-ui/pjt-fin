@@ -1,4 +1,4 @@
-import { type CSSProperties, useId, useState } from "react";
+import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import type { Schemas } from "@/lib/api";
@@ -27,6 +27,24 @@ export function BuildingPin({ building, position }: BuildingPinProps) {
   const isOpen = building.status === "open";
   const noticeId = useId();
   const [showNotice, setShowNotice] = useState(false);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+
+  // 탭해도 포커스가 안 가는 Safari·iOS에서도 바깥을 누르거나 Esc로 닫히게
+  useEffect(() => {
+    if (!showNotice) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setShowNotice(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowNotice(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showNotice]);
 
   const style = {
     left: `${position.x}%`,
@@ -51,7 +69,8 @@ export function BuildingPin({ building, position }: BuildingPinProps) {
 
   return (
     <div
-      className="absolute -translate-x-1/2 -translate-y-1/2"
+      ref={wrapperRef}
+      className={`absolute -translate-x-1/2 -translate-y-1/2 ${showNotice ? "z-10" : ""}`}
       style={style}
       data-slot={building.map_slot}
       data-status={building.status}
@@ -69,7 +88,6 @@ export function BuildingPin({ building, position }: BuildingPinProps) {
             aria-controls={noticeId}
             onClick={() => setShowNotice((v) => !v)}
             onBlur={() => setShowNotice(false)}
-            onKeyDown={(e) => e.key === "Escape" && setShowNotice(false)}
           >
             {body}
           </button>
