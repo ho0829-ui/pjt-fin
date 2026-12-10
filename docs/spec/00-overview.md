@@ -59,5 +59,6 @@ RAG·AI 에이전트와 대규모 트래픽을 고려한 실시간 백엔드로 
 | D33 | 임베딩 1536차원 고정(`rag_chunks`·`ta_semcache`는 별도 마이그레이션), 한국어 검색은 pg_trgm + 벡터를 RRF로 결합, 의미 캐시는 Postgres |
 | D34 | 서버 여러 대가 같이 세는 값은 서버별 키 + TTL, 서비스 날짜 = KST |
 | D35 | F-BASE 공통 계약: Access JWT(HS256, `sub`·`exp`·`iat`·`type`, role·이메일 인증은 매 요청 DB에서), 500 `INTERNAL_ERROR`, 목록은 도메인 키 + limit 기본 20·최대 100, 실험 진행 상태는 뒤로 가지 않음, `best_score`·`attempts`는 서버 계산 (`04-api.md` §0·§1, `03-database.md` §5) |
+| D36 | F-BASE·PR #8 리뷰 후 확정: (1) 실험 마크다운 본문은 DB `experiments.content`(`text NOT NULL DEFAULT ''`)에 저장 (`03-database.md` §2), (2) 사용자당 하루 AI 질문 한도 `AI_USER_DAILY_LIMIT`(정수, 기본 30, KST) (`06-ai.md` §4, `ai.yaml`), (3) "오늘의 복습"은 KST 날짜 기준 `next_review_at < 내일 0시(KST)` 통일 (`04-api.md` §1, `core.yaml`), (4) `best_score`는 `context=experiment` 풀이만 집계·퀴즈 0개면 null (`03-database.md` §5, `core.yaml`), (5) 비개인화 조회 6개 완전 공개(인증 없음·CDN 캐시) (`04-api.md` §1, `core.yaml`), (6) 골든벨 참가자 G1~G6 단일 경로 `/golden-bell/:eventId`(WS 상태 전환)·호스트 G7 `/golden-bell/:eventId/host` (`05-screens.md` E), (7) 목업 LLM 모델명은 채팅·임베딩 모두 항상 `mock` (`06-ai.md` §0) |
 
 결정 대기 항목은 `docs/handoff-checklist.md` §7.

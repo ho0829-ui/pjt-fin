@@ -14,7 +14,7 @@
 - 로그인 선택 API: 헤더가 없으면 비로그인. 헤더가 있는데 만료면 401 `AUTH_TOKEN_EXPIRED`, 잘못되었으면 401 `AUTH_REQUIRED` (프론트는 refresh 후 다시 요청)
 - 게스트: `guest_token` — 골든벨 Realtime 접속에만 사용
 - JSON `snake_case`, 시간 ISO 8601 UTC, ID 숫자, 콘텐츠는 slug
-- 날짜로 끊는 값("오늘의 복습", 일일 AI 한도)은 서비스 날짜(KST) 기준 (D34)
+- 날짜로 끊는 값("오늘의 복습", 일일 AI 한도)은 서비스 날짜(KST) 기준 (D34). "오늘의 복습"은 `next_review_at < 내일 0시(KST)` (D36)
 - 성공: `{ "data": ..., "meta": { "next_cursor": "..." } }`
 - 에러:
 ```json
@@ -36,7 +36,7 @@
 - 목록 응답은 도메인 키로 감싼다: `{ "data": { "attempts": [...] }, "meta": { "next_cursor": "..." } }` (`progress`, `attempts`, `concepts` 등)
 - 요청 수 제한 헤더: `X-RateLimit-Remaining`, `Retry-After`
 - 모든 요청·로그에 `trace_id`
-- 비로그인 허용 API: 지도, 연구동, 실험 조회, 퀴즈 조회·채점·힌트 (기록은 저장하지 않음, IP당 요청 수 제한) — D13, D32
+- 비로그인 허용 API: 공개 조회 6개(`/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}` — 완전 공개, 인증 없음·CDN 캐시, D36)와 로그인 선택 API(퀴즈 채점·힌트 — 기록 저장 안 함, IP당 요청 수 제한) — D13, D32, D36
 - 이메일 미인증 계정: 로그인과 학습 기록 저장은 가능. **AI(조교·지도교수)만 이메일 인증 필요** → 403 `EMAIL_NOT_VERIFIED` (D32)
 
 ## 1. Core API (`/api/v1`)
@@ -62,24 +62,24 @@
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET | `/me/lab` | 진척도(`overall`, `buildings`), 최근 실험·약점 개념(각 최대 5), 지도교수 요약(`due_reviews_count` = 복습 시각이 지난 개념 수) |
-| GET | `/me/progress` | 실험별 진행 상태 가벼운 목록 (`last_state` 없음), `?building_slug=` |
-| GET | `/me/attempts` | 풀이 기록 (커서), `?experiment_slug=&is_correct=` |
-| GET | `/me/submissions` | 내 학회 제출물 |
+| GET | `/me/lab` | 진척도(`overall`, `buildings`), 최근 실험·약점 개념(각 최대 5), 지도교수 요약(`due_reviews_count` = 오늘의 복습 대상 개념 수, `next_review_at < 내일 0시(KST)`, D36). 로그인 |
+| GET | `/me/progress` | 실험별 진행 상태 가벼운 목록 (`last_state` 없음), `?building_slug=`. 로그인 |
+| GET | `/me/attempts` | 풀이 기록 (커서), `?experiment_slug=&is_correct=`. 로그인 |
+| GET | `/me/submissions` | 내 학회 제출물 목록 (커서, limit 기본 20·최대 100, 도메인 키 `data.submissions`, `status`: `reviewing`/`accepted`/`rejected`, `review_note` 포함). 로그인 |
 
 ### 캠퍼스·실험
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET | `/campus/map` | 연구동·시설 목록, 상태, 부지, 색. CDN 캐시 |
-| GET | `/buildings/{slug}` | 연구동 상세 + 실험 목록 |
-| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠, 개념 |
+| GET | `/campus/map` | 연구동·시설 목록, 상태, 부지, 색. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/buildings/{slug}` | 연구동 상세 + 실험 목록. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠(`experiments.content`), 개념. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/experiments/{slug}/progress` | 이어하기용 내 진행 상태 (`last_state` 포함). 기록이 없으면 200 `status: not_started`. 로그인 |
 | PUT | `/experiments/{slug}/progress` | `status`(`in_progress`·`completed`만) + `last_state` 저장. 상태는 뒤로 가지 않는다(`completed`면 유지하고 `last_state`·`last_visited_at`만 갱신). `best_score`·`attempts`는 서버가 계산 (03-database §5). 로그인 |
-| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외) |
-| POST | `/questions/{id}/attempts` | `{answer, hint_level, elapsed_ms}` → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
-| GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 시 열람 단계 기록 (저장 위치 미정 — `handoff-checklist.md` §7) |
-| GET | `/concepts` | 전체 개념 그래프 (T4 노선도). 개념마다 `prerequisite_slugs`, `?building_slug=` |
-| GET | `/concepts/{slug}` | 개념 + 선행 개념 + 후속 개념(`next_concepts`) + 관련 실험 |
+| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| POST | `/questions/{id}/attempts` | `{answer, context, hint_level, elapsed_ms}` (`context`: `experiment`/`review`/`advisor`, 기본 `experiment`) → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인 선택 — 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
+| GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 선택 — 로그인 시 열람 단계 기록 (저장 위치 미정 — `handoff-checklist.md` §7) |
+| GET | `/concepts` | 전체 개념 그래프 (T4 노선도). 개념마다 `prerequisite_slugs`, `?building_slug=`. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/concepts/{slug}` | 개념 + 선행 개념 + 후속 개념(`next_concepts`) + 관련 실험. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 
 ### 지도교수
 | 메서드 | 경로 | 설명 |
@@ -87,7 +87,7 @@
 | GET | `/advisor/assignments` | 과제 목록 |
 | GET | `/advisor/assignments/{id}` | 상세 + simulator_config |
 | POST | `/advisor/assignments/{id}/complete` | 완료 처리 |
-| GET | `/advisor/reviews/today` | 오늘 복습할 개념 |
+| GET | `/advisor/reviews/today` | 오늘 복습할 개념 (KST 날짜 기준, `next_review_at < 내일 0시(KST)`, `/me/lab`의 `due_reviews_count`와 같은 기준 — D36) |
 
 ### 도서관
 | GET | `/library/search?q=` | 하이브리드 검색 |
@@ -138,7 +138,7 @@
 |---|---|---|---|
 | POST | `/ta/chat` | 조교 질문, **SSE** | 로그인 + 이메일 인증 (게스트·비로그인·미인증 불가) |
 | GET | `/ta/conversations/{id}` | 대화 기록 (메시지별 `cache_hit`. 토큰 수·지연 시간은 내려주지 않음) | 로그인 |
-| GET | `/me/usage` | 오늘 사용량·남은 횟수·`ai_mode`(`mock`/`live`) | 로그인 |
+| GET | `/me/usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST 날짜 기준 — D36)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded` | 로그인 |
 | GET | `/health` | 서비스 상태 + `llm_mode` (비밀값 없음, ALB 헬스체크) | 공개 |
 | GET | `/admin/llm-check` | GMS 연결 점검: 설정·연결·채팅·스트리밍·임베딩 차원 (06-ai.md §0). 항목마다 `{ok, detail, latency_ms}` | admin |
 | POST | `/internal/advisor/run` | 지도교수 실행. `trigger`: `attempt`/`golden_bell`/`schedule` | 내부(Worker) |
