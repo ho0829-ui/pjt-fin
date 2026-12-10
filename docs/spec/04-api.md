@@ -213,3 +213,5 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | `events:content` | CI → Worker | 콘텐츠 반영 + 재임베딩 |
 | `events:views` | Core → Worker | 조회수 주기 반영 |
 - 소비자 그룹 사용, 실패 메시지는 재시도 후 `dlq:*`로
+- `events:content` 메시지: `type=sync`(필수), `only`(건물 slug, 선택), `force`(`0`/`1`, 선택), `ref`(git sha, 로그용), `requested_by`(`ci`·`admin`, 로그용)
+  - 소비자 그룹 `content-sync`. 검증 실패·충돌·잘못된 메시지는 바로 `dlq:events:content`로, 그 밖의 오류는 3회 재시도 후 DLQ
