@@ -7,7 +7,7 @@
 - 설정: `pydantic-settings`로 환경 변수 로드. 기본값에 비밀값 금지
 - 에러: `packages/common`의 공통 예외 → 공통 에러 응답으로 변환
 - 로그: JSON, `trace_id` 필수. 비밀값·토큰·비밀번호 로그 금지
-- 마이그레이션: `packages/common/migrations`에서만 (공용 담당자)
+- 마이그레이션: `packages/common/migrations`에서만 (최재호)
 
 ## 시간 (D34)
 - 저장·API: UTC (`timestamptz`, ISO 8601)
@@ -17,12 +17,12 @@
 ## 프론트 (apps/web)
 - TypeScript strict, React, Vite, R3F + drei, TanStack Query(서버 상태), Zustand(UI 상태), Tailwind
 - API 타입은 `docs/openapi`에서 생성 (`pnpm gen:api`). 손으로 타입 작성 금지
-- 개발 중엔 목업 서버(Prism/MSW) → 실제 API로 교체
+- 개발 중엔 Prism 목업 서버(`API_MODE=mock`) → 실제 API로 교체(`API_MODE=real`)
 - 폴더: `src/screens/<화면ID>-<이름>/`, 공용 컴포넌트 `src/components/`, 3D `src/three/`
 - 화면 라우트는 `src/routes.tsx`(B)에 모든 화면 ID를 미리 등록해 둔다 → 이후 각자 자기 화면 폴더만 채운다
 
 ## API 계약 우선
-1. API를 추가·변경하려면 `docs/openapi` 변경 PR을 먼저 (공용 담당자 승인)
+1. API를 추가·변경하려면 `docs/openapi` 변경 PR을 먼저 (최재호 승인)
 2. 머지 후 백엔드 구현 + 프론트 타입 재생성
 3. 응답 형식·에러 코드는 `04-api.md` 공통 규칙
 
