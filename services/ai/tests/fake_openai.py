@@ -38,6 +38,8 @@ class FakeOpenAIServer:
     chat_text: str = "pong"
     chat_model: str = "gpt-4o-mini"
     chat_include_usage: bool = True
+    reject_max_tokens: bool = False
+    bad_input_sentinel: str | None = None
 
     stream_chunks: list[str] = field(default_factory=lambda: ["안녕", "하세요", "!"])
     stream_include_usage: bool = True
@@ -45,6 +47,7 @@ class FakeOpenAIServer:
 
     embed_model: str = "text-embedding-3-small"
     embed_mode: EmbedMode = "support_dimensions"
+    embed_default_dim_without_param: int = 1536
 
     echo_auth_in_error: bool = False
     requests: list[RecordedRequest] = field(default_factory=list)
@@ -92,6 +95,37 @@ class FakeOpenAIServer:
         err = self._maybe_raise_or_error(request, self.chat_status)
         if err is not None:
             return err
+
+        if self.reject_max_tokens and "max_tokens" in body:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": (
+                            "Unsupported parameter: 'max_tokens'. "
+                            "Use 'max_completion_tokens' instead."
+                        ),
+                        "type": "invalid_request_error",
+                        "param": "max_tokens",
+                    }
+                },
+            )
+
+        if self.bad_input_sentinel is not None:
+            messages = body.get("messages", [])
+            if any(
+                isinstance(m, dict) and m.get("content") == self.bad_input_sentinel
+                for m in messages
+            ):
+                return httpx.Response(
+                    400,
+                    json={
+                        "error": {
+                            "message": "input too long",
+                            "type": "invalid_request_error",
+                        }
+                    },
+                )
 
         if body.get("stream"):
             if self.stream_reject_options and "stream_options" in body:
@@ -178,6 +212,19 @@ class FakeOpenAIServer:
         if err is not None:
             return err
 
+        raw_input = body.get("input", [])
+        inputs = [raw_input] if isinstance(raw_input, str) else list(raw_input)
+        if self.bad_input_sentinel is not None and self.bad_input_sentinel in inputs:
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "message": "input too long",
+                        "type": "invalid_request_error",
+                    }
+                },
+            )
+
         has_dimensions = "dimensions" in body
         if has_dimensions and self.embed_mode in (
             "reject_dimensions_return_1536",
@@ -194,14 +241,14 @@ class FakeOpenAIServer:
             )
 
         if self.embed_mode == "support_dimensions":
-            dim = int(body.get("dimensions", 1536))
+            dim = (
+                int(body["dimensions"]) if has_dimensions else self.embed_default_dim_without_param
+            )
         elif self.embed_mode == "reject_dimensions_return_1536":
             dim = 1536
         else:
             dim = 3072
 
-        raw_input = body.get("input", [])
-        inputs = [raw_input] if isinstance(raw_input, str) else list(raw_input)
         data = [
             {
                 "object": "embedding",

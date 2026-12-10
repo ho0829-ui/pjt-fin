@@ -452,7 +452,7 @@ class LiveLLMClient:
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
         }
         if max_tokens is not None:
-            kwargs["max_tokens"] = max_tokens
+            kwargs["max_completion_tokens"] = max_tokens
         if temperature is not None:
             kwargs["temperature"] = temperature
         return kwargs
@@ -520,14 +520,14 @@ class LiveLLMClient:
                     stream_options={"include_usage": True},
                 )
             except openai.BadRequestError:
-                self._supports_stream_options = False
                 logger.info(
-                    "LLM endpoint rejected stream_options; retrying stream without usage option"
+                    "LLM endpoint returned 400 with stream_options; retrying once without it"
                 )
                 try:
                     stream = await self._client.chat.completions.create(**kwargs)
                 except openai.OpenAIError as retry_exc:
                     raise self._translate_error(retry_exc, operation="stream_chat") from None
+                self._supports_stream_options = False
             except openai.OpenAIError as exc:
                 raise self._translate_error(exc, operation="stream_chat") from None
         else:
@@ -585,9 +585,8 @@ class LiveLLMClient:
                     dimensions=self._embed_dim,
                 )
             except openai.BadRequestError:
-                self._supports_embed_dimensions = False
                 logger.info(
-                    "Embedding endpoint rejected dimensions=%d; retrying without dimensions",
+                    "Embedding endpoint returned 400 with dimensions=%d; retrying once without it",
                     self._embed_dim,
                 )
                 try:
@@ -597,6 +596,7 @@ class LiveLLMClient:
                     )
                 except openai.OpenAIError as retry_exc:
                     raise self._translate_error(retry_exc, operation="embed") from None
+                self._supports_embed_dimensions = False
             except openai.OpenAIError as exc:
                 raise self._translate_error(exc, operation="embed") from None
         else:
@@ -655,8 +655,7 @@ class LiveLLMClient:
         try:
             await self._client.chat.completions.create(
                 model=self._model,
-                messages=[{"role": "user", "content": "ping"}],
-                max_tokens=1,
+                messages=[{"role": "user", "content": "Reply with OK."}],
             )
             self.last_ping_method = "chat"
             return max(0, round((time.perf_counter() - start) * 1000))

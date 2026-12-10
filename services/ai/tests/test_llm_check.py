@@ -197,6 +197,30 @@ async def test_check_live_fake_server_all_pass_and_fallback() -> None:
         await client_fb.aclose()
 
 
+async def test_check_live_reasoning_server_rejecting_max_tokens_passes() -> None:
+    server = FakeOpenAIServer(models_status=404, reject_max_tokens=True)
+    client = _make_live_client(server)
+    try:
+        result = await run_llm_check(settings=_make_live_settings(), client=client)
+        assert result.ok is True
+        assert result.checks.config.ok is True
+        assert result.checks.connection.ok is True
+        assert result.checks.chat.ok is True
+        assert result.checks.streaming.ok is True
+        assert result.checks.embedding.ok is True
+
+        chat_requests = [r for r in server.requests if r.path.endswith("/chat/completions")]
+        # ping fallback + chat + streaming = 3 chat/completions calls
+        assert len(chat_requests) == 3
+        for req in chat_requests:
+            body = req.body or {}
+            assert "max_tokens" not in body
+            assert "max_completion_tokens" not in body
+            assert "temperature" not in body
+    finally:
+        await client.aclose()
+
+
 async def test_check_live_embedding_mismatch_continues_other_checks() -> None:
     server = FakeOpenAIServer(embed_mode="reject_dimensions_return_3072")
     client = _make_live_client(server)

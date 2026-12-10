@@ -129,7 +129,7 @@ async def _check_chat(client: LLMClient, timeout_sec: float) -> LlmCheckItem:
     start = time.perf_counter()
     try:
         result = await asyncio.wait_for(
-            client.chat([{"role": "user", "content": "ping"}], max_tokens=16),
+            client.chat([{"role": "user", "content": "Reply with OK."}]),
             timeout=timeout_sec,
         )
     except TimeoutError:
@@ -163,8 +163,7 @@ async def _check_streaming(client: LLMClient, timeout_sec: float) -> LlmCheckIte
     try:
         async with asyncio.timeout(timeout_sec):
             async for chunk in client.stream_chat(
-                [{"role": "user", "content": "ping"}],
-                max_tokens=16,
+                [{"role": "user", "content": "Reply with OK."}],
             ):
                 if chunk.text and ttft_ms is None:
                     ttft_ms = _elapsed_ms(start)
