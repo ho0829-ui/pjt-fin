@@ -50,6 +50,13 @@ class Experiment(BigIntPKMixin, TimestampMixin, Base):
     is_flagship: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     difficulty: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    # Front matter `sources`: [{title, url, license}] (F-TA-2). RAG chunks join this for
+    # attribution instead of copying it per chunk.
+    sources: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        server_default=text("'[]'::jsonb"),
+    )
     content_path: Mapped[str] = mapped_column(String(255), nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'draft'"))

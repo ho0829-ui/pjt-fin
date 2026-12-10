@@ -115,6 +115,7 @@ erDiagram
         bool is_flagship
         smallint difficulty "1~3"
         text content "마크다운 본문, NOT NULL DEFAULT ''"
+        jsonb sources "title, url, license (머리말), DEFAULT '[]'"
         varchar content_path
         varchar content_hash
         varchar status "draft | published"

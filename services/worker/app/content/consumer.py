@@ -1,6 +1,7 @@
-"""`events:content` consumer skeleton: one read-and-process pass (`consume_once`).
+"""`events:content` consumer: one read-and-process pass (`consume_once`).
 
-The long-running loop and Prometheus metrics come in the next step. Message fields
+The long-running loop is `app.runner` (`python -m app`); it also reconciles RAG chunks
+after a committed sync (F-TA-2). Prometheus metrics come with F-CTRL. Message fields
 (all strings, CI or admin → Worker):
 
     type          "sync" (required)
@@ -87,7 +88,8 @@ def parse_content_event(fields: Mapping[str, str]) -> ContentEvent:
 
 
 async def handle_content_event(event: ContentEvent) -> SyncReport:
-    """Default handler: run the sync for this event (embedding is F-TA-2)."""
+    """Default handler: run the sync for this event. Embedding is not part of the message
+    outcome — `app.runner` reconciles `rag_chunks` after a committed sync (F-TA-2)."""
     logger.info(
         "events:content sync only=%s force=%s ref=%s requested_by=%s",
         event.only or "-",

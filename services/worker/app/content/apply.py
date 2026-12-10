@@ -71,6 +71,7 @@ _EXPERIMENT_COLS = (
     "is_flagship",
     "difficulty",
     "content",
+    "sources",
     "content_path",
     "content_hash",
     "status",
@@ -127,6 +128,11 @@ class ApplyResult:
     changed_experiments: list[ChangedExperiment] = field(default_factory=list)
     conflicts: list[Issue] = field(default_factory=list)
     warnings: list[Issue] = field(default_factory=list)
+
+
+def _sources_json(spec: ExperimentSpec) -> list[dict[str, str]]:
+    """Front matter `sources` as stored in experiments.sources (RAG attribution, F-TA-2)."""
+    return [{"title": s.title, "url": s.url, "license": s.license} for s in spec.sources]
 
 
 def _differs(row: Any, values: dict[str, Any], cols: tuple[str, ...]) -> bool:
@@ -306,6 +312,7 @@ class _Applier:
             "is_flagship": spec.is_flagship,
             "difficulty": spec.difficulty,
             "content": spec.body,
+            "sources": _sources_json(spec),
             "content_path": spec.content_path,
             "content_hash": spec.content_hash,
             "status": spec.status,
@@ -330,6 +337,8 @@ class _Applier:
                 and row.content_hash == spec.content_hash
                 and row.content_path == spec.content_path
                 and row.status == spec.status
+                # rows synced before migration 0005 have sources=[] → backfill once
+                and row.sources == _sources_json(spec)
             ):
                 c.unchanged += 1
                 continue
