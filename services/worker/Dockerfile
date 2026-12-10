@@ -36,6 +36,9 @@ WORKDIR /app/services/worker
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app services/worker/app /app/services/worker/app
+# Content sync source (read-only, root-owned): found by walking up from /app/services/worker
+COPY content /app/content
+COPY docs/openapi/schemas/experiment-types /app/docs/openapi/schemas/experiment-types
 
 USER app
 
