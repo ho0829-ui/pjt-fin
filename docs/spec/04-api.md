@@ -78,10 +78,10 @@
 |---|---|---|
 | GET | `/campus/map` | 연구동·시설 목록, 상태, 부지, 색. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/buildings/{slug}` | 연구동 상세 + 실험 목록. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
-| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠(`experiments.content`), 개념. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠(`experiments.content`), 개념. `status=published` 실험만, 그 외(draft·없는 slug)는 404 `NOT_FOUND` (D38). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/experiments/{slug}/progress` | 이어하기용 내 진행 상태 (`last_state` 포함). 기록이 없으면 200 `status: not_started`. 로그인 |
 | PUT | `/experiments/{slug}/progress` | `status`(`in_progress`·`completed`만) + `last_state` 저장. 상태는 뒤로 가지 않는다(`completed`면 유지하고 `last_state`·`last_visited_at`만 갱신). `best_score`·`attempts`는 서버가 계산 (03-database §5). 로그인 |
-| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
+| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). `source=content` 문제만(AI가 만든 문제는 지도교수 과제로만 제공), published 실험만·그 외 404 (D38). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | POST | `/questions/{id}/attempts` | `{answer, context, hint_level, elapsed_ms}` (`context`: `experiment`/`review`/`advisor`, 기본 `experiment`) → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인 선택 — 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
 | GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 선택 — 열람 기록은 따로 저장하지 않고 채점 제출의 `hint_level`로 남긴다 (D37) |
 | GET | `/concepts` | 전체 개념 그래프 (T4 노선도). 개념마다 `prerequisite_slugs`, `?building_slug=`. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
