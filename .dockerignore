@@ -35,10 +35,14 @@ apps
 docs
 infra
 loadtest
-content
 scripts
 services/*/tests
 packages/*/tests
+
+# Content sync (Worker) reads content/ and the experiment-type schemas at runtime
+!docs/openapi/schemas/experiment-types
+content/**/CLAUDE.md
+content/**/AGENTS.md
 
 # Large assets, logs & editor files
 *.blend
