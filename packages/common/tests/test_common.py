@@ -1,8 +1,10 @@
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
 from campus_common import Settings, service_date, utc_now
+from campus_common.config import _find_env_file
 
 
 def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -55,3 +57,30 @@ def test_service_date_rejects_naive_datetime() -> None:
 def test_utc_now_is_utc_aware() -> None:
     now = utc_now()
     assert now.tzinfo is UTC
+
+
+def test_find_env_file_stops_at_repo_root(tmp_path: Path) -> None:
+    # A .env outside the repository must never be picked up.
+    (tmp_path / ".env").write_text("ENV=prod\n", encoding="utf-8")
+
+    git_repo = tmp_path / "git-repo"
+    (git_repo / ".git").mkdir(parents=True)
+    nested_git = git_repo / "services" / "core"
+    nested_git.mkdir(parents=True)
+    assert _find_env_file((nested_git,)) is None
+
+    # A .env inside the repository root is discovered from nested service dirs.
+    repo_env = git_repo / ".env"
+    repo_env.write_text("ENV=local\n", encoding="utf-8")
+    assert _find_env_file((nested_git,)) == str(repo_env)
+
+    # A pyproject.toml with [tool.uv.workspace] also marks the repository boundary.
+    ws_repo = tmp_path / "ws-repo"
+    ws_repo.mkdir()
+    (ws_repo / "pyproject.toml").write_text(
+        '[tool.uv.workspace]\nmembers = ["packages/common"]\n',
+        encoding="utf-8",
+    )
+    nested_ws = ws_repo / "packages" / "common"
+    nested_ws.mkdir(parents=True)
+    assert _find_env_file((nested_ws,)) is None

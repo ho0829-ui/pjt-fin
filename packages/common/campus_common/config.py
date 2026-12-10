@@ -6,14 +6,29 @@ from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def _find_env_file() -> str:
-    """Walk upward from cwd and package location to locate the worktree root .env."""
-    for start in (Path.cwd(), Path(__file__).resolve().parent):
+def _is_repo_root(directory: Path) -> bool:
+    if (directory / ".git").exists():
+        return True
+    pyproject = directory / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            return "[tool.uv.workspace]" in pyproject.read_text(encoding="utf-8")
+        except OSError:
+            return False
+    return False
+
+
+def _find_env_file(starts: tuple[Path, ...] | None = None) -> str | None:
+    """Walk upward from cwd and package location, stopping at the repository root."""
+    search_starts = (Path.cwd(), Path(__file__).resolve().parent) if starts is None else starts
+    for start in search_starts:
         for candidate in (start, *start.parents):
             env_path = candidate / ".env"
             if env_path.is_file():
                 return str(env_path)
-    return ".env"
+            if _is_repo_root(candidate):
+                break
+    return None
 
 
 class Settings(BaseSettings):
@@ -35,7 +50,6 @@ class Settings(BaseSettings):
     # Worktree slot & ports
     worktree_slot: int = 0
     port_offset: int = 0
-    compose_project_name: str = "campus"
     web_port: int = 5173
     core_port: int = 8000
     ai_port: int = 8001
