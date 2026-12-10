@@ -6,6 +6,7 @@ so domain PRs only edit their own router/service/repository/schema files.
 
 from fastapi import APIRouter
 
+from app.response_cache import install_response_cache
 from app.routers import (
     advisor,
     auth,
@@ -49,3 +50,6 @@ app = create_app(
 
 for _domain_router in DOMAIN_ROUTERS.values():
     app.include_router(_domain_router, prefix=API_PREFIX)
+
+# Public GET response cache + control-room cache switch (F-CTRL, D45 M10)
+install_response_cache(app)
