@@ -467,3 +467,86 @@ async def test_experiment_content_migration_roundtrip(temp_database_url: str) ->
 
     check2 = run_alembic(temp_database_url, "check")
     assert check2.returncode == 0, check2.stdout + check2.stderr
+
+
+async def test_experiment_sources_migration_roundtrip(temp_database_url: str) -> None:
+    up1 = run_alembic(temp_database_url, "upgrade", "head")
+    assert up1.returncode == 0, up1.stderr
+
+    engine = create_engine(temp_database_url)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    sources = [
+        {
+            "title": "Scheduling (computing) - Wikipedia",
+            "url": "https://en.wikipedia.org/wiki/Scheduling_(computing)",
+            "license": "CC BY-SA 4.0",
+        }
+    ]
+    try:
+        async with session_factory() as session:
+            building = Building(
+                slug="os",
+                kind="lab",
+                name="운영체제 연구동",
+                status="open",
+                map_slot="lab-1",
+                theme="factory",
+                color="#F59E0B",
+            )
+            exp_type = ExperimentType(key="panel", name="일반 실험", config_schema={})
+            session.add_all([building, exp_type])
+            await session.flush()
+
+            exp_default = Experiment(
+                slug="no-sources",
+                building_id=building.id,
+                type_key=exp_type.key,
+                title="출처 없음",
+                config={},
+                difficulty=1,
+                content_path="content/os/no-sources.md",
+                content_hash="h1",
+            )
+            exp_with_sources = Experiment(
+                slug="with-sources",
+                building_id=building.id,
+                type_key=exp_type.key,
+                title="출처 있음",
+                config={},
+                difficulty=1,
+                sources=sources,
+                content_path="content/os/with-sources.md",
+                content_hash="h2",
+            )
+            session.add_all([exp_default, exp_with_sources])
+            await session.commit()
+            await session.refresh(exp_default)
+            await session.refresh(exp_with_sources)
+
+            assert exp_default.sources == []
+            assert exp_with_sources.sources == sources
+    finally:
+        await engine.dispose()
+
+    down = run_alembic(temp_database_url, "downgrade", "0004_experiment_content")
+    assert down.returncode == 0, down.stderr
+
+    conn = await asyncpg.connect(_to_asyncpg_dsn(temp_database_url))
+    try:
+        cols = {
+            row["column_name"]
+            for row in await conn.fetch(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'experiments'"
+            )
+        }
+        assert "sources" not in cols
+        assert "content" in cols
+    finally:
+        await conn.close()
+
+    up2 = run_alembic(temp_database_url, "upgrade", "head")
+    assert up2.returncode == 0, up2.stderr
+
+    check = run_alembic(temp_database_url, "check")
+    assert check.returncode == 0, check.stdout + check.stderr
