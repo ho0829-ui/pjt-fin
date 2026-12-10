@@ -13,6 +13,8 @@
 - Access 토큰 (D35): HS256만, 필수 클레임 `sub`(user id 문자열)·`exp`·`iat`·`type: "access"`, 시계 오차 허용 10초. role과 이메일 인증 여부는 토큰에 넣지 않고 매 요청 DB에서 읽는다
 - 로그인 선택 API: 헤더가 없으면 비로그인. 헤더가 있는데 만료면 401 `AUTH_TOKEN_EXPIRED`, 잘못되었으면 401 `AUTH_REQUIRED` (프론트는 refresh 후 다시 요청)
 - 게스트: `guest_token` — 골든벨 `join`·`results`에만 `Authorization: Bearer <guest_token>`으로 보낸다. 값에 점(`.`)이 없으면 게스트 토큰으로 보고 Redis `guest:{token}`을 찾는다(없거나 만료면 401 `AUTH_REQUIRED`) — AI 서비스의 게스트 판정(D43)과 같은 규칙, 새 헤더 없음. Realtime 접속은 `join`이 준 `ws_ticket`으로 한다
+  - 골든벨 밖 Core 경로(로그인 필수·선택 API)에 게스트 토큰을 보내면 access 토큰으로 읽을 수 없으므로 401 `AUTH_REQUIRED`(현행 유지. AI 서비스는 403 `GUEST_NOT_ALLOWED`, D43)
+  - `results`(선택 인증)는 **만료·없는 게스트 토큰을 비인증으로 취급**한다(`me: null`, 200). access JWT가 만료·무효면 401(refresh 흐름이 돌도록)
 - JSON `snake_case`, 시간 ISO 8601 UTC, ID 숫자, 콘텐츠는 slug
 - 날짜로 끊는 값("오늘의 복습", 일일 AI 한도)은 서비스 날짜(KST) 기준 (D34). "오늘의 복습"은 `next_review_at < 내일 0시(KST)` (D36)
 - 성공: `{ "data": ..., "meta": { "next_cursor": "..." } }`
@@ -26,7 +28,7 @@
 | 401 | `AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_INVALID_CREDENTIALS` |
 | 403 | `FORBIDDEN`, `GUEST_NOT_ALLOWED`, `EMAIL_NOT_VERIFIED` |
 | 404 | `NOT_FOUND` |
-| 409 | `EMAIL_TAKEN`, `ALREADY_SUBMITTED`, `INVALID_STATE`(골든벨 진행 순서 위반·시작 전 참가·최종 순위 저장 전 등. `details.reason`) |
+| 409 | `EMAIL_TAKEN`, `ALREADY_SUBMITTED`, `INVALID_STATE`(골든벨. `details.reason`: `not_live` 회차가 live 아님(join·진행 API) / `wrong_phase` 그 단계에서 할 수 없음·마지막 문제 뒤 `next`·겹친 둘째 요청 / `not_closed` 마감 + 유예 전 `reveal` / `grading_pending` 채점 대기 남음(`details.pending`) / `another_live` 다른 live 회차(`start`) / `not_finalized` 최종 확정 전 `results`) |
 | 423 | `ACCOUNT_LOCKED` |
 | 429 | `RATE_LIMITED`, `AI_BUDGET_EXCEEDED` |
 | 500 | `INTERNAL_ERROR` (처리되지 않은 예외. 응답에 내부 정보 없음, 원인은 로그에만) |
@@ -91,7 +93,7 @@
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
 | GET | `/advisor/assignments` | 내 과제 목록 (커서, 최신순, 도메인 키 `assignments`, `?status=assigned/done/expired`) | 로그인 |
-| GET | `/advisor/assignments/{id}` | 상세 + `simulator_config`(`type_key`별 실험 타입 스키마의 전체 설정) + 확인 문제 `questions`(최대 5, 정답 제외, 풀이는 `context=advisor`). 남의 과제·없는 id는 404 | 로그인 |
+| GET | `/advisor/assignments/{id}` | 상세 + `simulator_config`(`type_key`별 실험 타입 스키마의 전체 설정) + 확인 문제 `questions`(`verified = true`·published 실험의 문제만, 최대 5, 정답 제외, 풀이는 `context=advisor`). 남의 과제·없는 id는 404 | 로그인 |
 | POST | `/advisor/assignments/{id}/complete` | 본문 없음. `assigned`·`expired` → `done`(마감이 지나도 인정), 이미 `done`이면 그대로 200 (멱등) | 로그인 |
 | GET | `/advisor/reviews/today` | 오늘 복습할 개념 (KST 날짜 기준, `next_review_at < 내일 0시(KST)`, `/me/lab`의 `due_reviews_count`와 같은 기준 — D36). `next_review_at` 순 최대 100 + `total`. 개념마다 관련 실험(최대 3)·복습 문제(최대 3, 풀이는 `context=review`) | 로그인 |
 - 조회는 AI 호출이 아니므로 이메일 미인증 계정도 200(과제·복습이 없을 뿐). 지도교수 실행만 이메일 인증 사용자에게 일어난다(D32)
@@ -126,14 +128,15 @@
 |---|---|---|---|
 | GET | `/golden-bell/events` | 예정·진행 중 회차(`scheduled`·`live`). `live` 먼저 → `scheduled_at` 순, 최대 20 | 공개 |
 | GET | `/golden-bell/events/{id}` | 회차 정보 + 입장 링크 `join_url`(= `DOMAIN/golden-bell/{id}`, QR). `ended` 포함 | 공개 |
-| POST | `/golden-bell/events/{id}/join` | 참가 등록 → `ws_ticket`(30초, 1회용) + `ws_path`. 회차가 `live`(start 이후)일 때만, 아니면 409 `INVALID_STATE`. **멱등**: 같은 사용자·게스트는 같은 참가자이고, 재연결할 때도 다시 호출해 새 티켓을 받는다(생존·점수 유지). `phase=waiting`에 처음 들어온 사람만 생존자, 첫 문제 뒤에 처음 들어오면 관전자. admin이 `{"mode":"host"}`로 호출하면 호스트 티켓(아니면 403). 주체(사용자·게스트)당 1분 30회 | 로그인 또는 게스트(`Bearer <guest_token>`) |
-| GET | `/golden-bell/events/{id}/results` | 최종 순위(커서, 순위순, 도메인 키 `rankings`) + `me`. Worker가 최종 순위를 저장하기 전·진행 중은 409 `INVALID_STATE`(`reason=not_finalized`) | 공개 (선택 인증 → `me`) |
+| POST | `/golden-bell/events/{id}/join` | 참가 등록 → `ws_ticket`(30초, 1회용) + `ws_path`. 회차가 `live`(start 이후)일 때만, 아니면 409 `INVALID_STATE`. **멱등**: 같은 사용자·게스트는 같은 참가자이고, 재연결할 때도 다시 호출해 새 티켓을 받는다(생존·점수 유지). `phase=waiting`에 처음 들어온 사람만 생존자, 첫 문제 뒤에 처음 들어오면 관전자. admin이 `{"mode":"host"}`로 호출하면 호스트 티켓(아니면 403) — G7은 `start` 뒤에 부른다. 처음 참가의 Redis 초기화(phase 확인 → `SADD alive` → `ZADD NX board 0` → `HSET nick`)는 Lua 하나. 주체당 1분 30회(`rl:gb_join:u:{user_id}`·`rl:gb_join:g:{guest_id}`), 참가자 상한 없음 | 로그인 또는 게스트(`Bearer <guest_token>`) |
+| GET | `/golden-bell/events/{id}/results` | 최종 순위(커서, 순위순, 도메인 키 `rankings`, 관전자도 0점 참가자로 포함) + `me`. `status = ended` ∧ `finalized_at IS NOT NULL`일 때만 200(참가자 0명도 확정됨), 아니면 409 `INVALID_STATE`(`reason=not_finalized`). 만료·없는 게스트 토큰은 비인증(`me: null`) | 공개 (선택 인증 → `me`) |
 
 ### 관제실
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/control-room/metrics` | 요약 지표(S24): 서비스별 서버 수, Core 요청 수·p95·5xx 비율, 접속자(캠퍼스·골든벨), 캐시 상태·적중률, AI 모드·오늘 토큰, 스트림 대기·DLQ. 5초 캐시(`Cache-Control: public, max-age=5`). Prometheus에 닿지 못하면 그 값은 null(`source=redis_only`) | 공개 |
-| POST | `/control-room/cache-toggle` | `{cache_enabled, duration_sec 10~120(기본 30)}` → Core 공개 조회의 응답 캐시를 끔(Redis `control:cache_off`, TTL 뒤 자동 복구, 그동안 `Cache-Control: no-store`). 시연 환경(`CONTROL_ROOM_DEMO=1`, 기본 0)이 아니면 403 `FORBIDDEN`(`reason=demo_only`) | admin + 시연 환경 |
+| GET | `/control-room/metrics` | 요약 지표(S24): 서비스별 서버 수, Core 요청 수·p95·5xx 비율, 접속자(캠퍼스·골든벨), 캐시 상태·적중률, AI 모드·오늘 토큰, 스트림 대기·DLQ. 5초 캐시(`Cache-Control: public, max-age=5`). Prometheus에 닿지 못하면 그 값은 null(`source=redis_only`). 스트림 대기는 `lag`이 null·스트림 없음이면 0. `ai.mode`·`ai.budget_tokens`는 Core의 `LLM_MODE`·`AI_DAILY_BUDGET_TOKENS` — 운영에서 두 값을 Core·AI 태스크에 같이 넣는다(F-INFRA) | 공개 |
+| POST | `/control-room/cache-toggle` | `{cache_enabled, duration_sec 10~120(기본 30)}` → Core 공개 조회의 응답 캐시를 끔(Redis `control:cache_off`, TTL 뒤 자동 복구, 그동안 `Cache-Control: no-store`). 끄고 켤 때 `metrics` 서버 캐시도 지운다. 검사 순서: 인증(401) → admin(403 `FORBIDDEN`) → 시연 환경(`CONTROL_ROOM_DEMO=1`, 기본 0. 아니면 403 `FORBIDDEN` `reason=demo_only`) | admin + 시연 환경 |
+- `control:cache_off` 대상 = Core가 응답 캐시(`cache:*`)를 두는 공개 GET 전부: `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/library/docs`, `/library/docs/{slug}`. `/control-room/metrics`는 대상이 아니고 스위치를 바꿀 때 지운다
 
 ### 관리자 (`role=admin`)
 | 메서드 | 경로 | 설명 |
@@ -142,14 +145,14 @@
 | POST | `/admin/golden-bell/events` | 회차 생성 + 문제 선택 `{title, scheduled_at, time_limit_sec(5~60, 기본 15), question_ids(1~30개, 출제 순서)}` → 201. 문제는 `golden_bell_ok`·`verified`·`choice`/`predict`/`ox`만. 수정·삭제 없음 |
 | GET | `/admin/golden-bell/events/{id}` | 문제·정답 + 진행 상태(`live`) |
 | GET | `/admin/golden-bell/questions` | 골든벨에 낼 수 있는 문제 풀(정답 포함, 커서, `?building_slug=`) |
-| POST | `/admin/golden-bell/events/{id}/start` | 회차 시작: `scheduled`만 → `live`, `phase=waiting`(대기실·join 열림). 다른 `live` 회차가 있으면 409 |
-| POST | `/admin/golden-bell/events/{id}/next` | 다음 문제 공개: `waiting`·`reveal`이고 남은 문제가 있을 때만 → `phase=question`, 마감 = 지금 + 제한 시간 |
-| POST | `/admin/golden-bell/events/{id}/reveal` | 정답 공개: `question`이고 지금 > 마감 + `GB_ANSWER_GRACE_MS`일 때만(아니면 409 `not_closed`). 채점 대기가 0이 될 때까지 최대 3초, 남으면 409 `grading_pending`(호스트가 다시 누름) → 탈락 처리 |
-| POST | `/admin/golden-bell/events/{id}/end` | 종료: `waiting`·`reveal`에서만 → `ended`(최종 순위 확정 → Worker 일괄 저장) |
+| POST | `/admin/golden-bell/events/{id}/start` | 회차 시작: `scheduled`만 → `live`, `phase=waiting`(대기실·join 열림), `gb:{id}:answer_key` 준비. 동시에 `live` 1개는 DB 부분 UNIQUE 인덱스(`WHERE status = 'live'`, 마이그레이션 0007)로 보장 → 위반이면 409 `another_live` |
+| POST | `/admin/golden-bell/events/{id}/next` | 다음 문제 공개: `waiting`·`reveal`이고 남은 문제가 있을 때만 → `phase=question`, 출제 = Redis `TIME`, 마감 = 출제 + 제한 시간 |
+| POST | `/admin/golden-bell/events/{id}/reveal` | 정답 공개: 채점 대기(`answered` − `graded` − `failed`)가 0이 될 때까지 최대 3초 폴링 → 최종 판정 Lua(`question` ∧ Redis `TIME` > 마감 + `GB_ANSWER_GRACE_MS` ∧ 대기 0 → `reveal` + 탈락 처리). 마감 전 409 `not_closed`, 대기 남음 409 `grading_pending`(호스트가 다시 누름) |
+| POST | `/admin/golden-bell/events/{id}/end` | 종료: `waiting`·`question`·`reveal` → `ended`. `question`에서 끝내면(안전밸브) 그 문제는 공개·탈락 없이 끝나고 이미 채점된 정답은 점수에 들어간다. `kind=end`는 같은 Lua에서 넣는다 → Worker 확정 저장 |
 | GET / PATCH | `/admin/conference/submissions/{id}` | 승인·거절 (F-CONF 여유 시 기능, 아직 계약 없음) |
 | GET | `/admin/content/sync` | 동기화 상태(A3): 대기 수, 최근 실패(`dlq:events:content` 10건), 마지막 결과(`content:sync:last`) |
 | POST | `/admin/content/sync` | 콘텐츠 파이프라인 수동 실행 `{only?, force?}` → `events:content`(`type=sync`, `requested_by=admin`) → 202 `{message_id}` |
-- 골든벨 진행 API(`start`·`next`·`reveal`·`end`)는 바뀐 진행 상태(`phase`, `seq`, `deadline_at`, `alive` …)를 돌려준다. 잘못된 순서는 모두 409 `INVALID_STATE`(`details.reason`), 같은 요청을 다시 보내도 409(멱등 아님). 규칙은 §3 골든벨 진행
+- 골든벨 진행 API(`start`·`next`·`reveal`·`end`)는 바뀐 진행 상태(`phase`, `seq`, `deadline_at`, `alive` …)를 돌려준다. 잘못된 순서는 모두 409 `INVALID_STATE`(`details.reason`), 같은 요청을 다시 보내도 409(멱등 아님). `next`·`reveal`·`end`의 검사와 변경은 Redis Lua CAS 하나 → 두 요청이 겹치면 둘째는 409. 규칙은 §3 골든벨 진행
 
 ## 2. AI Service (`/ai/v1`)
 | 메서드 | 경로 | 설명 | 권한 |
@@ -159,7 +162,7 @@
 | GET | `/me/usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST 날짜 기준 — D36)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded` | 로그인 |
 | GET | `/health` | 서비스 상태 + `llm_mode` (비밀값 없음, ALB 헬스체크) | 공개 |
 | GET | `/admin/llm-check` | GMS 연결 점검: 설정·연결·채팅·스트리밍·임베딩 차원 (06-ai.md §0). 항목마다 `{ok, detail, latency_ms}` | admin |
-| POST | `/internal/advisor/run` | 지도교수 실행 `{user_id, trigger, attempt_id?, event_id?}`. `trigger`: `attempt`(`events:attempt`)/`golden_bell`(값만, 아직 보내지 않음)/`schedule`(Worker 일일 작업). 과제·복습 일정을 쓰는 유일한 곳이고, 과제 `simulator_config`는 실험 타입 스키마로 검증한 전체 설정. 같은 (사용자, 실험, 오개념)에 `assigned` 과제가 있으면 새로 만들지 않는다. 실행하지 않으면 200 `status=skipped` + `reason`(`not_verified`·`daily_limit`(`ADVISOR_USER_DAILY_RUNS`, 기본 20, KST)·`budget_exceeded`(지도교수 LLM 토큰도 `ai:budget`)·`duplicate`·`nothing_to_do`) | 내부(Worker) |
+| POST | `/internal/advisor/run` | 지도교수 실행 `{user_id, trigger, attempt_id?, event_id?}`. `trigger`: `attempt`(`events:attempt`)/`golden_bell`(값만, 아직 보내지 않음)/`schedule`(Worker 일일 작업). 과제·복습 일정을 쓰는 유일한 곳이고, 과제 `simulator_config`는 실험 타입 스키마로 검증한 전체 설정. 같은 (사용자, 실험, 오개념)에 `assigned` 과제가 있으면 새로 만들지 않는다. `trigger=attempt` 순서: (1) 미인증·탈퇴 → `skipped not_verified` (2) **복습 간격 갱신은 상한·예산과 무관하게 항상**(같은 `attempt_id`는 한 번만) (3) 오답 분석·과제 배정에만 `ADVISOR_USER_DAILY_RUNS`(기본 20, KST)·`ai:budget`(지도교수 LLM 토큰)·중복 검사. 과제 단계를 건너뛰면 200 `status=skipped` + `reason`(`not_verified`·`daily_limit`·`budget_exceeded`·`duplicate`·`nothing_to_do`)이고 `reviews_updated`는 실제 갱신 수. 일시 장애(LLM·DB)는 503, `200 status=failed`는 영구 실패(설정 검증이 폴백까지 실패·루프 소진)에만. `attempt_id` 없는 `trigger=attempt`는 400. `cache_toggle` 과제는 만들지 않음 | 내부(Worker) |
 | POST | `/internal/search` | 하이브리드 청크 검색 `{text, building_slug?, limit≤20}` → `{mode: hybrid/keyword, embed_model, hits}` (도서관, F-LIB). 질문 임베딩 토큰은 `ai:budget`, 임베딩 불가·예산 초과면 trigram만(`keyword`) | 내부(Core) |
 | GET | `/internal/embed` | 현재 임베딩 모델 `{model, dim, ai_mode}` (LLM 호출 없음. 목업 `model: mock`) | 내부(Worker) |
 | POST | `/internal/embed` | 콘텐츠 청크 임베딩 `{texts}` → `{model, dim, embeddings, tokens}` (입력 순서 유지). 64개·각 4,000자·합계 100,000자 넘으면 400 `VALIDATION_FAILED`, 임베딩 서버 장애·차원 불일치는 503 `AI_UNAVAILABLE`. 일일 AI 예산과 무관 (06-ai.md §1, F-TA-2) | 내부(Worker) |
@@ -210,27 +213,27 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 ### 골든벨 `wss://<domain>/rt/v1/golden-bell/{event_id}?ticket=<ws_ticket>`
 - 접속: Core `join`이 준 `ws_path`. 티켓은 `GETDEL gb:ticket:{ticket}`으로 검증과 삭제를 한 번에 한다(30초, 1회용). §3 공통 규칙(Origin, IP당 연결 상한, 수신 1KiB·빈도, 유휴 75초, 종료 드레이닝)을 그대로 쓴다
-- 시각: WS의 `*_ts`는 **epoch ms 정수**(서버 시각). 시간을 담는 메시지에는 `server_ts`가 있어 클라이언트가 자기 시계와의 차이를 보정해 카운트다운을 그린다. (HTTP API는 ISO 8601)
+- 시각: WS의 `*_ts`는 **epoch ms 정수**. 진행 판정에 쓰는 시각(`opened_ts`·`deadline_ts`, 답안 수신 시각, `reveal` 마감 판정)은 모두 **Redis `TIME`** 하나다(서버 간 시계 차이 없음). 시간을 담는 메시지의 `server_ts`는 그 메시지를 보내는 Realtime 서버의 시각이어도 된다 — 클라이언트가 자기 시계와의 차이를 보정해 카운트다운을 그리는 데만 쓰고 판정에는 쓰지 않는다. (HTTP API는 ISO 8601)
 - 답·정답·선택 비율은 `choices` 배열의 **인덱스(0부터)**. `ox` 문제는 `choices = ["O", "X"]`(0 = 참)
 
 | 방향 | type | 필드 (`type` 옆에 평평하게) |
 |---|---|---|
 | C→S | `answer` | `seq`, `answer`(선택지 인덱스), `answer_id`(UUID — 재전송 판별), `client_ts`(선택, 로그용 — 순위에 쓰지 않음) |
 | C→S | `ping` | 없음. 25초마다. 서버가 `pong`으로 답한다 |
-| S→C | `state` | `event_id`, `phase`, `seq`, `question_count`, `deadline_ts`(문제 공개 전·종료 후 null), `answer_grace_ms`, `server_ts`, `starts_at`(= `gb_events.scheduled_at`, ms), `online`, `alive`, `role`(`player`/`host`), `me`: `{participant_id, nickname, alive, score, answered}`(`answered` = 지금 문제에 냈는지. 호스트는 `me: null`) — 접속·재연결 직후 항상 먼저 보냄 |
+| S→C | `state` | `event_id`, `phase`, `seq`, `question_count`, `deadline_ts`(첫 문제 전·종료 후 null, `reveal` 단계는 직전 문제 값), `answer_grace_ms`, `server_ts`, `starts_at`(= `gb_events.scheduled_at`, ms), `online`, `alive`, `role`(`player`/`host`), `me`: `{participant_id, nickname, alive, score, answered}`(`answered` = 지금 문제에 냈는지. 호스트는 `me: null`) — 접속·재연결 직후 항상 먼저 보냄 |
 | S→C | `question` | `seq`, `question_count`, `kind`, `body`, `choices`, `time_limit_ms`, `deadline_ts`, `server_ts` (정답 없음, 마감은 서버 시각) |
 | S→C | `ack` | `answer_id`, `seq` — 접수됨(채점은 Worker가 나중에) |
-| S→C | `rejected` | `answer_id`, `seq`, `reason`: `closed`(마감 + 유예 지남·문제 공개 중이 아님) / `stale_seq`(지금 문제가 아님) / `eliminated`(탈락·관전자) / `already_answered`(다른 `answer_id`로 이미 냄) / `invalid_answer`(인덱스 범위 밖) / `not_player`(호스트). 연결은 유지한다. 형식 오류(필드 누락·타입 틀림)만 4400 |
+| S→C | `rejected` | `answer_id`, `seq`, `reason`: `closed`(마감 + 유예 지남·문제 공개 중이 아님) / `stale_seq`(지금 문제가 아님) / `eliminated`(탈락·관전자) / `already_answered`(다른 `answer_id`로 이미 냄) / `invalid_answer`(`0 ≤ answer < choice_count`가 아님) / `not_player`(호스트). 연결은 유지한다. 형식 오류(필드 누락·타입 틀림)만 4400 |
 | S→C | `reveal` | `seq`, `answer`(정답 인덱스), `explanation`, `distribution`(선택지별 인원, `choices` 순서 배열), `answered`, `correct`, `eliminated`(이번에 탈락한 수), `alive` |
-| S→C | `eliminated` | `seq` — 이번 문제에서 탈락한 본인에게만. 이후 관전 |
+| S→C | `eliminated` | `seq` — 이번 문제에서 탈락한 본인에게만(그 참가자의 모든 연결). 이후 관전 |
 | S→C | `board` | `top`(최대 10, `{rank, nickname, score}`), `participants`, `me`: `{rank, score}`(호스트는 null) |
 | S→C | `ended` | `rank`, `score`(호스트는 null), `participants` — 보낸 뒤 서버가 1000 `event_ended`로 닫는다 |
-| S→C | `host_stats` | (호스트만, 1초마다) `seq`, `answered`, `alive`, `online`, `distribution`(실시간 선택 비율), `answers_per_sec`, `servers`(살아 있는 Realtime 서버 수), `p95_ms`(답안 수신 → `ack`), `lost`(공개한 문제에서 접수했지만 채점되지 않은 답 수) |
+| S→C | `host_stats` | (호스트만, 1초마다) `seq`, `answered`, `alive`, `online`(서버별 합), `distribution`(실시간 선택 비율), `answers_per_sec`(서버별 합), `servers`(최근 10초 안에 갱신한 Realtime 서버 수), `p95_ms`(답안 수신 → `ack`, 서버별 p95의 최댓값), `lost`(공개한 문제들의 채점 실패 `failed:{seq}` 합) |
 | S→C | `pong` | `server_ts` |
 - 접속 직후 순서: `state` → (단계가 `question`·`closed`·`reveal`이면) 지금 문제의 `question` → (`reveal`이면) `reveal` → (`seq ≥ 1`이면) `board` → (`ended`면) `ended` 후 닫음
 - `board`는 플레이어에게 정답 공개 직후·접속 직후, 호스트에게 1초마다 보낸다
-- `online` = 서버별 `gb:{id}:online:{instance}`의 합, `alive` = `SCARD gb:{id}:alive`
-- 같은 참가자의 연결이 여러 개여도 끊지 않는다(답안은 문제당 1회만 받으므로)
+- 서버별 집계: Realtime 서버마다 1초에 한 번 `gb:{id}:stats:{instance}` Hash `{online, answers_per_sec, p95_ms}`(TTL 10초)를 쓰고 `gb:{id}:instances` Sorted Set(점수 = Redis `TIME` ms)을 갱신한다. 합산은 최근 10초 안의 서버만: `online`·`answers_per_sec` = 합, `p95_ms` = 최댓값, `servers` = 서버 수. `KEYS`·`SCAN`은 쓰지 않는다. `alive` = `SCARD gb:{id}:alive`
+- 같은 참가자의 연결이 여러 개여도 끊지 않는다(답안은 문제당 1회만 받으므로). `eliminated`·`board`·`ended`·`state.me`는 같은 `participant_id`의 **모든** 연결에 보낸다
 - 닫기 코드: §3 공통 표 + 골든벨 전용 4401 `invalid_ticket`·4403 `forbidden`, 그리고 1000 `event_ended`(`ended`를 보낸 뒤. 재접속 안 함, G6은 `/results`)
 - 재접속: 항상 `join`을 다시 불러 새 티켓 → 접속 → `state`로 재동기화(생존·점수 유지)
   - 1006·1011·4503: 0.5 → 1 → 2 → 4 → 최대 8초(±50% 지터) 백오프 / 1012: 0.5~3초 무작위 / 4401: 바로 / 4429: 30초 이상 / 4400·1009·4403·1000: 재접속 안 함
@@ -241,17 +244,19 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 | 항목 | 규칙 |
 |---|---|
-| 진행 주체 | **호스트가 수동으로 진행**한다. G7의 버튼 = 관리자 API(`start`/`next`/`reveal`/`end`). Core가 `gb:{id}:state`를 바꾸고 `gb:{id}:broadcast`로 방송 → 모든 Realtime 서버가 자기 접속자에게 전달(접속자별 `me` 값은 각 서버가 Redis에서 읽어 채운다) |
-| 상태 전이 | `start`: `scheduled` → `live`·`waiting` / `next`: `waiting`·`reveal`이고 남은 문제가 있을 때 → `question`(seq + 1, 출제 시각 = 지금, 마감 = 지금 + 제한 시간) / `reveal`: `question`이고 마감 + 유예가 지났을 때 → `reveal` / `end`: `waiting`·`reveal` → `ended`. 그 밖은 409 `INVALID_STATE`. 동시에 `live`인 회차는 1개 |
-| 마감 | 타이머가 아니라 **서버 시각 비교**. 화면 카운트다운은 `deadline_ts` 기준이고, 답안은 서버 수신 시각 ≤ `deadline_ts` + `GB_ANSWER_GRACE_MS`(기본 500, 0 = 유예 없음)까지 받는다(마지막 순간에 누른 답의 네트워크 지연 보정). `closed`는 phase=`question`이면서 서버 시각 > `deadline_ts`일 때 계산한다(Realtime 서버 메모리에 타이머를 두지 않는다 → 서버가 죽어도 진행 상태는 Redis에 남는다) |
-| 참가 | `live`일 때만 `join`. `waiting`에 처음 들어온 사람만 생존자(`gb:{id}:alive`), 첫 문제 뒤에 처음 들어오면 관전자(점수 0, 답안 불가). 모든 참가자는 `join` 때 `board`에 0점으로 들어간다 |
-| 답안 접수 | Realtime이 Lua 하나로 원자적으로: phase=`question` → seq 일치 → 수신 시각 ≤ 마감 + 유예 → 생존자 → `HSETNX gb:{id}:answered:{seq}`(참가자 → `answer_id`) → `XADD gb:{id}:answers` → `HINCRBY gb:{id}:dist:{seq}` → `ack`. 이미 낸 참가자가 같은 `answer_id`로 다시 보내면 `ack`만 다시, 다른 `answer_id`면 `rejected already_answered` |
-| 채점 | Worker (§4). 유예 구간에 들어온 답도 정상 채점한다. 응답 시간 `latency_ms` = 서버 수신 − 출제 |
-| 정답 공개 | 그 문제의 채점 대기(`HLEN answered:{seq}` − `SCARD graded:{seq}`)가 0이 될 때까지 최대 3초 기다린다. 그래도 남으면 공개하지 않고 409 `grading_pending` → 호스트가 다시 누른다(일부만 채점된 채로 탈락시키지 않는다). 공개하면 `alive` − `correct:{seq}` = 탈락(오답·미응답), `gb:{id}:eliminated`에 그 seq를 남긴다 |
-| 점수·순위 | 점수 = 맞힌 개수. 누적 응답 시간 = 맞힌 답의 `latency_ms` 합. 순위 = 1 + (나보다 점수가 높거나, 같은 점수에 누적 시간이 짧은 사람 수) → 둘 다 같으면 같은 순위(1, 2, 2, 4). `board` 점수 = 맞힌 수 × 10⁷ − 누적 ms이므로 순위 = 1 + `ZCOUNT board (내 점수 +inf` |
+| 진행 주체 | **호스트가 수동으로 진행**한다. G7의 버튼 = 관리자 API(`start`/`next`/`reveal`/`end`). Core가 `gb:{id}:state`를 바꾸고 `gb:{id}:broadcast`로 신호만 보낸다 → 모든 Realtime 서버가 Redis에서 최신 값을 읽어 자기 접속자에게 전달(§4 `gb:{id}:broadcast`) |
+| 상태 전이 | `start`: `scheduled` → `live`·`waiting` / `next`: `waiting`·`reveal`이고 남은 문제가 있을 때 → `question`(seq + 1, 출제 = Redis `TIME`, 마감 = 출제 + 제한 시간) / `reveal`: `question`이고 마감 + 유예가 지났고 채점 대기 0일 때 → `reveal` / `end`: `waiting`·`question`·`reveal` → `ended`. 그 밖은 409 `INVALID_STATE` |
+| 동시성 | `next`·`reveal`·`end`의 상태 검사와 변경은 Redis Lua CAS 하나(조건이 어긋나면 아무것도 바꾸지 않고 409, 겹친 둘째 요청도 409). `start`의 "동시에 `live` 1개"는 DB 부분 UNIQUE 인덱스(`gb_events` `WHERE status = 'live'`, 마이그레이션 0007) → 위반이면 409 `another_live`. `end`의 `XADD kind=end`도 같은 Lua 안 → 스트림에서 모든 답안 뒤에 온다 |
+| 마감·시계 | 타이머가 아니라 **Redis `TIME`(ms) 비교** — `opened_ts`·`deadline_ts`(`next`), 답안 수신 시각(답안 Lua), `reveal` 마감 판정이 모두 같은 시계. 화면 카운트다운은 `deadline_ts` 기준이고, 답안은 수신 시각 ≤ `deadline_ts` + `GB_ANSWER_GRACE_MS`(기본 500, 0~5000, 0 = 유예 없음)까지 받는다(마지막 순간에 누른 답의 네트워크 지연 보정). `closed`는 phase=`question`이면서 시각 > `deadline_ts`일 때 계산한다(Realtime 서버 메모리에 타이머를 두지 않는다 → 서버가 죽어도 진행 상태는 Redis에 남는다) |
+| 참가 | `live`일 때만 `join`. `waiting`에 처음 들어온 사람만 생존자(`gb:{id}:alive`), 첫 문제 뒤에 처음 들어오면 관전자(점수 0, 답안 불가). 처음 참가의 Redis 초기화(phase 확인 → `SADD alive` → `ZADD NX board 0` → `HSET nick`)는 Lua 하나. 모든 참가자(관전자 포함)는 `board`에 0점으로 들어가고 `rankings`·`participant_count`에 포함된다. 참가자 상한은 두지 않는다(게스트를 계속 새로 만들면 막을 수 없다 — 위험 메모) |
+| 선택지·정답 | `ox` → `choices = ["O","X"]`, 정답 참 → 0, 거짓 → 1 / `choice`·`predict` → 정답 = `choices.index(answer)`. Core가 `start` 때 `gb:{id}:answer_key`(seq → 정답 인덱스)를 만들고 Worker는 여기서 읽는다(없으면 DB `gb_questions JOIN questions`). 플레이어에게 보내지 않는다. `next` 때 `state.choice_count` = 선택지 수 |
+| 답안 접수 | Realtime이 Lua 하나로 원자적으로: phase=`question` → seq 일치 → 수신 시각(Redis `TIME`) ≤ 마감 + 유예 → 생존자 → `0 ≤ answer < choice_count`(아니면 `invalid_answer`) → `HSETNX gb:{id}:answered:{seq}`(참가자 → `answer_id`) → `XADD gb:{id}:answers` → `HINCRBY gb:{id}:dist:{seq}` → `ack`. 이미 낸 참가자가 같은 `answer_id`로 다시 보내면 `ack`만 다시, 다른 `answer_id`면 `rejected already_answered`. 답안 Lua와 `reveal` 판정 Lua는 같은 `TIME`으로 phase·마감을 보고 Redis가 스크립트를 하나씩 실행하므로, `ack`를 받은 정답이 탈락하는 경쟁이 없다 |
+| 채점 | Worker (§4). 유예 구간에 들어온 답도 정상 채점한다. 응답 시간 `latency_ms` = max(0, 수신 − 출제) |
+| 정답 공개 | 채점 대기(`HLEN answered:{seq}` − `SCARD graded:{seq}` − `SCARD failed:{seq}`)가 0이 될 때까지 최대 3초 폴링한 뒤, 최종 판정(phase = `question` ∧ `TIME` > 마감 + 유예 ∧ 대기 0)과 phase 전환·탈락 계산을 **Lua 하나**로 원자 실행한다. 대기가 남으면 공개하지 않고 409 `grading_pending` → 호스트가 다시 누른다(일부만 채점된 채로 탈락시키지 않는다). 공개하면 `alive` − `correct:{seq}` = 탈락(오답·미응답·채점 실패), `gb:{id}:eliminated`에 그 seq를 남긴다. `reveal` 단계의 `deadline_ts`는 직전 문제 값 그대로 |
+| 점수·순위 | 점수 = 맞힌 개수. 누적 응답 시간 = 맞힌 답의 `latency_ms` 합. 순위 = 1 + (나보다 점수가 높거나, 같은 점수에 누적 시간이 짧은 사람 수) → 둘 다 같으면 같은 순위(1, 2, 2, 4). `board` 점수 z = 맞힌 수 × 10⁷ − 누적 ms이므로 순위 = 1 + `ZCOUNT board (z +inf`. 역산(z ≥ 0): `final_score = ceil(z / 10⁷)` = `(z + 10⁷ − 1) // 10⁷`(정수 연산), `total_latency_ms = final_score × 10⁷ − z`. 누적 ms는 최대 30문제 × (60초 + 5초) < 10⁷이라 섞이지 않는다(그래서 `GB_ANSWER_GRACE_MS` ≤ 5000) |
 | 탈락자 | `eliminated` 수신 후 관전 (문제·정답 공개·순위표는 계속 받고 답안은 `rejected eliminated`). 패자부활은 여유 시 |
 | 호스트 | admin의 호스트 티켓으로 접속. 답안 불가, `board`·`host_stats`(전체 선택 비율 포함)를 1초마다 받는다 |
-| 종료 | `end` → Core가 `gb:{id}:answers`에 `kind=end`를 넣고 `ended` 방송 → Worker가 최종 점수·순위·탈락 seq를 `gb_participants`에 한 트랜잭션으로 저장 → `/results` 열림. `gb:{id}:*` 키는 종료 후 1일 TTL |
+| 종료 | `end` → Core가 Lua 하나로 `phase=ended` + `gb:{id}:answers`에 `kind=end` → `ended` 신호 → Worker가 앞선 답안을 모두 처리한 뒤 최종 점수·순위·탈락 seq와 `gb_events.finalized_at`을 한 트랜잭션으로 저장 → `/results` 열림 → 회차 키 TTL 1일(목록은 03-database.md) |
 | 서버 장애 | 클라이언트는 자동 재연결(`join` → 새 티켓) → `state`로 복구. 진행 상태는 전부 Redis |
 
 ### 캠퍼스 접속자 `wss://<domain>/rt/v1/campus`
@@ -281,20 +286,30 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 - `events:attempt` 메시지 (Core `POST /questions/{id}/attempts`)
   - `attempt_id`, `user_id`, `question_id`, `is_correct`(`1`/`0`), `context`(`experiment`/`review`/`advisor`) — 모두 필수. `type` 필드는 없다
   - 발행: `quiz_attempts`를 커밋한 뒤, 이메일 인증 사용자만(D32). 발행 실패(Redis 오류)는 로그만 남기고 채점 응답은 성공(기록은 이미 저장됨)
-  - 소비자 그룹 `advisor`: Worker가 메시지마다 AI `POST /ai/v1/internal/advisor/run {user_id, trigger: "attempt", attempt_id}`를 부른다. 200(`skipped` 포함) → ACK. 400·필드 누락·형식 오류 → 바로 `dlq:events:attempt`. 403·5xx·연결 실패·시간 초과 → pending으로 두고 다음 처리(XAUTOCLAIM, 60초 유휴)에서 재시도, 3회 재시도 후 DLQ (`events:content`와 같은 규칙)
+  - 소비자 그룹 `advisor`: Worker가 메시지마다 AI `POST /ai/v1/internal/advisor/run {user_id, trigger: "attempt", attempt_id}`를 부른다. 200(`completed`·`skipped`·`failed` 모두) → ACK — `failed`는 영구 실패라 다시 해도 같고 `agent_runs`에 남는다. 400·필드 누락·형식 오류 → 바로 `dlq:events:attempt`. 403·503(일시 장애: LLM·DB)·그 밖의 5xx·연결 실패·시간 초과 → pending으로 두고 다음 처리(XAUTOCLAIM, 60초 유휴)에서 재시도, 3회 재시도 후 DLQ (`events:content`와 같은 규칙)
   - 순서는 보장하지 않는다. 같은 메시지를 두 번 처리해도 AI가 중복 과제를 만들지 않는다(같은 사용자·실험·오개념의 `assigned` 과제가 있으면 건너뜀)
   - 길이: Worker가 주기적으로 `XTRIM events:attempt MAXLEN ~ 100000`
   - 부하 테스트(`quiz.js`)는 `email_verified=false` 토큰을 써서 지도교수 실행을 만들지 않는다
 - `gb:{id}:answers` 메시지
-  - `kind=answer`(Realtime): `participant_id`, `seq`, `answer`(선택지 인덱스), `answer_id`, `latency_ms`(서버 수신 − 출제), `received_at`(epoch ms), `instance`
-  - `kind=end`(Core `end`): 다른 필드 없음
+  - `kind=answer`(Realtime 답안 Lua): `participant_id`, `seq`, `answer`(선택지 인덱스), `answer_id`, `latency_ms`(max(0, 수신 − 출제), 둘 다 Redis `TIME`), `received_at`(epoch ms, Redis `TIME`), `instance`
+  - `kind=end`(Core `end` Lua): 다른 필드 없음. 같은 Lua에서 `phase=ended`로 바꾸므로 그 회차의 모든 답안 뒤에 온다
   - 소비자 그룹 `gb-grader`는 Core가 `start` 때 만든다(`XGROUP CREATE … $ MKSTREAM`). Worker는 `gb:active`(진행·정리 중인 회차 ID Set)에 있는 회차의 스트림을 읽는다
-  - 채점(Lua): `SADD gb:{id}:graded:{seq}`가 1일 때만 → 정답이면 `SADD correct:{seq}` + `ZINCRBY board (10⁷ − latency_ms)`. 이미 채점한 답이면 아무것도 하지 않는다 → 같은 메시지를 두 번 처리해도 결과가 같다
-  - 저장: `gb_answers`를 500건 또는 1초마다 일괄 `INSERT … ON CONFLICT DO NOTHING` 한 뒤 그 메시지들을 XACK
-  - `kind=end`: `board`·`gb:{id}:eliminated`로 `gb_participants`의 `final_score`·`total_latency_ms`·`final_rank`·`eliminated_at_seq`를 한 트랜잭션으로 저장 → `/results` 열림 → 회차 키 TTL 1일, `gb:active`에서 제거
-  - 형식 오류는 바로 `dlq:gb:{id}:answers`, DB 오류는 3회 재시도 후 DLQ
+  - 채점(Lua, Redis 먼저): `SADD gb:{id}:graded:{seq}`가 1일 때만 → 정답(`gb:{id}:answer_key`의 그 seq, 없으면 DB `gb_questions JOIN questions`)이면 `SADD correct:{seq}` + `ZINCRBY board (10⁷ − latency_ms)`. 이미 채점한 답이면 아무것도 하지 않는다 → 같은 메시지를 두 번 처리해도 결과가 같다
+  - 저장(따로): 채점한 메시지를 버퍼에 모아 `gb_answers`를 500건 또는 1초마다 일괄 `INSERT … ON CONFLICT DO NOTHING` 한 뒤 XACK. DB 실패는 `graded`를 막지 않는다(채점은 이미 Redis에 반영 → `reveal`이 기다리지 않음). DB 오류는 pending으로 두고 재시도, 3회 후 DLQ
+  - 채점 자체를 못 하는 메시지(형식 오류 등)는 바로 `dlq:gb:{id}:answers`로 보내고, `participant_id`·`seq`를 읽을 수 있으면 `SADD gb:{id}:failed:{seq}` → 채점 대기 = `HLEN answered:{seq}` − `SCARD graded:{seq}` − `SCARD failed:{seq}`, G7 `host_stats.lost` = 공개한 문제들의 `failed` 합
+  - `kind=end` (Worker 여러 대여도 안전하게):
+    1. 자기 버퍼를 먼저 flush·XACK한다
+    2. 그 회차 그룹의 다른 pending(`XPENDING`, 이 `kind=end` 제외)과 `lag`이 모두 0일 때만(= 앞선 답안이 모두 채점·저장된 뒤) 다음으로 간다. 아니면 ACK하지 않고 짧게(1초) 뒤 다시 확인한다
+    3. 최종 저장 한 트랜잭션: `board`의 z로 `final_score = (z + 10⁷ − 1) // 10⁷`, `total_latency_ms = final_score × 10⁷ − z`, 경쟁 순위 `final_rank`, `gb:{id}:eliminated`로 `eliminated_at_seq`(관전자·끝까지 생존은 null)를 `gb_participants`에 쓰고 `gb_events.finalized_at`(+ `status = ended`)을 기록 → `/results` 열림. 다시 실행해도 같은 값으로 덮어쓴다(멱등)
+    4. 회차 키에 TTL 1일(03-database.md 목록), `dlq:gb:{id}:answers`는 TTL 7일 → `SREM gb:active {id}` → `kind=end` XACK
+- `gb:{id}:broadcast` (Pub/Sub, Core → 모든 Realtime 서버) — 내부 계약
+  - 메시지 = JSON `{"kind": "state"|"question"|"reveal"|"ended", "seq": n}`만. 값은 싣지 않는다
+  - 받은 서버는 `gb:{id}:state`(와 필요한 키: `board`·`nick`·`eliminated`·`dist`)에서 **최신 값**을 읽어 자기 접속자에게 보낸다 → 방송이 유실·중복·역순이어도 Redis가 원천이다
+  - `reveal`: 이번 탈락자 = `HMGET gb:{id}:eliminated <자기 서버 접속 참가자들>`의 값이 그 seq인 참가자 → `eliminated`. 이어서 `board`
+  - `eliminated`·`board`·`ended`·`state.me`는 같은 `participant_id`의 **모든** 연결에 보낸다
 - `events:content` 메시지: `type=sync`(필수), `only`(건물 slug, 선택), `force`(`0`/`1`, 선택), `ref`(git sha, 로그용), `requested_by`(`ci`·`admin`, 로그용)
   - 소비자 그룹 `content-sync`. 검증 실패·충돌·잘못된 메시지는 바로 `dlq:events:content`로, 그 밖의 오류는 3회 재시도 후 DLQ
   - 동기화가 커밋되면 Worker가 이어서 RAG 청크 조정을 한다(06-ai.md §1). 조정 실패는 메시지 결과를 바꾸지 않는다(ACK, DLQ 아님) — Worker 루프가 백오프·30분 주기로 다시 조정
-  - 처리한 메시지의 결과(`ok`·`invalid`·`conflict`, 바뀐 수·경고·오류 수)는 Worker가 Redis `content:sync:last`에 덮어쓴다 → A3 `GET /admin/content/sync`
+  - 결과 보고서가 있는 처리(`ok`·`invalid`·`conflict`, 바뀐 수·경고·오류 수)만 Worker가 Redis `content:sync:last`에 덮어쓴다(필드·인코딩은 03-database.md) → A3 `GET /admin/content/sync`. 보고서가 없는 실패(형식 오류·재시도 초과)는 `dlq:events:content`(→ `recent_failures`)에만
+  - 대기 수(A3 `pending`, 관제실 `queues[].pending`) = 그룹의 lag + pending. `XINFO GROUPS`의 `lag`이 null이거나 스트림·그룹이 없으면 0
   - 관리자 요청(`POST /admin/content/sync`)은 `ref` 없이 `requested_by=admin`

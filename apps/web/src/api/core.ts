@@ -648,10 +648,10 @@ export interface paths {
          * @description Realtime 접속용 1회용 티켓(`gb:ticket:{ticket}`, 30초, `GETDEL`로 소비)을 발급한다. 접속 주소는 `ws_path`(`wss://<domain>` + `ws_path`).
          *     - **인증**: `Authorization: Bearer <access 토큰 또는 guest_token>`. 값에 점(`.`)이 없으면 게스트 토큰으로 보고 Redis `guest:{token}`을 찾는다(없거나 만료면 `401 AUTH_REQUIRED` → G1이 `/auth/guest`로 다시 발급). 점이 있으면 access JWT(§0 규칙: 만료 `401 AUTH_TOKEN_EXPIRED`). AI 서비스의 게스트 판정(D43)과 같은 규칙이고 새 헤더는 없다
          *     - **멱등**: 같은 사용자(`user_id`)·게스트(`guest_id`)는 같은 참가자(`gb_participants` 부분 UNIQUE)다. 재접속할 때도 다시 호출해 새 티켓을 받는다. 재참가는 생존·점수를 그대로 유지한다
-         *     - **언제**: 회차 `status=live`(관리자 `start` 이후)일 때만. `scheduled`·`ended`는 `409 INVALID_STATE`(`details.status`)
-         *     - **생존**: `phase=waiting` 동안 처음 참가한 사람만 생존자로 시작한다. 첫 문제가 나간 뒤 처음 참가하면 관전자(`alive=false`, 점수 0, 답안 불가)
-         *     - **호스트**: admin이 `{"mode":"host"}`로 호출하면 호스트 티켓(참가자 행 없음, `participant: null`). admin이 아니거나 게스트면 `403 FORBIDDEN`
-         *     - 요청 수 제한: 주체(사용자·게스트)당 1분 30회(`rl:gb_join:{주체}`). IP 기준이 아니다(강당 공용 IP)
+         *     - **언제**: 회차 `status=live`(관리자 `start` 이후)일 때만. `scheduled`·`ended`는 `409 INVALID_STATE`(`details.reason = not_live`, `details.status`)
+         *     - **생존**: `phase=waiting` 동안 처음 참가한 사람만 생존자로 시작한다. 첫 문제가 나간 뒤 처음 참가하면 관전자(`alive=false`, 점수 0, 답안 불가). 처음 참가할 때의 Redis 초기화(`phase` 확인 → `waiting`이면 `SADD gb:{id}:alive` → `ZADD NX gb:{id}:board 0` → `HSET gb:{id}:nick`)는 Lua 하나로 원자적으로 한다 → `next`와 겹쳐도 생존 여부가 한쪽으로만 정해진다
+         *     - **호스트**: admin이 `{"mode":"host"}`로 호출하면 호스트 티켓(참가자 행 없음, `participant: null`). admin이 아니거나 게스트면 `403 FORBIDDEN`. G7은 `start` 전에는 `GET /admin/golden-bell/events/{id}`로 회차를 보여 주고, `start` 뒤에 `join(mode=host)`를 부른다(그 전에는 `409 not_live`)
+         *     - 요청 수 제한: 주체당 1분 30회(`rl:gb_join:u:{user_id}` / `rl:gb_join:g:{guest_id}`). IP 기준이 아니다(강당 공용 IP). 회차당 참가자 상한은 두지 않는다
          */
         post: operations["joinGoldenBellEvent"];
         delete?: never;
@@ -669,10 +669,12 @@ export interface paths {
         };
         /**
          * 골든벨 최종 순위 (G6)
-         * @description Worker가 최종 점수·순위를 `gb_participants`에 저장한 뒤에만 `200`. 진행 중이거나 저장 전이면 `409 INVALID_STATE`(`details.reason = not_finalized`) → G6은 WS `ended`의 내 순위를 먼저 보여 주고 1~2초 뒤 다시 요청한다.
+         * @description 판정은 하나: `gb_events.status = ended` ∧ `gb_events.finalized_at IS NOT NULL`이면 `200`. Worker가 최종 점수·순위를 `gb_participants`에 저장하는 트랜잭션에서 `finalized_at`을 함께 쓴다(참가자 0명 회차도 확정된다). 그 밖(진행 중·저장 전)은 `409 INVALID_STATE`(`details.reason = not_finalized`) → G6은 WS `ended`의 내 순위를 먼저 보여 주고 1~2초 뒤 다시 요청한다.
          *     - 점수 = 맞힌 개수. 순위 = 점수 내림차순 → 누적 응답 시간(맞힌 답의 수신 − 출제 ms 합) 오름차순. 완전히 같으면 같은 순위(1, 2, 2, 4)
+         *     - 관전자(첫 문제 뒤에 처음 참가)도 0점 참가자로 `rankings`·`participant_count`에 들어간다
          *     - `rankings`는 순위 오름차순 커서 페이지네이션(도메인 키 `rankings`)
          *     - 인증 선택: 참가자의 access 토큰이나 guest_token(join과 같은 규칙)을 보내면 `me`에 내 결과를 넣는다. 없거나 참가하지 않았으면 `me: null`
+         *     - **만료·없는 guest_token은 비인증으로 취급**한다(`me: null`, `200` — 게스트 세션 3시간이 지나 결과 화면을 다시 열어도 순위가 보인다). access JWT가 만료·무효면 `401`(§0 규칙 → 프론트가 refresh 후 다시 요청)
          */
         get: operations["getGoldenBellResults"];
         put?: never;
@@ -760,8 +762,10 @@ export interface paths {
         put?: never;
         /**
          * (관리자) 회차 시작 — 대기실 열림 (phase=waiting)
-         * @description `status=scheduled`만 → `status=live`, Redis `gb:{id}:state` = `{phase: waiting, seq: 0}`, `gb:{id}:answers` 소비자 그룹(`gb-grader`) 생성, `gb:active`에 추가, `gb:{id}:broadcast`로 `state` 방송.
-         *     이때부터 `join`이 열린다. 이미 `live`·`ended`면 `409 INVALID_STATE`, 다른 회차가 `live`면 `409`(`details.reason = another_live`, 동시 진행은 1회차).
+         * @description `status=scheduled`만 → `status=live`. 이미 `live`·`ended`면 `409 INVALID_STATE`(`wrong_phase`).
+         *     - **동시에 `live` 1개**: DB 부분 UNIQUE 인덱스(`gb_events` `WHERE status = 'live'`, 마이그레이션 0007)로 보장한다. 위반이면 `409`(`details.reason = another_live`) → 두 `start`가 겹쳐도 하나만 성공한다
+         *     - Redis 준비: `gb:{id}:state`(`phase=waiting`, `seq=0`, `question_count`, `time_limit_ms`, `starts_at`), `gb:{id}:answer_key`(seq → 정답 인덱스, 플레이어에게 보내지 않음), `gb:{id}:answers` 소비자 그룹(`gb-grader`), `gb:active`에 추가, `gb:{id}:broadcast`로 `state` 신호.
+         *     이때부터 `join`이 열린다.
          */
         post: operations["adminStartGoldenBellEvent"];
         delete?: never;
@@ -781,9 +785,10 @@ export interface paths {
         put?: never;
         /**
          * (관리자) 다음 문제 공개 (phase=question)
-         * @description `phase` ∈ `waiting`·`reveal`이고 `seq < question_count`일 때만 → `seq + 1`, `phase=question`, 출제 시각 = 지금, 마감 `deadline` = 지금 + `time_limit_sec`. `question` 방송(정답 없음).
-         *     문제 공개 중(`question`·`closed`)이거나 마지막 문제 뒤면 `409 INVALID_STATE`.
-         *     답안은 서버 수신 시각 ≤ `deadline` + `GB_ANSWER_GRACE_MS`(기본 500, 0 = 유예 없음)까지 받는다(네트워크 지연 보정). 화면 카운트다운은 `deadline` 기준.
+         * @description `phase` ∈ `waiting`·`reveal`이고 `seq < question_count`일 때만 → `seq + 1`, `phase=question`, 출제 시각 `opened_ts` = Redis `TIME`(ms), 마감 `deadline_ts` = `opened_ts` + 제한 시간, `choice_count` 기록. `question` 신호 방송(정답 없음).
+         *     - 검사와 변경은 Redis Lua 하나(CAS). 두 요청이 겹치면 하나만 성공하고 둘째는 `409`(`wrong_phase`)
+         *     - 문제 공개 중(`question`·`closed`)이거나 마지막 문제 뒤면 `409 INVALID_STATE`(`wrong_phase`), 회차가 `live`가 아니면 `409`(`not_live`)
+         *     - 답안은 수신 시각(Redis `TIME`) ≤ `deadline_ts` + `GB_ANSWER_GRACE_MS`(기본 500, 0~5000, 0 = 유예 없음)까지 받는다(네트워크 지연 보정). 화면 카운트다운은 `deadline` 기준
          */
         post: operations["adminNextGoldenBellQuestion"];
         delete?: never;
@@ -803,10 +808,12 @@ export interface paths {
         put?: never;
         /**
          * (관리자) 정답 공개 + 탈락 처리 (phase=reveal)
-         * @description `phase=question`이고 지금 > `deadline` + `GB_ANSWER_GRACE_MS`일 때만(아니면 `409`, `details.reason = not_closed`).
-         *     그 문제의 채점 대기(`HLEN gb:{id}:answered:{seq}` − `SCARD gb:{id}:graded:{seq}`)가 0이 될 때까지 최대 3초 기다린다.
-         *     그래도 남으면 공개하지 않고 `409`(`details.reason = grading_pending`, `details.pending`) → 호스트가 다시 누른다(일부만 채점된 채로 탈락시키지 않는다).
-         *     공개하면 `alive` − `correct:{seq}` = 탈락(오답·미응답, `gb:{id}:eliminated`에 seq 기록), `reveal`·`eliminated`·`board` 방송.
+         * @description 시각은 모두 Redis `TIME`(ms) 하나로 본다.
+         *     1. 대기(폴링): 그 문제의 채점 대기(`HLEN gb:{id}:answered:{seq}` − `SCARD gb:{id}:graded:{seq}` − `SCARD gb:{id}:failed:{seq}`)가 0이 될 때까지 최대 3초 다시 확인한다
+         *     2. 최종 판정 Lua 하나(원자적): `phase = question` ∧ `TIME > deadline_ts + GB_ANSWER_GRACE_MS` ∧ 채점 대기 0이면 → `phase = reveal`, 탈락 = `alive` − `correct:{seq}`(오답·미응답: `SREM alive`, `gb:{id}:eliminated`에 seq), 공개 정답 기록. 하나라도 아니면 아무것도 바꾸지 않고 `409`: 마감 + 유예 전 `not_closed`, 채점 대기 남음 `grading_pending`(`details.pending` → 호스트가 다시 누름, 일부만 채점된 채로 탈락시키지 않는다), 단계가 다름 `wrong_phase`(겹친 둘째 요청 포함)
+         *     3. `reveal` 신호 방송 → Realtime이 정답 공개·이번 탈락자의 `eliminated`·`board`를 보낸다
+         *     - 경쟁이 없는 이유: 답안 접수 Lua도 같은 Redis `TIME`으로 phase·마감을 보고, Redis는 스크립트를 하나씩 실행한다. `ack`를 받은 답은 판정 Lua 전에 `answered`에 들어가 채점 대기 0 조건이 그 채점을 기다리고, 판정 Lua 뒤에 온 답은 `rejected closed`다 → "ack 받은 정답이 탈락"하는 일이 없다
+         *     - 채점하지 못한 답(`failed:{seq}`, Worker DLQ)은 대기에서 빼므로 공개를 막지 않는다. 그 참가자는 정답자에 없으므로 탈락한다(G7 `host_stats.lost`에 보인다)
          */
         post: operations["adminRevealGoldenBellAnswer"];
         delete?: never;
@@ -826,9 +833,11 @@ export interface paths {
         put?: never;
         /**
          * (관리자) 회차 종료 — 최종 순위 확정 (phase=ended)
-         * @description `phase` ∈ `waiting`·`reveal`일 때만(문제 공개 중이면 정답 공개 먼저, `409`). 마지막 문제 전에 끝내도 된다.
-         *     → `status=ended`, `phase=ended`, `gb:{id}:answers`에 `kind=end` 추가, `ended` 방송. Worker가 최종 점수·순위·탈락 seq를 `gb_participants`에 한 트랜잭션으로 저장하면 `/results`가 열린다.
-         *     `gb:{id}:*` 키는 종료 후 1일 TTL.
+         * @description `phase` ∈ `waiting`·`question`·`reveal`일 때 → `status=ended`, `phase=ended`. 마지막 문제 전에 끝내도 된다.
+         *     - **안전밸브**: `question` 단계에서도 끝낼 수 있다(채점이 멈춰 `reveal`이 계속 `grading_pending`일 때). 그 문제는 정답 공개·탈락 처리 없이 끝나고, 이미 채점된 정답은 점수에 들어간다
+         *     - 상태 검사·`phase=ended`·`XADD gb:{id}:answers kind=end`는 Redis Lua 하나(CAS) → `kind=end`는 스트림에서 그 회차의 모든 답안 뒤에 온다. 두 요청이 겹치면 둘째는 `409`(`wrong_phase`). 그 뒤 DB `status=ended`, `ended` 신호 방송
+         *     - Worker가 앞선 답안을 모두 채점·저장한 뒤 최종 점수·순위·탈락 seq와 `gb_events.finalized_at`을 한 트랜잭션으로 저장하면 `/results`가 열린다(04-api.md §4)
+         *     - 회차 키는 확정 뒤 Worker가 TTL 1일을 건다(목록은 03-database.md Redis 키)
          */
         post: operations["adminEndGoldenBellEvent"];
         delete?: never;
@@ -870,7 +879,7 @@ export interface paths {
          * 지도교수 과제 상세 + simulator_config (T3 → S13 `?assignment={id}`)
          * @description 로그인 필수. 내 과제만(남의 과제·없는 id는 `404`).
          *     - `simulator_config`: 과제 실험의 타입 스키마(`docs/openapi/schemas/experiment-types/<type_key>.json`)로 AI가 저장 전에 검증한 **전체 설정**(기본 `config`에 덮어쓸 부분을 병합한 결과, `misconceptions[].config`와 같은 규칙). S13은 실험 기본 `config` 대신 이 값으로 시뮬레이터를 연다. `type_key`로 형식을 구분한다(`cache_toggle`은 퀴즈가 없어 과제가 생기지 않는다)
-         *     - `questions`: 그 실험에서 `misconception`이 과제와 같은 문제(콘텐츠·AI 생성 모두), 없으면 그 실험의 콘텐츠 문제. 최대 5개, 정답·해설·힌트 제외. 풀이는 `POST /questions/{id}/attempts`에 `context=advisor`
+         *     - `questions`: 그 실험에서 `misconception`이 과제와 같은 문제(콘텐츠·AI 생성 모두), 없으면 그 실험의 콘텐츠 문제. `verified = true`이고 실험이 published인 문제만(실험이 draft로 내려가면 빈 배열). 최대 5개, 정답·해설·힌트 제외. 풀이는 `POST /questions/{id}/attempts`에 `context=advisor`
          */
         get: operations["getAdvisorAssignment"];
         put?: never;
@@ -1008,6 +1017,9 @@ export interface paths {
          *     - `traffic`: Core HTTP 최근 1분 (`rps`, `p95_ms`, `error_rate` = 5xx 비율 0~1)
          *     - `services`: 서비스별 실행 중인 서버(태스크) 수 — "서버 수"·자동 확장 시연
          *     - `cache.toggle_available`: 이 환경에서 캐시 끄기를 쓸 수 있는지(`CONTROL_ROOM_DEMO=1`). 버튼은 admin에게만 보인다
+         *     - 이 응답의 서버 캐시는 `cache-toggle`이 캐시를 끄고 켤 때 지운다 → 버튼을 누른 뒤 다음 요청에 바로 반영된다
+         *     - `ai.mode`·`ai.budget_tokens`는 Core의 `LLM_MODE`·`AI_DAILY_BUDGET_TOKENS`를 읽는다. 운영에서는 이 두 값을 Core·AI 태스크에 같이 넣는다는 전제다(F-INFRA)
+         *     - 스트림 대기(`queues[].pending`, lag + pending): `XINFO GROUPS`의 `lag`이 null이거나 스트림·그룹이 아직 없으면 0
          */
         get: operations["getControlRoomMetrics"];
         put?: never;
@@ -1029,9 +1041,10 @@ export interface paths {
         put?: never;
         /**
          * 관제실 캐시 끄기·켜기 (시연 환경 + admin)
-         * @description admin 전용이고 `CONTROL_ROOM_DEMO=1`(기본 0)인 환경에서만 동작한다. 아니면 `403 FORBIDDEN`(시연 환경이 아니면 `details.reason = demo_only`).
-         *     - `cache_enabled=false`: Redis `control:cache_off`(TTL = `duration_sec`)를 두고, 그동안 Core 공개 조회의 응답 캐시(`cache:*`)를 건너뛰며 `Cache-Control: no-store`를 보낸다. TTL이 끝나면 저절로 다시 켜진다
+         * @description admin 전용이고 `CONTROL_ROOM_DEMO=1`(기본 0)인 환경에서만 동작한다. 검사 순서: 인증(`401`) → admin(`403 FORBIDDEN`) → 시연 환경(`403 FORBIDDEN`, `details.reason = demo_only`) — 비로그인에게 환경 설정을 드러내지 않는다.
+         *     - `cache_enabled=false`: Redis `control:cache_off`(TTL = `duration_sec`)를 두고, 그동안 Core가 응답 캐시(`cache:*`)를 두는 공개 GET 전부의 캐시를 건너뛰며 `Cache-Control: no-store`를 보낸다. 대상: `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/library/docs`, `/library/docs/{slug}`. TTL이 끝나면 저절로 다시 켜진다
          *     - `cache_enabled=true`: 키를 지워 바로 켠다
+         *     - 끄고 켤 때 `GET /control-room/metrics`의 서버 캐시도 지운다
          *     - 필드 이름은 `cache_toggle` 실험 타입 스키마와 같다(`duration_sec` 10~120, 기본 30)
          */
         post: operations["toggleControlRoomCache"];
@@ -1051,6 +1064,9 @@ export interface paths {
         /**
          * (관리자) 콘텐츠 동기화 상태 (A3)
          * @description admin 전용. `events:content` 소비자 그룹(`content-sync`)의 대기 수, 최근 실패(`dlq:events:content` 최신 10건), Worker가 남긴 마지막 결과(Redis `content:sync:last`, 없으면 `null`)를 준다.
+         *     - `pending` = 그룹의 lag + pending. `XINFO GROUPS`의 `lag`이 null이거나 스트림·그룹이 아직 없으면 0
+         *     - `last_result`는 결과 보고서가 있는 처리(`ok`·`invalid`·`conflict`)만 남는다. 그 밖의 실패(형식 오류·재시도 초과)는 `recent_failures`에만 있다
+         *     - Redis 값의 빈 문자열(`only`·`requested_by`)은 `null`로 바꿔 내려준다(03-database.md `content:sync:last`)
          */
         get: operations["getContentSyncStatus"];
         put?: never;
@@ -1732,6 +1748,7 @@ export interface components {
             /** Format: int64 */
             event_id: number;
             question_count: number;
+            /** @description 참가자 수 (관전자 포함) */
             participant_count: number;
             rankings: components["schemas"]["GbRankingItem"][];
             /** @description 내 결과 (인증한 참가자만, 아니면 null) */
@@ -1789,10 +1806,10 @@ export interface components {
             question_count: number;
             /**
              * Format: date-time
-             * @description 현재 문제 마감 (화면 카운트다운 기준). 문제 공개 전·종료 후 null
+             * @description 현재 문제 마감 (화면 카운트다운 기준, Redis `TIME`). 첫 문제 전(`waiting`, seq 0)·종료 후 null, `reveal` 단계는 직전 문제 값 유지
              */
             deadline_at: string | null;
-            /** @description `GB_ANSWER_GRACE_MS` (기본 500). 답안은 `deadline_at` + 이 값까지 받고, 정답 공개도 그 뒤에만 된다 */
+            /** @description `GB_ANSWER_GRACE_MS` (기본 500, 0~5000). 답안은 `deadline_at` + 이 값까지 받고, 정답 공개도 그 뒤에만 된다 */
             answer_grace_ms: number;
             /** @description 생존자 수 */
             alive: number;
@@ -1838,6 +1855,7 @@ export interface components {
             experiment_slug: string;
             experiment_title: string;
             building_slug: string;
+            /** @description 실험 타입. 지도교수는 `cache_toggle` 과제를 만들지 않는다(상세의 판별 유니온과 같은 5개) */
             type_key: components["schemas"]["ExperimentTypeKey"];
             kind: components["schemas"]["AdvisorAssignmentKind"];
             /** @description 사용자에게 보여줄 오개념 설명 (`kind=review`면 null) */
@@ -2077,9 +2095,9 @@ export interface components {
                 error_rate: number | null;
             };
             realtime: {
-                /** @description 캠퍼스 WS 접속자 (`presence:inst:*` 합, Redis) */
+                /** @description 캠퍼스 WS 접속자 (`presence:instances` 최근 10초 서버의 `presence:inst:{instance}` `_total` 합, Redis) */
                 campus_online: number;
-                /** @description 진행 중 회차 접속자 (`gb:{id}:online:*` 합). 진행 중 회차가 없으면 null */
+                /** @description 진행 중 회차 접속자 (`gb:{id}:instances` 최근 10초 서버의 `gb:{id}:stats:{instance}` `online` 합, Redis — `KEYS`·`SCAN` 없음). 진행 중 회차가 없으면 null */
                 golden_bell_online: number | null;
                 /** @description Realtime 전체 연결 수 (Prometheus) */
                 connections: number | null;
@@ -2101,7 +2119,7 @@ export interface components {
             };
             ai: {
                 /**
-                 * @description `LLM_MODE`
+                 * @description Core의 `LLM_MODE` (운영은 Core·AI 태스크에 같은 값)
                  * @enum {string}
                  */
                 mode: "mock" | "live";
@@ -2109,7 +2127,7 @@ export interface components {
                 llm_up: boolean | null;
                 /** @description 오늘(KST) 전체 AI 예산 사용 토큰 (`ai:budget:{date}`) */
                 tokens_today: number;
-                /** @description `AI_DAILY_BUDGET_TOKENS` (비어 있으면 null = 무제한) */
+                /** @description Core의 `AI_DAILY_BUDGET_TOKENS` (비어 있으면 null = 무제한, 운영은 Core·AI 태스크에 같은 값) */
                 budget_tokens: number | null;
                 /** @description 조교 의미 기반 캐시 적중률 (Prometheus) */
                 cache_hit_rate: number | null;
@@ -2117,7 +2135,7 @@ export interface components {
             queues: {
                 /** @description 스트림 이름 (`events:attempt`, `events:content`) */
                 stream: string;
-                /** @description 소비자 그룹이 아직 처리하지 않은 메시지 수 (lag + pending) */
+                /** @description 소비자 그룹이 아직 처리하지 않은 메시지 수 (lag + pending. `lag`이 null이거나 스트림·그룹이 없으면 0으로 본다) */
                 pending: number;
                 /** @description `dlq:{stream}` 길이 */
                 dlq: number;
@@ -2125,7 +2143,7 @@ export interface components {
             golden_bell: {
                 /** Format: int64 */
                 live_event_id: number | null;
-                /** @description 답안 접수/초 (Prometheus) */
+                /** @description 답안 접수/초 (`gb:{id}:stats:{instance}` `answers_per_sec` 합, Redis). 진행 중 회차가 없으면 null */
                 answers_per_sec: number | null;
             };
         };
@@ -2197,7 +2215,7 @@ export interface components {
             requested_by: string | null;
         };
         ContentSyncStatus: {
-            /** @description 아직 처리하지 않은 동기화 요청 수 */
+            /** @description 아직 처리하지 않은 동기화 요청 수 (lag + pending, lag이 null·스트림 없음이면 0) */
             pending: number;
             /** @description Worker가 마지막으로 처리한 결과 (`content:sync:last`, 없으면 null) */
             last_result: components["schemas"]["ContentSyncLastResult"] | null;
@@ -2470,7 +2488,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description 지금 상태에서 할 수 없는 요청 (골든벨 진행 순서 위반, 최종 순위 저장 전 등) */
+        /** @description 지금 상태에서 할 수 없는 요청. `details.reason`: `not_live`(회차가 live 아님 — join·진행 API), `wrong_phase`(그 단계에서 할 수 없음·마지막 문제 뒤 next·겹친 둘째 요청), `not_closed`(reveal: 마감 + 유예 전), `grading_pending`(reveal: 채점 대기 남음, `details.pending`), `another_live`(start: 다른 live 회차), `not_finalized`(results: 최종 확정 전) */
         InvalidState: {
             headers: {
                 [name: string]: unknown;
@@ -4936,6 +4954,7 @@ export interface operations {
                     "application/json": components["schemas"]["GbLiveStateResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -4981,6 +5000,7 @@ export interface operations {
                     "application/json": components["schemas"]["GbLiveStateResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -5026,6 +5046,7 @@ export interface operations {
                     "application/json": components["schemas"]["GbLiveStateResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -5071,6 +5092,7 @@ export interface operations {
                     "application/json": components["schemas"]["GbLiveStateResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
