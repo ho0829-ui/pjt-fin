@@ -44,6 +44,7 @@
 **buildings**: id, slug UNIQUE, kind(`lab`/`facility`), name, status(`open`/`construction`/`planned`), map_slot, theme NULL(lab), module_key NULL(facility), color, sort_order
 
 **experiment_types**: key PK(`cpu_scheduler`, `url_journey`, `db_index`, `hash_table`, `cache_toggle`, `panel`), name, config_schema jsonb, version
+- `config_schema` 원천: `docs/openapi/schemas/experiment-types/<key>.json` (사람용 요약: `11-experiment-types.md`). 콘텐츠 동기화가 적재
 
 **experiments**
 | 컬럼 | 설명 |
@@ -53,6 +54,7 @@
 | type_key FK | |
 | title | |
 | config jsonb | 시뮬레이터 기본 설정 |
+| misconceptions jsonb | 오개념 목록 `[{id, text, config}]` — 지도교수가 참고 (콘텐츠 머리말) |
 | is_flagship bool | |
 | difficulty smallint | 1~3 |
 | content_path | `content/os/cpu-scheduling.md` |
@@ -61,12 +63,17 @@
 | sort_order | |
 
 ## 3. 개념 그래프
-- **concepts**: id, slug, name, building_id
+- **concepts**: id, slug UNIQUE, name, building_id
 - **concept_prerequisites**: concept_id, prerequisite_id (PK 조합)
 - **experiment_concepts**: experiment_id, concept_id (PK 조합)
+- 원천: `content/<building_slug>/_concepts.yaml` (slug, name, prerequisites). 연구동은 폴더로 정한다. 선행 개념은 다른 연구동 것도 slug로 참조 가능
 
 ## 4. 퀴즈
-**questions**: id, experiment_id FK, kind(`predict`/`choice`/`ox`), body, choices jsonb, answer jsonb, hints jsonb(3단계), explanation, source(`content`/`ai_generated`), verified bool, golden_bell_ok bool
+**questions**: id, experiment_id FK, key, kind(`predict`/`choice`/`ox`), body, choices jsonb, answer jsonb, hints jsonb(3단계), explanation, misconception NULL, source(`content`/`ai_generated`), verified bool, golden_bell_ok bool
+- `key`: 콘텐츠 퀴즈의 `id` (예: `q1`). **UNIQUE(experiment_id, key)** → 콘텐츠를 다시 동기화해도 같은 행을 갱신하므로 `quiz_attempts` 기록이 유지된다. AI 생성 문제는 `ai-<uuid>`
+- `answer`: `predict`·`choice` = 선택지 문자열, `ox` = `true`/`false`
+- `misconception`: 틀리면 드러나는 오개념 id (`experiments.misconceptions[].id`)
+
 **question_concepts**: question_id, concept_id
 
 ## 5. 학습 기록
