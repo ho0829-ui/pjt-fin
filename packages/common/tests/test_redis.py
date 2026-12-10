@@ -1,0 +1,64 @@
+from datetime import UTC, datetime
+
+from campus_common import redis as rkeys
+
+
+def test_redis_key_helpers_and_ttls() -> None:
+    assert rkeys.auth_refresh_key("jti-1") == "auth:refresh:jti-1"
+    assert rkeys.auth_verify_key("tok-1") == "auth:verify:tok-1"
+    assert rkeys.auth_reset_key("rst-1") == "auth:reset:rst-1"
+    assert rkeys.auth_fail_key(" User@Example.COM ") == "auth:fail:user@example.com"
+    assert rkeys.guest_key("g-1") == "guest:g-1"
+    assert rkeys.rate_limit_key("quiz", "127.0.0.1") == "rl:quiz:127.0.0.1"
+    assert rkeys.cache_key("campus", "map") == "cache:campus:map"
+
+    assert rkeys.gb_state_key(7) == "gb:7:state"
+    assert rkeys.gb_alive_key(7) == "gb:7:alive"
+    assert rkeys.gb_answered_key(7, 3) == "gb:7:answered:3"
+    assert rkeys.gb_correct_key(7, 3) == "gb:7:correct:3"
+    assert rkeys.gb_dist_key(7, 3) == "gb:7:dist:3"
+    assert rkeys.gb_board_key(7) == "gb:7:board"
+    assert rkeys.gb_answers_stream(7) == "gb:7:answers"
+    assert rkeys.gb_broadcast_channel(7) == "gb:7:broadcast"
+    assert rkeys.gb_ticket_key("t-1") == "gb:ticket:t-1"
+    assert rkeys.gb_online_key(7, "rt-a") == "gb:7:online:rt-a"
+    assert rkeys.presence_inst_key("rt-a") == "presence:inst:rt-a"
+    assert rkeys.PRESENCE_INSTANCES_KEY == "presence:instances"
+    assert rkeys.views_post_key(99) == "views:post:99"
+
+    assert rkeys.STREAM_EVENTS_ATTEMPT == "events:attempt"
+    assert rkeys.STREAM_EVENTS_CONTENT == "events:content"
+    assert rkeys.STREAM_EVENTS_VIEWS == "events:views"
+    assert rkeys.dlq_stream("events:attempt") == "dlq:events:attempt"
+    assert rkeys.dlq_stream(rkeys.gb_answers_stream(7)) == "dlq:gb:7:answers"
+
+    assert rkeys.AUTH_REFRESH_TTL_SEC == 14 * 86400
+    assert rkeys.AUTH_VERIFY_TTL_SEC == 86400
+    assert rkeys.AUTH_RESET_TTL_SEC == 1800
+    assert rkeys.AUTH_FAIL_TTL_SEC == 900
+    assert rkeys.GUEST_TTL_SEC == 10800
+    assert rkeys.RATE_LIMIT_TTL_SEC == 60
+    assert rkeys.AI_BUDGET_TTL_SEC == 2 * 86400
+    assert rkeys.AI_USAGE_TTL_SEC == 2 * 86400
+    assert rkeys.GB_EVENT_TTL_SEC == 86400
+    assert rkeys.GB_TICKET_TTL_SEC == 30
+    assert rkeys.GB_ONLINE_TTL_SEC == 10
+    assert rkeys.PRESENCE_INST_TTL_SEC == 10
+
+
+def test_ai_redis_keys_use_kst_date_boundary() -> None:
+    before_kst_midnight = datetime(2026, 12, 10, 14, 59, 59, tzinfo=UTC)
+    at_kst_midnight = datetime(2026, 12, 10, 15, 0, 0, tzinfo=UTC)
+
+    assert rkeys.ai_budget_key(before_kst_midnight) == "ai:budget:20261210"
+    assert rkeys.ai_budget_key(at_kst_midnight) == "ai:budget:20261211"
+    assert rkeys.ai_usage_key(42, before_kst_midnight) == "ai:usage:42:20261210"
+    assert rkeys.ai_usage_key(42, at_kst_midnight) == "ai:usage:42:20261211"
+
+
+async def test_redis_client_ping() -> None:
+    client = rkeys.get_redis()
+    try:
+        assert await client.ping() is True
+    finally:
+        await rkeys.close_redis()
