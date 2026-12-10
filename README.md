@@ -114,3 +114,17 @@ docker compose --profile full rm -sf core ai realtime worker
 ```
 
 > `docker compose down`(특히 `-v`)은 공유 인프라 컨테이너와 DB 볼륨까지 내리므로 쓰지 않는다.
+
+### GMS 연결 점검
+GMS 키가 나오기 전에는 기본값 `LLM_MODE=mock`으로 동작하며, `LLM_MOCK_SCENARIO` (`ok`, `slow`, `error`, `budget_exceeded`)로 화면 상태를 점검할 수 있다.
+키를 받은 뒤 `.env`에 `LLM_MODE=live`, `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `EMBED_MODEL`을 설정하고 아래 CLI 또는 관리자 API로 5개 항목(설정·연결·채팅·스트리밍·임베딩 1536차원)을 확인한다.
+
+```bash
+# 표 형식 출력 (전체 통과 시 exit 0, 실패 시 exit 1)
+cd services/ai && uv run python -m app.llm.check
+
+# JSON 출력
+cd services/ai && uv run python -m app.llm.check --json
+```
+
+- 관리자 API: `GET /ai/v1/admin/llm-check` (`role=admin` 필요, 비밀값은 출력하지 않음).
