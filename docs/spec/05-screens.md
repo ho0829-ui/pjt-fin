@@ -2,7 +2,7 @@
 
 - 모든 화면: 로딩 / 비어 있음 / 에러 상태 정의. AI 화면은 예산 초과 상태 추가
 - 🖥 데스크톱 중심 · 📱 모바일 중심 · 🖥📱 둘 다
-- 시안: https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z (핵심 장면 페이지: S10, S13, G7)
+- 시안: `docs/design/mockups/` (핵심 장면 S10·S13·G7은 `key/`) · 원본 캔버스 https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z (비공개, 최재호 소유)
 
 ## A. 진입·인증
 | ID | 화면 | 주요 요소 | API |

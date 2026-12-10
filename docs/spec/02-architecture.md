@@ -87,18 +87,18 @@ CloudFront·ALB는 서비스 단위 접두사(`/ai`)로 경로를 나누므로, 
 ## 기술 선택 기록 (ADR 요약)
 | ID | 결정 | 이유 | 대안 → 안 쓴 이유 |
 |---|---|---|---|
-| ADR-01 | 백엔드 Python + FastAPI 통일 | 둘 다 Python 주력, 규칙 하나, AI 결과물 검증 쉬움 | Django(비동기 약함), Spring(16일에 새 언어) |
+| ADR-01 | 백엔드 Python + FastAPI 통일 | 둘 다 Python 주력, 규칙 하나, AI 결과물 검증 쉬움 | Django(비동기 약함), Spring(14일에 새 언어) |
 | ADR-02 | 서비스 4분리 | 트래픽 성격별 독립 확장 | 단일 서버 → AI·실시간 부하가 전체에 전파 |
 | ADR-03 | PostgreSQL + pgvector | 일반 데이터와 벡터 검색을 DB 하나로 | 별도 벡터 DB → 운영 대상 증가 |
 | ADR-04 | Redis 다목적 | 캐시·세션·제한·Pub/Sub·순위표·큐를 하나로 | Memcached → 캐시 외 기능 없음 |
 | ADR-05 | 큐 = Redis Streams | 추가 운영 없음, 지연 짧음 | SQS/Kafka → 이 규모에서 과함. 커지면 Kafka 전환 |
-| ADR-06 | ECS Fargate | 컨테이너만 올리면 됨, 자동 확장 시연 쉬움 | EKS → 16일 안에 완성도 위험 |
+| ADR-06 | ECS Fargate | 컨테이너만 올리면 됨, 자동 확장 시연 쉬움 | EKS → 14일 안에 완성도 위험 |
 | ADR-07 | Terraform | 부하 테스트 때만 키우고 즉시 축소, 재현성 | 콘솔 수작업 → 재현 불가 |
 | ADR-08 | GitHub Actions + ECR | 빌드·배포·콘텐츠 파이프라인 자동화 | Jenkins → 별도 서버 |
 | ADR-09 | Prometheus + Grafana | 관제실 전시 데이터 원천, 화면 자유도 | CloudWatch만 → 커스터마이즈 어려움 |
 | ADR-10 | 같은 도메인 경로 분기 | CORS·쿠키 문제 제거 | 서브도메인 분리 → SameSite·CORS 설정 부담 |
 | ADR-11 | API 계약 우선(OpenAPI) | 병렬 개발 시 프론트·백 결합점 고정, 타입 자동 생성 | 코드 우선 → 에이전트가 필드 지어냄 |
-| ADR-12 | quiz_attempts 월별 파티셔닝(예정) | 가장 많이 쌓이는 테이블 | 단일 테이블 → 커지면 인덱스 비대 |
+| ADR-12 | quiz_attempts 월별 파티셔닝 (**후순위**: 14일 범위 밖) | 가장 많이 쌓이는 테이블 | 단일 테이블 → 커지면 인덱스 비대. 도입 시 PK에 `created_at`을 포함해야 한다 |
 
 ## 기술 스택 상세
 | 영역 | 선택 |

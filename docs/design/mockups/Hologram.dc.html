@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>B 홀로그램 관제 테이블</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+body{margin:0}
+a{color:#7fe9ff}a:hover{color:#c4f6ff}
+</style>
+</helmet>
+<div style="width: 720px; height: 480px; position: relative; overflow: hidden; background: #05070d; font-family: 'Noto Sans KR', sans-serif; color: #dff8ff">
+<svg width="720" height="480" viewBox="0 0 720 480" style="position: absolute; left: 0; top: 0" aria-hidden="true">
+<polygon points="250,420 470,420 600,120 120,120" fill="#7fe9ff" fill-opacity="0.05"/>
+<ellipse cx="360" cy="420" rx="260" ry="46" fill="#0b1626" stroke="#2a4b66" stroke-width="2"/>
+<ellipse cx="360" cy="414" rx="200" ry="30" fill="none" stroke="#7fe9ff" stroke-opacity="0.5" stroke-width="1.5"/>
+<ellipse cx="360" cy="330" rx="230" ry="40" fill="none" stroke="#7fe9ff" stroke-opacity="0.35" stroke-dasharray="3 6"/>
+<g stroke="#7fe9ff" stroke-width="1.5" fill="#7fe9ff" fill-opacity="0.06">
+<path d="M170 330 V230 L200 215 L230 230 V330 Z"/><path d="M200 215 V315"/>
+<path d="M270 330 V170 L310 150 L350 170 V330 Z"/><path d="M310 150 V310"/>
+<path d="M390 330 V200 L425 185 L460 200 V330 Z"/><path d="M425 185 V315"/>
+<path d="M500 330 V250 L530 238 L560 250 V330 Z"/><path d="M530 238 V318"/>
+</g>
+<g stroke="#ffb36b" stroke-width="1.5" fill="#ffb36b" fill-opacity="0.08">
+<path d="M330 362 Q360 330 390 362 Z"/>
+</g>
+<g stroke="#7fe9ff" stroke-opacity="0.25">
+<path d="M270 190 H350"/><path d="M270 210 H350"/><path d="M270 230 H350"/><path d="M270 250 H350"/><path d="M270 270 H350"/><path d="M270 290 H350"/>
+<path d="M390 220 H460"/><path d="M390 245 H460"/><path d="M390 270 H460"/><path d="M390 295 H460"/>
+</g>
+<g stroke="#7fe9ff" stroke-opacity="0.6" stroke-width="1">
+<path d="M200 215 L150 120"/><path d="M310 150 L300 92"/><path d="M425 185 L470 108"/><path d="M530 238 L600 170"/><path d="M360 345 L360 440"/>
+</g>
+</svg>
+<div style="position: absolute; left: 24px; top: 18px; font-family: 'Space Grotesk', sans-serif; font-size: 12px; letter-spacing: 3px; color: #7fe9ff">CONTROL ROOM · CAMPUS HOLOGRAM</div>
+<div style="position: absolute; left: 92px; top: 100px; font-size: 12px; border: 1px solid #7fe9ff; padding: 3px 8px; background: #05070d">하드웨어 연구동</div>
+<div style="position: absolute; left: 252px; top: 66px; font-size: 12px; border: 1px solid #7fe9ff; padding: 3px 8px; background: #05070d">운영체제 연구동</div>
+<div style="position: absolute; left: 430px; top: 84px; font-size: 12px; border: 1px solid #7fe9ff; padding: 3px 8px; background: #05070d">네트워크 연구동</div>
+<div style="position: absolute; left: 570px; top: 146px; font-size: 12px; border: 1px solid #7fe9ff; padding: 3px 8px; background: #05070d">DB 연구동</div>
+<div style="position: absolute; left: 304px; top: 446px; font-size: 12px; color: #ffb36b">대강당 · 골든벨</div>
+<div style="position: absolute; right: 24px; top: 16px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; font-family: 'Space Grotesk', sans-serif; font-size: 11px; color: #9ccfdd">
+<span>NODES · 5</span><span>STATUS · ONLINE</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":720,"height":480}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

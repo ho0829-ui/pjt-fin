@@ -31,5 +31,6 @@ SSAFY 최종 관통 프로젝트 (2인) · 발표 준비 완료: **2026-12-24 �
 - 새 worktree 설정: `scripts/setup-worktree.sh`
 
 ## 디자인 시안
-핵심 장면 3종(S10 지도, S13 실험, G7 골든벨 호스트)과 지도 시안 6종:
-https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z
+핵심 장면 3종(S10 지도, S13 실험, G7 골든벨 호스트)과 지도 시안 6종
+- 저장소 보관본(소스): `docs/design/mockups/` — 읽는 법은 그 폴더의 README
+- 원본 캔버스(보기용, 비공개): https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z

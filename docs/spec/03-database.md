@@ -33,7 +33,7 @@
 | email_verified_at | timestamptz NULL | |
 | nickname | varchar(20) | |
 | role | varchar | `researcher` / `admin` |
-| last_login_at | timestamptz | |
+| last_login_at | timestamptz NULL | 가입 직후에는 값 없음 |
 | deleted_at | timestamptz NULL | 소프트 삭제 |
 
 - 부분 UNIQUE: `UNIQUE (lower(email)) WHERE password_hash IS NOT NULL AND deleted_at IS NULL`
@@ -82,7 +82,7 @@
 
 **quiz_attempts**: id, user_id, question_id, context(`experiment`/`review`/`advisor`), answer jsonb, is_correct, hint_level(0~3), elapsed_ms, created_at
 - 인덱스: `(user_id, created_at DESC)`, `(question_id, is_correct)`
-- 커지면 월별 파티셔닝 (ADR-12)
+- 커지면 월별 파티셔닝 (ADR-12, 후순위)
 
 ## 6. AI
 > `rag_chunks`, `ta_semcache`는 초기 마이그레이션과 분리한다 (임베딩 결정이 다른 작업을 막지 않도록).
