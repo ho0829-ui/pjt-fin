@@ -3,7 +3,8 @@
 Same isolation as ``ta_env`` (tests/conftest.py): a throwaway ``campus_test_*`` clone of the
 session template, a random far-future service date for daily keys (``advisor:runs``,
 ``ai:budget``) and random id floors for users and quiz attempts so
-``advisor:reviewed:{attempt_id}`` cannot meet a key of another run. Only those keys are
+``advisor:reviewed:{attempt_id}``·``advisor:assessed:{attempt_id}`` cannot meet a key of
+another run. Only those keys are
 deleted afterwards — never FLUSHDB.
 """
 
@@ -342,7 +343,7 @@ async def _delete_keys(day: date, attempt_ids: Iterable[int]) -> None:
     stamp = day.strftime("%Y%m%d")
     doomed = [key async for key in redis.scan_iter(match=f"ai:*{stamp}", count=500)]
     doomed += [key async for key in redis.scan_iter(match=f"advisor:runs:*:{stamp}", count=500)]
-    doomed += [f"advisor:reviewed:{a}" for a in attempt_ids]
+    doomed += [f"advisor:{kind}:{a}" for a in attempt_ids for kind in ("reviewed", "assessed")]
     if doomed:
         await redis.delete(*doomed)
 

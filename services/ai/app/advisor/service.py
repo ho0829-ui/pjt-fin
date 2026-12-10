@@ -77,6 +77,13 @@ def reviewed_key(attempt_id: int) -> str:
     return f"advisor:reviewed:{attempt_id}"
 
 
+def assessed_key(attempt_id: int) -> str:
+    """Set once the assignment stage of this attempt reached a final decision (a task, a
+    permanent failure or a duplicate), so a redelivered message — even after the user finished
+    the task — does not analyse the same attempt again. Same TTL as `reviewed_key`."""
+    return f"advisor:assessed:{attempt_id}"
+
+
 def kst_midnight(day: date) -> datetime:
     return datetime.combine(day, dtime.min, tzinfo=service_timezone())
 
@@ -250,6 +257,8 @@ async def _assignment_stage(
     started = time.perf_counter()
     if not question.assignable:
         return run.result("skipped", agent_run_id=None, reason="nothing_to_do")
+    if await run.redis.exists(assessed_key(attempt.id)):
+        return run.result("skipped", agent_run_id=None, reason="duplicate")
     async with run.sessions() as session:
         assigned = await repo.assigned_misconception_ids(
             session, run.user_id, question.experiment_id
@@ -317,7 +326,9 @@ async def _assignment_stage(
         if taken and not finished:  # transient failure (503): give the run back
             await guard.refund_daily_run(redis, run.user_id, day)
     assert decision is not None
-    return await _save_misconception(run, question, decision)
+    result = await _save_misconception(run, question, decision)
+    await redis.set(assessed_key(attempt.id), "1", ex=REVIEWED_TTL_SEC)
+    return result
 
 
 def _decide_mock(

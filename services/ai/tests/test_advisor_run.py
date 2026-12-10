@@ -29,7 +29,7 @@ from tests.advisor_helpers import (
 
 from app.advisor import guard
 from app.advisor import repository as repo
-from app.advisor.service import reviewed_key
+from app.advisor.service import assessed_key, reviewed_key
 from app.guard import quota
 from campus_common.config import get_settings
 from campus_common.db import get_session_factory
@@ -160,6 +160,32 @@ async def test_redelivery_updates_reviews_once_and_does_not_duplicate(adv: AdvEn
     assert len(await assignments(alice)) == 1
     # duplicates do not use a daily run (N2)
     assert await guard.daily_runs(get_redis(), alice, adv.day) == 1
+
+
+async def test_redelivery_after_the_task_is_done_does_not_assign_again(adv: AdvEnv) -> None:
+    """Same message twice → same result, even when the user finished the task in between
+    (the `assigned` check alone would let a second task through)."""
+    alice = adv.seed.users["alice"]
+    attempt = await adv.attempt("alice", "q1", correct=False)
+    assert _data(await adv.run_attempt("alice", attempt))["status"] == "completed"
+    [task] = await assignments(alice)
+    async with get_session_factory()() as session:
+        row = await session.get(repo.AdvisorAssignment, task.id)
+        assert row is not None
+        row.status = "done"
+        await session.commit()
+    again = _data(await adv.run_attempt("alice", attempt))
+    assert (again["status"], again["reason"], again["agent_run_id"]) == (
+        "skipped",
+        "duplicate",
+        None,
+    )
+    assert len(await assignments(alice)) == 1
+    assert await get_redis().ttl(assessed_key(attempt)) > 0
+    # a new wrong attempt of the same question is a new analysis (the task was done)
+    newer = await adv.attempt("alice", "q1", correct=False)
+    assert _data(await adv.run_attempt("alice", newer))["status"] == "completed"
+    assert len(await assignments(alice)) == 2
 
 
 async def test_reviewed_key_lost_still_applies_once_and_old_attempts_are_dropped(
