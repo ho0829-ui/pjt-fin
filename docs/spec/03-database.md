@@ -62,6 +62,7 @@
 | is_flagship bool | |
 | difficulty smallint | 1~3 |
 | content text | 실험 설명 마크다운 본문 (`NOT NULL DEFAULT ''`, 콘텐츠 동기화가 `content/<연구동>/<slug>.md` 머리말을 뺀 본문 적재. Core `GET /experiments/{slug}`가 반환 — D36) |
+| sources jsonb | 머리말 `sources` 그대로 `[{title, url, license}]` (`NOT NULL DEFAULT '[]'`, 콘텐츠 동기화가 적재). RAG 청크·조교 답의 출처 표기는 이 값을 `experiment_id`로 조인해 쓴다 (F-TA-2) |
 | content_path | `content/os/cpu-scheduling.md` |
 | content_hash | 파일 바이트 sha256. 변경 감지 → 바뀐 실험만 다시 씀·재임베딩 |
 | status | `draft` / `published`. 파일이 사라지면 동기화가 `draft`로 내린다 (행·기록 유지) |
@@ -102,6 +103,9 @@
 
 **rag_chunks**: id, experiment_id NULL(외부 자료), heading, content, embedding `vector(1536)`, embed_model(어떤 모델로 만든 벡터인지, 목업은 `mock`), source_url, license, content_hash
 - 인덱스: embedding HNSW(cosine), content GIN(`gin_trgm_ops`), (experiment_id)
+- 실험 청크는 Worker 청크 조정만 쓴다 (`06-ai.md` §1): `##` 절 단위(긴 절은 1,200자 이하로 나눔), `heading` = 절 제목, `content` = 절 본문, `content_hash` = 임베딩 입력(`제목 — 절 제목` + 본문)의 sha256. **published 실험의 청크만** 있고 draft가 되면 지운다
+- 실험 청크의 `source_url`·`license`는 NULL (출처 = `experiments.sources`). 두 칸은 `experiment_id`가 NULL인 외부 자료 청크용
+- 행은 갱신하지 않고 지우고 새로 넣는다. 같은 `(content_hash, embed_model)` 행은 다시 임베딩하지 않는다
 - 차원 1536 고정 (D33). pgvector HNSW는 `vector` 2,000차원까지라 더 큰 모델은 `dimensions` 파라미터로 줄이거나 `halfvec`로 바꾼다
 
 **ta_semcache** (의미 기반 캐시): id, experiment_id, hint_level, question, question_embedding `vector(1536)`, answer, sources jsonb, embed_model, hit_count, created_at, expires_at(7일)

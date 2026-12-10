@@ -125,7 +125,13 @@ class LLMEmbeddingDimensionError(LLMUnavailableError):
                 f"않습니다. {expected_dimensions}차원 임베딩 모델로 교체하거나 "
                 "halfvec 마이그레이션을 검토해 주세요."
             )
-        super().__init__(message=message)
+        super().__init__(
+            message=message,
+            details={
+                "actual_dimensions": actual_dimensions,
+                "expected_dimensions": expected_dimensions,
+            },
+        )
 
 
 class LLMBudgetExceededError(AppError):
@@ -176,6 +182,14 @@ class LLMClient(Protocol):
 
     @property
     def mode(self) -> LLMMode: ...
+
+    @property
+    def embed_model(self) -> str:
+        """Stable embedding model id stored in ``rag_chunks.embed_model`` (mock: ``mock``)."""
+        ...
+
+    @property
+    def embed_dim(self) -> int: ...
 
     async def chat(
         self,
@@ -304,6 +318,14 @@ class MockLLMClient:
         return "mock"
 
     @property
+    def embed_model(self) -> str:
+        return self._embed_model
+
+    @property
+    def embed_dim(self) -> int:
+        return self._embed_dim
+
+    @property
     def scenario(self) -> MockScenario:
         return self._scenario
 
@@ -424,6 +446,16 @@ class LiveLLMClient:
     @property
     def mode(self) -> LLMMode:
         return "live"
+
+    @property
+    def embed_model(self) -> str:
+        # The configured EMBED_MODEL, not the provider's echoed name, so the value stored
+        # in rag_chunks.embed_model stays comparable across calls (06-ai.md §1).
+        return self._embed_model
+
+    @property
+    def embed_dim(self) -> int:
+        return self._embed_dim
 
     def _translate_error(self, exc: Exception, *, operation: str) -> LLMUnavailableError:
         if isinstance(exc, openai.APITimeoutError):

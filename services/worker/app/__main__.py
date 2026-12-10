@@ -1,7 +1,11 @@
 import argparse
+import asyncio
 import json
+import logging
+import sys
 
 from campus_common import get_settings, service_date
+from campus_common.redis import STREAM_EVENTS_CONTENT
 
 
 def build_startup_payload() -> dict[str, str | int]:
@@ -23,10 +27,26 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print readiness payload and exit immediately",
     )
-    parser.parse_args(argv)
+    parser.add_argument(
+        "--stream",
+        default=STREAM_EVENTS_CONTENT,
+        help=argparse.SUPPRESS,  # tests and debugging only (isolated stream key)
+    )
+    args = parser.parse_args(argv)
 
     payload = build_startup_payload()
-    print(json.dumps(payload, ensure_ascii=False))
+    print(json.dumps(payload, ensure_ascii=False), flush=True)
+    if args.check:
+        return 0
+
+    from app.runner import serve
+
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    asyncio.run(serve(stream=args.stream))
     return 0
 
 

@@ -157,6 +157,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/v1/internal/embed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 현재 임베딩 모델 확인 (내부 전용)
+         * @description 내부 전용 API(Worker → AI Service). LLM을 호출하지 않고 현재 임베딩 모델 이름과 차원을 반환한다.
+         *     - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다.
+         *     - Worker는 임베딩을 부르기 전에 이 값과 `rag_chunks.embed_model`을 비교해 다시 임베딩할 청크를 고른다(06-ai.md §1).
+         *     - `model`은 목업 모드에서 항상 `mock`, live 모드에서는 설정값 `EMBED_MODEL`이다(D36).
+         */
+        get: operations["getEmbedModel"];
+        put?: never;
+        /**
+         * 텍스트 임베딩 (내부 전용, 콘텐츠 파이프라인)
+         * @description 내부 전용 API(Worker → AI Service, 콘텐츠 청크 임베딩 — F-TA-2).
+         *     - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다.
+         *     - 외부(CloudFront)에서는 `/ai/v1/internal/*` 경로 자체가 403으로 차단된다.
+         *     - 상한: `texts` 1~64개, 각 1~4,000자, 글자 수 합계 100,000자. 넘으면 400 `VALIDATION_FAILED`.
+         *     - `embeddings[i]`는 `texts[i]`의 벡터(순서 유지), 길이 = `dim`(1536, D33).
+         *     - 목업 모드: 텍스트 해시로 만든 결정적 단위 벡터, `model: mock`(`LLM_MOCK_SCENARIO`와 무관하게 성공).
+         *     - 일일 AI 예산(`ai:budget:{date}`)에 넣지도 막지도 않는다. `tokens`는 응답과 로그에 남긴다.
+         *     - 임베딩 서버 연결 실패·시간 초과·5xx·차원 불일치는 503 `AI_UNAVAILABLE`(차원 불일치는 `details.actual_dimensions`·`expected_dimensions`).
+         */
+        post: operations["embedTexts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -310,6 +344,32 @@ export interface components {
             /** @description 1차 검수 사유 및 피드백 */
             review_note: string;
             ai_mode: components["schemas"]["AiMode"];
+        };
+        EmbedRequest: {
+            /** @description 임베딩할 텍스트 (글자 수 합계 100,000자 이하) */
+            texts: string[];
+        };
+        EmbedResult: {
+            /** @description `rag_chunks.embed_model`에 저장할 모델 이름 (목업은 항상 `mock`) */
+            model: string;
+            /** @description 벡터 차원 (1536, D33) */
+            dim: number;
+            /** @description `texts`와 같은 순서의 벡터 목록 */
+            embeddings: number[][];
+            /** @description 사용 토큰 수 (목업은 글자 수로 추정) */
+            tokens: number;
+        };
+        EmbedModelInfo: {
+            /** @description 현재 임베딩 모델 이름 (목업 `mock`, live `EMBED_MODEL`) */
+            model: string;
+            dim: number;
+            ai_mode: components["schemas"]["AiMode"];
+        };
+        EmbedResponse: {
+            data: components["schemas"]["EmbedResult"];
+        };
+        EmbedModelInfoResponse: {
+            data: components["schemas"]["EmbedModelInfo"];
         };
         TaConversationResponse: {
             data: components["schemas"]["TaConversation"];
@@ -825,6 +885,86 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["AiRateOrBudgetExceeded"];
+            503: components["responses"]["AiUnavailable"];
+        };
+    };
+    getEmbedModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 현재 임베딩 모델 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "model": "mock",
+                     *         "dim": 1536,
+                     *         "ai_mode": "mock"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmbedModelInfoResponse"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    embedTexts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "texts": [
+                 *         "CPU 스케줄링 실험실 — 개념 소개\n\nCPU 스케줄링은 준비 큐의 프로세스 중 다음에 CPU를 쓸 프로세스를 고르는 일이다."
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["EmbedRequest"];
+            };
+        };
+        responses: {
+            /** @description 입력 순서대로의 임베딩 벡터 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "model": "mock",
+                     *         "dim": 1536,
+                     *         "embeddings": [
+                     *           [
+                     *             0.0123,
+                     *             -0.0456,
+                     *             0.0078
+                     *           ]
+                     *         ],
+                     *         "tokens": 52
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EmbedResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["AiUnavailable"];
         };
     };

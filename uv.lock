@@ -306,6 +306,7 @@ version = "0.1.0"
 source = { virtual = "services/worker" }
 dependencies = [
     { name = "campus-common" },
+    { name = "httpx" },
     { name = "jsonschema" },
     { name = "pyyaml" },
 ]
@@ -313,6 +314,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "campus-common", editable = "packages/common" },
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "pyyaml", specifier = ">=6.0.4" },
 ]

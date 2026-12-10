@@ -148,6 +148,8 @@
 | GET | `/health` | 서비스 상태 + `llm_mode` (비밀값 없음, ALB 헬스체크) | 공개 |
 | GET | `/admin/llm-check` | GMS 연결 점검: 설정·연결·채팅·스트리밍·임베딩 차원 (06-ai.md §0). 항목마다 `{ok, detail, latency_ms}` | admin |
 | POST | `/internal/advisor/run` | 지도교수 실행. `trigger`: `attempt`/`golden_bell`/`schedule` | 내부(Worker) |
+| GET | `/internal/embed` | 현재 임베딩 모델 `{model, dim, ai_mode}` (LLM 호출 없음. 목업 `model: mock`) | 내부(Worker) |
+| POST | `/internal/embed` | 콘텐츠 청크 임베딩 `{texts}` → `{model, dim, embeddings, tokens}` (입력 순서 유지). 64개·각 4,000자·합계 100,000자 넘으면 400 `VALIDATION_FAILED`, 임베딩 서버 장애·차원 불일치는 503 `AI_UNAVAILABLE`. 일일 AI 예산과 무관 (06-ai.md §1, F-TA-2) | 내부(Worker) |
 | POST | `/internal/moderate` | 학회 제출물 검수. 요청은 `{submission_id}`만(같은 DB에서 읽음) → `decision`: `accepted`/`rejected`. AI를 쓸 수 없으면 503 `AI_UNAVAILABLE`이고 제출물은 `reviewing`으로 남음 | 내부 |
 
 - **내부 API** (`/ai/v1/internal/*`): `X-Internal-Token` 헤더 필수(없거나 틀리면 403 `FORBIDDEN`), 외부(CloudFront)에서는 경로 자체가 차단된다. 호출은 내부 주소로만 (02-architecture.md 서비스 간 통신)
@@ -248,3 +250,4 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 - 소비자 그룹 사용, 실패 메시지는 재시도 후 `dlq:*`로
 - `events:content` 메시지: `type=sync`(필수), `only`(건물 slug, 선택), `force`(`0`/`1`, 선택), `ref`(git sha, 로그용), `requested_by`(`ci`·`admin`, 로그용)
   - 소비자 그룹 `content-sync`. 검증 실패·충돌·잘못된 메시지는 바로 `dlq:events:content`로, 그 밖의 오류는 3회 재시도 후 DLQ
+  - 동기화가 커밋되면 Worker가 이어서 RAG 청크 조정을 한다(06-ai.md §1). 조정 실패는 메시지 결과를 바꾸지 않는다(ACK, DLQ 아님) — Worker 루프가 백오프·30분 주기로 다시 조정
