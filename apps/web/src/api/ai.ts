@@ -125,6 +125,13 @@ export interface paths {
          *     - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다.
          *     - 외부(CloudFront)에서는 `/ai/v1/internal/*` 경로 자체가 403으로 차단된다.
          *     - `events:attempt`, 골든벨 종료, 매일 복습 스케줄 트리거로 실행되어 오개념 재현 과제(`advisor_assignments`)와 복습 일정(`review_schedules`)을 생성·갱신한다.
+         *     - **경계**: 과제·복습 일정을 쓰는 곳은 이 API뿐이다(Core `/advisor/*`는 읽기만, 완료 처리만 예외). Worker는 메시지를 전달만 하고 판단은 여기서 한다
+         *       - `trigger=attempt`: Worker가 `events:attempt` 메시지마다 `{user_id, trigger, attempt_id}`로 부른다(04-api.md §4). 오답이면 오개념 분석 → 과제, 맞든 틀리든 그 문제 개념의 복습 간격을 갱신한다
+         *       - `trigger=golden_bell`: 값만 정해 둔다(이번 범위에서 Worker가 보내지 않음). `trigger=schedule`: Worker 일일 작업(KST)
+         *     - **과제 설정**: `simulator_config`는 저장 전에 그 실험 타입의 `experiment_types.config_schema`(`docs/openapi/schemas/experiment-types/<key>.json`)로 검증한 **전체 설정**(기본 `config`에 병합한 결과, `misconceptions[].config`와 같은 규칙)이다. 검증에 실패한 설정은 저장하지 않는다
+         *     - **중복 방지**: 같은 (사용자, 실험, `misconception_id`)에 `assigned` 과제가 있으면 새로 만들지 않는다(`reason = duplicate`) → 메시지가 다시 와도 무해하다
+         *     - **실행하지 않는 경우**는 오류가 아니라 `200 status=skipped` + `reason`이다(Worker는 ACK): 이메일 미인증·탈퇴 사용자(`not_verified`), 사용자당 하루 실행 상한 `ADVISOR_USER_DAILY_RUNS`(기본 20, KST, `advisor:runs:{user}:{date}`) 초과(`daily_limit`), 전체 일일 AI 예산 `ai:budget:{date}` 초과(`budget_exceeded`, 지도교수 LLM 토큰도 이 예산에 넣는다), 중복(`duplicate`), 할 일 없음(`nothing_to_do`)
+         *     - `400`(형식 오류·없는 `attempt_id`)은 Worker가 바로 DLQ로 보낸다. `403`·`503`·연결 실패는 Worker가 재시도한다
          */
         post: operations["runAdvisorAgent"];
         delete?: never;
@@ -185,6 +192,30 @@ export interface paths {
          *     - 임베딩 서버 연결 실패·시간 초과·5xx·차원 불일치는 503 `AI_UNAVAILABLE`(차원 불일치는 `details.actual_dimensions`·`expected_dimensions`).
          */
         post: operations["embedTexts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ai/v1/internal/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 하이브리드 청크 검색 (내부 전용, 도서관)
+         * @description 내부 전용 API(Core → AI Service, ECS Service Connect 내부 주소 호출). Core `GET /api/v1/library/search`가 부른다(F-LIB).
+         *     - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다. 외부(CloudFront)에서는 경로 자체가 차단된다.
+         *     - 조교와 같은 검색 모듈(`services/ai/app/rag/search.py`, D43): 범위 = published 실험(`building_slug`가 있으면 그 건물만, 없는 slug는 빈 결과) → 벡터 top 20(현재 `embed_model`) + trigram top 20 → RRF k=60 → 상위 `limit`.
+         *     - `text`를 임베딩해 벡터 검색을 하면 `mode = hybrid`. 목업 모드, 질문 임베딩 실패(연결·시간 초과·5xx), 전체 일일 AI 예산(`ai:budget:{date}`) 초과면 trigram만 쓰고 `mode = keyword`(오류 아님). 질문 임베딩 토큰은 전체 예산에 넣는다.
+         *     - DB 오류는 503 `AI_UNAVAILABLE`.
+         */
+        post: operations["searchChunks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -319,10 +350,20 @@ export interface components {
              */
             event_id?: number | null;
         };
+        /**
+         * @description 지도교수를 실행하지 않은 이유 (`status=skipped`)
+         * @enum {string}
+         */
+        AdvisorSkipReason: "not_verified" | "daily_limit" | "budget_exceeded" | "duplicate" | "nothing_to_do";
         AdvisorRunResult: {
-            /** Format: int64 */
-            agent_run_id: number;
+            /**
+             * Format: int64
+             * @description `agent_runs.id` (실행 전에 건너뛰었으면 null)
+             */
+            agent_run_id: number | null;
             status: components["schemas"]["AdvisorRunStatus"];
+            /** @description `status=skipped`일 때 이유, 그 밖에는 null */
+            reason: components["schemas"]["AdvisorSkipReason"] | null;
             /** @description 이번 실행으로 새로 배정된 `advisor_assignments.id` 목록 */
             assignment_ids: number[];
             /** @description 갱신된 `review_schedules` 레코드 수 */
@@ -364,6 +405,43 @@ export interface components {
             model: string;
             dim: number;
             ai_mode: components["schemas"]["AiMode"];
+        };
+        ChunkSearchRequest: {
+            /** @description 검색어 (공백을 정리해 앞 500자까지 사용) */
+            text: string;
+            /** @description 건물 slug로 범위 제한 (null = published 실험 전체) */
+            building_slug?: string | null;
+            /** @default 10 */
+            limit: number;
+        };
+        ChunkSearchHit: {
+            /**
+             * Format: int64
+             * @description `rag_chunks.id`
+             */
+            chunk_id: number;
+            experiment_slug: string;
+            experiment_title: string;
+            building_slug: string;
+            /** @description 절 제목 */
+            heading: string;
+            /** @description 절 본문 (청크 전체) */
+            content: string;
+            /** @description RRF 점수 */
+            score: number;
+        };
+        ChunkSearchResult: {
+            /**
+             * @description `hybrid` = 벡터 + trigram, `keyword` = trigram만
+             * @enum {string}
+             */
+            mode: "hybrid" | "keyword";
+            /** @description 벡터 검색에 쓴(쓰려던) 현재 임베딩 모델 (목업 `mock`) */
+            embed_model: string;
+            hits: components["schemas"]["ChunkSearchHit"][];
+        };
+        ChunkSearchResponse: {
+            data: components["schemas"]["ChunkSearchResult"];
         };
         EmbedResponse: {
             data: components["schemas"]["EmbedResult"];
@@ -826,31 +904,17 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 지도교수 에이전트 실행 결과 */
+            /** @description 지도교수 에이전트 실행 결과 (실행하지 않았으면 `status=skipped` + `reason`) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "data": {
-                     *         "agent_run_id": 701,
-                     *         "status": "completed",
-                     *         "assignment_ids": [
-                     *           301
-                     *         ],
-                     *         "reviews_updated": 2,
-                     *         "tokens": 1420
-                     *       }
-                     *     }
-                     */
                     "application/json": components["schemas"]["AdvisorRunResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
-            429: components["responses"]["AiRateOrBudgetExceeded"];
             503: components["responses"]["AiUnavailable"];
         };
     };
@@ -961,6 +1025,59 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["EmbedResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["AiUnavailable"];
+        };
+    };
+    searchChunks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "text": "라운드 로빈 퀀텀",
+                 *       "building_slug": "os",
+                 *       "limit": 10
+                 *     }
+                 */
+                "application/json": components["schemas"]["ChunkSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description RRF 순서의 검색 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "mode": "hybrid",
+                     *         "embed_model": "mock",
+                     *         "hits": [
+                     *           {
+                     *             "chunk_id": 9101,
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "experiment_title": "CPU 스케줄링 실험실",
+                     *             "building_slug": "os",
+                     *             "heading": "자주 하는 오해",
+                     *             "content": "- \"RR은 항상 빠르다\" → 길이가 비슷한 작업에 짧은 퀀텀을 주면 모두가 늦게 끝난다.",
+                     *             "score": 0.0328
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ChunkSearchResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];

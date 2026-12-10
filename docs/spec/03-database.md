@@ -118,6 +118,8 @@
 ## 7. 지도교수
 **advisor_assignments**: id, user_id, experiment_id, kind(`misconception_lab`/`review`), simulator_config jsonb, misconception_id NULL(`experiments.misconceptions[].id`), misconception text NULL(사용자에게 보여줄 설명, 오개념 과제가 아니면 NULL), reason text, status(`assigned`/`done`/`expired`), due_at, agent_run_id FK
 **review_schedules** (PK: user_id, concept_id): next_review_at, interval_days, ease, streak
+- 과제·복습 일정은 AI `/internal/advisor/run`만 쓴다(Core는 읽기, 과제 완료만 예외). `simulator_config`는 실험 타입 스키마로 검증한 전체 설정. 같은 (user_id, experiment_id, misconception_id)에 `assigned` 과제가 있으면 새로 만들지 않는다
+- `done` 시각은 `updated_at`(완료 컬럼 없음). `expired`는 Worker 일일 작업이 `due_at`이 지난 `assigned`를 바꾼다
 
 ## 8. 골든벨
 - **gb_events**: id, title, scheduled_at, status(`scheduled`/`live`/`ended`), settings jsonb(문제 수, 제한 시간)
@@ -125,6 +127,8 @@
 - **gb_participants**: id, event_id, user_id NULL, guest_id uuid NULL, guest_nickname NULL, final_score, total_latency_ms, final_rank, eliminated_at_seq — CHECK(user_id 또는 guest_id 중 하나)
   - 부분 UNIQUE: `(event_id, user_id) WHERE user_id IS NOT NULL`, `(event_id, guest_id) WHERE guest_id IS NOT NULL` → join이 멱등 (재연결해도 같은 참가자)
 - **gb_answers** (PK: participant_id, seq): answer_id uuid, answer jsonb, is_correct, latency_ms, received_at — 진행 중엔 Redis, Worker가 일괄 저장 (`ON CONFLICT DO NOTHING` → 같은 메시지를 두 번 처리해도 결과 동일)
+  - `answer` = 선택지 인덱스(0부터, `ox`는 `["O","X"]`), `latency_ms` = 서버 수신 − 출제 (04-api.md §3)
+- `gb_participants`의 `final_score`(맞힌 개수)·`total_latency_ms`(맞힌 답의 응답 시간 합)·`final_rank`(경쟁 순위)·`eliminated_at_seq`는 회차 종료 때 Worker가 한 트랜잭션으로 쓴다 → 그 뒤에 `/golden-bell/events/{id}/results`가 열린다
 
 ## 9. 라운지
 - **posts**: id, user_id, category(`question`/`free`/`conference`), title, body, view_count, like_count, comment_count, deleted_at
@@ -152,16 +156,25 @@
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산. `date` = 서비스 날짜(KST, `YYYYMMDD`) → 자정(KST)에 초기화 |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 (날짜 기준 동일) |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |
-| `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`, `seq`, `deadline_ts`, `started_at` — 진행 상태의 유일한 원천 |
-| `gb:{id}:alive` | Set | 〃 | 생존 참가자 |
-| `gb:{id}:answered:{seq}` | Set | 〃 | 답안 제출자. `SADD` 결과가 0이면 중복 → 거부 |
+| `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`(`waiting`/`question`/`reveal`/`ended`, `closed`는 계산), `seq`, `question_count`, `time_limit_ms`, `opened_ts`(출제), `deadline_ts`(epoch ms), `started_at`, `starts_at`, `question`(지금 문제 JSON, 정답 없음), `reveal`(공개한 정답 JSON) — 진행 상태의 유일한 원천. 재접속 복구도 여기서 |
+| `gb:{id}:alive` | Set | 〃 | 생존 참가자 (`waiting`에 join한 참가자로 시작, 정답 공개 때 탈락자 제거) |
+| `gb:{id}:answered:{seq}` | Hash | 〃 | 답안 제출자 → `answer_id`. `HSETNX`가 0이면 이미 냄 → 같은 `answer_id`면 `ack` 다시, 다르면 거부 |
 | `gb:{id}:correct:{seq}` | Set | 〃 | 정답자 (Worker가 채점하며 추가) |
 | `gb:{id}:dist:{seq}` | Hash | 〃 | 선택지별 인원 (실시간 선택 비율) |
-| `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위. 점수 = 맞힌 개수 × 10⁷ − 누적 응답 ms |
-| `gb:{id}:answers` | Stream | 〃 | 답안 큐 |
+| `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위. 점수 = 맞힌 개수 × 10⁷ − 누적 응답 ms(맞힌 답만). 모든 참가자를 join 때 0으로 넣는다. 순위 = 1 + `ZCOUNT (내 점수 +inf` |
+| `gb:{id}:answers` | Stream | 〃 | 답안 큐 (`kind=answer`·`kind=end`, 소비자 그룹 `gb-grader`, 04-api.md §4) |
 | `gb:{id}:broadcast` | Pub/Sub 채널 | — | 서버 간 방송 (상태 변경·순위) |
-| `gb:ticket:{ticket}` | String | 30초, 1회용 | `ws_ticket` → 참가자·역할(player/host). `GETDEL`로 소비 |
+| `gb:ticket:{ticket}` | String | 30초, 1회용 | `ws_ticket` → JSON `{event_id, participant_id(호스트는 null), role(player/host)}`. `GETDEL`로 소비 |
 | `gb:{id}:online:{instance}` | Counter | 10초 (1초마다 갱신) | 서버별 접속 인원. 합계 = 살아 있는 서버 키의 합 |
+| `gb:{id}:graded:{seq}` | Set | 이벤트 종료 후 1일 | 채점한 참가자 (Worker). `SADD`가 1일 때만 점수 반영 → 재처리 무해. 채점 대기 = `HLEN answered:{seq}` − `SCARD graded:{seq}` |
+| `gb:{id}:eliminated` | Hash | 〃 | 참가자 → 탈락한 seq (정답 공개 때 Core) |
+| `gb:{id}:nick` | Hash | 〃 | 참가자 → 닉네임 (join 때, `board` 표시용) |
+| `gb:{id}:stats:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 답안 처리 통계(초당 답안 수·p95 등) → `host_stats` 합산 |
+| `gb:active` | Set | — | Worker가 답안 스트림을 읽을 회차 ID (Core `start`가 추가, Worker가 종료 저장 뒤 제거) |
+| `rl:gb_join:{주체}`, `rl:library_search:{ip}` | Counter | 1분 | `rl:{scope}:{id}`와 같은 고정 창. 골든벨 join은 사용자·게스트 id당 30회(IP 아님), 도서관 검색은 IP당 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`(기본 30) |
+| `advisor:runs:{user}:{date}` | Counter | 2일 | 사용자별 하루 지도교수 실행 수 (`ADVISOR_USER_DAILY_RUNS`, 기본 20, KST 날짜) |
+| `control:cache_off` | String | `duration_sec`(10~120초) | 있으면 Core 공개 조회 응답 캐시를 건너뜀(관제실 캐시 끄기, `CONTROL_ROOM_DEMO=1`일 때만). TTL이 끝나면 다시 켜짐 |
+| `content:sync:last` | Hash | — | Worker가 마지막으로 처리한 `events:content` 결과 (`message_id`, `status`, `finished_at`, 바뀐 수·경고·오류 수 등) → A3 |
 | `presence:inst:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{building_slug: 인원, _total: 그 서버의 캠퍼스 연결 수(건물 밖 포함)}`. 인원 0인 건물은 넣지 않는다. 1초마다 통째로 바꿔 쓴다 |
 | `presence:instances` | Sorted Set | — | 서버 목록, 점수 = 마지막 갱신 시각(Redis `TIME` ms — 서버 간 시계 차이 없음). 최근 10초 안에 갱신한 서버의 해시만 합산하고, 그보다 오래된 항목은 갱신할 때 지운다. 정상 종료하는 서버는 자기 항목과 해시를 바로 지운다 |
 | `views:post:{id}` | Counter | — | 조회수 (Worker가 주기 반영) |

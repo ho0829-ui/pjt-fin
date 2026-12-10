@@ -82,6 +82,7 @@ CloudFront·ALB는 서비스 단위 접두사(`/ai`)로 경로를 나누므로, 
 |---|---|
 | 브라우저 → 서비스 | CloudFront → ALB → 서비스 (`/api`, `/ai`, `/rt`) |
 | Worker → AI (`/ai/v1/internal/*`) | Service Connect 내부 주소 + 내부 토큰 |
+| Core → AI (`/ai/v1/internal/search`, 도서관 검색) | Service Connect 내부 주소(`AI_SERVICE_URL`) + 내부 토큰(`X-Internal-Token`) |
 | Core → Redis Streams → Worker | Redis (HTTP 호출 없음) |
 
 ## 기술 선택 기록 (ADR 요약)

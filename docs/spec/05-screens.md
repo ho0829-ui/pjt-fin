@@ -51,7 +51,7 @@
 |---|---|---|---|
 | G1 | 입장 📱 (QR → 닉네임 또는 로그인) | `/golden-bell/:eventId` | `/auth/guest`, `/golden-bell/events/{id}/join` |
 | G2 | 대기실 📱 | `/golden-bell/:eventId` | WS `state` |
-| G3 | 문제 📱 | `/golden-bell/:eventId` | WS `question`, `answer`, `ack` |
+| G3 | 문제 📱 | `/golden-bell/:eventId` | WS `question`, `answer`, `ack`, `rejected` |
 | G4 | 정답 공개 📱 | `/golden-bell/:eventId` | WS `reveal` |
 | G5 | 탈락·관전 📱 | `/golden-bell/:eventId` | WS `eliminated`, `board` |
 | G6 | 최종 결과 📱 (게스트: 가입 유도) | `/golden-bell/:eventId` | WS `ended`, `/results` |
