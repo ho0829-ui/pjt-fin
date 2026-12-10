@@ -40,7 +40,9 @@ def origin_allowed(header: str | None, allowed_origin: str) -> bool:
         return False
     value = header.strip()
     _scheme, sep, authority = value.partition("://")
-    if not sep or not authority or any(ch in authority for ch in "/?#@\\"):
+    if not sep or not authority or authority.endswith(":"):  # empty port: not a bare origin
+        return False
+    if any(ch in authority for ch in "/?#@\\"):
         return False
     return origin_of(value) == allowed_origin
 

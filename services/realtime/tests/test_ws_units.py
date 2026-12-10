@@ -112,9 +112,15 @@ def test_origin_header_must_be_a_bare_origin() -> None:
         "https://campus.example.evil.com",
         "campus.example",
         "https://",
+        "https://campus.example:",
+        "https://[::1",
+        "https://[::1]:x",
+        "https://campus.example]",
         "null",
     ):
         assert not origin_allowed(header, allowed), header
+    for url in ("https://[::1", "https://[", "http://]"):
+        assert origin_of(url) is None, url
 
 
 def test_ws_connection_log_lines_are_dropped() -> None:

@@ -49,12 +49,12 @@ def origin_of(url: str) -> str | None:
     Path, query and fragment are dropped (``DOMAIN`` may carry a path); userinfo is too, so
     callers checking an ``Origin`` header must refuse those parts first (``origin_allowed``).
     """
-    parts = urlsplit(url.strip())
-    if not parts.scheme or not parts.netloc:
-        return None
     try:
-        port = parts.port
-    except ValueError:  # not a number or out of range
+        parts = urlsplit(url.strip())  # ValueError: unbalanced IPv6 brackets ("https://[::1")
+        port = parts.port  # ValueError: not a number or out of range
+    except ValueError:
+        return None
+    if not parts.scheme or not parts.netloc:
         return None
     host = parts.hostname  # lower case, without userinfo and IPv6 brackets
     if not host:
