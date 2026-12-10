@@ -8,6 +8,9 @@ from campus_common.config import _find_env_file
 
 
 def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("ENV", "SERVICE_TZ", "EMBED_DIM", "LLM_MODE"):
+        monkeypatch.delenv(key, raising=False)
+
     for key in (
         "JWT_SECRET",
         "GOOGLE_CLIENT_SECRET",
