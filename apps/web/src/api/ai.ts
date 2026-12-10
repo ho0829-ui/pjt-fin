@@ -646,7 +646,9 @@ export interface operations {
              *     - `event: token` — `{"text": "<토큰 청크>"}` (반복)
              *     - `event: sources` — `[{"experiment_slug": "<slug>", "heading": "<소제목>"}]`
              *     - `event: done` — `{"tokens_in": integer, "tokens_out": integer}`
-             *     - `event: error` — 스트림 도중 오류 발생 시 `{"code": "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE" | "INTERNAL_ERROR", "fallback_hint": "<정적 힌트 또는 null>"}`
+             *     - `event: error` — `{"code": "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE" | "INTERNAL_ERROR", "fallback_hint": "<정적 힌트 또는 null>"}`. 스트림을 끝낸다(뒤에 `sources`·`done` 없음)
+             *       - 전체 일일 예산·사용자 일일 한도 초과: `meta` 없이 `error` 하나 (`AI_BUDGET_EXCEEDED`)
+             *       - 스트림 시작 뒤 LLM 장애·예상하지 못한 오류: `meta` 다음 `error` (`AI_UNAVAILABLE`·`INTERNAL_ERROR`). 받은 `token`은 버리고 `fallback_hint`를 보여 준다
              */
             200: {
                 headers: {

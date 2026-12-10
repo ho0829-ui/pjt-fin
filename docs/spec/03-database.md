@@ -153,7 +153,7 @@
 | `auth:oauth:{state}` | String | 10분, 1회용 | Google 로그인 `state` → PKCE `code_verifier`. `GETDEL`로 소비 |
 | `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 (없는 이메일에도 동일) |
 | `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`, `created_at`) |
-| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 (고정 창). `id` = 클라이언트 IP 또는 이메일 SHA-256 앞 32자. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, (퀴즈 채점 D37) |
+| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 (고정 창). `id` = 클라이언트 IP 또는 이메일 SHA-256 앞 32자. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, `ai_chat`(id = user_id, `AI_USER_RPM`), (퀴즈 채점 D37) |
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산. `date` = 서비스 날짜(KST, `YYYYMMDD`) → 자정(KST)에 초기화. 값 = 조교 토큰 합계(채팅 입력 + 출력 + 질문 임베딩). 요청 시작에 예상치를 예약(INCRBY)하고 끝나면 실제 값으로 보정, 실패는 환불. 값 ≥ `AI_DAILY_BUDGET_TOKENS`이면 거부 (`06-ai.md` §4) |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 질문 수 (날짜 기준 동일). 질문을 받을 때 +1(캐시 적중 포함), 한도를 넘으면 되돌리고 거부, 답을 못 주면(LLM 장애·예산 초과) −1. `/me/usage`의 `used_today` |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |
