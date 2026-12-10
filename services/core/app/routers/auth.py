@@ -143,7 +143,12 @@ async def login(
     return _session_body(issued, response)
 
 
-@public_router.get("/auth/google/start", status_code=302, response_class=RedirectResponse)
+@public_router.get(
+    "/auth/google/start",
+    status_code=302,
+    response_class=RedirectResponse,
+    dependencies=[Depends(ip_rate_limit("google_start", auth_service.GOOGLE_RATE_PER_MIN))],
+)
 async def google_start(redis: RedisDep, factory: GoogleFactoryDep) -> RedirectResponse:
     try:
         url, state = await auth_service.start_google_login(redis, factory)
@@ -154,7 +159,12 @@ async def google_start(redis: RedisDep, factory: GoogleFactoryDep) -> RedirectRe
     return redirect
 
 
-@public_router.get("/auth/google/callback", status_code=302, response_class=RedirectResponse)
+@public_router.get(
+    "/auth/google/callback",
+    status_code=302,
+    response_class=RedirectResponse,
+    dependencies=[Depends(ip_rate_limit("google_callback", auth_service.GOOGLE_RATE_PER_MIN))],
+)
 async def google_callback(
     session: SessionDep,
     redis: RedisDep,

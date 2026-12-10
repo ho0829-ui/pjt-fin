@@ -67,6 +67,8 @@ LOGIN_RATE_PER_MIN = 30
 SIGNUP_RATE_PER_MIN = 20
 MAIL_RATE_PER_MIN = 5
 RESET_RATE_PER_MIN = 10
+# Each start stores a 10-minute Redis key and each callback calls Google: cap both per IP.
+GOOGLE_RATE_PER_MIN = 20
 # Same address at most once a minute, applied whether or not the account exists.
 MAIL_RATE_PER_EMAIL_PER_MIN = 1
 
