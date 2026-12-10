@@ -6,8 +6,11 @@
 - Reconcile runs at start, after each committed sync, every `RECONCILE_INTERVAL_SEC`
   (catches AI-side model changes) and, after a failure or an incomplete/busy run, again
   with backoff (`RECONCILE_BACKOFF_*`).
-- `stop` (set by SIGTERM/SIGINT in `serve`) ends the loop after the current message or
-  between experiments of a running reconcile. XREADGROUP blocks at most `READ_BLOCK_MS`.
+- `stop` (set by SIGTERM/SIGINT in `serve`) ends the loop after the current message; a
+  running reconcile stops between experiments, and its AI request or retry wait is
+  abandoned at once (`AiClient(stop=…)`). XREADGROUP blocks at most `READ_BLOCK_MS`; the
+  Redis socket timeout (`REDIS_SOCKET_TIMEOUT_SEC`) turns a half-open connection into a
+  RedisError → the usual backoff, instead of hanging until TCP keepalive gives up.
 """
 
 import asyncio
@@ -36,13 +39,29 @@ RECONCILE_INTERVAL_SEC = 30 * 60
 RECONCILE_BACKOFF_START_SEC = 30.0
 RECONCILE_BACKOFF_MAX_SEC = 10 * 60.0
 REDIS_BACKOFF_MAX_SEC = 30.0
+REDIS_CONNECT_TIMEOUT_SEC = 5.0
+REDIS_SOCKET_TIMEOUT_SEC = READ_BLOCK_MS / 1000 + 5.0  # must outlast the XREADGROUP block
 
 Reconcile = Callable[[asyncio.Event], Awaitable[EmbedReport]]
 
 
 async def default_reconcile(stop: asyncio.Event) -> EmbedReport:
-    async with AiClient.from_settings() as client:
+    async with AiClient.from_settings(stop=stop) as client:
         return await run_reconcile(client, stop=stop)
+
+
+def redis_client(
+    url: str,
+    *,
+    connect_timeout: float = REDIS_CONNECT_TIMEOUT_SEC,
+    socket_timeout: float = REDIS_SOCKET_TIMEOUT_SEC,
+) -> Redis:
+    return Redis.from_url(
+        url,
+        decode_responses=True,
+        socket_connect_timeout=connect_timeout,
+        socket_timeout=socket_timeout,
+    )
 
 
 @dataclass
@@ -85,6 +104,9 @@ async def _reconcile_once(
     try:
         report = await reconcile(stop)
     except Exception as exc:  # AI down, token unset, DB error: retry with backoff
+        if stop.is_set():  # interrupted by shutdown, not a failure (the loop ends now)
+            logger.info("rag reconcile stopped (%s)", type(exc).__name__)
+            return
         stats.reconcile_failures += 1
         delay = schedule.failed(clock())
         logger.warning(
@@ -93,6 +115,9 @@ async def _reconcile_once(
         return
     if report.ok:
         schedule.succeeded(clock())
+        return
+    if stop.is_set():
+        logger.info("rag reconcile stopped (%d experiment(s) left)", len(report.failed))
         return
     stats.reconcile_failures += 1
     delay = schedule.failed(clock())
@@ -165,7 +190,7 @@ async def serve(*, stream: str = STREAM_EVENTS_CONTENT) -> LoopStats:
     signals = (signal.SIGTERM, signal.SIGINT)
     for sig in signals:
         loop.add_signal_handler(sig, stop.set)
-    redis = Redis.from_url(get_settings().redis_url.get_secret_value(), decode_responses=True)
+    redis = redis_client(get_settings().redis_url.get_secret_value())
     try:
         return await run_loop(redis, consumer_name(), stop=stop, stream=stream)
     finally:
