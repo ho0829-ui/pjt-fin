@@ -110,8 +110,13 @@
 
 **ta_semcache** (의미 기반 캐시): id, experiment_id, hint_level, question, question_embedding `vector(1536)`, answer, sources jsonb, embed_model, hit_count, created_at, expires_at(7일)
 - 인덱스: question_embedding HNSW(cosine), (experiment_id, hint_level)
+- `question` = 공백을 정리한 질문(임베딩한 글자 그대로), `sources` = SSE `sources`와 같은 `[{experiment_slug, heading}]`, `embed_model` = 질문 임베딩 모델(다르면 적중하지 않음)
+- 적중 조건: 같은 experiment_id·hint_level·embed_model, `expires_at > now()`, `created_at >= experiments.updated_at`(실험이 바뀌면 무효), cosine 유사도 ≥ 0.95. 적중하면 `hit_count` + 1
+- 쓰는 조건·저장 시점은 `06-ai.md` §4. 만료 행은 조회에서 거르기만 한다(주기 삭제는 Worker 작업)
 
 **ta_messages**: id, user_id, experiment_id NULL(단말기 T2에서 실험 밖 질문), conversation_id uuid, role(`user`/`assistant`), content, hint_level, tokens_in, tokens_out, cache_hit, latency_ms, created_at
+- 인덱스: (conversation_id, created_at) — 대화 조회·이력 (마이그레이션 0006)
+- 대화 1개 = 사용자 1명 + 실험 1개(첫 메시지의 experiment_id). user 행은 질문을 받을 때(토큰 0, cache_hit false), assistant 행은 끝까지 답했을 때 `tokens_in`·`tokens_out`(캐시 적중은 0)·`latency_ms`(요청 시작~완료)·`cache_hit`과 함께 쓴다. 오류·끊김이면 assistant 행이 없다
 
 **agent_runs**: id, user_id, trigger(`attempt`/`golden_bell`/`schedule`), steps jsonb(도구 호출 순서·결과 요약), status, tokens, created_at
 
@@ -149,8 +154,8 @@
 | `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 (없는 이메일에도 동일) |
 | `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`, `created_at`) |
 | `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 (고정 창). `id` = 클라이언트 IP 또는 이메일 SHA-256 앞 32자. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, (퀴즈 채점 D37) |
-| `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산. `date` = 서비스 날짜(KST, `YYYYMMDD`) → 자정(KST)에 초기화 |
-| `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 (날짜 기준 동일) |
+| `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산. `date` = 서비스 날짜(KST, `YYYYMMDD`) → 자정(KST)에 초기화. 값 = 조교 토큰 합계(채팅 입력 + 출력 + 질문 임베딩). 요청 시작에 예상치를 예약(INCRBY)하고 끝나면 실제 값으로 보정, 실패는 환불. 값 ≥ `AI_DAILY_BUDGET_TOKENS`이면 거부 (`06-ai.md` §4) |
+| `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 질문 수 (날짜 기준 동일). 질문을 받을 때 +1(캐시 적중 포함), 한도를 넘으면 되돌리고 거부, 답을 못 주면(LLM 장애·예산 초과) −1. `/me/usage`의 `used_today` |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |
 | `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`, `seq`, `deadline_ts`, `started_at` — 진행 상태의 유일한 원천 |
 | `gb:{id}:alive` | Set | 〃 | 생존 참가자 |
