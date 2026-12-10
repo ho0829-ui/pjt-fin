@@ -1,0 +1,230 @@
+components:
+  schemas:
+    ErrorCode:
+      type: string
+      description: 04-api.md §0 표준 에러 코드 (INTERNAL_ERROR 포함)
+      enum:
+        - VALIDATION_FAILED
+        - AUTH_REQUIRED
+        - AUTH_TOKEN_EXPIRED
+        - AUTH_INVALID_CREDENTIALS
+        - FORBIDDEN
+        - GUEST_NOT_ALLOWED
+        - EMAIL_NOT_VERIFIED
+        - NOT_FOUND
+        - EMAIL_TAKEN
+        - ALREADY_SUBMITTED
+        - INVALID_STATE
+        - ACCOUNT_LOCKED
+        - RATE_LIMITED
+        - AI_BUDGET_EXCEEDED
+        - AI_UNAVAILABLE
+        - INTERNAL_ERROR
+
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - message
+        - details
+        - trace_id
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+          description: 사용자에게 표시할 에러 메시지
+        details:
+          type: object
+          additionalProperties: true
+          description: 필드 오류 등 부가 정보
+        trace_id:
+          type: string
+          description: 요청 추적 ID
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+
+    PaginationMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - next_cursor
+      properties:
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: 다음 페이지 조회용 불투명 커서 (마지막 페이지면 null)
+
+    ExperimentTypeKey:
+      type: string
+      description: 실험 타입 키 (11-experiment-types.md)
+      enum:
+        - cpu_scheduler
+        - url_journey
+        - db_index
+        - hash_table
+        - cache_toggle
+        - panel
+
+    SimulatorState:
+      type: object
+      description: |
+        시뮬레이터 진행 상태 (11-experiment-types.md 공통 형식).
+        `type`과 타입별 진행 상태(`config`, `t` 또는 `panel`의 `step` 등)를 담는다.
+        JSON 직렬화 시 4KB 이내여야 하며 서버가 크기를 검증한다.
+      required:
+        - type
+      additionalProperties: true
+      properties:
+        type:
+          $ref: "#/components/schemas/ExperimentTypeKey"
+        config:
+          type: object
+          additionalProperties: true
+          description: 현재 시뮬레이터 설정 스냅샷
+        t:
+          type: integer
+          minimum: 0
+          description: 현재 시뮬레이션 tick (panel 타입은 대신 `step` 사용)
+
+  parameters:
+    CursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: 이전 응답의 `meta.next_cursor` 값
+      schema:
+        type: string
+        minLength: 1
+      example: eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+
+    LimitParam:
+      name: limit
+      in: query
+      required: false
+      description: 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      example: 20
+
+  headers:
+    XRateLimitRemaining:
+      description: 현재 제한 창에서 남은 요청 가능 횟수
+      schema:
+        type: integer
+        minimum: 0
+      example: 0
+
+    RetryAfter:
+      description: 다음 요청을 다시 시도하기까지 대기할 시간 (초)
+      schema:
+        type: integer
+        minimum: 1
+      example: 60
+
+  responses:
+    BadRequest:
+      description: 요청 파라미터 또는 본문 유효성 검사 실패
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: VALIDATION_FAILED
+              message: 입력값을 다시 확인해 주세요.
+              details:
+                field: status
+                reason: "in_progress 또는 completed만 허용됩니다."
+              trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u400
+
+    Unauthorized:
+      description: 인증 토큰 누락 또는 만료
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            auth_required:
+              summary: 인증 필요
+              value:
+                error:
+                  code: AUTH_REQUIRED
+                  message: 로그인이 필요한 기능이에요.
+                  details: {}
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u401
+            auth_token_expired:
+              summary: 액세스 토큰 만료
+              value:
+                error:
+                  code: AUTH_TOKEN_EXPIRED
+                  message: 로그인이 만료되었어요.
+                  details: {}
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u402
+
+    Forbidden:
+      description: 접근 권한 없음
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            forbidden:
+              summary: 권한 없음
+              value:
+                error:
+                  code: FORBIDDEN
+                  message: 이 요청을 수행할 권한이 없어요.
+                  details: {}
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u403
+            guest_not_allowed:
+              summary: 게스트 접근 불가
+              value:
+                error:
+                  code: GUEST_NOT_ALLOWED
+                  message: 게스트 계정은 이 기능을 사용할 수 없어요.
+                  details: {}
+                  trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u404
+
+    NotFound:
+      description: 요청한 리소스를 찾을 수 없음
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: NOT_FOUND
+              message: 요청한 리소스를 찾을 수 없어요.
+              details: {}
+              trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u405
+
+    RateLimited:
+      description: 요청 수 제한 초과
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/XRateLimitRemaining"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: RATE_LIMITED
+              message: 요청이 너무 많아요. 잠시 후 다시 시도해 주세요.
+              details: {}
+              trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u429
