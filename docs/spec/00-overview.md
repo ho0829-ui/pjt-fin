@@ -40,3 +40,23 @@ RAG·AI 에이전트와 대규모 트래픽을 고려한 실시간 백엔드로 
 | D18 | 병렬 개발: Orca, 에이전트 1개 = worktree 1개 = 영역 1개 |
 | D19 | 분담 방식: 기능 단위 풀스택. 공용 영역(common, openapi, spec, 마이그레이션, infra)은 한 사람 소유 |
 | D20 | SSAFY 필수 조건: 사실상 없음 (자율) |
+
+### 2026-12-10 핸드오프 검토 후 결정
+| # | 결정 |
+|---|---|
+| D21 | 역할: **최재호(A, 조장)**·**최기영(B)**. 학습 목표가 아니라 크리티컬 패스·작업량 기준, Claude 사용량 여유가 큰 A가 약 60% (`10-roles-schedule.md`) |
+| D22 | 리뷰: 모든 PR의 최종 승인은 최재호. 최재호 본인 PR은 AI 리뷰 + CI 통과 후 직접 머지 (ruleset 우회 권한) |
+| D23 | 소유권: 경로 단위 표(`docs/ownership.md`). 수정 범위는 작업 지시서의 [범위], 공용 영역은 최재호의 지시서로만 수정 |
+| D24 | 작업 일지: `docs/worklog/<이름>/` 사람별 기록. 분담 밖 영역은 "공부할 것"으로 보충 |
+| D25 | 로컬 개발: 인프라만 Docker(머신당 1벌), 앱은 uv·pnpm으로 로컬 실행, worktree별 DB·Redis 번호·포트 슬롯. Dockerfile은 배포·통합 확인용 (`02-architecture.md`) |
+| D26 | 목업 서버: Prism(openapi 예시 기반), F-BASE(최재호) 소유. 최기영은 `gen:api`와 화면 |
+| D27 | AI: GMS 키 전까지 목업 모드(`LLM_MODE=mock`, 실제와 같은 인터페이스) + GMS 연결 점검(CLI·API·A4 화면) (`06-ai.md` §0) |
+| D28 | 실험 설정 계약: `docs/openapi/schemas/experiment-types/` JSON Schema가 원천(`11-experiment-types.md`). panel = 설명 + 단계 카드 + 퀴즈. 개념은 `content/<연구동>/_concepts.yaml`, 퀴즈는 고정 `key` |
+| D29 | 대표 시뮬레이터 예측 퀴즈의 정답은 CI에서 시뮬레이터 엔진으로 검증 (`verify` 블록) |
+| D30 | 내부 API: 내부 주소로만 호출 + CloudFront 경로 차단 + `X-Internal-Token` |
+| D31 | 골든벨(1차안): 호스트 수동 진행, 마감은 서버 시각 비교, join 멱등, 오답·미응답 탈락, 동점은 누적 응답 시간. 구현 상태를 보고 발전 |
+| D32 | 인증: 미인증 계정 로그인 허용·AI만 이메일 인증 필요, 인증 메일 재발송 API, Google 콜백은 쿠키 + `/auth/refresh`, 비로그인 퀴즈 채점 허용(저장 안 함) — D13 보완 |
+| D33 | 임베딩 1536차원 고정(`rag_chunks`·`ta_semcache`는 별도 마이그레이션), 한국어 검색은 pg_trgm + 벡터를 RRF로 결합, 의미 캐시는 Postgres |
+| D34 | 서버 여러 대가 같이 세는 값은 서버별 키 + TTL, 서비스 날짜 = KST |
+
+결정 대기 항목은 `docs/handoff-checklist.md` §7.
