@@ -287,6 +287,28 @@ async def test_internal_token_dependency(monkeypatch: pytest.MonkeyPatch) -> Non
             )
             assert r.status_code == 200
             assert r.json() == {"ok": True}
+
+            # 4. Non-ASCII header bytes -> 403, not 500 (compare_digest on str raised)
+            for raw in (b"abc\xffdef", "토큰".encode(), b"expected-internal-token\x80"):
+                r = await client.get("/internal", headers=[(b"X-Internal-Token", raw)])
+                assert r.status_code == 403, raw
+                assert r.json()["error"]["code"] == "FORBIDDEN"
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_internal_token_dependency_never_raises_on_odd_strings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Direct calls with any str (latin-1 range, lone surrogates) → AppError 403 only."""
+    monkeypatch.setenv("INTERNAL_API_TOKEN", "expected-internal-token")
+    get_settings.cache_clear()
+    try:
+        for value in ("abc\xffdef", "\udcff", "\ud800", "토큰"):
+            with pytest.raises(AppError) as exc_info:
+                await require_internal_token(value)
+            assert exc_info.value.status == 403
+        assert await require_internal_token("expected-internal-token") is None
     finally:
         get_settings.cache_clear()
 
