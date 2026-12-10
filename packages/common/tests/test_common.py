@@ -8,7 +8,18 @@ from campus_common.config import _find_env_file
 
 
 def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ("ENV", "SERVICE_TZ", "EMBED_DIM", "LLM_MODE", "AI_USER_DAILY_LIMIT", "REDIS_URL"):
+    for key in (
+        "ENV",
+        "SERVICE_TZ",
+        "EMBED_DIM",
+        "LLM_MODE",
+        "AI_USER_DAILY_LIMIT",
+        "REDIS_URL",
+        "GB_ANSWER_GRACE_MS",
+        "ADVISOR_USER_DAILY_RUNS",
+        "LIBRARY_SEARCH_RATE_LIMIT_PER_MIN",
+        "CONTROL_ROOM_DEMO",
+    ):
         monkeypatch.delenv(key, raising=False)
 
     for key in (
@@ -36,6 +47,10 @@ def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch
     assert settings.ai_daily_budget_tokens is None
     assert settings.ai_user_rpm is None
     assert settings.ai_user_daily_limit == 30
+    assert settings.gb_answer_grace_ms == 500
+    assert settings.advisor_user_daily_runs == 20
+    assert settings.library_search_rate_limit_per_min == 30
+    assert settings.control_room_demo is False
 
 
 def test_settings_secret_is_masked(monkeypatch: pytest.MonkeyPatch) -> None:
