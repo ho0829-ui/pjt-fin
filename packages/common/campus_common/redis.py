@@ -1,5 +1,6 @@
 """Redis async client and key/TTL helpers matching docs/spec/03-database.md and 04-api.md §4."""
 
+import hashlib
 from datetime import date, datetime
 
 from redis.asyncio import Redis
@@ -12,6 +13,7 @@ AUTH_REFRESH_TTL_SEC = 14 * 24 * 60 * 60
 AUTH_VERIFY_TTL_SEC = 24 * 60 * 60
 AUTH_RESET_TTL_SEC = 30 * 60
 AUTH_FAIL_TTL_SEC = 15 * 60
+AUTH_OAUTH_TTL_SEC = 10 * 60
 GUEST_TTL_SEC = 3 * 60 * 60
 RATE_LIMIT_TTL_SEC = 60
 AI_BUDGET_TTL_SEC = 2 * 24 * 60 * 60
@@ -71,16 +73,34 @@ def _format_service_day(day: date | datetime | None = None) -> str:
 
 
 # Auth & guest keys
-def auth_refresh_key(jti: str) -> str:
-    return f"auth:refresh:{jti}"
+def token_digest(token: str) -> str:
+    """SHA-256 hex of a one-time token, so a Redis dump never yields a usable link."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def auth_refresh_key(sid: str) -> str:
+    """Refresh session (one per login) Hash: user_id, jti, prev_jti, rotated_at."""
+    return f"auth:refresh:{sid}"
+
+
+def auth_sessions_key(user_id: int | str) -> str:
+    """Set of a user's refresh session IDs (revoke all on password reset / account deletion)."""
+    return f"auth:sessions:{user_id}"
 
 
 def auth_verify_key(token: str) -> str:
-    return f"auth:verify:{token}"
+    """Email verification key; the raw token is hashed (only the digest is stored)."""
+    return f"auth:verify:{token_digest(token)}"
 
 
 def auth_reset_key(token: str) -> str:
-    return f"auth:reset:{token}"
+    """Password reset key; the raw token is hashed (only the digest is stored)."""
+    return f"auth:reset:{token_digest(token)}"
+
+
+def auth_oauth_key(state: str) -> str:
+    """Google OAuth state -> PKCE code_verifier (one-time, GETDEL)."""
+    return f"auth:oauth:{state}"
 
 
 def auth_fail_key(email: str) -> str:

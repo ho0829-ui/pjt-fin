@@ -9,6 +9,10 @@ servers:
   - url: /
     description: Same-origin API root (Vite proxy / CloudFront; Core API와 Prism 목업 모두 /api/v1 경로를 직접 사용)
 tags:
+  - name: auth
+    description: 가입·로그인·이메일 인증·비밀번호 재설정·Google·refresh·게스트 (S01~S06, G1)
+  - name: me
+    description: 내 정보 조회·닉네임 변경·탈퇴 (T6)
   - name: campus
     description: 캠퍼스 지도·연구동·시설 조회
   - name: experiments
@@ -21,6 +25,533 @@ tags:
     description: 내 연구실·진척도·풀이 기록·학회 제출물 조회
 
 paths:
+  /api/v1/auth/signup:
+    post:
+      operationId: signup
+      tags:
+        - auth
+      summary: 이메일·비밀번호·닉네임 가입 (자동 로그인 + 인증 메일)
+      description: |
+        로컬 계정을 만들고 바로 로그인 상태로 응답한다(`201` + refresh 쿠키). 인증 메일은 응답 뒤에 보낸다.
+        - 이메일은 앞뒤 공백 제거 + 소문자로 저장·비교한다. 같은 이메일의 로컬 계정이 있으면 `409 EMAIL_TAKEN`
+        - 구글 계정과는 같은 이메일이어도 별도 계정이다(연결 안 함, D11)
+        - 인증 메일 링크: `{DOMAIN}/auth/verify-email#token=…` (토큰은 URL fragment, 24시간·1회용)
+        - IP당 1분 20회 제한
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignupRequest"
+            example:
+              email: newbie@example.com
+              password: campus2026
+              nickname: 신입연구원
+      responses:
+        "201":
+          description: 가입 완료, 로그인 상태 (미인증)
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/RefreshCookieSet"
+            X-RateLimit-Remaining:
+              $ref: "./components/common.yaml#/components/headers/XRateLimitRemaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+              example:
+                data:
+                  access_token: header.payload.signature
+                  token_type: Bearer
+                  expires_in: 900
+                  user:
+                    id: 42
+                    email: newbie@example.com
+                    nickname: 신입연구원
+                    role: researcher
+                    email_verified: false
+                    auth_provider: local
+                    created_at: "2026-12-10T03:00:00Z"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/EmailTaken"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/verify-email:
+    post:
+      operationId: verifyEmail
+      tags:
+        - auth
+      summary: 이메일 인증 (메일 링크의 토큰, 1회용)
+      description: |
+        S04가 `location.hash`의 `token`을 보낸다. 성공하면 토큰은 사라진다(1회용).
+        토큰이 없거나 만료·사용됨이면 `400 VALIDATION_FAILED` (`details.errors[0].loc = ["body","token"]`, `type = token_invalid`) → S04는 "인증 메일 다시 받기"를 보여준다.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+            example:
+              token: 3q2-7wEXAMPLEonlyQfF0b1n0T9vYyQ6r8mP4sT2uV5w
+      responses:
+        "200":
+          description: 인증 완료
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyEmailResponse"
+              example:
+                data:
+                  user:
+                    id: 42
+                    email: newbie@example.com
+                    nickname: 신입연구원
+                    role: researcher
+                    email_verified: true
+                    auth_provider: local
+                    created_at: "2026-12-10T03:00:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidOneTimeToken"
+
+  /api/v1/auth/verify-email/resend:
+    post:
+      operationId: resendVerificationEmail
+      tags:
+        - auth
+      summary: 인증 메일 재발송 (계정 존재·인증 여부와 무관하게 같은 응답)
+      description: |
+        항상 `202 {"data":{"accepted":true}}`. 실제 발송은 응답 뒤에 하며, 인증되지 않은 로컬 계정에만 보낸다.
+        요청 수 제한: IP당 1분 5회 + 같은 주소 1분 1회(없는 주소에도 똑같이 적용).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+            example:
+              email: newbie@example.com
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags:
+        - auth
+      summary: 이메일·비밀번호 로그인 (access + refresh 쿠키)
+      description: |
+        미인증 계정도 로그인할 수 있다(`user.email_verified=false`, D32).
+        - 없는 이메일·구글 전용 계정·틀린 비밀번호는 모두 같은 `401 AUTH_INVALID_CREDENTIALS` (응답 시간도 같게 처리)
+        - 이메일별 5회 실패 → 15분 잠금 `423 ACCOUNT_LOCKED` (없는 이메일에도 동일). 잠긴 동안은 맞는 비밀번호도 423
+        - IP당 1분 30회 제한
+        - 같은 브라우저에 이전 refresh 쿠키가 있으면 그 세션은 폐기한다
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              email: newbie@example.com
+              password: campus2026
+      responses:
+        "200":
+          description: 로그인 성공
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/RefreshCookieSet"
+            X-RateLimit-Remaining:
+              $ref: "./components/common.yaml#/components/headers/XRateLimitRemaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+              example:
+                data:
+                  access_token: header.payload.signature
+                  token_type: Bearer
+                  expires_in: 900
+                  user:
+                    id: 42
+                    email: newbie@example.com
+                    nickname: 신입연구원
+                    role: researcher
+                    email_verified: false
+                    auth_provider: local
+                    created_at: "2026-12-10T03:00:00Z"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidCredentials"
+        "423":
+          $ref: "#/components/responses/AccountLocked"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/google/start:
+    get:
+      operationId: startGoogleLogin
+      tags:
+        - auth
+      summary: Google 로그인 시작 (Authorization Code + PKCE S256)
+      description: |
+        브라우저를 이 주소로 이동시킨다(`location.href`). 서버가 `state`·`code_verifier`를 만들어 verifier는 Redis에 두고(10분, 1회용),
+        `oauth_state` 쿠키(HttpOnly, SameSite=Lax, Path=/api/v1/auth/google, 10분)를 설정한 뒤 Google로 `302` 한다.
+        Google 설정이 없으면 `{DOMAIN}/auth/google/done?error=AUTH_REQUIRED`로 `302`. IP당 1분 20회 제한.
+      security: []
+      responses:
+        "302":
+          description: Google 동의 화면 또는 S06(실패)로 이동
+          headers:
+            Location:
+              $ref: "#/components/headers/RedirectLocation"
+            Set-Cookie:
+              $ref: "#/components/headers/OAuthStateCookieSet"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/google/callback:
+    get:
+      operationId: googleLoginCallback
+      tags:
+        - auth
+      summary: Google 콜백 — refresh 쿠키만 설정하고 S06으로 이동
+      description: |
+        `state`가 `oauth_state` 쿠키와 같고 Redis에 남아 있어야 하며(1회용), code는 PKCE verifier와 함께 교환한다.
+        - 성공: refresh 쿠키만 설정하고 `{DOMAIN}/auth/google/done`으로 `302`. **URL에 토큰을 넣지 않는다.** S06이 `POST /auth/refresh`로 access를 받는다
+        - 실패(거부, state 불일치·재사용, 교환 실패): 쿠키 없이 `{DOMAIN}/auth/google/done?error=AUTH_REQUIRED`
+        - `oauth_accounts(google, sub)`로 사용자를 찾고 없으면 만든다. Google이 `email_verified=true`를 준 경우에만 인증된 것으로 처리
+        - 로컬 계정과는 같은 이메일이어도 연결하지 않는다(D11)
+        - IP당 1분 20회 제한
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: false
+          description: Google authorization code
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: false
+          description: "`/auth/google/start`가 만든 state"
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          description: Google이 보낸 오류 (예 `access_denied`)
+          schema:
+            type: string
+      responses:
+        "302":
+          description: S06(`/auth/google/done`)으로 이동
+          headers:
+            Location:
+              $ref: "#/components/headers/RedirectLocation"
+            Set-Cookie:
+              $ref: "#/components/headers/RefreshCookieSet"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      tags:
+        - auth
+      summary: refresh 쿠키로 access 재발급 (rotation)
+      description: |
+        refresh 쿠키(HttpOnly, SameSite=Lax, Path=/api/v1/auth, 14일 슬라이딩)를 회전하고 새 access를 준다. S06과 access 만료 후 재시도에 쓴다.
+        - CSRF 방어: `Origin`(없으면 `Referer`)이 서비스 출처와 같아야 한다. 다르거나 없으면 `403 FORBIDDEN`
+        - 이미 회전된 refresh를 다시 쓰면 재사용으로 보고 그 세션 전체를 폐기 → `401 AUTH_REQUIRED` + 쿠키 삭제
+        - 두 탭이 동시에 refresh하면 10초 안의 직전 토큰은 access만 새로 주고 쿠키는 그대로 둔다(`Set-Cookie` 없음)
+        - 쿠키가 없거나 무효·만료·폐기, 탈퇴한 계정이면 `401 AUTH_REQUIRED` + 쿠키 삭제 → 다시 로그인
+      security:
+        - refreshCookie: []
+      responses:
+        "200":
+          description: 새 access 토큰 (refresh 쿠키 회전)
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/RefreshCookieSet"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+              example:
+                data:
+                  access_token: header.payload.signature
+                  token_type: Bearer
+                  expires_in: 900
+                  user:
+                    id: 43
+                    email: googler@gmail.com
+                    nickname: Google연구원
+                    role: researcher
+                    email_verified: true
+                    auth_provider: google
+                    created_at: "2026-12-10T03:05:00Z"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags:
+        - auth
+      summary: 로그아웃 (refresh 세션 폐기, 멱등)
+      description: |
+        Bearer 없이 refresh 쿠키와 `Origin` 검사만으로 그 세션을 폐기하고 쿠키를 지운다(access가 만료된 뒤에도 로그아웃 가능).
+        쿠키가 없거나 무효여도 `204`. `Origin`이 다르거나 없으면 `403 FORBIDDEN`.
+      security:
+        - refreshCookie: []
+        - {}
+      responses:
+        "204":
+          description: 로그아웃 완료 (refresh 쿠키 삭제)
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/RefreshCookieClear"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+
+  /api/v1/auth/password/forgot:
+    post:
+      operationId: forgotPassword
+      tags:
+        - auth
+      summary: 비밀번호 재설정 메일 (계정 존재 여부와 무관하게 같은 응답)
+      description: |
+        항상 `202`. 로컬 계정이 있을 때만 응답 뒤에 메일을 보낸다(구글 전용 계정은 보내지 않음).
+        링크: `{DOMAIN}/auth/password#token=…` (30분·1회용). 요청 수 제한: IP당 1분 5회 + 같은 주소 1분 1회.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+            example:
+              email: newbie@example.com
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/password/reset:
+    post:
+      operationId: resetPassword
+      tags:
+        - auth
+      summary: 비밀번호 재설정 (메일 토큰, 1회용)
+      description: |
+        성공하면 비밀번호를 바꾸고, 로그인 잠금을 풀고, 그 사용자의 **모든 refresh 세션을 폐기**한다. 메일함 소유가 증명되므로 이메일도 인증 처리한다.
+        비밀번호 규칙 위반(`400`, loc `new_password`)이면 토큰을 소비하지 않는다. 토큰 무효·만료·사용됨은 `400` (loc `token`, type `token_invalid`).
+        IP당 1분 10회 제한.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+            example:
+              token: 9xQ-EXAMPLEonlyResetT0kenZ1a2b3c4d5e6f7g8h9i0
+              new_password: newpass2026
+      responses:
+        "200":
+          description: 재설정 완료 (다시 로그인 필요)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetResponse"
+              example:
+                data:
+                  reset: true
+        "400":
+          $ref: "#/components/responses/InvalidOneTimeToken"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/guest:
+    post:
+      operationId: issueGuestToken
+      tags:
+        - auth
+      summary: 게스트 토큰 발급 (골든벨 전용, 3시간)
+      description: |
+        `guest:{token}`(3시간)에 `guest_id`·`nickname`을 저장한다. 골든벨 `join`에만 쓴다(D12).
+        IP당 1분 `GUEST_RATE_LIMIT_PER_MIN`회(기본 60, 0 = 제한 없음. 발표장처럼 공인 IP 하나를 공유하면 올린다).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestRequest"
+            example:
+              nickname: 골든벨도전
+      responses:
+        "201":
+          description: 게스트 세션
+          headers:
+            X-RateLimit-Remaining:
+              $ref: "./components/common.yaml#/components/headers/XRateLimitRemaining"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestSessionResponse"
+              example:
+                data:
+                  guest_token: gst_EXAMPLEonly-3q2-7wQfF0b1n0T9vYyQ6r8mP4sT2u
+                  guest_id: 7f0c4d2e-9b1a-4c3d-8e5f-6a7b8c9d0e1f
+                  nickname: 골든벨도전
+                  expires_at: "2026-12-10T06:00:00Z"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "429":
+          $ref: "./components/common.yaml#/components/responses/RateLimited"
+
+  /api/v1/auth/test-token:
+    post:
+      operationId: issueLoadTestTokens
+      tags:
+        - auth
+      summary: 부하 테스트용 access 대량 발급 (ENV=test 전용)
+      description: |
+        **`ENV=test`일 때만 라우트가 등록된다. 운영(local·prod)에서는 `404`.** 추가로 `X-Internal-Token`이 맞아야 한다(틀리면 `403`).
+        `k6-0001@loadtest.invalid` … 형식의 부하 테스트 사용자를 만들거나 재사용하고 access 토큰을 준다. 이 사용자들은 비밀번호로 로그인할 수 없다.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenBatchRequest"
+            example:
+              count: 2
+              email_verified: true
+              ttl_minutes: 60
+      responses:
+        "200":
+          description: 발급된 access 토큰
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenBatchResponse"
+              example:
+                data:
+                  expires_in: 3600
+                  tokens:
+                    - user_id: 1001
+                      access_token: header.payload.signature
+                    - user_id: 1002
+                      access_token: header.payload.signature
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "403":
+          $ref: "./components/common.yaml#/components/responses/Forbidden"
+        "404":
+          $ref: "./components/common.yaml#/components/responses/NotFound"
+
+  /api/v1/me:
+    get:
+      operationId: getMe
+      tags:
+        - me
+      summary: 내 정보
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: 내 정보
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+              example:
+                data:
+                  id: 42
+                  email: newbie@example.com
+                  nickname: 신입연구원
+                  role: researcher
+                  email_verified: true
+                  auth_provider: local
+                  created_at: "2026-12-10T03:00:00Z"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+    patch:
+      operationId: updateMe
+      tags:
+        - me
+      summary: 닉네임 변경
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeRequest"
+            example:
+              nickname: 캐시마스터
+      responses:
+        "200":
+          description: 바뀐 내 정보
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+              example:
+                data:
+                  id: 42
+                  email: newbie@example.com
+                  nickname: 캐시마스터
+                  role: researcher
+                  email_verified: true
+                  auth_provider: local
+                  created_at: "2026-12-10T03:00:00Z"
+        "400":
+          $ref: "./components/common.yaml#/components/responses/BadRequest"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+    delete:
+      operationId: deleteMe
+      tags:
+        - me
+      summary: 탈퇴 (소프트 삭제)
+      description: |
+        `deleted_at`을 기록하고 이메일·비밀번호 해시를 지우며 구글 연결을 삭제한다(같은 이메일·구글 계정으로 새로 가입 가능).
+        모든 refresh 세션을 폐기하고 refresh 쿠키를 지운다. access 토큰은 다음 요청부터 `401`.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: 탈퇴 완료
+          headers:
+            Set-Cookie:
+              $ref: "#/components/headers/RefreshCookieClear"
+        "401":
+          $ref: "./components/common.yaml#/components/responses/Unauthorized"
+
   /api/v1/campus/map:
     get:
       operationId: getCampusMap
@@ -1269,7 +1800,432 @@ components:
       bearerFormat: JWT
       description: "Core API가 발급하는 액세스 토큰 (`Authorization: Bearer <access>`, 유효기간 15분)"
 
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: refresh_token
+      description: "refresh 토큰 쿠키 (HttpOnly, SameSite=Lax, Path=/api/v1/auth, 14일). 서버만 읽고 쓴다"
+
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+      description: 내부 API 토큰 (`INTERNAL_API_TOKEN`)
+
+  headers:
+    RefreshCookieSet:
+      description: "`refresh_token=…; Max-Age=1209600; Path=/api/v1/auth; HttpOnly; SameSite=lax` (+ `Secure` when DOMAIN is https)"
+      schema:
+        type: string
+      example: "refresh_token=header.payload.signature; HttpOnly; Max-Age=1209600; Path=/api/v1/auth; SameSite=lax"
+
+    RefreshCookieClear:
+      description: refresh 쿠키 삭제 (`Max-Age=0`)
+      schema:
+        type: string
+      example: 'refresh_token=""; expires=Thu, 10 Dec 2026 03:00:00 GMT; HttpOnly; Max-Age=0; Path=/api/v1/auth; SameSite=lax'
+
+    OAuthStateCookieSet:
+      description: "`oauth_state` 쿠키 (HttpOnly, SameSite=Lax, Path=/api/v1/auth/google, 10분)"
+      schema:
+        type: string
+      example: "oauth_state=state-example; HttpOnly; Max-Age=600; Path=/api/v1/auth/google; SameSite=lax"
+
+    RedirectLocation:
+      description: 이동할 주소
+      schema:
+        type: string
+      example: http://localhost:5173/auth/google/done
+
+  responses:
+    Accepted:
+      description: 접수됨 (계정 존재·상태와 무관하게 항상 같은 응답)
+      headers:
+        X-RateLimit-Remaining:
+          $ref: "./components/common.yaml#/components/headers/XRateLimitRemaining"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AcceptedResponse"
+          example:
+            data:
+              accepted: true
+
+    EmailTaken:
+      description: 이미 가입된 이메일 (로컬 계정)
+      content:
+        application/json:
+          schema:
+            $ref: "./components/common.yaml#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: EMAIL_TAKEN
+              message: 이미 가입된 이메일이에요.
+              details: {}
+              trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u409
+
+    InvalidCredentials:
+      description: 이메일 또는 비밀번호 불일치 (없는 계정과 구분하지 않음)
+      content:
+        application/json:
+          schema:
+            $ref: "./components/common.yaml#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: AUTH_INVALID_CREDENTIALS
+              message: 이메일 또는 비밀번호가 맞지 않아요.
+              details: {}
+              trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u411
+
+    AccountLocked:
+      description: 로그인 5회 실패로 잠김 (15분)
+      headers:
+        Retry-After:
+          $ref: "./components/common.yaml#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "./components/common.yaml#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: ACCOUNT_LOCKED
+              message: 로그인에 여러 번 실패해 잠시 잠겼어요. 15분 뒤에 다시 시도해 주세요.
+              details:
+                retry_after_sec: 900
+              trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u423
+
+    InvalidOneTimeToken:
+      description: 입력값 오류 또는 메일 토큰 무효·만료·사용됨 (`loc = ["body","token"]`, `type = token_invalid`)
+      content:
+        application/json:
+          schema:
+            $ref: "./components/common.yaml#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: VALIDATION_FAILED
+              message: 링크가 만료되었거나 이미 사용되었어요.
+              details:
+                errors:
+                  - loc:
+                      - body
+                      - token
+                    msg: 링크가 만료되었거나 이미 사용되었어요.
+                    type: token_invalid
+              trace_id: tr_01j9x7k4m2n8p5q6r7s8t9u400
+
   schemas:
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+      description: 이메일. 서버가 앞뒤 공백 제거 + 소문자로 정규화한다
+
+    NewPassword:
+      type: string
+      minLength: 8
+      maxLength: 128
+      pattern: "^(?=.*[A-Za-z])(?=.*[0-9]).{8,128}$"
+      description: 8~128자, 영문과 숫자 각 1자 이상 (Argon2id로 저장)
+
+    Nickname:
+      type: string
+      minLength: 2
+      maxLength: 12
+      pattern: "^[0-9A-Za-z_가-힣]{2,12}$"
+      description: |
+        2~12자, 한글(완성형)·영문·숫자·`_`. 서버가 NFKC 정규화 + 앞뒤 공백 제거 후 검사한다.
+        예약어(관리자·운영자·admin·조교·지도교수 등)와 욕설은 `400 VALIDATION_FAILED`
+
+    OneTimeToken:
+      type: string
+      minLength: 1
+      maxLength: 256
+      description: 메일 링크 `#token=` 값 (서버에는 SHA-256만 저장, 1회용)
+
+    AuthProvider:
+      type: string
+      enum:
+        - local
+        - google
+
+    UserRole:
+      type: string
+      enum:
+        - researcher
+        - admin
+
+    Me:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - email
+        - nickname
+        - role
+        - email_verified
+        - auth_provider
+        - created_at
+      properties:
+        id:
+          type: integer
+        email:
+          type:
+            - string
+            - "null"
+          description: 로컬 계정은 로그인 아이디, 구글 계정은 구글 이메일 (없을 수 있음)
+        nickname:
+          type: string
+        role:
+          $ref: "#/components/schemas/UserRole"
+        email_verified:
+          type: boolean
+          description: false면 AI 기능(조교·지도교수)이 `403 EMAIL_NOT_VERIFIED` (D32)
+        auth_provider:
+          $ref: "#/components/schemas/AuthProvider"
+        created_at:
+          type: string
+          format: date-time
+
+    AuthSession:
+      type: object
+      additionalProperties: false
+      required:
+        - access_token
+        - token_type
+        - expires_in
+        - user
+      properties:
+        access_token:
+          type: string
+          description: "HS256 JWT (`sub`·`iat`·`exp`·`type=access`, D35). 메모리에만 보관한다"
+        token_type:
+          type: string
+          enum:
+            - Bearer
+        expires_in:
+          type: integer
+          minimum: 1
+          description: access 유효 시간(초, 기본 900)
+        user:
+          $ref: "#/components/schemas/Me"
+
+    SignupRequest:
+      type: object
+      required:
+        - email
+        - password
+        - nickname
+      properties:
+        email:
+          $ref: "#/components/schemas/Email"
+        password:
+          $ref: "#/components/schemas/NewPassword"
+        nickname:
+          $ref: "#/components/schemas/Nickname"
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          $ref: "#/components/schemas/Email"
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    EmailRequest:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          $ref: "#/components/schemas/Email"
+
+    VerifyEmailRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          $ref: "#/components/schemas/OneTimeToken"
+
+    ResetPasswordRequest:
+      type: object
+      required:
+        - token
+        - new_password
+      properties:
+        token:
+          $ref: "#/components/schemas/OneTimeToken"
+        new_password:
+          $ref: "#/components/schemas/NewPassword"
+
+    GuestRequest:
+      type: object
+      required:
+        - nickname
+      properties:
+        nickname:
+          $ref: "#/components/schemas/Nickname"
+
+    UpdateMeRequest:
+      type: object
+      required:
+        - nickname
+      properties:
+        nickname:
+          $ref: "#/components/schemas/Nickname"
+
+    TokenBatchRequest:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 1
+        email_verified:
+          type: boolean
+          default: false
+        ttl_minutes:
+          type: integer
+          minimum: 1
+          maximum: 180
+          default: 15
+
+    GuestSession:
+      type: object
+      additionalProperties: false
+      required:
+        - guest_token
+        - guest_id
+        - nickname
+        - expires_at
+      properties:
+        guest_token:
+          type: string
+          description: 골든벨 `join`에 보내는 게스트 토큰 (3시간)
+        guest_id:
+          type: string
+          format: uuid
+        nickname:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+
+    TokenBatchItem:
+      type: object
+      additionalProperties: false
+      required:
+        - user_id
+        - access_token
+      properties:
+        user_id:
+          type: integer
+        access_token:
+          type: string
+
+    AuthSessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/AuthSession"
+
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/Me"
+
+    VerifyEmailResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - user
+          properties:
+            user:
+              $ref: "#/components/schemas/Me"
+
+    AcceptedResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - accepted
+          properties:
+            accepted:
+              type: boolean
+              enum:
+                - true
+
+    PasswordResetResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - reset
+          properties:
+            reset:
+              type: boolean
+              enum:
+                - true
+
+    GuestSessionResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/GuestSession"
+
+    TokenBatchResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            - expires_in
+            - tokens
+          properties:
+            expires_in:
+              type: integer
+              minimum: 60
+            tokens:
+              type: array
+              items:
+                $ref: "#/components/schemas/TokenBatchItem"
+
     BuildingKind:
       type: string
       enum:
