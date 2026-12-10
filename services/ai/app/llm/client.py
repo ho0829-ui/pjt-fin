@@ -197,6 +197,7 @@ class LLMClient(Protocol):
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        mock_reply: str | None = None,
     ) -> ChatResult: ...
 
     def stream_chat(
@@ -205,7 +206,11 @@ class LLMClient(Protocol):
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
-    ) -> AsyncIterator[StreamChunk]: ...
+        mock_reply: str | None = None,
+    ) -> AsyncIterator[StreamChunk]:
+        """Stream a reply. ``mock_reply`` is the text the mock client streams instead of its
+        generic reply (the TA assembles it from static hints, 06-ai.md §0); live ignores it."""
+        ...
 
     async def embed(self, texts: Sequence[str]) -> EmbedResult: ...
 
@@ -341,13 +346,14 @@ class MockLLMClient:
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        mock_reply: str | None = None,
     ) -> ChatResult:
         del max_tokens, temperature
         self._raise_for_chat_scenario()
         if self._scenario == "slow":
             await self._sleep(self._slow_first_chunk_delay_sec)
 
-        text = _build_mock_reply(messages)
+        text = mock_reply if mock_reply is not None else _build_mock_reply(messages)
         return ChatResult(
             text=text,
             tokens_in=_estimate_messages_tokens(messages),
@@ -361,11 +367,12 @@ class MockLLMClient:
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        mock_reply: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         del max_tokens, temperature
         self._raise_for_chat_scenario()
 
-        text = _build_mock_reply(messages)
+        text = mock_reply if mock_reply is not None else _build_mock_reply(messages)
         pieces = _split_chunks(text)
 
         if self._scenario == "slow":
@@ -495,7 +502,9 @@ class LiveLLMClient:
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        mock_reply: str | None = None,
     ) -> ChatResult:
+        del mock_reply  # mock-only
         kwargs = self._build_chat_kwargs(
             messages,
             max_tokens=max_tokens,
@@ -536,7 +545,9 @@ class LiveLLMClient:
         *,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        mock_reply: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
+        del mock_reply  # mock-only
         kwargs = self._build_chat_kwargs(
             messages,
             max_tokens=max_tokens,
