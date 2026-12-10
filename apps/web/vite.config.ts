@@ -29,10 +29,11 @@ export default defineConfig(({ mode }) => {
       port: port("WEB_PORT", 5173),
       strictPort: true,
       // 운영(CloudFront 경로 분기)과 같은 출처를 만든다 — 02-architecture.md
+      // 키 끝의 "/"가 중요: 접두어 일치라서 "/ai"면 "/airport" 같은 프론트 경로도 넘어간다 (CloudFront "/ai/*"와 같게)
       proxy: {
-        "/api": { target: apiTarget, changeOrigin: true },
-        "/ai": { target: `http://127.0.0.1:${port("AI_PORT", 8001)}`, changeOrigin: true },
-        "/rt": { target: `ws://127.0.0.1:${port("RT_PORT", 8002)}`, ws: true, changeOrigin: true },
+        "/api/": { target: apiTarget, changeOrigin: true },
+        "/ai/": { target: `http://127.0.0.1:${port("AI_PORT", 8001)}`, changeOrigin: true },
+        "/rt/": { target: `ws://127.0.0.1:${port("RT_PORT", 8002)}`, ws: true, changeOrigin: true },
       },
     },
     test: {

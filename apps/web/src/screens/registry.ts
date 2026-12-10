@@ -5,16 +5,39 @@ import type { ScreenMeta } from "./types";
  * 화면 ID 전체 목록 — docs/spec/05-screens.md 와 1:1.
  * 경로(path)는 명세에 없어 F-SHELL에서 제안한 값 (명세 변경 요청 대상).
  * 담당(owner)은 docs/ownership.md 프론트 표. 각 담당자는 자기 화면 폴더만 채운다.
+ * 접근(access)은 05-screens.md·04-api.md 권한에서 B가 정한 제안값 (인증 가드는 A가 붙인다).
  */
 export const SCREENS = [
-  { id: "S01", title: "랜딩", path: "/", owner: "A", load: () => import("./S01-landing") },
-  { id: "S02", title: "로그인", path: "/login", owner: "A", load: () => import("./S02-login") },
-  { id: "S03", title: "회원가입", path: "/signup", owner: "A", load: () => import("./S03-signup") },
+  {
+    id: "S01",
+    title: "랜딩",
+    path: "/",
+    owner: "A",
+    access: "public",
+    load: () => import("./S01-landing"),
+  },
+  {
+    id: "S02",
+    title: "로그인",
+    path: "/login",
+    owner: "A",
+    access: "public",
+    load: () => import("./S02-login"),
+  },
+  {
+    id: "S03",
+    title: "회원가입",
+    path: "/signup",
+    owner: "A",
+    access: "public",
+    load: () => import("./S03-signup"),
+  },
   {
     id: "S04",
     title: "이메일 인증 결과",
     path: "/auth/verify-email",
     owner: "A",
+    access: "public",
     load: () => import("./S04-verify-email"),
   },
   {
@@ -22,6 +45,7 @@ export const SCREENS = [
     title: "비밀번호 찾기·재설정",
     path: "/auth/password",
     owner: "A",
+    access: "public",
     load: () => import("./S05-password"),
   },
   {
@@ -29,6 +53,7 @@ export const SCREENS = [
     title: "Google 처리",
     path: "/auth/google/done",
     owner: "A",
+    access: "public",
     load: () => import("./S06-google-done"),
   },
   {
@@ -36,6 +61,7 @@ export const SCREENS = [
     title: "캠퍼스 지도",
     path: "/campus",
     owner: "B",
+    access: "public",
     load: () => import("./S10-campus-map"),
   },
   {
@@ -43,6 +69,7 @@ export const SCREENS = [
     title: "진입 전환",
     path: "/campus/enter/:slug",
     owner: "B",
+    access: "public",
     load: () => import("./S11-enter-transition"),
   },
   {
@@ -50,6 +77,7 @@ export const SCREENS = [
     title: "3D 연구실",
     path: "/labs/:slug",
     owner: "B",
+    access: "public",
     load: () => import("./S12-lab-3d"),
   },
   {
@@ -57,6 +85,7 @@ export const SCREENS = [
     title: "실험",
     path: "/experiments/:slug",
     owner: "B",
+    access: "public",
     load: () => import("./S13-experiment"),
   },
   {
@@ -64,6 +93,7 @@ export const SCREENS = [
     title: "퀴즈 결과",
     path: "/experiments/:slug/result",
     owner: "B",
+    access: "public",
     load: () => import("./S14-quiz-result"),
   },
   {
@@ -71,6 +101,7 @@ export const SCREENS = [
     title: "내 연구실",
     path: "/my-lab",
     owner: "B",
+    access: "user",
     load: () => import("./S20-my-lab"),
   },
   {
@@ -78,14 +109,23 @@ export const SCREENS = [
     title: "도서관",
     path: "/library/*",
     owner: "A",
+    access: "public",
     load: () => import("./S21-library"),
   },
-  { id: "S22", title: "라운지", path: "/lounge/*", owner: "A", load: () => import("./S22-lounge") },
+  {
+    id: "S22",
+    title: "라운지",
+    path: "/lounge/*",
+    owner: "A",
+    access: "public",
+    load: () => import("./S22-lounge"),
+  },
   {
     id: "S23",
     title: "학회장",
     path: "/conference/*",
     owner: "B",
+    access: "public",
     load: () => import("./S23-conference"),
   },
   {
@@ -93,6 +133,7 @@ export const SCREENS = [
     title: "관제실",
     path: "/control-room",
     owner: "A",
+    access: "public",
     load: () => import("./S24-control-room"),
   },
   {
@@ -100,6 +141,7 @@ export const SCREENS = [
     title: "공사 부지",
     path: "/campus/sites/:slug",
     owner: "B",
+    access: "public",
     load: () => import("./S25-construction-site"),
   },
   {
@@ -107,6 +149,7 @@ export const SCREENS = [
     title: "단말기 홈",
     path: "/campus/terminal/home",
     owner: "B",
+    access: "public",
     load: () => import("./T1-terminal-home"),
   },
   {
@@ -114,6 +157,7 @@ export const SCREENS = [
     title: "조교 채팅",
     path: "/campus/terminal/ta",
     owner: "A",
+    access: "user",
     load: () => import("./T2-ta-chat"),
   },
   {
@@ -121,6 +165,7 @@ export const SCREENS = [
     title: "지도교수 과제함",
     path: "/campus/terminal/assignments",
     owner: "A",
+    access: "user",
     load: () => import("./T3-assignments"),
   },
   {
@@ -128,6 +173,7 @@ export const SCREENS = [
     title: "학습 노선도",
     path: "/campus/terminal/metro",
     owner: "B",
+    access: "public",
     load: () => import("./T4-learning-metro"),
   },
   {
@@ -135,6 +181,7 @@ export const SCREENS = [
     title: "내 연구실 요약",
     path: "/campus/terminal/my-lab",
     owner: "B",
+    access: "user",
     load: () => import("./T5-my-lab-summary"),
   },
   {
@@ -142,6 +189,7 @@ export const SCREENS = [
     title: "설정",
     path: "/campus/terminal/settings",
     owner: "B",
+    access: "user",
     load: () => import("./T6-settings"),
   },
   {
@@ -149,6 +197,7 @@ export const SCREENS = [
     title: "골든벨 입장",
     path: "/golden-bell/:eventId",
     owner: "A",
+    access: "public",
     load: () => import("./G1-gb-join"),
   },
   {
@@ -156,6 +205,7 @@ export const SCREENS = [
     title: "골든벨 대기실",
     path: "/golden-bell/:eventId/lobby",
     owner: "A",
+    access: "public",
     load: () => import("./G2-gb-lobby"),
   },
   {
@@ -163,6 +213,7 @@ export const SCREENS = [
     title: "골든벨 문제",
     path: "/golden-bell/:eventId/question",
     owner: "A",
+    access: "public",
     load: () => import("./G3-gb-question"),
   },
   {
@@ -170,6 +221,7 @@ export const SCREENS = [
     title: "골든벨 정답 공개",
     path: "/golden-bell/:eventId/reveal",
     owner: "A",
+    access: "public",
     load: () => import("./G4-gb-reveal"),
   },
   {
@@ -177,6 +229,7 @@ export const SCREENS = [
     title: "골든벨 탈락·관전",
     path: "/golden-bell/:eventId/spectate",
     owner: "A",
+    access: "public",
     load: () => import("./G5-gb-spectate"),
   },
   {
@@ -184,6 +237,7 @@ export const SCREENS = [
     title: "골든벨 최종 결과",
     path: "/golden-bell/:eventId/result",
     owner: "A",
+    access: "public",
     load: () => import("./G6-gb-result"),
   },
   {
@@ -191,6 +245,7 @@ export const SCREENS = [
     title: "골든벨 호스트 스크린",
     path: "/golden-bell/:eventId/host",
     owner: "A",
+    access: "admin",
     load: () => import("./G7-gb-host"),
   },
   {
@@ -198,6 +253,7 @@ export const SCREENS = [
     title: "골든벨 회차 관리",
     path: "/admin/golden-bell",
     owner: "A",
+    access: "admin",
     load: () => import("./A1-admin-golden-bell"),
   },
   {
@@ -205,6 +261,7 @@ export const SCREENS = [
     title: "학회 검수",
     path: "/admin/conference",
     owner: "B",
+    access: "admin",
     load: () => import("./A2-admin-conference"),
   },
   {
@@ -212,6 +269,7 @@ export const SCREENS = [
     title: "콘텐츠 동기화",
     path: "/admin/content",
     owner: "A",
+    access: "admin",
     load: () => import("./A3-admin-content"),
   },
   {
@@ -219,14 +277,23 @@ export const SCREENS = [
     title: "AI 연결 상태",
     path: "/admin/ai",
     owner: "A",
+    access: "admin",
     load: () => import("./A4-admin-ai"),
   },
-  { id: "E01", title: "404·에러", path: "*", owner: "B", load: () => Promise.resolve(E01) },
+  {
+    id: "E01",
+    title: "404·에러",
+    path: "*",
+    owner: "B",
+    access: "public",
+    load: () => Promise.resolve(E01),
+  },
   {
     id: "E02",
     title: "AI 예산 초과",
     path: "/errors/ai-budget",
     owner: "B",
+    access: "public",
     load: () => import("./E02-ai-budget"),
   },
   {
@@ -234,6 +301,7 @@ export const SCREENS = [
     title: "점검 중",
     path: "/maintenance",
     owner: "B",
+    access: "public",
     load: () => import("./E03-maintenance"),
   },
 ] as const satisfies readonly ScreenMeta[];

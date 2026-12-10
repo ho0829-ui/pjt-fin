@@ -13,13 +13,20 @@ import { SCREENS } from "@/screens/registry";
 export const routes: RouteObject[] = [
   {
     element: <RootLayout />,
+    // 레이아웃 자체가 실패했을 때만 쓰인다
     errorElement: <ScreenE01 />,
     HydrateFallback: () => <LoadingState />,
-    children: SCREENS.map(({ id, path, load }) =>
-      // E01은 에러 경계로도 쓰여서 처음부터 번들에 들어 있다 → 지연 로딩하지 않는다
-      id === "E01"
-        ? { path, Component: ScreenE01 }
-        : { path, lazy: async () => ({ Component: (await load()).default }) },
-    ),
+    children: [
+      {
+        // 경로 없는 자식의 에러 경계: 화면 하나가 실패해도 RootLayout(단말기·전역 배너)은 남는다
+        errorElement: <ScreenE01 />,
+        children: SCREENS.map(({ id, path, load }) =>
+          // E01은 에러 경계로도 쓰여서 처음부터 번들에 들어 있다 → 지연 로딩하지 않는다
+          id === "E01"
+            ? { path, Component: ScreenE01 }
+            : { path, lazy: async () => ({ Component: (await load()).default }) },
+        ),
+      },
+    ],
   },
 ];

@@ -53,6 +53,23 @@ describe("화면 라우트 등록", () => {
   });
 });
 
+describe("화면 접근 권한", () => {
+  it("관리자 화면은 A1~A4와 호스트 스크린(G7)뿐이다", () => {
+    const admin = SCREENS.filter((s) => s.access === "admin").map((s) => s.id);
+    expect(admin.sort()).toEqual(["A1", "A2", "A3", "A4", "G7"]);
+  });
+
+  it("인증·에러·골든벨 참가 화면은 로그인 없이 들어온다", () => {
+    const publicIds = ["S01", "S02", "S03", "S04", "S05", "S06", "E01", "E02", "E03", "G1", "G6"];
+    for (const id of publicIds) {
+      expect({ id, access: SCREENS.find((s) => s.id === id)?.access }).toEqual({
+        id,
+        access: "public",
+      });
+    }
+  });
+});
+
 describe("라우터 동작", () => {
   const renderAt = (path: string) =>
     render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
@@ -61,6 +78,14 @@ describe("라우터 동작", () => {
     renderAt("/experiments/cpu-scheduling");
     expect(await screen.findByRole("heading", { name: "실험" })).toBeInTheDocument();
     expect(screen.getByText("S13")).toBeInTheDocument();
+  });
+
+  it("화면 에러 경계는 레이아웃 안쪽(경로 없는 자식)에 있다", () => {
+    const [layout] = routes;
+    const boundary = layout?.children?.[0];
+    expect(boundary?.path).toBeUndefined();
+    expect(boundary?.errorElement).toBeDefined();
+    expect(boundary?.children).toHaveLength(SCREENS.length);
   });
 
   it("없는 경로는 E01 404 화면을 보여준다", async () => {
