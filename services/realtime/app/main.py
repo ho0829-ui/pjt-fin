@@ -1,13 +1,7 @@
-from fastapi import FastAPI
+from campus_common import create_app
 
-app = FastAPI(title="CS Campus Realtime Service", version="0.1.0")
-
-
-@app.get("/rt/v1/health")
-async def health() -> dict[str, dict[str, str]]:
-    return {
-        "data": {
-            "status": "ok",
-            "service": "realtime",
-        }
-    }
+app = create_app(
+    "realtime",
+    health_path="/rt/v1/health",
+    title="CS Campus Realtime Service",
+)
