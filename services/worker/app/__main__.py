@@ -37,7 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--stream",
         default=STREAM_EVENTS_CONTENT,
-        help=argparse.SUPPRESS,  # tests and debugging only (isolated stream key)
+        # Tests and debugging only (isolated stream key). An overridden stream also turns off
+        # the golden bell grader, which reads the shared `gb:active` set.
+        help=argparse.SUPPRESS,
     )
     args = parser.parse_args(argv)
 
@@ -49,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     from app.runner import serve
 
     configure_logging("worker")
-    asyncio.run(serve(stream=args.stream))
+    asyncio.run(serve(stream=args.stream, golden_bell=args.stream == STREAM_EVENTS_CONTENT))
     return 0
 
 

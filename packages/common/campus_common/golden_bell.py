@@ -18,6 +18,7 @@ plus ``gb:active``/ticket keys, exactly like the campus presence script does.
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -401,6 +402,18 @@ def _parse_nonneg_int(raw: str | None) -> int | None:
     return int(raw)
 
 
+def canonical_answer_id(raw: Any) -> str | None:
+    """``answer_id`` (WS ``answer``) as a lowercase hyphenated UUID, None if it is not one.
+
+    Realtime stores this form in ``answered:{seq}`` so a resend matches its first copy."""
+    if not isinstance(raw, str) or not 32 <= len(raw) <= 36:
+        return None
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        return None
+
+
 def parse_answer_message(fields: Mapping[str, str]) -> AnswerMessage:
     """Fields of a ``kind=answer`` entry (written by the Realtime answer script)."""
     pid = _parse_nonneg_int(fields.get("participant_id"))
@@ -417,13 +430,14 @@ def parse_answer_message(fields: Mapping[str, str]) -> AnswerMessage:
         raise InvalidAnswerMessage("participant_id/seq missing or malformed", pid, seq)
     if answer is None or latency is None or received is None or not answer_id:
         raise InvalidAnswerMessage("answer fields missing or malformed", pid, seq)
-    if len(answer_id) > 64:
-        raise InvalidAnswerMessage("answer_id too long", pid, seq)
+    canonical = canonical_answer_id(answer_id)
+    if canonical is None:
+        raise InvalidAnswerMessage("answer_id is not a UUID", pid, seq)
     return AnswerMessage(
         participant_id=pid,
         seq=seq,
         answer=answer,
-        answer_id=answer_id,
+        answer_id=canonical,
         latency_ms=min(latency, MAX_LATENCY_MS),
         received_at=received,
         instance=fields.get("instance") or "",

@@ -143,6 +143,13 @@ def test_answer_message_parse() -> None:
     with pytest.raises(gb.InvalidAnswerMessage) as info:
         gb.parse_answer_message({**fields, "participant_id": "-1"})
     assert info.value.participant_id is None
+    with pytest.raises(gb.InvalidAnswerMessage) as info:
+        gb.parse_answer_message({**fields, "answer_id": "not-a-uuid"})
+    assert (info.value.participant_id, info.value.seq) == (12, 2)
+    upper = str(uuid.uuid4()).upper()
+    assert gb.parse_answer_message({**fields, "answer_id": upper}).answer_id == upper.lower()
+    assert gb.canonical_answer_id(upper.replace("-", "")) == upper.lower()
+    assert gb.canonical_answer_id(7) is None and gb.canonical_answer_id("{" + upper + "}") is None
 
 
 def test_broadcast_codec() -> None:
@@ -393,7 +400,7 @@ async def test_failed_answers_unblock_reveal_and_count_as_lost(
         await _join(redis, k, pid)
     await _next(redis, k, 0)
     for pid in (1, 2):
-        assert (await _answer(redis, k, pid, 1, 0, f"id-{pid}"))[0] == "ack"
+        assert (await _answer(redis, k, pid, 1, 0, str(uuid.uuid4())))[0] == "ack"
     entries = await redis.xrange(k.answers)
     await _grade(redis, k, entries[0][1])
     scripts = gb.GbScripts.register(redis)

@@ -28,6 +28,7 @@ from redis.exceptions import RedisError
 from app.ai_client import AiClient
 from app.content.consumer import CONTENT_GROUP, SyncHandler, consume_once, handle_content_event
 from app.content.embed import EmbedReport, run_reconcile
+from app.golden_bell.grader import run_grader
 from campus_common.config import get_settings
 from campus_common.db import dispose_engine
 from campus_common.redis import STREAM_EVENTS_CONTENT
@@ -183,16 +184,35 @@ def consumer_name() -> str:
     return f"{socket.gethostname()}-{os.getpid()}"
 
 
-async def serve(*, stream: str = STREAM_EVENTS_CONTENT) -> LoopStats:
-    """Run the loop with SIGTERM/SIGINT → graceful stop (exit after the current work)."""
+async def _stop_when_done[T](work: Awaitable[T], stop: asyncio.Event) -> T:
+    """If one loop ends (only an unexpected error ends it early), stop the others too."""
+    try:
+        return await work
+    finally:
+        stop.set()
+
+
+async def serve(*, stream: str = STREAM_EVENTS_CONTENT, golden_bell: bool = True) -> LoopStats:
+    """Run the loops with SIGTERM/SIGINT → graceful stop (exit after the current work).
+
+    The content loop and, with `golden_bell`, the golden bell grader (`gb:active` answer
+    streams, F-GB) share one Redis client and stop together.
+    """
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     signals = (signal.SIGTERM, signal.SIGINT)
     for sig in signals:
         loop.add_signal_handler(sig, stop.set)
     redis = redis_client(get_settings().redis_url.get_secret_value())
+    consumer = consumer_name()
     try:
-        return await run_loop(redis, consumer_name(), stop=stop, stream=stream)
+        content = _stop_when_done(run_loop(redis, consumer, stop=stop, stream=stream), stop)
+        if not golden_bell:
+            return await content
+        stats, _graded = await asyncio.gather(
+            content, _stop_when_done(run_grader(redis, consumer, stop=stop), stop)
+        )
+        return stats
     finally:
         for sig in signals:
             loop.remove_signal_handler(sig)
