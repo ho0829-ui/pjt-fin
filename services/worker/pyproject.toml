@@ -5,6 +5,9 @@ description = "CS Campus background worker (Redis Streams consumer)"
 requires-python = ">=3.12"
 dependencies = [
     "campus-common",
+    "httpx>=0.29.0",
+    "jsonschema>=4.26.0",
+    "pyyaml>=6.0.4",
 ]
 
 [tool.uv]

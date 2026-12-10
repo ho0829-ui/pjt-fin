@@ -7,7 +7,7 @@
 |---|---|
 | `gb:{id}:answers` | 채점 → 정답이면 `gb:{id}:correct:{seq}` 추가 + `gb:{id}:board` 점수 갱신, `gb:{id}:dist:{seq}` 선택지 인원 증가 → 일정 개수/시간마다 `gb_answers` 일괄 INSERT (`ON CONFLICT DO NOTHING`) |
 | `events:attempt` | AI Service `/internal/advisor/run` 호출 |
-| `events:content` | 콘텐츠 파싱 → DB 반영 → 변경 청크만 재임베딩 |
+| `events:content` | 콘텐츠 파싱 → DB 반영 → 조정(reconcile)으로 바뀐 청크만 임베딩. 조정이 실패해도 메시지는 ACK하고 루프가 백오프·30분 주기로 다시 조정 (D41) |
 | `events:views` | 조회수 주기 반영 |
 
 ## 규칙

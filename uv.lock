@@ -285,6 +285,11 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "websockets" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "campus-common", editable = "packages/common" },
@@ -292,16 +297,27 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
 ]
 
+[package.metadata.requires-dev]
+dev = [{ name = "websockets", specifier = ">=17.4" }]
+
 [[package]]
 name = "campus-worker"
 version = "0.1.0"
 source = { virtual = "services/worker" }
 dependencies = [
     { name = "campus-common" },
+    { name = "httpx" },
+    { name = "jsonschema" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "campus-common", editable = "packages/common" }]
+requires-dist = [
+    { name = "campus-common", editable = "packages/common" },
+    { name = "httpx", specifier = ">=0.29.0" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
+]
 
 [[package]]
 name = "certifi"

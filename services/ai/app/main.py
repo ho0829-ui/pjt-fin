@@ -1,4 +1,4 @@
-from app.routers import admin
+from app.routers import admin, internal
 from campus_common import create_app, get_settings
 
 API_PREFIX = "/ai/v1"
@@ -11,3 +11,4 @@ app = create_app(
 )
 
 app.include_router(admin.router, prefix=API_PREFIX)
+app.include_router(internal.router, prefix=API_PREFIX)

@@ -8,7 +8,7 @@
 app/
 ├── llm/client.py          # OpenAI 호환 래퍼 (LLM_BASE_URL, LLM_MODEL, EMBED_MODEL) + 목업 구현
 ├── llm/check.py           # GMS 연결 점검 (CLI: uv run python -m app.llm.check)
-├── rag/                   # 검색(벡터 + trigram, RRF), 청크, 임베딩
+├── rag/                   # 검색(벡터 + trigram, RRF). 청크·조정은 Worker(`app/content/chunk.py`·`embed.py`), AI는 `/internal/embed`로 임베딩만
 ├── ta/                    # 조교: 프롬프트(힌트 3단계), SSE 응답
 ├── advisor/               # 지도교수: 에이전트 루프, 도구 (목업 = 규칙 기반)
 ├── guard/                 # 예산, 요청 수 제한, 의미 기반 캐시(ta_semcache)

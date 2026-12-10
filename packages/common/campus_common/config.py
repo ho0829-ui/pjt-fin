@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     guest_rate_limit_per_min: int = Field(default=60, ge=0)
     # Anonymous quiz grading / hints per client IP per minute (D37, 0 = unlimited)
     quiz_anon_rate_limit_per_min: int = Field(default=30, ge=0)
+    # Realtime: concurrent WebSocket connections per client IP, per server (0 = unlimited).
+    # A venue Wi-Fi shares one public IP; a single-machine k6 run needs 0.
+    rt_max_connections_per_ip: int = Field(default=200, ge=0)
 
     # Mail
     mail_backend: Literal["smtp", "ses"] = "smtp"
