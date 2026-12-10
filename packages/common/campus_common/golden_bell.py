@@ -598,7 +598,7 @@ return {'ok', alive, phase}
 # KEYS: state
 # ARGV: expected_seq, question_json, choice_count
 # -> {'ok', seq, opened_ts, deadline_ts} | {'missing'} | {reason, phase, seq}
-#    reason: wrong_phase | no_more_questions
+#    reason: wrong_phase | no_more_questions (Core answers both with 409 wrong_phase)
 NEXT_LUA = (
     _NOW_MS
     + """
@@ -690,7 +690,7 @@ return {'ok', seq, st[1]}
 """
 
 # Realtime answer intake, 04-api.md §3 "답안 접수" order: phase -> seq -> received (Redis
-# TIME) <= deadline + grace -> 0 <= answer < choice_count -> alive -> HSETNX -> XADD -> dist.
+# TIME) <= deadline + grace -> alive -> 0 <= answer < choice_count -> HSETNX -> XADD -> dist.
 # A refused resend of an answer that was already accepted with the same answer_id gets
 # its ack again (D44(5)).
 # KEYS: state, alive, answered:s, answers, dist:s   (s = the client's seq)
@@ -711,9 +711,9 @@ local seq = tonumber(ARGV[2])
 if tonumber(st[2]) ~= seq then return refuse('stale_seq') end
 local now = now_ms()
 if now > tonumber(st[3]) + tonumber(st[4]) then return refuse('closed') end
+if redis.call('SISMEMBER', KEYS[2], pid) == 0 then return refuse('eliminated') end
 local answer = tonumber(ARGV[3])
 if answer < 0 or answer >= tonumber(st[6]) then return {'rejected', 'invalid_answer'} end
-if redis.call('SISMEMBER', KEYS[2], pid) == 0 then return refuse('eliminated') end
 if redis.call('HSETNX', KEYS[3], pid, ARGV[4]) == 0 then
   if redis.call('HGET', KEYS[3], pid) == ARGV[4] then return {'ack', 0, 0} end
   return {'rejected', 'already_answered'}
