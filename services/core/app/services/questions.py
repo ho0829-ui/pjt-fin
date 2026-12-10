@@ -1,6 +1,7 @@
 """Business logic for the `questions` domain: 채점·힌트·비로그인 요청 수 제한."""
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,9 +17,17 @@ from campus_common.redis import STREAM_EVENTS_ATTEMPT, rate_limit_key
 
 logger = logging.getLogger(__name__)
 
-# 비로그인 채점·힌트: IP당 1분 30회 (변경 요청으로 04-api.md 명시 요청)
-ANON_RATE_LIMIT = 30
+# 비로그인 채점·힌트: IP당 1분 N회 (D37, 기본 30). 공용 헬퍼는 F-AUTH에서 common 으로 옮겨진다
+ANON_RATE_LIMIT_ENV = "QUIZ_ANON_RATE_LIMIT_PER_MIN"
+DEFAULT_ANON_RATE_LIMIT = 30
 ANON_RATE_WINDOW_SEC = 60
+
+
+def anon_rate_limit() -> int:
+    raw = os.environ.get(ANON_RATE_LIMIT_ENV, "")
+    return int(raw) if raw.isdigit() and int(raw) > 0 else DEFAULT_ANON_RATE_LIMIT
+
+
 RATE_SCOPE_ATTEMPT = "quiz-attempt"
 RATE_SCOPE_HINT = "quiz-hint"
 
@@ -39,14 +48,15 @@ async def check_anon_rate_limit(redis: Redis, scope: str, ip: str) -> RateLimitS
         pipe.expire(key, ANON_RATE_WINDOW_SEC, nx=True)
         pipe.ttl(key)
         count, _, ttl = await pipe.execute()
-    if count > ANON_RATE_LIMIT:
+    limit = anon_rate_limit()
+    if count > limit:
         raise AppError(
             ErrorCode.RATE_LIMITED,
             429,
             "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
             {"retry_after_sec": max(int(ttl), 1)},
         )
-    return RateLimitStatus(remaining=ANON_RATE_LIMIT - int(count))
+    return RateLimitStatus(remaining=limit - int(count))
 
 
 async def _get_question_or_404(session: AsyncSession, question_id: int) -> Question:
@@ -117,9 +127,10 @@ async def submit_attempt(
         hint_level=body.hint_level,
         elapsed_ms=body.elapsed_ms,
     )
-    await repo.refresh_progress_scores(
-        session, user_id=user.id, experiment_id=question.experiment_id
-    )
+    if body.context == "experiment":  # 진행 점수는 실험 맥락 풀이만 센다 (D36-4)
+        await repo.refresh_progress_scores(
+            session, user_id=user.id, experiment_id=question.experiment_id
+        )
     await session.commit()
 
     if user.email_verified_at is not None:

@@ -54,9 +54,10 @@ async def refresh_progress_scores(
 ) -> None:
     """experiment_progress 의 best_score·attempts 를 풀이 기록에서 다시 계산해 저장한다.
 
-    03-database.md §5:
-    - best_score = round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 퀴즈 수), 푼 적 없으면 NULL
-    - attempts   = 그 실험의 퀴즈 제출 횟수 (context = experiment)
+    03-database.md §5 (D36-4): 두 값 모두 `context = experiment` 풀이만 센다.
+    - best_score = round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 퀴즈 수)
+      퀴즈가 0개이거나 그 실험의 퀴즈를 푼 적이 없으면 NULL
+    - attempts   = 그 실험의 퀴즈 제출 횟수
     행이 없으면 in_progress 로 만들고, 있으면 status 는 건드리지 않는다 (뒤로 가지 않음).
     """
     in_experiment = (QuizAttempt.question_id == Question.id) & (
@@ -65,20 +66,21 @@ async def refresh_progress_scores(
     total = await session.scalar(
         select(func.count()).select_from(Question).where(Question.experiment_id == experiment_id)
     )
-    any_attempts, correct_distinct, experiment_attempts = (
+    correct_distinct, experiment_attempts = (
         await session.execute(
             select(
-                func.count(),
                 func.count(distinct(QuizAttempt.question_id)).filter(QuizAttempt.is_correct),
-                func.count().filter(QuizAttempt.context == "experiment"),
+                func.count(),
             )
             .select_from(QuizAttempt)
             .join(Question, in_experiment)
-            .where(QuizAttempt.user_id == user_id)
+            .where(QuizAttempt.user_id == user_id, QuizAttempt.context == "experiment")
         )
     ).one()
     best_score = (
-        None if any_attempts == 0 or not total else _round_half_up_percent(correct_distinct, total)
+        None
+        if experiment_attempts == 0 or not total
+        else _round_half_up_percent(correct_distinct, total)
     )
 
     stmt = insert(ExperimentProgress).values(

@@ -10,7 +10,7 @@ from tests._fixtures import DbClient
 from tests.openapi_contract import assert_matches_openapi
 from tests.test_experiments import CPU_CONFIG, _seed
 
-from app.services.questions import ANON_RATE_LIMIT
+from app.services.questions import ANON_RATE_LIMIT_ENV, DEFAULT_ANON_RATE_LIMIT
 from campus_common import get_settings
 from campus_common.models import Experiment, ExperimentProgress, Question, QuizAttempt, User
 from campus_common.redis import STREAM_EVENTS_ATTEMPT, get_redis, rate_limit_key
@@ -78,7 +78,7 @@ async def test_anonymous_attempt_is_graded_but_not_saved(db_client: DbClient) ->
     assert data["is_correct"] is False
     assert data["correct_answer"] == "SJF"  # 틀려도 정답·해설을 준다
     assert data["explanation"] == "SECRET-EXPLANATION"
-    assert res.headers["X-RateLimit-Remaining"] == str(ANON_RATE_LIMIT - 1)
+    assert res.headers["X-RateLimit-Remaining"] == str(DEFAULT_ANON_RATE_LIMIT - 1)
     assert await db_client.session.scalar(select(func.count()).select_from(QuizAttempt)) == 0
 
 
@@ -249,13 +249,34 @@ async def test_attempts_update_progress_scores(
     await submit("q1", "SJF")  # 같은 퀴즈를 또 맞혀도 1개로 센다
     assert await progress() == ("in_progress", 50, 3)
 
-    # 복습 맥락: 점수에는 반영, 실험 제출 횟수에는 미반영
+    # 복습 맥락 풀이는 점수·횟수 모두에 세지 않는다 (D36-4)
     row = await db_client.session.get(ExperimentProgress, (user_id, ids["published"]))
     assert row is not None
     row.status = "completed"
     await db_client.session.commit()
     await submit("q2", False, context="review")
-    assert await progress() == ("completed", 100, 3)  # 상태는 뒤로 가지 않는다
+    assert await progress() == ("completed", 50, 3)  # 상태는 뒤로 가지 않는다
+
+    # 다음 실험 풀이로 다시 계산해도 복습에서 맞힌 q2 는 세지 않는다
+    await submit("q1", "RR")
+    assert await progress() == ("completed", 50, 4)
+
+
+async def test_review_only_attempts_do_not_create_progress(
+    db_client: DbClient, make_token: Callable[[int], str]
+) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    user = await _user(db_client, verified=False)
+
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts",
+        json={"answer": "SJF", "context": "review"},
+        headers={"Authorization": f"Bearer {make_token(user.id)}"},
+    )
+
+    assert res.json()["data"]["saved"] is True
+    assert await db_client.session.scalar(select(func.count()).select_from(ExperimentProgress)) == 0
 
 
 # ---------- 요청 수 제한 ----------
@@ -265,7 +286,7 @@ async def test_anonymous_rate_limit_returns_429(db_client: DbClient) -> None:
     await _seed(db_client)
     q = await _question_ids(db_client)
     redis = get_redis()
-    await redis.set(rate_limit_key("quiz-attempt", db_client.ip), ANON_RATE_LIMIT, ex=60)
+    await redis.set(rate_limit_key("quiz-attempt", db_client.ip), DEFAULT_ANON_RATE_LIMIT, ex=60)
 
     res = await db_client.client.post(
         f"/api/v1/questions/{q['q1']}/attempts", json={"answer": "SJF"}
@@ -297,6 +318,15 @@ async def test_logged_in_user_is_not_rate_limited(
     assert res.status_code == 200
 
 
+async def test_rate_limit_reads_env(db_client: DbClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    monkeypatch.setenv(ANON_RATE_LIMIT_ENV, "2")
+    url = f"/api/v1/questions/{q['q1']}/hints/1"
+    codes = [(await db_client.client.get(url)).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+
+
 async def test_rate_limit_counts_down(db_client: DbClient) -> None:
     await _seed(db_client)
     q = await _question_ids(db_client)
@@ -304,7 +334,7 @@ async def test_rate_limit_counts_down(db_client: DbClient) -> None:
     remaining = [
         (await db_client.client.get(url)).headers["X-RateLimit-Remaining"] for _ in range(3)
     ]
-    assert remaining == [str(ANON_RATE_LIMIT - n) for n in (1, 2, 3)]
+    assert remaining == [str(DEFAULT_ANON_RATE_LIMIT - n) for n in (1, 2, 3)]
     assert await get_redis().ttl(rate_limit_key("quiz-hint", db_client.ip)) > 0
 
 
