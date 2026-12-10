@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.routers import admin, internal, ta, usage
+from app.routers import admin, internal, internal_advisor, ta, usage
 from campus_common import create_app, get_settings
 from campus_common.config import Settings
 
@@ -52,3 +52,4 @@ app.include_router(ta.router, prefix=API_PREFIX)
 app.include_router(usage.router, prefix=API_PREFIX)
 app.include_router(admin.router, prefix=API_PREFIX)
 app.include_router(internal.router, prefix=API_PREFIX)
+app.include_router(internal_advisor.router, prefix=API_PREFIX)
