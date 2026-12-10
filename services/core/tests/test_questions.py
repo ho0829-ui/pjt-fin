@@ -1,0 +1,390 @@
+"""F-LAB 퀴즈 채점·힌트 API: POST /questions/{id}/attempts, GET /questions/{id}/hints/{level}."""
+
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+
+import jwt
+import pytest
+from sqlalchemy import func, select
+from tests._fixtures import DbClient
+from tests.openapi_contract import assert_matches_openapi
+from tests.test_experiments import CPU_CONFIG, _seed
+
+from app.services.questions import ANON_RATE_LIMIT
+from campus_common import get_settings
+from campus_common.models import Experiment, ExperimentProgress, Question, QuizAttempt, User
+from campus_common.redis import STREAM_EVENTS_ATTEMPT, get_redis, rate_limit_key
+
+TEST_JWT_SECRET = "test-jwt-secret-for-core-questions"
+
+
+@pytest.fixture
+def make_token(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[int], str]]:
+    monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
+    get_settings.cache_clear()
+
+    def _make(user_id: int) -> str:
+        now = datetime.now(UTC)
+        payload = {
+            "sub": str(user_id),
+            "type": "access",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=5)).timestamp()),
+        }
+        return jwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")
+
+    yield _make
+    get_settings.cache_clear()
+
+
+async def _question_ids(db: DbClient) -> dict[str, int]:
+    rows = (await db.session.execute(select(Question.key, Question.id))).all()
+    return {key: qid for key, qid in rows}
+
+
+async def _user(db: DbClient, *, verified: bool) -> User:
+    user = User(
+        email=f"{'v' if verified else 'u'}@example.com",
+        nickname="연구원",
+        email_verified_at=datetime.now(UTC) if verified else None,
+    )
+    db.session.add(user)
+    await db.session.commit()
+    return user
+
+
+async def _latest_event() -> dict[str, str] | None:
+    entries = await get_redis().xrevrange(STREAM_EVENTS_ATTEMPT, count=1)
+    return entries[0][1] if entries else None
+
+
+# ---------- 채점: 비로그인 ----------
+
+
+async def test_anonymous_attempt_is_graded_but_not_saved(db_client: DbClient) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts", json={"answer": "RR"}
+    )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert_matches_openapi(body, "QuestionAttemptResponse")
+    data = body["data"]
+    assert data["attempt_id"] is None
+    assert data["saved"] is False
+    assert data["is_correct"] is False
+    assert data["correct_answer"] == "SJF"  # 틀려도 정답·해설을 준다
+    assert data["explanation"] == "SECRET-EXPLANATION"
+    assert res.headers["X-RateLimit-Remaining"] == str(ANON_RATE_LIMIT - 1)
+    assert await db_client.session.scalar(select(func.count()).select_from(QuizAttempt)) == 0
+
+
+async def test_ox_answer_is_boolean(db_client: DbClient) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    url = f"/api/v1/questions/{q['q2']}/attempts"
+
+    right = await db_client.client.post(url, json={"answer": False})
+    wrong = await db_client.client.post(url, json={"answer": True})
+
+    assert right.json()["data"]["is_correct"] is True
+    assert right.json()["data"]["correct_answer"] is False
+    assert wrong.json()["data"]["is_correct"] is False
+
+
+@pytest.mark.parametrize(
+    ("key", "answer"),
+    [
+        ("q2", "false"),  # ox 에 문자열
+        ("q1", True),  # predict 에 boolean
+        ("q1", "FCFS"),  # 선택지에 없는 답
+        ("q1", ""),  # 빈 문자열
+        ("q1", 1),  # 숫자
+    ],
+)
+async def test_attempt_rejects_wrong_answer_shape(
+    db_client: DbClient, key: str, answer: object
+) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q[key]}/attempts", json={"answer": answer}
+    )
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.parametrize("payload", [{"answer": "SJF", "hint_level": 4}, {"answer": "SJF", "x": 1}])
+async def test_attempt_validates_request_body(db_client: DbClient, payload: dict) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    res = await db_client.client.post(f"/api/v1/questions/{q['q1']}/attempts", json=payload)
+    assert res.status_code == 400
+
+
+async def test_attempt_404_for_missing_or_draft_question(db_client: DbClient) -> None:
+    await _seed(db_client)
+    draft = await db_client.session.scalar(select(Experiment).where(Experiment.slug == "draft-exp"))
+    assert draft is not None
+    draft_q = Question(
+        experiment_id=draft.id,
+        key="d1",
+        kind="ox",
+        body="b",
+        answer=True,
+        hints=["a", "b", "c"],
+        explanation="e",
+        source="content",
+    )
+    db_client.session.add(draft_q)
+    await db_client.session.commit()
+
+    for qid in (999999, draft_q.id):
+        res = await db_client.client.post(
+            f"/api/v1/questions/{qid}/attempts", json={"answer": True}
+        )
+        assert res.status_code == 404
+        assert res.json()["error"]["code"] == "NOT_FOUND"
+
+
+# ---------- 채점: 로그인 ----------
+
+
+async def test_logged_in_attempt_is_saved_and_publishes_event(
+    db_client: DbClient, make_token: Callable[[int], str]
+) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    user = await _user(db_client, verified=True)
+
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts",
+        json={"answer": "SJF", "hint_level": 2, "elapsed_ms": 18400},
+        headers={"Authorization": f"Bearer {make_token(user.id)}"},
+    )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert_matches_openapi(body, "QuestionAttemptResponse")
+    data = body["data"]
+    assert data["saved"] is True
+    assert data["is_correct"] is True
+    assert "X-RateLimit-Remaining" not in res.headers  # 로그인은 제한 대상 아님
+
+    attempt = await db_client.session.get(QuizAttempt, data["attempt_id"])
+    assert attempt is not None
+    assert (attempt.user_id, attempt.context, attempt.answer) == (user.id, "experiment", "SJF")
+    assert (attempt.hint_level, attempt.elapsed_ms, attempt.is_correct) == (2, 18400, True)
+
+    assert await _latest_event() == {
+        "attempt_id": str(attempt.id),
+        "user_id": str(user.id),
+        "question_id": str(q["q1"]),
+        "is_correct": "1",
+        "context": "experiment",
+    }
+
+
+async def test_unverified_user_is_saved_without_event(
+    db_client: DbClient, make_token: Callable[[int], str]
+) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    user = await _user(db_client, verified=False)
+    before = await _latest_event()
+
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts",
+        json={"answer": "RR"},
+        headers={"Authorization": f"Bearer {make_token(user.id)}"},
+    )
+
+    assert res.json()["data"]["saved"] is True
+    assert await _latest_event() == before
+
+
+async def test_invalid_token_is_401_not_anonymous(
+    db_client: DbClient, make_token: Callable[[int], str]
+) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts",
+        json={"answer": "SJF"},
+        headers={"Authorization": "Bearer not-a-jwt"},
+    )
+    assert res.status_code == 401
+
+
+async def test_attempts_update_progress_scores(
+    db_client: DbClient, make_token: Callable[[int], str]
+) -> None:
+    ids = await _seed(db_client)
+    q = await _question_ids(db_client)
+    user = await _user(db_client, verified=False)
+    user_id = user.id  # expire_all 뒤에 지연 로딩되지 않게
+    auth = {"Authorization": f"Bearer {make_token(user_id)}"}
+
+    async def submit(key: str, answer: object, context: str = "experiment") -> None:
+        res = await db_client.client.post(
+            f"/api/v1/questions/{q[key]}/attempts",
+            json={"answer": answer, "context": context},
+            headers=auth,
+        )
+        assert res.status_code == 200
+
+    async def progress() -> tuple[str, int | None, int]:
+        db_client.session.expire_all()
+        row = await db_client.session.get(ExperimentProgress, (user_id, ids["published"]))
+        assert row is not None
+        return row.status, row.best_score, row.attempts
+
+    await submit("q1", "RR")  # 오답
+    assert await progress() == ("in_progress", 0, 1)
+
+    await submit("q1", "SJF")
+    await submit("q1", "SJF")  # 같은 퀴즈를 또 맞혀도 1개로 센다
+    assert await progress() == ("in_progress", 50, 3)
+
+    # 복습 맥락: 점수에는 반영, 실험 제출 횟수에는 미반영
+    row = await db_client.session.get(ExperimentProgress, (user_id, ids["published"]))
+    assert row is not None
+    row.status = "completed"
+    await db_client.session.commit()
+    await submit("q2", False, context="review")
+    assert await progress() == ("completed", 100, 3)  # 상태는 뒤로 가지 않는다
+
+
+# ---------- 요청 수 제한 ----------
+
+
+async def test_anonymous_rate_limit_returns_429(db_client: DbClient) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    redis = get_redis()
+    await redis.set(rate_limit_key("quiz-attempt", db_client.ip), ANON_RATE_LIMIT, ex=60)
+
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts", json={"answer": "SJF"}
+    )
+
+    assert res.status_code == 429
+    error = res.json()["error"]
+    assert error["code"] == "RATE_LIMITED"
+    assert 1 <= error["details"]["retry_after_sec"] <= 60
+
+    # 힌트는 따로 센다
+    hint = await db_client.client.get(f"/api/v1/questions/{q['q1']}/hints/1")
+    assert hint.status_code == 200
+
+
+async def test_logged_in_user_is_not_rate_limited(
+    db_client: DbClient, make_token: Callable[[int], str]
+) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    user = await _user(db_client, verified=False)
+    await get_redis().set(rate_limit_key("quiz-attempt", db_client.ip), 999, ex=60)
+
+    res = await db_client.client.post(
+        f"/api/v1/questions/{q['q1']}/attempts",
+        json={"answer": "SJF"},
+        headers={"Authorization": f"Bearer {make_token(user.id)}"},
+    )
+    assert res.status_code == 200
+
+
+async def test_rate_limit_counts_down(db_client: DbClient) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    url = f"/api/v1/questions/{q['q1']}/hints/1"
+    remaining = [
+        (await db_client.client.get(url)).headers["X-RateLimit-Remaining"] for _ in range(3)
+    ]
+    assert remaining == [str(ANON_RATE_LIMIT - n) for n in (1, 2, 3)]
+    assert await get_redis().ttl(rate_limit_key("quiz-hint", db_client.ip)) > 0
+
+
+# ---------- 힌트 ----------
+
+
+@pytest.mark.parametrize(
+    ("level", "hint", "has_next"), [(1, "되묻기", True), (3, "풀이 핵심", False)]
+)
+async def test_hint_levels(db_client: DbClient, level: int, hint: str, has_next: bool) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+
+    res = await db_client.client.get(f"/api/v1/questions/{q['q1']}/hints/{level}")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert_matches_openapi(body, "QuestionHintResponse")
+    assert body["data"] == {
+        "question_id": q["q1"],
+        "level": level,
+        "hint": hint,
+        "max_level": 3,
+        "has_next": has_next,
+    }
+
+
+async def test_hint_level_out_of_range(db_client: DbClient) -> None:
+    await _seed(db_client)
+    q = await _question_ids(db_client)
+    for level in (0, 4):
+        res = await db_client.client.get(f"/api/v1/questions/{q['q1']}/hints/{level}")
+        assert res.status_code == 400
+
+
+async def test_hint_beyond_question_max_level_is_404(db_client: DbClient) -> None:
+    await _seed(db_client)
+    exp = await db_client.session.scalar(
+        select(Experiment).where(Experiment.slug == "cpu-scheduling")
+    )
+    assert exp is not None
+    short = Question(
+        experiment_id=exp.id,
+        key="q3",
+        kind="choice",
+        body="b",
+        choices=["a", "b"],
+        answer="a",
+        hints=["h1", "h2"],
+        explanation="e",
+        source="content",
+    )
+    db_client.session.add(short)
+    await db_client.session.commit()
+
+    ok = await db_client.client.get(f"/api/v1/questions/{short.id}/hints/2")
+    assert ok.json()["data"]["has_next"] is False
+    assert ok.json()["data"]["max_level"] == 2
+    missing = await db_client.client.get(f"/api/v1/questions/{short.id}/hints/3")
+    assert missing.status_code == 404
+
+
+def test_cpu_config_fixture_is_valid() -> None:
+    # 다른 테스트가 재사용하는 시드 설정이 openapi config 스키마를 따르는지
+    from tests.openapi_contract import assert_matches_openapi as check
+
+    check(
+        {
+            "data": {
+                "id": 1,
+                "slug": "x",
+                "building_slug": "os",
+                "title": "t",
+                "is_flagship": False,
+                "difficulty": 1,
+                "content": "",
+                "concepts": [],
+                "type_key": "cpu_scheduler",
+                "config": CPU_CONFIG,
+            }
+        },
+        "ExperimentDetailResponse",
+    )
