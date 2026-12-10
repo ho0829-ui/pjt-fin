@@ -27,7 +27,7 @@
 | ID | 화면 | API |
 |---|---|---|
 | T1 | 홈: 오늘의 복습, 지도교수 과제, 골든벨 | `/advisor/reviews/today`, `/advisor/assignments`, `/golden-bell/events` |
-| T2 | 조교 채팅: 힌트 단계, 정답 보기, 출처, 남은 횟수 | `/ai/v1/ta/chat`, `/ai/v1/me/usage` |
+| T2 | 조교 채팅: 힌트 단계, 정답 보기, 출처, 남은 횟수, 목업 모드 배지(`ai_mode=mock`) | `/ai/v1/ta/chat`, `/ai/v1/me/usage` |
 | T3 | 지도교수 과제함 → S13 | `/advisor/assignments/*` |
 | T4 | 학습 노선도 (지하철 노선도형 개념 지도) | `/me/progress`, `/concepts/{slug}` |
 | T5 | 내 연구실 요약 → S20 | `/me/lab` |
@@ -55,8 +55,12 @@
 | G7 | 호스트 스크린 🖥 (QR, 생존/참가, 문제, 실시간 선택 비율, 순위, 서버 상태) | WS 호스트 모드 |
 
 ## F. 관리자 🖥
-| A1 | 골든벨 회차 관리·시작 | A2 | 학회 검수 | A3 | 콘텐츠 동기화 |
-|---|---|---|---|---|---|
+| ID | 화면 | API |
+|---|---|---|
+| A1 | 골든벨 회차 관리·시작 | `/admin/golden-bell/*` |
+| A2 | 학회 검수 | `/admin/conference/*` |
+| A3 | 콘텐츠 동기화 | `/admin/content/sync` |
+| A4 | AI 연결 상태 (GMS 점검 결과, 현재 모드) | `/ai/v1/admin/llm-check` |
 
 ## G. 공통
 E01 404·에러 / E02 AI 예산 초과(정적 힌트 대체) / E03 점검 중

@@ -5,7 +5,8 @@
 - 모든 테이블 `created_at`, `updated_at` (`timestamptz`, UTC)
 - 확장 데이터(실험 설정)는 `JSONB`, 형식은 `experiment_types.config_schema`로 앱에서 검증
 - PostgreSQL = 오래 남는 기록 / Redis = 빠르게 변하고 사라지는 상태
-- 마이그레이션은 `packages/common`에서만, 한 사람만 생성
+- 마이그레이션은 `packages/common`에서만, 최재호만 생성
+- 확장: `vector`(pgvector), `pg_trgm` — 첫 마이그레이션에서 생성
 
 ## 도메인 지도
 ```
@@ -14,7 +15,7 @@
 [개념]     concepts ─< concept_prerequisites, experiment_concepts
 [퀴즈]     questions ─< question_concepts
 [기록]     experiment_progress, quiz_attempts
-[AI]       rag_chunks, ta_messages, agent_runs
+[AI]       rag_chunks, ta_semcache, ta_messages, agent_runs
 [지도교수] advisor_assignments, review_schedules
 [골든벨]   gb_events ─< gb_questions, gb_participants ─< gb_answers
 [라운지]   posts ─< comments, post_likes, post_tags
@@ -76,8 +77,14 @@
 - 커지면 월별 파티셔닝 (ADR-12)
 
 ## 6. AI
-**rag_chunks**: id, experiment_id NULL(외부 자료), heading, content, embedding `vector(N)` (N = 임베딩 모델 확정 후), tsv tsvector, source_url, license, content_hash
-- 인덱스: embedding HNSW(cosine), tsv GIN, (experiment_id)
+> `rag_chunks`, `ta_semcache`는 초기 마이그레이션과 분리한다 (임베딩 결정이 다른 작업을 막지 않도록).
+
+**rag_chunks**: id, experiment_id NULL(외부 자료), heading, content, embedding `vector(1536)`, embed_model(어떤 모델로 만든 벡터인지, 목업은 `mock`), source_url, license, content_hash
+- 인덱스: embedding HNSW(cosine), content GIN(`gin_trgm_ops`), (experiment_id)
+- 차원 1536 고정 (D33). pgvector HNSW는 `vector` 2,000차원까지라 더 큰 모델은 `dimensions` 파라미터로 줄이거나 `halfvec`로 바꾼다
+
+**ta_semcache** (의미 기반 캐시): id, experiment_id, hint_level, question, question_embedding `vector(1536)`, answer, sources jsonb, embed_model, hit_count, created_at, expires_at(7일)
+- 인덱스: question_embedding HNSW(cosine), (experiment_id, hint_level)
 
 **ta_messages**: id, user_id, experiment_id, conversation_id uuid, role(`user`/`assistant`), content, hint_level, tokens_in, tokens_out, cache_hit, latency_ms, created_at
 
@@ -113,7 +120,6 @@
 | `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 |
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산 |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 |
-| `ai:semcache:{experiment}` | (벡터 비교용) | 7일 | 의미 기반 캐시 |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |
 | `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | 현재 문제, 마감 시각 |
 | `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위 |

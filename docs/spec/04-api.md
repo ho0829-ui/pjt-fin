@@ -125,7 +125,9 @@
 |---|---|---|---|
 | POST | `/ta/chat` | 조교 질문, **SSE** | 로그인 (게스트·비로그인 불가) |
 | GET | `/ta/conversations/{id}` | 대화 기록 | 로그인 |
-| GET | `/me/usage` | 오늘 사용량·남은 횟수 | 로그인 |
+| GET | `/me/usage` | 오늘 사용량·남은 횟수·`ai_mode`(`mock`/`live`) | 로그인 |
+| GET | `/health` | 서비스 상태 + `llm_mode` (비밀값 없음, ALB 헬스체크) | 공개 |
+| GET | `/admin/llm-check` | GMS 연결 점검: 설정·연결·채팅·스트리밍·임베딩 차원 (06-ai.md §0) | admin |
 | POST | `/internal/advisor/run` | 지도교수 실행 | 내부(Worker) |
 | POST | `/internal/moderate` | 학회 제출물 검수 | 내부 |
 
