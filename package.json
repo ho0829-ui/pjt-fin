@@ -5,5 +5,9 @@
   "scripts": {
     "mock": "node scripts/mock.mjs",
     "lint:api": "redocly lint"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.88.0",
+    "@stoplight/prism-cli": "^5.16.0"
   }
 }

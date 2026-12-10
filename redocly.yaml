@@ -1,0 +1,14 @@
+apis:
+  core@v1:
+    root: docs/openapi/core.yaml
+
+extends:
+  - recommended
+
+rules:
+  info-license: off
+  no-invalid-media-type-examples: error
+  no-invalid-schema-examples: error
+  no-unused-components: error
+  operation-operationId: error
+  security-defined: off
