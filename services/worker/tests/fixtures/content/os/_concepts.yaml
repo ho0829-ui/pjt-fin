@@ -1,0 +1,12 @@
+- slug: process
+  name: 프로세스
+  prerequisites: []
+- slug: context-switch
+  name: 문맥 교환
+  prerequisites: [process]
+- slug: cpu-scheduling
+  name: CPU 스케줄링
+  prerequisites: [process]
+- slug: round-robin
+  name: 라운드 로빈
+  prerequisites: [cpu-scheduling, context-switch]

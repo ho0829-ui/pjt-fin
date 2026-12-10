@@ -1,0 +1,5 @@
+# 테스트용 건물 (연구동 2 + 시설 1)
+buildings:
+  - { slug: os, kind: lab, name: 운영체제 연구동, status: open, map_slot: lab-1, theme: engine_room, color: "#F28C38", sort_order: 1 }
+  - { slug: network, kind: lab, name: 네트워크 연구동, status: open, map_slot: lab-2, theme: harbor_post_office, color: "#3B8BEB", sort_order: 2 }
+  - { slug: control-room, kind: facility, name: 관제실, status: open, map_slot: facility-1, module_key: control_room, color: "#22C7D6", sort_order: 6 }

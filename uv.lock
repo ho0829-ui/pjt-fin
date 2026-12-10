@@ -298,10 +298,16 @@ version = "0.1.0"
 source = { virtual = "services/worker" }
 dependencies = [
     { name = "campus-common" },
+    { name = "jsonschema" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "campus-common", editable = "packages/common" }]
+requires-dist = [
+    { name = "campus-common", editable = "packages/common" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "pyyaml", specifier = ">=6.0.4" },
+]
 
 [[package]]
 name = "certifi"
