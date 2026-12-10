@@ -18,7 +18,7 @@
 ```
 cs-campus/
 ├── CLAUDE.md  AGENTS.md  README.md
-├── docs/{spec, adr, openapi}/
+├── docs/{spec, openapi, design, worklog, perf}/  docs/ownership.md
 ├── apps/web/                 # React + TS + Vite + R3F
 ├── services/{core, ai, realtime, worker}/
 ├── packages/common/          # 공통 Python: 설정, DB 세션·모델, 마이그레이션, 에러, 인증 의존성
@@ -26,8 +26,43 @@ cs-campus/
 ├── infra/terraform/
 ├── loadtest/k6/
 ├── scripts/                  # setup-worktree.sh, seed 등
-└── docker-compose.yml
+└── docker-compose.yml        # 인프라(기본) + 앱 서비스(full 프로필)
 ```
+
+## 로컬 개발 환경 (D25)
+**인프라만 Docker, 앱은 로컬에서 실행한다.**
+
+| 구분 | 실행 | 개수 |
+|---|---|---|
+| postgres(pgvector 이미지, `container_name: campus-postgres`), redis, mailpit | 메인 체크아웃에서 `docker compose up -d` (compose 파일 최상단 `name: campus`) | **머신당 1벌** |
+| Core·AI·Realtime | `uv run uvicorn ... --reload` | worktree마다 |
+| Worker | `uv run python -m ...` | worktree마다 |
+| 웹 | `pnpm dev` (Vite 프록시: `/api` → `API_MODE`에 따라 Prism 또는 Core, `/ai` → AI, `/rt` → Realtime(ws)) | worktree마다 |
+| 목업 서버 | `pnpm mock` (Prism, 현재 worktree의 `docs/openapi`를 읽음) | worktree마다 |
+| 전체 컨테이너 | `docker compose --profile full up --build` (서비스별 Dockerfile. 통합 확인·배포 이미지 검증용) | 필요할 때 |
+
+### worktree 격리
+| 자원 | 메인 (슬롯 0) | worktree (슬롯 N = 1~9) |
+|---|---|---|
+| Postgres | DB `campus` | 같은 서버, DB `campus_<worktree 이름>` — 브랜치마다 마이그레이션 상태가 달라서 DB를 공유하면 Alembic이 깨진다 |
+| Redis | DB 0 | DB N. ⚠️ Pub/Sub 채널은 DB 번호와 무관하게 공유된다 → 골든벨·접속자를 두 worktree에서 동시에 돌리면 메시지가 섞인다 |
+| 앱 포트 | 기본값 | 기본값 + N×10 |
+| Google 로그인 | ✅ | ❌ (리디렉션 URI가 포트까지 일치해야 함. 필요하면 URI 추가 등록) |
+| 메일 | Mailpit 하나에 모두 모인다 (http://localhost:8025) | 〃 |
+
+새 worktree: `scripts/setup-worktree.sh <메인 경로> <슬롯>` → `.env` 복사, 포트·DB 이름·Redis 번호 설정, DB 생성.
+
+### 기본 포트
+| 웹 | Core | AI | Realtime | Worker 지표 | Prism | Postgres | Redis | Mailpit SMTP / UI |
+|---|---|---|---|---|---|---|---|---|
+| 5173 | 8000 | 8001 | 8002 | 8003 | 4010 | 5432 | 6379 | 1025 / 8025 |
+앞의 6개는 worktree마다 +슬롯×10, 뒤의 인프라 포트는 머신당 1벌이라 고정.
+
+### 전부 Docker로 하지 않는 이유
+- worktree마다 전체 스택(서비스 4개 + 웹 + DB + Redis + 관측)을 띄우면 메모리·포트가 부족하다 (개발 Mac의 Docker 메모리 약 4GB)
+- 에이전트가 테스트를 자주 돌린다: `uv run pytest`가 컨테이너 안 실행보다 빠르고 단순하다
+- macOS에서 폴더를 컨테이너에 연결하면 파일 변경 감지가 느려 자동 재시작·화면 갱신(HMR)이 굼뜨다
+- 배포(Fargate)는 이미지로 하므로 Dockerfile은 처음부터 만들고 CI에서 빌드한다 → 운영과의 차이는 `full` 프로필로 확인
 
 ## 서비스를 나눈 이유
 | 서비스 | 이유 |
