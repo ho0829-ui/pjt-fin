@@ -57,7 +57,7 @@ class ContentLoader(yaml.SafeLoader):
 
 def load_yaml(text: str) -> Any:
     try:
-        return yaml.load(text, Loader=ContentLoader)
+        data = yaml.load(text, Loader=ContentLoader)
     except yaml.MarkedYAMLError as exc:
         mark = exc.problem_mark or exc.context_mark
         where = f" (줄 {mark.line + 1}, 열 {mark.column + 1})" if mark is not None else ""
@@ -65,6 +65,12 @@ def load_yaml(text: str) -> Any:
         raise ContentYAMLError(f"YAML 오류{where}: {problem}") from None
     except yaml.YAMLError as exc:
         raise ContentYAMLError(f"YAML 오류: {type(exc).__name__}") from None
+    # A raw NUL is rejected by the YAML reader, but escapes ("\0", "\x00", "\u0000") are
+    # not; Postgres TEXT/JSONB cannot store U+0000, so report it here (exit 1, not 2).
+    bad = nul_path(data)
+    if bad is not None:
+        raise ContentYAMLError(f"YAML 오류: NUL 문자(\\0)는 쓸 수 없습니다 ({bad or '최상위'})")
+    return data
 
 
 _FM_OPEN = re.compile(r"\A---[ \t]*\r?\n")
@@ -103,3 +109,24 @@ def json_incompatible_path(value: Any, path: str = "") -> str | None:
                 return found
         return None
     return path
+
+
+def nul_path(value: Any, path: str = "") -> str | None:
+    """Return the first path whose string (key or value) contains U+0000, else None."""
+    if isinstance(value, str):
+        return path if "\x00" in value else None
+    if isinstance(value, list):
+        for i, item in enumerate(value):
+            found = nul_path(item, f"{path}[{i}]")
+            if found is not None:
+                return found
+        return None
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str) and "\x00" in key:
+                return path or "(키)"
+            found = nul_path(item, f"{path}.{key}" if path else str(key))
+            if found is not None:
+                return found
+        return None
+    return None

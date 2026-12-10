@@ -38,12 +38,33 @@ SLUG_LOAD_TIMEOUT_SEC = 5.0
 SUMMARY_EVERY_SEC = 60.0
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
 def origin_of(url: str) -> str | None:
-    """``scheme://host[:port]`` in lower case, or None for anything that is not absolute."""
-    parts = urlsplit(url.strip())
+    """``scheme://host[:port]`` in lower case without the scheme's default port (so
+    ``DOMAIN=https://campus.example:443`` matches a browser's ``https://campus.example``),
+    or None for anything that is not an absolute URL with a host.
+
+    Path, query and fragment are dropped (``DOMAIN`` may carry a path); userinfo is too, so
+    callers checking an ``Origin`` header must refuse those parts first (``origin_allowed``).
+    """
+    try:
+        parts = urlsplit(url.strip())  # ValueError: unbalanced IPv6 brackets ("https://[::1")
+        port = parts.port  # ValueError: not a number or out of range
+    except ValueError:
+        return None
     if not parts.scheme or not parts.netloc:
         return None
-    return f"{parts.scheme}://{parts.netloc}".lower()
+    host = parts.hostname  # lower case, without userinfo and IPv6 brackets
+    if not host:
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    scheme = parts.scheme.lower()
+    if port is None or port == _DEFAULT_PORTS.get(scheme):
+        return f"{scheme}://{host}"
+    return f"{scheme}://{host}:{port}"
 
 
 @dataclass(frozen=True)

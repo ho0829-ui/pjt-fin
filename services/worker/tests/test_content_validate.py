@@ -440,3 +440,62 @@ def test_oversized_and_non_utf8_files_are_rejected(content_root: Path) -> None:
     _, issues = _load(content_root)
     assert has_issue(issues.errors, TCP, "", "너무 큽니다")
     assert has_issue(issues.errors, "content/control-room/cache-toggle.md", "", "UTF-8")
+
+
+# -- review follow-ups (#22) ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [_set("concepts", "not-a-list"), _delete("concepts"), _set("concepts", None)],
+    ids=["not-a-list", "missing", "null"],
+)
+def test_bad_experiment_concepts_with_inheriting_quiz_is_reported(
+    content_root: Path, mutate: Mutation
+) -> None:
+    # quizzes[0] has no `concepts` of its own, so it inherits the (invalid) experiment
+    # concepts: this used to crash on `assert quiz_concepts is not None`.
+    path = content_root / "os/cpu-scheduling.md"
+    edit_front_matter(path, mutate)
+    edit_front_matter(path, _delete("quizzes.1.concepts"))
+    bundle, issues = _load(content_root)
+    assert has_issue(issues.errors, CPU, "concepts"), [str(i) for i in issues.errors]
+    assert "cpu-scheduling" not in bundle.experiments
+    assert all(i.path == CPU and i.field == "concepts" for i in issues.errors), [
+        str(i) for i in issues.errors
+    ]
+
+
+def test_building_sort_order_has_an_upper_bound(content_root: Path) -> None:
+    edit_yaml(content_root / "_buildings.yaml", _set("buildings.0.sort_order", 3_000_000_000))
+    _, issues = _load(content_root)
+    assert has_issue(issues.errors, BUILDINGS, "buildings[0].sort_order", "범위(0~100000)")
+
+
+def test_nul_characters_are_validation_errors(content_root: Path) -> None:
+    # Postgres TEXT/JSONB cannot store U+0000: report it (exit 1) instead of a DB error (exit 2)
+    tcp = content_root / "network/tcp-handshake.md"
+    tcp.write_text(tcp.read_text(encoding="utf-8") + "\nnul\x00here\n", encoding="utf-8")
+    edit_front_matter(content_root / "os/cpu-scheduling.md", _set("title", "CPU\x00"))
+    edit_yaml(content_root / "network/_concepts.yaml", _set("0.name", "\x00"))
+    bundle, issues = _load(content_root)
+    assert has_issue(issues.errors, TCP, "", "NUL 문자(\\x00)가 들어 있습니다"), [
+        str(i) for i in issues.errors
+    ]
+    assert has_issue(issues.errors, CPU, "", "NUL 문자(\\0)는 쓸 수 없습니다 (title)")
+    assert has_issue(issues.errors, NET_CONCEPTS, "", "([0].name)")
+    assert sorted(bundle.experiments) == ["cache-toggle"]
+
+
+def test_nul_in_buildings_file_is_a_validation_error(content_root: Path) -> None:
+    edit_yaml(content_root / "_buildings.yaml", _set("buildings.2.name", "관제\x00실"))
+    _, issues = _load(content_root)
+    # like a YAML syntax error, the whole file is rejected (folders then report unknown)
+    needle = "NUL 문자(\\0)는 쓸 수 없습니다 (buildings[2].name)"
+    assert has_issue(issues.errors, BUILDINGS, "", needle)
+
+
+def test_yaml_nul_escapes_are_rejected() -> None:
+    for text in ('a: "x\\0"\n', 'a: ["\\x00"]\n', '"k\\u0000": 1\n', '"\\0"\n'):
+        with pytest.raises(ContentYAMLError, match="NUL"):
+            load_yaml(text)
