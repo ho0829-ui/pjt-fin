@@ -203,7 +203,8 @@ export const SCREENS = [
   {
     id: "G2",
     title: "골든벨 대기실",
-    path: "/golden-bell/:eventId/lobby",
+    path: "/golden-bell/:eventId",
+    phaseOf: "G1",
     owner: "A",
     access: "public",
     load: () => import("./G2-gb-lobby"),
@@ -211,7 +212,8 @@ export const SCREENS = [
   {
     id: "G3",
     title: "골든벨 문제",
-    path: "/golden-bell/:eventId/question",
+    path: "/golden-bell/:eventId",
+    phaseOf: "G1",
     owner: "A",
     access: "public",
     load: () => import("./G3-gb-question"),
@@ -219,7 +221,8 @@ export const SCREENS = [
   {
     id: "G4",
     title: "골든벨 정답 공개",
-    path: "/golden-bell/:eventId/reveal",
+    path: "/golden-bell/:eventId",
+    phaseOf: "G1",
     owner: "A",
     access: "public",
     load: () => import("./G4-gb-reveal"),
@@ -227,7 +230,8 @@ export const SCREENS = [
   {
     id: "G5",
     title: "골든벨 탈락·관전",
-    path: "/golden-bell/:eventId/spectate",
+    path: "/golden-bell/:eventId",
+    phaseOf: "G1",
     owner: "A",
     access: "public",
     load: () => import("./G5-gb-spectate"),
@@ -235,7 +239,8 @@ export const SCREENS = [
   {
     id: "G6",
     title: "골든벨 최종 결과",
-    path: "/golden-bell/:eventId/result",
+    path: "/golden-bell/:eventId",
+    phaseOf: "G1",
     owner: "A",
     access: "public",
     load: () => import("./G6-gb-result"),

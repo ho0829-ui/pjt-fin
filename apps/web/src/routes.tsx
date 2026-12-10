@@ -20,7 +20,8 @@ export const routes: RouteObject[] = [
       {
         // 경로 없는 자식의 에러 경계: 화면 하나가 실패해도 RootLayout(단말기·전역 배너)은 남는다
         errorElement: <ScreenE01 />,
-        children: SCREENS.map(({ id, path, load }) =>
+        // phaseOf 화면(G2~G6)은 부모 화면(G1)이 상태로 고른다 → 라우트를 따로 만들지 않는다
+        children: SCREENS.filter((s) => !("phaseOf" in s)).map(({ id, path, load }) =>
           // E01은 에러 경계로도 쓰여서 처음부터 번들에 들어 있다 → 지연 로딩하지 않는다
           id === "E01"
             ? { path, Component: ScreenE01 }

@@ -34,9 +34,24 @@ describe("화면 라우트 등록", () => {
     expect([...registered].sort()).toEqual(specIds);
   });
 
-  it("경로가 겹치지 않는다", () => {
-    const paths = SCREENS.map((s) => s.path);
+  it("경로가 05-screens.md 표의 경로 열과 같다", () => {
+    const spec = read("docs/spec/05-screens.md");
+    const specPaths = new Map(
+      [...spec.matchAll(/^\| ([SGTAE]\d{1,2}) \| [^|]*\| `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]),
+    );
+    for (const s of SCREENS) {
+      expect({ id: s.id, path: specPaths.get(s.id) }).toEqual({ id: s.id, path: s.path });
+    }
+  });
+
+  it("라우트로 등록되는 화면끼리는 경로가 겹치지 않는다 (phaseOf 화면은 부모 경로를 같이 쓴다)", () => {
+    const routed = SCREENS.filter((s) => !("phaseOf" in s));
+    const paths = routed.map((s) => s.path);
     expect(new Set(paths).size).toBe(paths.length);
+    for (const s of SCREENS.filter((s) => "phaseOf" in s)) {
+      const parent = SCREENS.find((p) => p.id === (s as { phaseOf: string }).phaseOf);
+      expect(parent?.path).toBe(s.path);
+    }
   });
 
   it("담당자가 docs/ownership.md의 프론트 표와 같다", () => {
@@ -85,7 +100,7 @@ describe("라우터 동작", () => {
     const boundary = layout?.children?.[0];
     expect(boundary?.path).toBeUndefined();
     expect(boundary?.errorElement).toBeDefined();
-    expect(boundary?.children).toHaveLength(SCREENS.length);
+    expect(boundary?.children).toHaveLength(SCREENS.filter((s) => !("phaseOf" in s)).length);
   });
 
   it("없는 경로는 E01 404 화면을 보여준다", async () => {

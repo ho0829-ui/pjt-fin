@@ -19,5 +19,10 @@ export interface ScreenMeta {
   path: string;
   owner: ScreenOwner;
   access: ScreenAccess;
+  /**
+   * 별도 라우트 없이 다른 화면 안에서 상태로 고르는 화면이면 그 화면 ID.
+   * 예: 골든벨 참가자 G2~G6은 G1 경로(`/golden-bell/:eventId`)에서 WS `phase`로 전환 (D36-6)
+   */
+  phaseOf?: string;
   load: () => Promise<{ default: ComponentType }>;
 }
