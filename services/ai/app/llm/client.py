@@ -13,7 +13,7 @@ import logging
 import math
 import struct
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypedDict, cast, runtime_checkable
 
@@ -91,12 +91,14 @@ class LLMUnavailableError(AppError):
         message: str = "지금 AI 응답을 불러올 수 없어요. 잠시 후 다시 시도해 주세요.",
         *,
         details: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(
             code=ErrorCode.AI_UNAVAILABLE,
             status=503,
             message=message,
             details=details,
+            headers=headers,
         )
 
 
@@ -136,12 +138,14 @@ class LLMBudgetExceededError(AppError):
         message: str = "오늘 AI 사용 한도에 도달했어요. 실험의 정적 힌트를 이용해 주세요.",
         *,
         details: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(
             code=ErrorCode.AI_BUDGET_EXCEEDED,
             status=429,
             message=message,
             details=details,
+            headers=headers,
         )
 
 
@@ -282,8 +286,8 @@ class MockLLMClient:
         *,
         scenario: MockScenario = "ok",
         embed_dim: int = DEFAULT_EMBED_DIM,
-        model: str = "mock-chat",
-        embed_model: str = "mock-embed",
+        model: str = "mock",
+        embed_model: str = "mock",
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         ok_chunk_delay_sec: float = MOCK_OK_CHUNK_DELAY_SEC,
         slow_first_chunk_delay_sec: float = MOCK_SLOW_FIRST_CHUNK_DELAY_SEC,
@@ -519,9 +523,9 @@ class LiveLLMClient:
                     **kwargs,
                     stream_options={"include_usage": True},
                 )
-            except openai.BadRequestError:
+            except (openai.BadRequestError, openai.UnprocessableEntityError):
                 logger.info(
-                    "LLM endpoint returned 400 with stream_options; retrying once without it"
+                    "LLM endpoint rejected stream_options; retrying once without it",
                 )
                 try:
                     stream = await self._client.chat.completions.create(**kwargs)
@@ -562,6 +566,10 @@ class LiveLLMClient:
                         usage_out = int(usage.completion_tokens)
         except openai.OpenAIError as exc:
             raise self._translate_error(exc, operation="stream_chat") from None
+        finally:
+            close_fn = getattr(stream, "close", None)
+            if close_fn is not None:
+                await close_fn()
 
         full_text = "".join(output_parts)
         yield StreamChunk(
@@ -584,9 +592,9 @@ class LiveLLMClient:
                     input=text_list,
                     dimensions=self._embed_dim,
                 )
-            except openai.BadRequestError:
+            except (openai.BadRequestError, openai.UnprocessableEntityError):
                 logger.info(
-                    "Embedding endpoint returned 400 with dimensions=%d; retrying once without it",
+                    "Embedding endpoint rejected dimensions=%d; retrying once without it",
                     self._embed_dim,
                 )
                 try:
@@ -679,8 +687,8 @@ def get_llm_client(settings: Settings | None = None) -> LLMClient:
         return MockLLMClient(
             scenario=cfg.llm_mock_scenario,
             embed_dim=cfg.embed_dim,
-            model=cfg.llm_model or "mock-chat",
-            embed_model=cfg.embed_model or "mock-embed",
+            model="mock",
+            embed_model="mock",
         )
 
     missing = get_missing_live_config(cfg)

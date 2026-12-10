@@ -66,7 +66,7 @@ jobs:
               web="${has_web}"
               docker=true
             else
-              if grep -Eq '^(packages/|services/|scripts/|pyproject\.toml$|uv\.lock$|\.python-version$)' <<< "${changed_files}"; then
+              if grep -Eq '^(packages/|services/|scripts/|docs/openapi/|pyproject\.toml$|uv\.lock$|\.python-version$)' <<< "${changed_files}"; then
                 python=true
               fi
               if grep -Eq '^(docs/openapi/|redocly\.yaml$|package\.json$|pnpm-lock\.yaml$)' <<< "${changed_files}"; then
@@ -219,13 +219,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint web app
-        run: pnpm --dir apps/web run --if-present lint
+        run: pnpm --dir apps/web run lint
 
       - name: Test web app
-        run: pnpm --dir apps/web run --if-present test
+        run: pnpm --dir apps/web run test
 
       - name: Build web app
-        run: pnpm --dir apps/web run --if-present build
+        run: pnpm --dir apps/web run build
 
   docker:
     name: Docker build (${{ matrix.service }})

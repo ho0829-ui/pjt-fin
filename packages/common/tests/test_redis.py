@@ -1,5 +1,8 @@
 from datetime import UTC, datetime
 
+import pytest
+
+from campus_common import get_settings
 from campus_common import redis as rkeys
 
 
@@ -46,14 +49,19 @@ def test_redis_key_helpers_and_ttls() -> None:
     assert rkeys.PRESENCE_INST_TTL_SEC == 10
 
 
-def test_ai_redis_keys_use_kst_date_boundary() -> None:
-    before_kst_midnight = datetime(2026, 12, 10, 14, 59, 59, tzinfo=UTC)
-    at_kst_midnight = datetime(2026, 12, 10, 15, 0, 0, tzinfo=UTC)
+def test_ai_redis_keys_use_kst_date_boundary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SERVICE_TZ", "Asia/Seoul")
+    get_settings.cache_clear()
+    try:
+        before_kst_midnight = datetime(2026, 12, 10, 14, 59, 59, tzinfo=UTC)
+        at_kst_midnight = datetime(2026, 12, 10, 15, 0, 0, tzinfo=UTC)
 
-    assert rkeys.ai_budget_key(before_kst_midnight) == "ai:budget:20261210"
-    assert rkeys.ai_budget_key(at_kst_midnight) == "ai:budget:20261211"
-    assert rkeys.ai_usage_key(42, before_kst_midnight) == "ai:usage:42:20261210"
-    assert rkeys.ai_usage_key(42, at_kst_midnight) == "ai:usage:42:20261211"
+        assert rkeys.ai_budget_key(before_kst_midnight) == "ai:budget:20261210"
+        assert rkeys.ai_budget_key(at_kst_midnight) == "ai:budget:20261211"
+        assert rkeys.ai_usage_key(42, before_kst_midnight) == "ai:usage:42:20261210"
+        assert rkeys.ai_usage_key(42, at_kst_midnight) == "ai:usage:42:20261211"
+    finally:
+        get_settings.cache_clear()
 
 
 async def test_redis_client_ping() -> None:

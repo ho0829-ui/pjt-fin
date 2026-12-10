@@ -59,6 +59,7 @@
 | misconceptions jsonb | 오개념 목록 `[{id, text, config}]` — 지도교수가 참고 (콘텐츠 머리말) |
 | is_flagship bool | |
 | difficulty smallint | 1~3 |
+| content text | 실험 설명 본문 (Markdown, 콘텐츠 동기화가 적재) |
 | content_path | `content/os/cpu-scheduling.md` |
 | content_hash | 변경 감지 → 재임베딩 |
 | status | `draft` / `published` |
@@ -80,7 +81,7 @@
 
 ## 5. 학습 기록
 **experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score NULL, attempts, last_state jsonb(이어하기), last_visited_at
-- `best_score`: 0~100 정수. 그 실험의 퀴즈를 푼 적이 없으면 NULL. round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 그 실험의 퀴즈 수)
+- `best_score`: 0~100 정수. 그 실험에 퀴즈가 없거나(예: `cache_toggle`) 퀴즈를 푼 적이 없으면 NULL. `round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 그 실험의 퀴즈 수)` (`quiz_attempts.context = experiment` 기준)
 - `attempts`: 그 실험의 퀴즈 제출 횟수(`quiz_attempts.context = experiment`). 두 값 모두 서버가 계산한다
 - 상태는 뒤로 가지 않는다. `completed` 다음에 `in_progress`가 와도 `completed`를 유지한다. 행이 없으면 `not_started`로 본다
 

@@ -1,6 +1,6 @@
 # 03-ERD. 테이블 관계도
 
-> `03-database.md`(2026-12-10 기준, D21~D34 반영)에서 그린 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 고친다.
+> `03-database.md`(2026-12-10 기준, D21~D35 반영)에서 그린 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 고친다.
 > 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다. Redis 키는 `03-database.md` 끝의 표를 본다.
 > GitHub에서 Mermaid 그림으로 보인다.
 
@@ -114,6 +114,7 @@ erDiagram
         jsonb misconceptions "id, text, config"
         bool is_flagship
         smallint difficulty "1~3"
+        text content "실험 설명 본문 (Markdown)"
         varchar content_path
         varchar content_hash
         varchar status "draft | published"
@@ -156,7 +157,7 @@ erDiagram
         bigint user_id PK, FK
         bigint experiment_id PK, FK
         varchar status "not_started | in_progress | completed"
-        int best_score
+        int best_score "NULL = 퀴즈 풀이 이력 없음"
         int attempts
         jsonb last_state "이어하기"
         timestamptz last_visited_at
@@ -169,7 +170,7 @@ erDiagram
         jsonb answer
         bool is_correct
         smallint hint_level "0~3"
-        int elapsed_ms
+        int elapsed_ms "NULL"
     }
 ```
 

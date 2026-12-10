@@ -18,6 +18,7 @@ def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch
         "LLM_API_KEY",
         "AI_DAILY_BUDGET_TOKENS",
         "AI_USER_RPM",
+        "AI_USER_DAILY_LIMIT",
     ):
         monkeypatch.setenv(key, "")
 
@@ -32,14 +33,36 @@ def test_settings_loads_defaults_without_secrets(monkeypatch: pytest.MonkeyPatch
     assert settings.llm_api_key is None
     assert settings.ai_daily_budget_tokens is None
     assert settings.ai_user_rpm is None
+    assert settings.ai_user_daily_limit is None
 
 
 def test_settings_secret_is_masked(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JWT_SECRET", "example-only-not-real")
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql+asyncpg://produser:db-secret-sentinel@db.internal:5432/campus",
+    )
+    monkeypatch.setenv("REDIS_URL", "redis://:redis-secret-sentinel@redis.internal:6379/0")
     settings = Settings(_env_file=None)
     assert settings.jwt_secret is not None
-    assert "example-only-not-real" not in repr(settings)
+    assert settings.database_url is not None
+    rendered = repr(settings)
+    assert "example-only-not-real" not in rendered
+    assert "db-secret-sentinel" not in rendered
+    assert "redis-secret-sentinel" not in rendered
     assert settings.jwt_secret.get_secret_value() == "example-only-not-real"
+    assert "db-secret-sentinel" in settings.database_url.get_secret_value()
+    assert "redis-secret-sentinel" in settings.redis_url.get_secret_value()
+
+
+def test_settings_matches_env_example_keys() -> None:
+    env_example = Path(__file__).resolve().parents[3] / ".env.example"
+    env_keys = {
+        line.strip().split("=", 1)[0].lower()
+        for line in env_example.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#") and "=" in line
+    }
+    assert env_keys == set(Settings.model_fields.keys())
 
 
 def test_service_date_uses_kst_boundary() -> None:

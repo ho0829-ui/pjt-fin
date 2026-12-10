@@ -10,6 +10,7 @@ import asyncio
 import json
 import time
 from collections.abc import Sequence
+from contextlib import aclosing
 from datetime import datetime
 from typing import Literal
 
@@ -162,11 +163,15 @@ async def _check_streaming(client: LLMClient, timeout_sec: float) -> LlmCheckIte
     ttft_ms: int | None = None
     try:
         async with asyncio.timeout(timeout_sec):
-            async for chunk in client.stream_chat(
-                [{"role": "user", "content": "Reply with OK."}],
-            ):
-                if chunk.text and ttft_ms is None:
-                    ttft_ms = _elapsed_ms(start)
+            async with aclosing(
+                client.stream_chat(
+                    [{"role": "user", "content": "Reply with OK."}],
+                )
+            ) as stream:
+                async for chunk in stream:
+                    if chunk.text:
+                        ttft_ms = _elapsed_ms(start)
+                        break
     except TimeoutError:
         return LlmCheckItem(
             ok=False,

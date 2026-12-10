@@ -125,10 +125,24 @@ async def test_auth_dependencies_all_branches(
         app = _build_auth_app(session_factory)
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            # 1. Optional auth without header -> None
+            # 1. Optional auth without header -> None; with valid token -> User;
+            #    empty / non-Bearer header -> 401 AUTH_REQUIRED
             r = await client.get("/optional")
             assert r.status_code == 200
             assert r.json() == {"user_id": None}
+
+            r = await client.get("/optional", headers={"Authorization": ""})
+            assert r.status_code == 401
+            assert r.json()["error"]["code"] == "AUTH_REQUIRED"
+
+            r = await client.get("/optional", headers={"Authorization": "Basic dXNlcjpwYXNz"})
+            assert r.status_code == 401
+            assert r.json()["error"]["code"] == "AUTH_REQUIRED"
+
+            valid_opt_tok = _make_token(str(verified.id))
+            r = await client.get("/optional", headers={"Authorization": f"Bearer {valid_opt_tok}"})
+            assert r.status_code == 200
+            assert r.json() == {"user_id": verified.id}
 
             # 2. Required auth without header -> 401 AUTH_REQUIRED
             r = await client.get("/required")
@@ -183,6 +197,54 @@ async def test_auth_dependencies_all_branches(
             r = await client.get("/admin", headers={"Authorization": f"Bearer {admin_tok}"})
             assert r.status_code == 200
             assert r.json() == {"user_id": admin.id}
+
+            # 9b. Algorithm pinning (alg=none, HS384 rejected)
+            now = datetime.now(UTC)
+            none_tok = jwt.encode(
+                {
+                    "sub": str(verified.id),
+                    "type": "access",
+                    "iat": int(now.timestamp()),
+                    "exp": int((now + timedelta(seconds=300)).timestamp()),
+                },
+                "",
+                algorithm="none",
+            )
+            r = await client.get("/required", headers={"Authorization": f"Bearer {none_tok}"})
+            assert r.status_code == 401
+            assert r.json()["error"]["code"] == "AUTH_REQUIRED"
+
+            hs384_tok = jwt.encode(
+                {
+                    "sub": str(verified.id),
+                    "type": "access",
+                    "iat": int(now.timestamp()),
+                    "exp": int((now + timedelta(seconds=300)).timestamp()),
+                },
+                TEST_JWT_SECRET + "extra-padding-for-hs384-min-length!",
+                algorithm="HS384",
+            )
+            r = await client.get("/required", headers={"Authorization": f"Bearer {hs384_tok}"})
+            assert r.status_code == 401
+            assert r.json()["error"]["code"] == "AUTH_REQUIRED"
+
+            # 9c. Invalid/edge sub values (non-ASCII digit, zero, negative, int64 overflow) -> 401
+            for bad_sub in ("²", "0", "-1", "abc", str(1 << 63)):
+                bad_tok = _make_token(bad_sub)
+                r = await client.get("/required", headers={"Authorization": f"Bearer {bad_tok}"})
+                assert r.status_code == 401, f"sub={bad_sub!r} returned {r.status_code}"
+                assert r.json()["error"]["code"] == "AUTH_REQUIRED"
+
+            # 9d. Leeway boundary (<=10s allowed, >10s expired)
+            within_leeway = _make_token(str(verified.id), exp_delta_sec=-5)
+            r = await client.get("/required", headers={"Authorization": f"Bearer {within_leeway}"})
+            assert r.status_code == 200
+            assert r.json() == {"user_id": verified.id}
+
+            past_leeway = _make_token(str(verified.id), exp_delta_sec=-15)
+            r = await client.get("/required", headers={"Authorization": f"Bearer {past_leeway}"})
+            assert r.status_code == 401
+            assert r.json()["error"]["code"] == "AUTH_TOKEN_EXPIRED"
 
             # 10. JWT_SECRET missing -> 500 INTERNAL_ERROR without leaking config details
             monkeypatch.setenv("JWT_SECRET", "")

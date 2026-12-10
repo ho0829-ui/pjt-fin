@@ -14,21 +14,28 @@ _engine_url: str | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
-def create_engine(database_url: str | None = None) -> AsyncEngine:
-    """Create a new SQLAlchemy async engine for the given or configured DATABASE_URL."""
-    url = database_url or get_settings().database_url
+def _resolve_database_url(database_url: str | None = None) -> str:
+    if database_url:
+        return database_url
+    configured = get_settings().database_url
+    url = configured.get_secret_value() if configured is not None else ""
     if not url:
         raise RuntimeError("DATABASE_URL is not configured")
-    return create_async_engine(url, pool_pre_ping=True)
+    return url
+
+
+def create_engine(database_url: str | None = None) -> AsyncEngine:
+    """Create a new SQLAlchemy async engine for the given or configured DATABASE_URL."""
+    return create_async_engine(_resolve_database_url(database_url), pool_pre_ping=True)
 
 
 def get_engine() -> AsyncEngine:
     """Return the cached async engine, creating it lazily on first use."""
     global _engine, _engine_url, _session_factory
-    url = get_settings().database_url
-    if not url:
-        raise RuntimeError("DATABASE_URL is not configured")
+    url = _resolve_database_url()
     if _engine is None or _engine_url != url:
+        if _engine is not None:
+            _engine.sync_engine.dispose(close=False)
         _engine = create_engine(url)
         _engine_url = url
         _session_factory = async_sessionmaker(

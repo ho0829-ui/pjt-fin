@@ -28,6 +28,7 @@ from campus_common.models.auth import User
 
 JWT_ALGORITHM = "HS256"
 JWT_LEEWAY_SEC = 10
+MAX_BIGINT = (1 << 63) - 1
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -63,11 +64,11 @@ def decode_access_token(token: str) -> int:
         raise AppError(ErrorCode.AUTH_REQUIRED, 401, "로그인이 필요해요.")
 
     sub = payload.get("sub")
-    if not isinstance(sub, str) or not sub.isdigit():
+    if not isinstance(sub, str) or not sub.isascii() or not sub.isdigit():
         raise AppError(ErrorCode.AUTH_REQUIRED, 401, "로그인이 필요해요.")
 
     user_id = int(sub)
-    if user_id <= 0:
+    if user_id <= 0 or user_id > MAX_BIGINT:
         raise AppError(ErrorCode.AUTH_REQUIRED, 401, "로그인이 필요해요.")
     return user_id
 

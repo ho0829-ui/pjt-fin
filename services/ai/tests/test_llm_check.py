@@ -476,3 +476,34 @@ async def test_run_llm_check_closes_only_internally_created_client(
     assert isinstance(res, LlmCheckResult)
     assert res.ok is True
     assert closed_count == 1
+
+
+async def test_check_streaming_stops_after_first_token_and_closes_stream() -> None:
+    import asyncio
+
+    from app.llm.check import _check_streaming
+    from app.llm.client import StreamChunk
+
+    stream_closed = False
+
+    class SlowTailClient:
+        mode = "live"
+
+        async def stream_chat(
+            self,
+            _messages: Any,
+            **_kwargs: Any,
+        ) -> AsyncIterator[StreamChunk]:
+            nonlocal stream_closed
+            try:
+                yield StreamChunk(text="OK", done=False)
+                await asyncio.sleep(5.0)
+                yield StreamChunk(text="", done=True, tokens_in=1, tokens_out=1, model="m")
+            finally:
+                stream_closed = True
+
+    item = await _check_streaming(SlowTailClient(), timeout_sec=0.2)  # type: ignore[arg-type]
+    assert item.ok is True
+    assert item.latency_ms is not None
+    assert item.latency_ms < 200
+    assert stream_closed is True

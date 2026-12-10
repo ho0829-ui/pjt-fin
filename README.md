@@ -12,7 +12,7 @@ SSAFY 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) · 발표
 | 1 | `CLAUDE.md` | 모든 에이전트 공통 규칙 |
 | 2 | `docs/ownership.md` | 경로별 담당 (누가 무엇을 고칠 수 있는지) |
 | 3 | `docs/handoff-checklist.md` | 시작 전 체크리스트, 주의사항, 아직 안 정한 것 |
-| 4 | `docs/spec/00-overview.md` | 프로젝트 요약, 확정 결정 목록 (D01~D34) |
+| 4 | `docs/spec/00-overview.md` | 프로젝트 요약, 확정 결정 목록 (D01~D35) |
 | 5 | `docs/spec/01-scope.md` | 연구동·시설·실험·기능 범위 |
 | 6 | `docs/spec/02-architecture.md` | 서비스 구조, 로컬 개발 환경, 기술 선택 기록(ADR) |
 | 7 | `docs/spec/03-database.md` | DB 스키마, Redis 키 |
@@ -73,6 +73,7 @@ pnpm mock
 
 - Prism 목업은 Core API와 동일한 `/api/v1/...` 경로를 받는다 (예: `GET http://localhost:4010/api/v1/campus/map`).
 - 목업은 `slug` 값과 상관없이 기본 예시를 돌려주며, 에러 응답은 `Prefer: code=404`, 다른 예시는 `Prefer: example=<이름>`(예: `Prefer: example=panel`) 헤더로 받는다.
+- 로그인 필수 API(`/api/v1/me/*`, `/api/v1/experiments/{slug}/progress`)는 Prism에서 `Authorization: Bearer dev` 같은 임의 Bearer 헤더를 보내야 200 응답을 받는다(헤더가 없으면 401).
 - Python 전체 테스트·린트:
   ```bash
   ./scripts/pytest-all.sh
@@ -114,6 +115,7 @@ docker compose --profile full rm -sf core ai realtime worker
 ```
 
 > `docker compose down`(특히 `-v`)은 공유 인프라 컨테이너와 DB 볼륨까지 내리므로 쓰지 않는다.
+> 런타임 이미지에는 Alembic 마이그레이션 파일이 포함되지 않으므로 DB 마이그레이션은 로컬에서 `uv run --directory packages/common alembic upgrade head`로 실행한다(운영 마이그레이션 실행 경로는 F-INFRA에서 구성).
 
 ### GMS 연결 점검
 GMS 키가 나오기 전에는 기본값 `LLM_MODE=mock`으로 동작하며, `LLM_MOCK_SCENARIO` (`ok`, `slow`, `error`, `budget_exceeded`)로 화면 상태를 점검할 수 있다.

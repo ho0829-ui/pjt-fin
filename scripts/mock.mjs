@@ -33,10 +33,22 @@ const child = spawn(prismBin, ["mock", "-h", "127.0.0.1", "-p", port, specPath],
   stdio: "inherit",
 });
 
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    if (!child.killed) {
+      child.kill(signal);
+    }
+  });
+}
+
+child.on("error", (err) => {
+  console.error(`Failed to start Prism mock server: ${err.message}`);
+  process.exit(1);
+});
+
 child.on("exit", (code, signal) => {
   if (signal) {
-    process.kill(process.pid, signal);
-    return;
+    process.exit(0);
   }
   process.exit(code ?? 0);
 });

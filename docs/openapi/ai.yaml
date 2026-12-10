@@ -607,7 +607,7 @@ components:
           type:
             - boolean
             - "null"
-          description: assistant 응답의 의미 기반 캐시 적중 여부 (user 메시지는 null)
+          description: assistant 응답의 의미 기반 캐시 적중 여부 (DB `ta_messages.cache_hit`은 NOT NULL이며, API 직렬화 시 `role=user` 메시지는 null로 반환)
         created_at:
           type: string
           format: date-time
@@ -654,7 +654,7 @@ components:
         daily_limit:
           type: integer
           minimum: 0
-          description: 사용자당 일일 AI 질문 한도
+          description: 사용자당 일일 AI 질문 한도 (`AI_USER_DAILY_LIMIT` 설정 기준)
         remaining:
           type: integer
           minimum: 0

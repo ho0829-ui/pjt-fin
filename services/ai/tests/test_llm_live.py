@@ -288,3 +288,106 @@ async def test_live_stream_unrelated_400_does_not_disable_stream_options() -> No
         assert sent_opts == [True, False, True]
     finally:
         await client.aclose()
+
+
+async def test_live_422_fallback_for_embed_dimensions_and_stream_options() -> None:
+    import json
+
+    import httpx
+
+    embed_calls: list[dict[str, object]] = []
+    stream_calls: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8")) if request.content else {}
+        if request.url.path.endswith("/embeddings"):
+            embed_calls.append(body)
+            if "dimensions" in body:
+                return httpx.Response(422, json={"error": {"message": "extra_forbidden"}})
+            return httpx.Response(
+                200,
+                json={
+                    "object": "list",
+                    "model": "text-embedding-3-small",
+                    "data": [{"object": "embedding", "index": 0, "embedding": [0.01] * 1536}],
+                    "usage": {"prompt_tokens": 4, "total_tokens": 4},
+                },
+            )
+        stream_calls.append(body)
+        if "stream_options" in body:
+            return httpx.Response(422, json={"error": {"message": "extra_forbidden"}})
+        sse = (
+            'data: {"id":"c1","object":"chat.completion.chunk","created":1,'
+            '"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":"OK"},'
+            '"finish_reason":null}]}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream; charset=utf-8"},
+            content=sse.encode("utf-8"),
+        )
+
+    client = LiveLLMClient(
+        base_url="https://gms.example.invalid/v1",
+        api_key=SecretStr(FAKE_API_KEY),
+        model="gpt-4o-mini",
+        embed_model="text-embedding-3-small",
+        embed_dim=DEFAULT_EMBED_DIM,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    try:
+        emb = await client.embed(["hi"])
+        assert len(emb.vectors[0]) == DEFAULT_EMBED_DIM
+        assert ["dimensions" in c for c in embed_calls] == [True, False]
+
+        chunks = [c async for c in client.stream_chat([{"role": "user", "content": "hi"}])]
+        assert "".join(c.text for c in chunks[:-1]) == "OK"
+        assert ["stream_options" in c for c in stream_calls] == [True, False]
+    finally:
+        await client.aclose()
+
+
+async def test_live_stream_chat_closes_underlying_stream_on_early_exit() -> None:
+    closed = False
+
+    class FakeStream:
+        def __aiter__(self) -> FakeStream:
+            return self
+
+        async def __anext__(self) -> object:
+            return type(
+                "Chunk",
+                (),
+                {
+                    "model": "gpt-4o-mini",
+                    "choices": [
+                        type("Choice", (), {"delta": type("Delta", (), {"content": "tok"})()})()
+                    ],
+                    "usage": None,
+                },
+            )()
+
+        async def close(self) -> None:
+            nonlocal closed
+            closed = True
+
+    client = LiveLLMClient(
+        base_url="https://gms.example.invalid/v1",
+        api_key=SecretStr(FAKE_API_KEY),
+        model="gpt-4o-mini",
+        embed_model="text-embedding-3-small",
+    )
+
+    async def fake_create(**_kwargs: object) -> FakeStream:
+        return FakeStream()
+
+    client._client.chat.completions.create = fake_create  # type: ignore[method-assign]
+    try:
+        agen = client.stream_chat([{"role": "user", "content": "hi"}])
+        first = await agen.__anext__()
+        assert first.text == "tok"
+        await agen.aclose()
+        assert closed is True
+    finally:
+        await client.aclose()

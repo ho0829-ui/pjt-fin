@@ -62,7 +62,7 @@
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET | `/me/lab` | 진척도(`overall`, `buildings`), 최근 실험·약점 개념(각 최대 5), 지도교수 요약(`due_reviews_count` = 복습 시각이 지난 개념 수) |
+| GET | `/me/lab` | 진척도(`overall`, `buildings`), 최근 실험·약점 개념(각 최대 5), 지도교수 요약(`due_reviews_count` = 서비스 날짜(KST) 기준 오늘까지 도래한 복습 대상 개념 수, `GET /advisor/reviews/today`와 동일 기준) |
 | GET | `/me/progress` | 실험별 진행 상태 가벼운 목록 (`last_state` 없음), `?building_slug=` |
 | GET | `/me/attempts` | 풀이 기록 (커서), `?experiment_slug=&is_correct=` |
 | GET | `/me/submissions` | 내 학회 제출물 |
@@ -76,7 +76,7 @@
 | GET | `/experiments/{slug}/progress` | 이어하기용 내 진행 상태 (`last_state` 포함). 기록이 없으면 200 `status: not_started`. 로그인 |
 | PUT | `/experiments/{slug}/progress` | `status`(`in_progress`·`completed`만) + `last_state` 저장. 상태는 뒤로 가지 않는다(`completed`면 유지하고 `last_state`·`last_visited_at`만 갱신). `best_score`·`attempts`는 서버가 계산 (03-database §5). 로그인 |
 | GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외) |
-| POST | `/questions/{id}/attempts` | `{answer, hint_level, elapsed_ms}` → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
+| POST | `/questions/{id}/attempts` | `{answer, context, hint_level, elapsed_ms}` → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `context` 기본값 `experiment`. `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
 | GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 시 열람 단계 기록 (저장 위치 미정 — `handoff-checklist.md` §7) |
 | GET | `/concepts` | 전체 개념 그래프 (T4 노선도). 개념마다 `prerequisite_slugs`, `?building_slug=` |
 | GET | `/concepts/{slug}` | 개념 + 선행 개념 + 후속 개념(`next_concepts`) + 관련 실험 |

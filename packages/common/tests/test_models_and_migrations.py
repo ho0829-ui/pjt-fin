@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -11,11 +12,14 @@ from campus_common.db import create_engine
 from campus_common.models import (
     Base,
     Building,
+    Concept,
     Experiment,
     ExperimentProgress,
     ExperimentType,
     GbEvent,
     GbParticipant,
+    Post,
+    PostTag,
     Question,
     QuizAttempt,
     User,
@@ -136,12 +140,132 @@ async def test_db_constraints_enforced(temp_database_url: str) -> None:
             session.add(User(email="test@example.com", password_hash=None, nickname="google1"))
             await session.commit()
 
-            # CheckConstraint on gb_participants (user_id XOR guest_id)
+            # Soft-deleted local user allows re-registering the same email
+            u1.deleted_at = datetime.now(UTC)
+            await session.commit()
+            u_re = User(email="test@example.com", password_hash="hash3", nickname="reuser")
+            session.add(u_re)
+            await session.commit()
+            u_re_id = u_re.id
+
+            # CheckConstraint on gb_participants (user_id XOR guest_id): neither & both fail
             event = GbEvent(title="Test Bell", scheduled_at=datetime.now(UTC))
             session.add(event)
+            await session.commit()
+            event_id = event.id
+
+            session.add(GbParticipant(event_id=event_id, user_id=None, guest_id=None))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            gid = uuid4()
+            session.add(GbParticipant(event_id=event_id, user_id=u_re_id, guest_id=gid))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # Partial UNIQUE on gb_participants: (event_id, user_id) & (event_id, guest_id)
+            session.add(GbParticipant(event_id=event_id, user_id=u_re_id, guest_id=None))
+            await session.commit()
+            session.add(GbParticipant(event_id=event_id, user_id=u_re_id, guest_id=None))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            session.add(
+                GbParticipant(
+                    event_id=event_id,
+                    user_id=None,
+                    guest_id=gid,
+                    guest_nickname="guest1",
+                )
+            )
+            await session.commit()
+            session.add(
+                GbParticipant(
+                    event_id=event_id,
+                    user_id=None,
+                    guest_id=gid,
+                    guest_nickname="guest2",
+                )
+            )
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            # CheckConstraint on post_tags (concept_id XOR experiment_id) & questions UNIQUE
+            building = Building(
+                slug="os-c",
+                kind="lab",
+                name="OS",
+                status="open",
+                map_slot="lab-1",
+                theme="engine_room",
+                color="#F28C38",
+            )
+            exp_type = ExperimentType(
+                key="panel",
+                name="Panel",
+                config_schema={"type": "object"},
+            )
+            session.add_all([building, exp_type])
             await session.flush()
 
-            session.add(GbParticipant(event_id=event.id, user_id=None, guest_id=None))
+            concept = Concept(slug="proc-c", name="프로세스", building_id=building.id)
+            exp = Experiment(
+                slug="exp-c",
+                building_id=building.id,
+                type_key=exp_type.key,
+                title="실험",
+                config={"steps": [{"title": "t", "body": "b"}]},
+                difficulty=1,
+                content="## 개념 소개\n테스트 본문",
+                content_path="content/os/exp-c.md",
+                content_hash="h1",
+            )
+            post = Post(user_id=u_re_id, category="question", title="질문", body="본문")
+            session.add_all([concept, exp, post])
+            await session.commit()
+            concept_id, exp_id, post_id = concept.id, exp.id, post.id
+
+            session.add(PostTag(post_id=post_id, concept_id=None, experiment_id=None))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            session.add(PostTag(post_id=post_id, concept_id=concept_id, experiment_id=exp_id))
+            with pytest.raises(IntegrityError):
+                await session.commit()
+            await session.rollback()
+
+            session.add(
+                Question(
+                    experiment_id=exp_id,
+                    key="q1",
+                    kind="ox",
+                    body="O/X?",
+                    choices=None,
+                    answer=True,
+                    hints=["h1", "h2", "h3"],
+                    explanation="e",
+                    source="content",
+                )
+            )
+            await session.commit()
+            session.add(
+                Question(
+                    experiment_id=exp_id,
+                    key="q1",
+                    kind="ox",
+                    body="중복 키",
+                    choices=None,
+                    answer=False,
+                    hints=["h1", "h2", "h3"],
+                    explanation="e",
+                    source="content",
+                )
+            )
             with pytest.raises(IntegrityError):
                 await session.commit()
             await session.rollback()
@@ -221,8 +345,10 @@ async def test_progress_best_score_and_attempt_elapsed_ms_nullable_and_roundtrip
             session.add_all([progress, attempt])
             await session.commit()
 
+            await session.refresh(experiment)
             await session.refresh(progress)
             await session.refresh(attempt)
+            assert experiment.content == ""
             assert progress.best_score is None
             assert progress.attempts == 0
             assert attempt.elapsed_ms is None

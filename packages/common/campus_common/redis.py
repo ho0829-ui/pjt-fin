@@ -1,5 +1,6 @@
 """Redis async client and key/TTL helpers matching docs/spec/03-database.md and 04-api.md §4."""
 
+import asyncio
 from datetime import date, datetime
 
 from redis.asyncio import Redis
@@ -34,10 +35,16 @@ _redis_url: str | None = None
 def get_redis() -> Redis:
     """Return the cached async Redis client for the configured REDIS_URL."""
     global _redis_client, _redis_url
-    url = get_settings().redis_url
+    url = get_settings().redis_url.get_secret_value()
     if _redis_client is None or _redis_url != url:
+        old_client = _redis_client
         _redis_client = Redis.from_url(url, decode_responses=True)
         _redis_url = url
+        if old_client is not None:
+            try:
+                asyncio.get_running_loop().create_task(old_client.aclose())
+            except RuntimeError:
+                pass
     return _redis_client
 
 

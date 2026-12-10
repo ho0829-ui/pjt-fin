@@ -37,7 +37,7 @@ async def test_mock_embed_deterministic_unit_vector() -> None:
     res1 = await client.embed(["CPU scheduling RR", "TCP congestion control"])
     res2 = await client.embed(["CPU scheduling RR", "TCP congestion control"])
 
-    assert res1.model == "mock-embed"
+    assert res1.model == "mock"
     assert len(res1.vectors) == 2
     assert res1.vectors[0] == res2.vectors[0]
     assert res1.vectors[1] == res2.vectors[1]
@@ -71,7 +71,7 @@ async def test_mock_chat_and_stream_ok_order_and_determinism() -> None:
     assert chat_res1.text
     assert chat_res1.tokens_in >= 1
     assert chat_res1.tokens_out == estimate_tokens(chat_res1.text)
-    assert chat_res1.model == "mock-chat"
+    assert chat_res1.model == "mock"
 
     other_res = await client.chat([{"role": "user", "content": "B-Tree란?"}])
     assert other_res.text != chat_res1.text
@@ -86,7 +86,7 @@ async def test_mock_chat_and_stream_ok_order_and_determinism() -> None:
     assert final_chunk.text == ""
     assert final_chunk.tokens_in == chat_res1.tokens_in
     assert final_chunk.tokens_out == chat_res1.tokens_out
-    assert final_chunk.model == "mock-chat"
+    assert final_chunk.model == "mock"
     assert "".join(c.text for c in text_chunks) == chat_res1.text
     assert sleeps and all(delay <= 0.03 for delay in sleeps)
     assert await client.ping() == 0
@@ -168,6 +168,8 @@ def test_get_llm_client_factory_and_missing_live_config(
 ) -> None:
     monkeypatch.setenv("LLM_MODE", "mock")
     monkeypatch.setenv("LLM_MOCK_SCENARIO", "slow")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("EMBED_MODEL", "text-embedding-3-small")
     get_settings.cache_clear()
     try:
         c1 = get_llm_client()
@@ -176,6 +178,8 @@ def test_get_llm_client_factory_and_missing_live_config(
         assert isinstance(c2, MockLLMClient)
         assert c1 is not c2
         assert c1.scenario == "slow"
+        assert "model='mock'" in repr(c1)
+        assert "embed_model='mock'" in repr(c1)
     finally:
         get_settings.cache_clear()
 
@@ -203,3 +207,20 @@ def test_get_llm_client_factory_and_missing_live_config(
     assert "LLM_BASE_URL" in caplog.text
     assert "LLM_API_KEY" in caplog.text
     assert "EMBED_MODEL" in caplog.text
+
+
+async def test_mock_mode_ignores_configured_live_model_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LLM_MODE", "mock")
+    monkeypatch.setenv("LLM_MODEL", "gpt-4o-mini")
+    monkeypatch.setenv("EMBED_MODEL", "text-embedding-3-small")
+    get_settings.cache_clear()
+    try:
+        client = get_llm_client()
+        chat_res = await client.chat([{"role": "user", "content": "테스트"}])
+        embed_res = await client.embed(["테스트"])
+        assert chat_res.model == "mock"
+        assert embed_res.model == "mock"
+    finally:
+        get_settings.cache_clear()
