@@ -31,10 +31,18 @@ _DRAIN_BATCHES = 10
 
 
 def origin_allowed(header: str | None, allowed_origin: str) -> bool:
-    """Browsers always send ``Origin`` on a WebSocket handshake; missing or different -> deny."""
+    """Browsers always send ``Origin`` on a WebSocket handshake; missing or different -> deny.
+
+    The header must be a bare origin (RFC 6454 ``scheme://host[:port]``): a path (even a
+    trailing ``/``), query, fragment or userinfo is refused instead of being cut off.
+    """
     if not header:
         return False
-    return origin_of(header) == allowed_origin
+    value = header.strip()
+    _scheme, sep, authority = value.partition("://")
+    if not sep or not authority or any(ch in authority for ch in "/?#@\\"):
+        return False
+    return origin_of(value) == allowed_origin
 
 
 async def deny_handshake(ws: WebSocket, status_code: int) -> None:
@@ -93,7 +101,9 @@ class ConnectionManager:
             return None
         try:
             await ws.accept()
-        except WebSocketDisconnect:  # the client left during the handshake
+        except (WebSocketDisconnect, OSError):
+            # The client left during the handshake. Before `accept` Starlette does not turn
+            # uvicorn's ClientDisconnected (an OSError) into WebSocketDisconnect.
             return None
         ip = get_client_ip(ws)
         cap = self._config.max_connections_per_ip

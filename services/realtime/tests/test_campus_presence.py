@@ -1,12 +1,16 @@
 """Presence counts: 1-second batches, per-server hashes summed across servers, stale servers."""
 
 import asyncio
+import json
+import logging
 import time
+from types import SimpleNamespace
 
+import pytest
 from redis.asyncio import Redis
-from tests.conftest import ORIGIN, send_json, wait_presence, ws_connect
+from tests.conftest import ORIGIN, fast_config, send_json, wait_presence, ws_connect
 
-from app.campus.presence import TOTAL_FIELD
+from app.campus.presence import ROUTE, TOTAL_FIELD, CampusPresence
 from app.settings import PRESENCE_WINDOW_MS, TICK_SEC, RealtimeConfig
 from campus_common.redis import PRESENCE_INST_TTL_SEC, PRESENCE_INSTANCES_KEY, presence_inst_key
 
@@ -151,3 +155,49 @@ async def test_shutdown_leaves_the_sum_immediately(server_factory, redis: Redis)
         await srv.stop()
     assert await redis.zscore(PRESENCE_INSTANCES_KEY, "rt-test-a") is None
     assert await redis.exists(presence_inst_key("rt-test-a")) == 0
+
+
+class _FakeManager:
+    def __init__(self, buildings: list[str | None]) -> None:
+        self.conns = [SimpleNamespace(state={"building": b}) for b in buildings]
+        self.sent: list[tuple[str, str]] = []
+
+    def connections(self, route: str | None = None) -> list[SimpleNamespace]:
+        return list(self.conns)
+
+    def count(self, route: str | None = None) -> int:
+        return len(self.conns)
+
+    def broadcast(self, route: str, text: str) -> int:
+        self.sent.append((route, text))
+        return len(self.conns)
+
+
+async def test_redis_down_from_start_still_sends_local_presence(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No last sum to resend: this server's own counts keep the 1 s heartbeat going, so
+    clients do not reconnect every 5 s; the failure is logged once."""
+    manager = _FakeManager(["os", "os", "network", None])
+    presence = CampusPresence(
+        instance_id="rt-test-down",
+        config=fast_config(),
+        manager=manager,  # type: ignore[arg-type]
+    )
+    dead = Redis.from_url("redis://127.0.0.1:1/0", socket_connect_timeout=0.5)
+    presence.bind(dead)
+    caplog.set_level(logging.WARNING, logger="app.campus.presence")
+    try:
+        for _ in range(3):
+            await presence.tick()
+    finally:
+        await dead.aclose()
+    assert presence.snapshot is None  # a local count is never cached as the sum
+    assert [route for route, _ in manager.sent] == [ROUTE] * 3
+    assert json.loads(manager.sent[-1][1]) == {
+        "type": "presence",
+        "counts": {"network": 1, "os": 2},
+        "total": 4,
+    }
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1 and "sending this server's counts" in warnings[0].getMessage()
