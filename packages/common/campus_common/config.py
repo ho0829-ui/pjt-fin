@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     trusted_proxy_hops: int = Field(default=0, ge=0, le=10)
     # POST /auth/guest requests per client IP per minute (0 = unlimited)
     guest_rate_limit_per_min: int = Field(default=60, ge=0)
+    # Anonymous quiz grading / hints per client IP per minute (D37, 0 = unlimited)
+    quiz_anon_rate_limit_per_min: int = Field(default=30, ge=0)
 
     # Mail
     mail_backend: Literal["smtp", "ses"] = "smtp"
