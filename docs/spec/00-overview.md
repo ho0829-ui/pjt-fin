@@ -58,5 +58,6 @@ RAG·AI 에이전트와 대규모 트래픽을 고려한 실시간 백엔드로 
 | D32 | 인증: 미인증 계정 로그인 허용·AI만 이메일 인증 필요, 인증 메일 재발송 API, Google 콜백은 쿠키 + `/auth/refresh`, 비로그인 퀴즈 채점 허용(저장 안 함) — D13 보완 |
 | D33 | 임베딩 1536차원 고정(`rag_chunks`·`ta_semcache`는 별도 마이그레이션), 한국어 검색은 pg_trgm + 벡터를 RRF로 결합, 의미 캐시는 Postgres |
 | D34 | 서버 여러 대가 같이 세는 값은 서버별 키 + TTL, 서비스 날짜 = KST |
+| D35 | F-BASE 공통 계약: Access JWT(HS256, `sub`·`exp`·`iat`·`type`, role·이메일 인증은 매 요청 DB에서), 500 `INTERNAL_ERROR`, 목록은 도메인 키 + limit 기본 20·최대 100, 실험 진행 상태는 뒤로 가지 않음, `best_score`·`attempts`는 서버 계산 (`04-api.md` §0·§1, `03-database.md` §5) |
 
 결정 대기 항목은 `docs/handoff-checklist.md` §7.
