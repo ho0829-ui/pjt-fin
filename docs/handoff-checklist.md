@@ -155,7 +155,7 @@
 - [ ] 도메인
 - [x] ~~최기영 GitHub ID~~ → `kyzxyzxyz` (write 권한으로 초대)
 - [ ] 최기영 OS (로컬 환경 안내에 반영)
-- [ ] 힌트 열람 기록 저장 위치 (DB 또는 Redis). API 계약에는 영향 없음 — F-LAB 백엔드 구현 전에 정한다
+- [x] ~~힌트 열람 기록 저장 위치~~ → 따로 저장하지 않고 채점 제출의 `quiz_attempts.hint_level`로 기록 (D37)
 - [ ] Docker 이미지에서 마이그레이션 실행 경로 (F-INFRA)
 - [ ] Worker 이미지에 `content/` 포함 (F-TA 콘텐츠 파이프라인)
 - [x] ~~역할 분담 최종 확정~~ → D21

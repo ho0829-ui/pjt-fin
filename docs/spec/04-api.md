@@ -36,7 +36,7 @@
 - 목록 응답은 도메인 키로 감싼다: `{ "data": { "attempts": [...] }, "meta": { "next_cursor": "..." } }` (`progress`, `attempts`, `concepts` 등)
 - 요청 수 제한 헤더: `X-RateLimit-Remaining`, `Retry-After`
 - 모든 요청·로그에 `trace_id`
-- 비로그인 허용 API: 공개 조회 6개(`/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}` — 완전 공개, 인증 없음·CDN 캐시, D36)와 로그인 선택 API(퀴즈 채점·힌트 — 기록 저장 안 함, IP당 요청 수 제한) — D13, D32, D36
+- 비로그인 허용 API: 공개 조회 6개(`/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}` — 완전 공개, 인증 없음·CDN 캐시, D36)와 로그인 선택 API(퀴즈 채점·힌트 — 비로그인은 기록 저장 안 함, IP당 1분 30회 제한(`QUIZ_ANON_RATE_LIMIT_PER_MIN`)) — D13, D32, D36, D37
 - 이메일 미인증 계정: 로그인과 학습 기록 저장은 가능. **AI(조교·지도교수)만 이메일 인증 필요** → 403 `EMAIL_NOT_VERIFIED` (D32)
 
 ## 1. Core API (`/api/v1`)
@@ -77,7 +77,7 @@
 | PUT | `/experiments/{slug}/progress` | `status`(`in_progress`·`completed`만) + `last_state` 저장. 상태는 뒤로 가지 않는다(`completed`면 유지하고 `last_state`·`last_visited_at`만 갱신). `best_score`·`attempts`는 서버가 계산 (03-database §5). 로그인 |
 | GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외). 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | POST | `/questions/{id}/attempts` | `{answer, context, hint_level, elapsed_ms}` (`context`: `experiment`/`review`/`advisor`, 기본 `experiment`) → 채점 결과 + 정답(`correct_answer`) + 해설 (맞혔든 틀렸든 항상). `hint_level`은 답하기 전에 본 최대 힌트 단계(0~3). 로그인 선택 — 로그인: 저장 후 `events:attempt` 발행(이메일 인증 사용자만 — 지도교수가 AI이므로) / 비로그인: 저장 없이 결과만 |
-| GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 선택 — 로그인 시 열람 단계 기록 (저장 위치 미정 — `handoff-checklist.md` §7) |
+| GET | `/questions/{id}/hints/{level}` | 힌트 1~3 (`has_next`). 로그인 선택 — 열람 기록은 따로 저장하지 않고 채점 제출의 `hint_level`로 남긴다 (D37) |
 | GET | `/concepts` | 전체 개념 그래프 (T4 노선도). 개념마다 `prerequisite_slugs`, `?building_slug=`. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 | GET | `/concepts/{slug}` | 개념 + 선행 개념 + 후속 개념(`next_concepts`) + 관련 실험. 완전 공개(인증 없음·개인화 없음·CDN 캐시, D36) |
 

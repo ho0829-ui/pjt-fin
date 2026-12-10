@@ -750,8 +750,8 @@ paths:
       summary: 퀴즈 단계별 정적 힌트 조회
       description: |
         로그인 선택. 퀴즈의 정적 힌트(1~3단계)를 반환한다.
-        - 로그인 사용자: 열람한 힌트 단계를 서버에 기록한다.
-        - 비로그인 사용자: 기록을 저장하지 않고 힌트만 반환하며, IP당 요청 수 제한이 적용된다.
+        - 힌트 열람은 따로 저장하지 않는다. 답하기 전에 본 최대 단계는 채점 제출(`POST /questions/{id}/attempts`)의 `hint_level`로 기록된다 (D37).
+        - 비로그인 사용자: IP당 요청 수 제한(기본 1분 30회, `QUIZ_ANON_RATE_LIMIT_PER_MIN`)이 적용된다 (D37).
       security:
         - {}
         - bearerAuth: []
