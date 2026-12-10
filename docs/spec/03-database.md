@@ -1,0 +1,123 @@
+# 03. DB 스키마
+
+## 원칙
+- PK: `BIGINT` identity. 콘텐츠(연구동·실험·개념)는 `slug` 병행
+- 모든 테이블 `created_at`, `updated_at` (`timestamptz`, UTC)
+- 확장 데이터(실험 설정)는 `JSONB`, 형식은 `experiment_types.config_schema`로 앱에서 검증
+- PostgreSQL = 오래 남는 기록 / Redis = 빠르게 변하고 사라지는 상태
+- 마이그레이션은 `packages/common`에서만, 한 사람만 생성
+
+## 도메인 지도
+```
+[사용자]   users ─ oauth_accounts
+[캠퍼스]   buildings ─< experiments >─ experiment_types
+[개념]     concepts ─< concept_prerequisites, experiment_concepts
+[퀴즈]     questions ─< question_concepts
+[기록]     experiment_progress, quiz_attempts
+[AI]       rag_chunks, ta_messages, agent_runs
+[지도교수] advisor_assignments, review_schedules
+[골든벨]   gb_events ─< gb_questions, gb_participants ─< gb_answers
+[라운지]   posts ─< comments, post_likes, post_tags
+[학회장]   conference_submissions
+```
+
+## 1. 사용자·인증
+**users**
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| id | bigint PK | |
+| email | varchar NULL | 로컬 계정: 로그인 아이디. 구글 계정: 구글 이메일 |
+| password_hash | varchar NULL | Argon2. 구글 전용 계정은 NULL |
+| email_verified_at | timestamptz NULL | |
+| nickname | varchar(20) | |
+| role | varchar | `researcher` / `admin` |
+| last_login_at | timestamptz | |
+| deleted_at | timestamptz NULL | 소프트 삭제 |
+
+- 부분 UNIQUE: `UNIQUE (lower(email)) WHERE password_hash IS NOT NULL AND deleted_at IS NULL`
+- 구글 계정과 로컬 계정은 같은 이메일이어도 별도 계정 (연결 안 함)
+
+**oauth_accounts**: id, user_id FK, provider(`google`), provider_user_id, email — `UNIQUE(provider, provider_user_id)`
+
+## 2. 캠퍼스 구조
+**buildings**: id, slug UNIQUE, kind(`lab`/`facility`), name, status(`open`/`construction`/`planned`), map_slot, theme NULL(lab), module_key NULL(facility), color, sort_order
+
+**experiment_types**: key PK(`cpu_scheduler`, `url_journey`, `db_index`, `hash_table`, `cache_toggle`, `panel`), name, config_schema jsonb, version
+
+**experiments**
+| 컬럼 | 설명 |
+|---|---|
+| id, slug UNIQUE | |
+| building_id FK | |
+| type_key FK | |
+| title | |
+| config jsonb | 시뮬레이터 기본 설정 |
+| is_flagship bool | |
+| difficulty smallint | 1~3 |
+| content_path | `content/os/cpu-scheduling.md` |
+| content_hash | 변경 감지 → 재임베딩 |
+| status | `draft` / `published` |
+| sort_order | |
+
+## 3. 개념 그래프
+- **concepts**: id, slug, name, building_id
+- **concept_prerequisites**: concept_id, prerequisite_id (PK 조합)
+- **experiment_concepts**: experiment_id, concept_id (PK 조합)
+
+## 4. 퀴즈
+**questions**: id, experiment_id FK, kind(`predict`/`choice`/`ox`), body, choices jsonb, answer jsonb, hints jsonb(3단계), explanation, source(`content`/`ai_generated`), verified bool, golden_bell_ok bool
+**question_concepts**: question_id, concept_id
+
+## 5. 학습 기록
+**experiment_progress** (PK: user_id, experiment_id): status(`not_started`/`in_progress`/`completed`), best_score, attempts, last_state jsonb(이어하기), last_visited_at
+
+**quiz_attempts**: id, user_id, question_id, context(`experiment`/`review`/`advisor`), answer jsonb, is_correct, hint_level(0~3), elapsed_ms, created_at
+- 인덱스: `(user_id, created_at DESC)`, `(question_id, is_correct)`
+- 커지면 월별 파티셔닝 (ADR-12)
+
+## 6. AI
+**rag_chunks**: id, experiment_id NULL(외부 자료), heading, content, embedding `vector(N)` (N = 임베딩 모델 확정 후), tsv tsvector, source_url, license, content_hash
+- 인덱스: embedding HNSW(cosine), tsv GIN, (experiment_id)
+
+**ta_messages**: id, user_id, experiment_id, conversation_id uuid, role(`user`/`assistant`), content, hint_level, tokens_in, tokens_out, cache_hit, latency_ms, created_at
+
+**agent_runs**: id, user_id, trigger(`attempt`/`golden_bell`/`schedule`), steps jsonb(도구 호출 순서·결과 요약), status, tokens, created_at
+
+## 7. 지도교수
+**advisor_assignments**: id, user_id, experiment_id, kind(`misconception_lab`/`review`), simulator_config jsonb, misconception text, reason text, status(`assigned`/`done`/`expired`), due_at, agent_run_id FK
+**review_schedules** (PK: user_id, concept_id): next_review_at, interval_days, ease, streak
+
+## 8. 골든벨
+- **gb_events**: id, title, scheduled_at, status(`scheduled`/`live`/`ended`), settings jsonb(문제 수, 제한 시간)
+- **gb_questions**: event_id, seq, question_id (PK: event_id, seq)
+- **gb_participants**: id, event_id, user_id NULL, guest_nickname NULL, final_score, final_rank, eliminated_at_seq — CHECK(user_id 또는 guest_nickname 중 하나)
+- **gb_answers**: participant_id, seq, answer jsonb, is_correct, latency_ms, received_at — 진행 중엔 Redis, 종료 후 Worker가 일괄 저장
+
+## 9. 라운지
+- **posts**: id, user_id, category(`question`/`free`/`conference`), title, body, view_count, like_count, comment_count, deleted_at
+- **post_tags**: post_id, concept_id NULL, experiment_id NULL
+- **comments**: id, post_id, user_id, parent_id NULL(대댓글), body, deleted_at
+- **post_likes**: post_id, user_id (PK)
+
+## 10. 학회장
+**conference_submissions**: id, user_id, title, abstract, type_key FK, config jsonb(타입 스키마로 검증), status(`draft`/`reviewing`/`accepted`/`rejected`), review_note, post_id FK NULL(채택 시 라운지 토론 글 자동 생성), like_count
+
+## Redis 키
+| 키 | 자료구조 | TTL | 용도 |
+|---|---|---|---|
+| `auth:refresh:{jti}` | String | 14일 | Refresh 토큰 유효성 |
+| `auth:verify:{token}` | String | 24시간 | 이메일 인증 |
+| `auth:reset:{token}` | String | 30분, 1회용 | 비밀번호 재설정 |
+| `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 |
+| `guest:{token}` | Hash | 3시간 | 게스트 세션 |
+| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 |
+| `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산 |
+| `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 |
+| `ai:semcache:{experiment}` | (벡터 비교용) | 7일 | 의미 기반 캐시 |
+| `cache:*` | String | 서비스별 | API 응답 캐시 |
+| `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | 현재 문제, 마감 시각 |
+| `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위 |
+| `gb:{id}:answers` | Stream | 〃 | 답안 큐 |
+| `gb:{id}:online` | Set/Counter | 〃 | 접속 인원 |
+| `presence:{building}` | Counter | — | 연구동별 접속자 |
+| `views:post:{id}` | Counter | — | 조회수 (Worker가 주기 반영) |

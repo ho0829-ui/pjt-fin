@@ -1,0 +1,175 @@
+# 04. API 명세
+
+> 진실의 원천은 `docs/openapi/*.yaml`. 이 문서는 사람이 읽는 요약이며, 바뀌면 둘 다 수정한다.
+
+## 0. 공통 규칙
+| 서비스 | 경로 |
+|---|---|
+| Core API | `/api/v1/...` |
+| AI Service | `/ai/v1/...` |
+| Realtime | `/rt/v1/...` (WebSocket) |
+
+- 인증: `Authorization: Bearer <access>` (15분). Refresh는 httpOnly·Secure·SameSite=Lax 쿠키, rotation
+- 게스트: `guest_token` — 골든벨 Realtime 접속에만 사용
+- JSON `snake_case`, 시간 ISO 8601 UTC, ID 숫자, 콘텐츠는 slug
+- 성공: `{ "data": ..., "meta": { "next_cursor": "..." } }`
+- 에러:
+```json
+{ "error": { "code": "AUTH_TOKEN_EXPIRED", "message": "로그인이 만료되었어요.", "details": {}, "trace_id": "..." } }
+```
+| HTTP | code |
+|---|---|
+| 400 | `VALIDATION_FAILED` |
+| 401 | `AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_INVALID_CREDENTIALS` |
+| 403 | `FORBIDDEN`, `GUEST_NOT_ALLOWED`, `EMAIL_NOT_VERIFIED` |
+| 404 | `NOT_FOUND` |
+| 409 | `EMAIL_TAKEN`, `ALREADY_SUBMITTED` |
+| 423 | `ACCOUNT_LOCKED` |
+| 429 | `RATE_LIMITED`, `AI_BUDGET_EXCEEDED` |
+| 503 | `AI_UNAVAILABLE` |
+- 페이지네이션: 커서 (`?cursor=&limit=20`)
+- 요청 수 제한 헤더: `X-RateLimit-Remaining`, `Retry-After`
+- 모든 요청·로그에 `trace_id`
+- 비로그인 허용 API: 지도, 연구동, 실험 조회, 퀴즈 조회(채점 결과 저장 안 함) — D13
+
+## 1. Core API (`/api/v1`)
+### 인증
+| 메서드 | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → 인증 메일 | 공개 |
+| POST | `/auth/verify-email` | `{token}` | 공개 |
+| POST | `/auth/login` | → access + refresh 쿠키 | 공개 |
+| GET | `/auth/google/start` | PKCE 시작, 구글로 리디렉트 | 공개 |
+| GET | `/auth/google/callback` | 토큰 발급 후 프론트로 리디렉트 | 공개 |
+| POST | `/auth/refresh` | | 쿠키 |
+| POST | `/auth/logout` | refresh 폐기 | 로그인 |
+| POST | `/auth/password/forgot` | 재설정 메일 (계정 존재 여부와 무관하게 같은 응답) | 공개 |
+| POST | `/auth/password/reset` | `{token, new_password}` | 공개 |
+| POST | `/auth/guest` | `{nickname}` → guest_token (IP당 발급 제한) | 공개 |
+| POST | `/auth/test-token` | 부하 테스트용 대량 발급 | **테스트 환경 전용, 운영에서 라우트 미등록** |
+
+### 내 정보 / 내 연구실
+| GET | `/me` | PATCH `/me` (닉네임) | DELETE `/me` (소프트 삭제) |
+|---|---|---|---|
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/me/lab` | 진척도, 최근 실험, 약점 개념, 지도교수 과제 요약 |
+| GET | `/me/progress` | 실험별 진행 상태 |
+| GET | `/me/attempts` | 풀이 기록 (커서) |
+| GET | `/me/submissions` | 내 학회 제출물 |
+
+### 캠퍼스·실험
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/campus/map` | 연구동·시설 목록, 상태, 부지, 색. CDN 캐시 |
+| GET | `/buildings/{slug}` | 연구동 상세 + 실험 목록 |
+| GET | `/experiments/{slug}` | 타입, 기본 config, 콘텐츠, 개념 |
+| PUT | `/experiments/{slug}/progress` | 진행 상태 + last_state 저장 |
+| GET | `/experiments/{slug}/questions` | 예측 퀴즈 (정답 제외) |
+| POST | `/questions/{id}/attempts` | 채점 결과 + 해설. 저장 후 `events:attempt` 발행 |
+| GET | `/questions/{id}/hints/{level}` | 힌트 1~3, 열람 단계 기록 |
+| GET | `/concepts/{slug}` | 개념 + 선행 개념 + 관련 실험 |
+
+### 지도교수
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/advisor/assignments` | 과제 목록 |
+| GET | `/advisor/assignments/{id}` | 상세 + simulator_config |
+| POST | `/advisor/assignments/{id}/complete` | 완료 처리 |
+| GET | `/advisor/reviews/today` | 오늘 복습할 개념 |
+
+### 도서관
+| GET | `/library/search?q=` | 하이브리드 검색 |
+|---|---|---|
+| GET | `/library/docs/{slug}` | 위키 문서 |
+
+### 라운지
+| 메서드 | 경로 |
+|---|---|
+| GET / POST | `/lounge/posts` (`?category=&tag=&cursor=`) |
+| GET / PATCH / DELETE | `/lounge/posts/{id}` (조회수는 Redis) |
+| POST / DELETE | `/lounge/posts/{id}/like` |
+| GET / POST | `/lounge/posts/{id}/comments` |
+| DELETE | `/lounge/comments/{id}` |
+
+### 학회장
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/conference/submissions` | 채택 목록 |
+| POST | `/conference/submissions` | `{title, abstract, type_key, config}` → AI 1차 검수 |
+| GET | `/conference/submissions/{id}` | 상세 (시뮬레이터로 불러오기) |
+
+### 골든벨
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/golden-bell/events` | 예정·진행 중 회차 |
+| GET | `/golden-bell/events/{id}` | 회차 정보 + 입장 링크 |
+| POST | `/golden-bell/events/{id}/join` | 참가 등록 → `ws_ticket`(30초, 1회용). 로그인 또는 guest_token |
+| GET | `/golden-bell/events/{id}/results` | 최종 순위 |
+
+### 관제실
+| GET | `/control-room/metrics` | 요약 지표 (5초 캐시) |
+|---|---|---|
+| POST | `/control-room/cache-toggle` | 시연 환경 + admin 전용 |
+
+### 관리자 (`role=admin`)
+| POST | `/admin/golden-bell/events` | 회차 생성, 문제 선택 |
+|---|---|---|
+| POST | `/admin/golden-bell/events/{id}/start` | 시작 |
+| GET / PATCH | `/admin/conference/submissions/{id}` | 승인·거절 |
+| POST | `/admin/content/sync` | 콘텐츠 파이프라인 수동 실행 |
+
+## 2. AI Service (`/ai/v1`)
+| 메서드 | 경로 | 설명 | 권한 |
+|---|---|---|---|
+| POST | `/ta/chat` | 조교 질문, **SSE** | 로그인 (게스트·비로그인 불가) |
+| GET | `/ta/conversations/{id}` | 대화 기록 | 로그인 |
+| GET | `/me/usage` | 오늘 사용량·남은 횟수 | 로그인 |
+| POST | `/internal/advisor/run` | 지도교수 실행 | 내부(Worker) |
+| POST | `/internal/moderate` | 학회 제출물 검수 | 내부 |
+
+요청:
+```json
+{ "experiment_slug": "cpu-scheduling", "conversation_id": null,
+  "message": "왜 RR이 SJF보다 느려?", "hint_level": 1,
+  "simulator_state": { "algorithm": "RR", "quantum": 2, "t": 7, "processes": [] } }
+```
+SSE:
+```
+event: meta    data: {"conversation_id":"...","cache_hit":false}
+event: token   data: {"text":"..."}
+event: sources data: [{"experiment_slug":"cpu-scheduling","heading":"RR과 문맥 교환"}]
+event: done    data: {"tokens_in":812,"tokens_out":164}
+event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
+```
+
+## 3. Realtime (`/rt/v1`, WebSocket)
+### 골든벨 `wss://<domain>/rt/v1/golden-bell/{event_id}?ticket=<ws_ticket>`
+| 방향 | type | payload |
+|---|---|---|
+| C→S | `answer` | `{seq, answer, answer_id, client_ts}` (answer_id로 중복 제거) |
+| C→S | `ping` | 유휴 타임아웃보다 짧은 주기 |
+| S→C | `state` | `{phase, online, starts_at}` |
+| S→C | `question` | `{seq, body, choices, deadline_ts}` (정답 없음, 마감은 서버 시각) |
+| S→C | `ack` | `{answer_id}` |
+| S→C | `reveal` | `{seq, answer, explanation, distribution}` |
+| S→C | `board` | `{top: [...10], me: {rank, score}}` |
+| S→C | `eliminated` | `{seq}` |
+| S→C | `ended` | `{rank, score}` |
+| S→C | `host_stats` | (호스트 모드) `{answers_per_sec, servers, p95_ms, lost}` |
+- 재연결 시 `state`로 현재 단계 재동기화
+
+### 캠퍼스 접속자 `wss://<domain>/rt/v1/campus`
+| C→S | `move` | `{building_slug | null}` |
+|---|---|---|
+| S→C | `presence` | `{counts: {os: 34, ...}, total}` — 1초 단위 묶음 전송 |
+
+## 4. 내부 이벤트 (Redis Streams)
+| 스트림 | 발행 → 소비 | 용도 |
+|---|---|---|
+| `gb:{id}:answers` | Realtime → Worker | 채점, 순위 갱신, 일괄 저장 |
+| `events:attempt` | Core → Worker | 지도교수 분석 트리거 |
+| `events:content` | CI → Worker | 콘텐츠 반영 + 재임베딩 |
+| `events:views` | Core → Worker | 조회수 주기 반영 |
+- 소비자 그룹 사용, 실패 메시지는 재시도 후 `dlq:*`로
