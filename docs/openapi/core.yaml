@@ -296,6 +296,7 @@ paths:
       description: |
         실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠(`experiments.content`), 관련 개념을 반환한다.
         예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로, 이어하기 상태는 `GET /api/v1/experiments/{slug}/progress`로 별도 조회한다.
+        `status=published` 실험만 반환하고, 그 외(draft·없는 slug)는 404 `NOT_FOUND`(D38).
         개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
       security: []
       parameters:
@@ -633,6 +634,8 @@ paths:
       description: |
         실험에 연결된 퀴즈 목록을 반환한다. 정답(`answer`), 해설(`explanation`), 힌트(`hints`),
         오개념 키(`misconception`)는 응답에 포함하지 않는다.
+        콘텐츠에서 온 문제(`source=content`)만 포함한다. AI가 만든 문제는 지도교수 과제로만 제공한다.
+        `status=published` 실험만, 그 외(draft·없는 slug)는 404 `NOT_FOUND`(D38).
         개인화 없음, 인증 헤더를 보내도 쓰지 않음, CDN 캐시 대상(D36).
       security: []
       parameters:
