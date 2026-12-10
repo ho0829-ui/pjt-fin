@@ -56,14 +56,20 @@ cp .env.example .env
 # 2. 로컬 인프라 실행 (머신당 1벌만: postgres pgvector, redis, mailpit)
 docker compose up -d
 
-# 3. 의존성 설치
+# 3. 의존성 설치 및 pre-commit 훅 등록
 uv sync --all-packages
 pnpm install
+uvx pre-commit install
 
-# 4. OpenAPI 린트 및 Prism 목업 서버 실행 (.env의 MOCK_PORT, 기본 4010)
+# 4. DB 마이그레이션 (packages/common Alembic 설정 머지 후 실행)
+uv run --directory packages/common alembic upgrade head
+
+# 5. OpenAPI 린트 및 Prism 목업 서버 실행 (.env의 MOCK_PORT, 기본 4010)
 pnpm lint:api
 pnpm mock
 ```
+
+- pre-commit 전체 수동 검사: `uvx pre-commit run --all-files` (ruff, ruff-format, gitleaks, YAML·대용량 파일 검사)
 
 - Prism 목업은 Core API와 동일한 `/api/v1/...` 경로를 받는다 (예: `GET http://localhost:4010/api/v1/campus/map`).
 - 목업은 `slug` 값과 상관없이 기본 예시를 돌려주며, 에러 응답은 `Prefer: code=404`, 다른 예시는 `Prefer: example=<이름>`(예: `Prefer: example=panel`) 헤더로 받는다.
@@ -89,6 +95,22 @@ scripts/setup-worktree.sh <메인 저장소 경로> <슬롯 1~9>
 
 uv sync --all-packages
 pnpm install
+uv run --directory packages/common alembic upgrade head  # packages/common Alembic 설정 머지 후
 pnpm mock   # worktree .env의 MOCK_PORT(4010 + 슬롯×10)로 실행
 ```
 
+### 전체 컨테이너 실행 (`full` 프로필)
+통합 확인·배포 이미지 검증용으로 **메인 체크아웃(슬롯 0)에서만 실행**한다.
+`docker-compose.yml`은 `name: campus` 프로젝트 하나에 앱 컨테이너 한 벌(`campus` DB · Redis DB 0)만 띄우므로, worktree에서 실행하면 메인의 앱 컨테이너를 대체한다.
+
+```bash
+# 인프라 + 백엔드 4개 서비스 빌드 및 실행
+docker compose --profile full up --build
+# 백그라운드 실행 시
+docker compose --profile full up -d --build
+
+# 앱 컨테이너 4개만 중지·삭제 (인프라 postgres·redis·mailpit과 볼륨은 유지)
+docker compose --profile full rm -sf core ai realtime worker
+```
+
+> `docker compose down`(특히 `-v`)은 공유 인프라 컨테이너와 DB 볼륨까지 내리므로 쓰지 않는다.
