@@ -12,7 +12,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "gen:api": "openapi-typescript ../../docs/openapi/core.yaml -o src/api/core.ts"
+    "gen:api": "openapi-typescript ../../docs/openapi/core.yaml -o src/api/core.ts && openapi-typescript ../../docs/openapi/ai.yaml -o src/api/ai.ts"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",

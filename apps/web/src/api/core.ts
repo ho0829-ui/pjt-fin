@@ -35,7 +35,7 @@ export interface paths {
         /**
          * 연구동 상세 및 실험 목록 조회
          * @description 특정 연구동의 메타데이터와 소속 실험 목록을 반환한다.
-         *     공개 엔드포인트이며 사용자별 진행 상태는 `GET /api/v1/me/progress`와 조합해 표시한다.
+         *     공개 엔드포인트이며 사용자별 진행 상태는 `GET /api/v1/me/progress?building_slug={slug}`와 조합해 표시한다.
          */
         get: operations["getBuildingDetail"];
         put?: never;
@@ -56,10 +56,40 @@ export interface paths {
         /**
          * 실험 상세 조회
          * @description 실험 타입, 기본 시뮬레이터 설정(`config`), 본문 마크다운 콘텐츠, 관련 개념을 반환한다.
-         *     예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로 별도 조회한다.
+         *     예측 퀴즈는 `GET /api/v1/experiments/{slug}/questions`로, 이어하기 상태는 `GET /api/v1/experiments/{slug}/progress`로 별도 조회한다.
          */
         get: operations["getExperimentDetail"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/experiments/{slug}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 실험 진행 상태 및 이어하기 상태 조회
+         * @description 로그인 필수. 특정 실험의 진행 상태와 이어하기용 `last_state`를 반환한다(S13).
+         *     아직 진행 기록이 없는 실험이면 404가 아니라 200으로 `status: not_started`,
+         *     `best_score: null`, `attempts: 0`, `last_state: null`을 반환한다.
+         *     존재하지 않는 실험 slug일 때만 404를 반환한다.
+         */
+        get: operations["getExperimentProgress"];
+        /**
+         * 실험 진행 상태 및 이어하기 상태 저장
+         * @description 로그인 필수. 실험 진행 상태(`status`)와 이어하기용 시뮬레이터 상태(`last_state`, 11-experiment-types.md 형식, JSON 직렬화 4KB 이내)를 저장한다.
+         *     - 요청 `status`는 `in_progress` 또는 `completed`만 허용한다(`not_started`는 400 `VALIDATION_FAILED`).
+         *     - 상태는 뒤로 가지 않는다: 이미 `completed`인 실험에 `in_progress`가 와도 `completed`를 유지하고 `last_state`와 `last_visited_at`만 갱신한다.
+         *     - `best_score`(0~100 정수 또는 null)와 `attempts`는 서버가 퀴즈 풀이 기록에서 계산한다.
+         */
+        put: operations["upsertExperimentProgress"];
         post?: never;
         delete?: never;
         options?: never;
@@ -88,37 +118,191 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/questions/{id}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 퀴즈 답안 제출 및 채점
+         * @description 로그인 선택. 퀴즈 답안을 채점하고 정답(`correct_answer`)과 해설(`explanation`)을 정오 여부와 무관하게 반환한다(S13 ④ 결과).
+         *     - 로그인 사용자: `quiz_attempts`에 풀이 기록을 저장하고(`saved: true`), 이메일 인증 계정에 한해 Redis Stream `events:attempt`를 발행해 지도교수 분석을 트리거한다.
+         *     - 비로그인 사용자: 풀이 기록을 저장하지 않고(`attempt_id: null`, `saved: false`) 채점 결과와 해설만 반환하며, IP당 요청 수 제한이 적용된다.
+         */
+        post: operations["submitQuestionAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/questions/{id}/hints/{level}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 퀴즈 단계별 정적 힌트 조회
+         * @description 로그인 선택. 퀴즈의 정적 힌트(1~3단계)를 반환한다.
+         *     - 로그인 사용자: 열람한 힌트 단계를 서버에 기록한다.
+         *     - 비로그인 사용자: 기록을 저장하지 않고 힌트만 반환하며, IP당 요청 수 제한이 적용된다.
+         */
+        get: operations["getQuestionHint"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/concepts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 개념 그래프 전체 목록 조회
+         * @description 학습 노선도(T4) 구성에 필요한 전체 개념 노드와 선행 개념 slug 목록을 반환한다.
+         *     `building_slug` 쿼리로 특정 연구동의 개념만 필터링할 수 있다.
+         *     `prerequisite_slugs`에는 다른 연구동의 선행 개념 slug가 포함될 수 있다.
+         */
+        get: operations["listConcepts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/concepts/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 개념 상세, 선행·후속 개념 및 관련 실험 조회
+         * @description 특정 개념의 기본 정보, 선행 개념(`prerequisites`), 이 개념을 선행으로 갖는 후속 개념(`next_concepts`),
+         *     관련 실험 목록(`experiments`)을 반환한다(T4).
+         */
+        get: operations["getConceptDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 실험별 진행 상태 목록 조회
+         * @description 로그인 필수. 사용자의 실험별 진행 상태 목록을 반환한다(S12·T4·S20용 경량 목록으로 `last_state`는 포함하지 않는다).
+         *     S12에서는 `building_slug` 쿼리로 해당 연구동 실험만 필터링해 `GET /api/v1/buildings/{slug}` 결과와 합쳐 표시한다.
+         *     개별 실험의 `last_state` 이어하기는 `GET /api/v1/experiments/{slug}/progress`를 사용한다.
+         */
+        get: operations["getMyProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 퀴즈 풀이 기록 조회 (커서 페이지네이션)
+         * @description 로그인 필수. 사용자의 퀴즈 풀이 기록(`quiz_attempts`)을 최신순 커서 페이지네이션으로 반환한다(S20).
+         *     `experiment_slug`와 `is_correct`로 선택 필터링할 수 있다.
+         */
+        get: operations["getMyAttempts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 내 연구실 대시보드 요약 조회
+         * @description 로그인 필수. 내 연구실(S20)과 단말기 요약(T5)을 구성하는 5개 블록을 반환한다.
+         *     - `overall` / `buildings`: 전체 및 연구동별 실험 진척도
+         *     - `recent_experiments`: 최근 방문한 실험 최대 5개 (`last_visited_at` 내림차순)
+         *     - `weak_concepts`: 정답률(`accuracy`, 0~1)이 낮은 약점 개념 최대 5개
+         *     - `advisor_summary`: 미완료 지도교수 과제 수, 현재 시각 이전 도래한 복습 개념 수(`due_reviews_count`), 최근 과제 요약
+         */
+        get: operations["getMyLab"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * @description 04-api.md §0 표준 에러 코드
-         * @enum {string}
-         */
-        ErrorCode: "VALIDATION_FAILED" | "AUTH_REQUIRED" | "AUTH_TOKEN_EXPIRED" | "AUTH_INVALID_CREDENTIALS" | "FORBIDDEN" | "GUEST_NOT_ALLOWED" | "EMAIL_NOT_VERIFIED" | "NOT_FOUND" | "EMAIL_TAKEN" | "ALREADY_SUBMITTED" | "INVALID_STATE" | "ACCOUNT_LOCKED" | "RATE_LIMITED" | "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE";
-        ErrorDetail: {
-            code: components["schemas"]["ErrorCode"];
-            /** @description 사용자에게 표시할 에러 메시지 */
-            message: string;
-            /** @description 필드 오류 등 부가 정보 */
-            details: {
-                [key: string]: unknown;
-            };
-            /** @description 요청 추적 ID */
-            trace_id: string;
-        };
-        ErrorResponse: {
-            error: components["schemas"]["ErrorDetail"];
-        };
         /** @enum {string} */
         BuildingKind: "lab" | "facility";
         /** @enum {string} */
         BuildingStatus: "open" | "construction" | "planned";
         /** @enum {string} */
         LabTheme: "engine_room" | "harbor_post_office" | "archive_stacks" | "locker_room";
+        /**
+         * @description 실험 진행 상태 (`experiment_progress.status`)
+         * @enum {string}
+         */
+        ProgressStatus: "not_started" | "in_progress" | "completed";
+        /**
+         * @description 진행 상태 저장 요청에서 허용하는 상태 (`not_started` 불가)
+         * @enum {string}
+         */
+        ProgressUpdateStatus: "in_progress" | "completed";
+        /**
+         * @description 퀴즈 풀이 맥락 (`quiz_attempts.context`)
+         * @enum {string}
+         */
+        AttemptContext: "experiment" | "review" | "advisor";
+        /** @description `predict`·`choice`는 선택지 문자열, `ox`는 boolean */
+        QuizAnswer: string | boolean;
         /** @enum {string} */
-        ExperimentTypeKey: "cpu_scheduler" | "url_journey" | "db_index" | "hash_table" | "cache_toggle" | "panel";
+        AdvisorAssignmentKind: "misconception_lab" | "review";
+        /** @enum {string} */
+        AdvisorAssignmentStatus: "assigned" | "done" | "expired";
         Building: {
             /** Format: int64 */
             id: number;
@@ -140,6 +324,22 @@ export interface components {
             id: number;
             slug: string;
             name: string;
+        };
+        ConceptRef: {
+            /** Format: int64 */
+            id: number;
+            slug: string;
+            name: string;
+            building_slug: string;
+        };
+        ConceptGraphItem: {
+            /** Format: int64 */
+            id: number;
+            slug: string;
+            name: string;
+            building_slug: string;
+            /** @description 선행 개념 slug 목록 (타 연구동 개념 포함 가능) */
+            prerequisite_slugs: string[];
         };
         ExperimentSummary: {
             /** Format: int64 */
@@ -259,6 +459,193 @@ export interface components {
             /** @description 선택지 목록 (ox는 null 가능) */
             choices: string[] | null;
         };
+        ExperimentProgressUpdateRequest: {
+            status: components["schemas"]["ProgressUpdateStatus"];
+            /** @description 이어하기용 시뮬레이터 상태 (JSON 직렬화 시 4KB 이내). 생략 시 기존 값 유지, null 전달 시 초기화 */
+            last_state?: components["schemas"]["SimulatorState"] | null;
+        };
+        ExperimentProgress: {
+            /** Format: int64 */
+            experiment_id: number;
+            experiment_slug: string;
+            status: components["schemas"]["ProgressStatus"];
+            /** @description 서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null */
+            best_score: number | null;
+            /** @description 서버 계산: 그 실험의 퀴즈 제출 횟수 (`context=experiment`) */
+            attempts: number;
+            /** @description 이어하기용 시뮬레이터 상태 (JSON 직렬화 시 4KB 이내) */
+            last_state: components["schemas"]["SimulatorState"] | null;
+            /**
+             * Format: date-time
+             * @description 마지막 방문 시각 (ISO 8601 UTC, 기록 없으면 null)
+             */
+            last_visited_at: string | null;
+            /**
+             * Format: date-time
+             * @description 마지막 갱신 시각 (ISO 8601 UTC, 기록 없으면 null)
+             */
+            updated_at: string | null;
+        };
+        QuestionAttemptRequest: {
+            answer: components["schemas"]["QuizAnswer"];
+            /** @default experiment */
+            context: components["schemas"]["AttemptContext"];
+            /**
+             * @description 답하기 전에 본 최대 힌트 단계 (0~3). 로그인 시 `quiz_attempts.hint_level`에 저장
+             * @default 0
+             */
+            hint_level: number;
+            /** @description 문제 풀이에 걸린 시간 (밀리초) */
+            elapsed_ms?: number | null;
+        };
+        QuestionAttemptResult: {
+            /**
+             * Format: int64
+             * @description 저장된 풀이 기록 ID (`quiz_attempts.id`). 비로그인 시 null
+             */
+            attempt_id: number | null;
+            /** @description 풀이 기록 DB 저장 여부 (로그인 true, 비로그인 false) */
+            saved: boolean;
+            /** Format: int64 */
+            question_id: number;
+            is_correct: boolean;
+            /** @description 정답 (채점 응답에서만 반환) */
+            correct_answer: components["schemas"]["QuizAnswer"];
+            /** @description 해설 (채점 후 정오와 무관하게 항상 반환) */
+            explanation: string;
+            /**
+             * Format: date-time
+             * @description 채점 시각 (ISO 8601 UTC)
+             */
+            created_at: string;
+        };
+        QuestionHint: {
+            /** Format: int64 */
+            question_id: number;
+            level: number;
+            /** @description 해당 단계의 정적 힌트 문구 */
+            hint: string;
+            /** @description 이 퀴즈가 제공하는 최대 힌트 단계 */
+            max_level: number;
+            /** @description 다음 단계 힌트 존재 여부 */
+            has_next: boolean;
+        };
+        ConceptDetail: {
+            /** Format: int64 */
+            id: number;
+            slug: string;
+            name: string;
+            building_slug: string;
+            /** @description 이 개념을 배우기 전에 필요한 선행 개념 목록 */
+            prerequisites: components["schemas"]["ConceptRef"][];
+            /** @description 이 개념을 선행으로 갖는 후속 개념 목록 */
+            next_concepts: components["schemas"]["ConceptRef"][];
+            /** @description 이 개념과 연결된 실험 목록 */
+            experiments: components["schemas"]["ExperimentSummary"][];
+        };
+        MyProgressItem: {
+            /** Format: int64 */
+            experiment_id: number;
+            experiment_slug: string;
+            building_slug: string;
+            status: components["schemas"]["ProgressStatus"];
+            /** @description 서버 계산: round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 / 그 실험의 퀴즈 수). 퀴즈 풀이 이력이 없으면 null */
+            best_score: number | null;
+            /** @description 서버 계산: 그 실험의 퀴즈 제출 횟수 (`context=experiment`) */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description 마지막 방문 시각 (ISO 8601 UTC)
+             */
+            last_visited_at: string | null;
+        };
+        MyAttemptItem: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            question_id: number;
+            /** @description 콘텐츠 퀴즈 고유 키 (예: q1) */
+            question_key: string;
+            question_body: string;
+            experiment_slug: string;
+            experiment_title: string;
+            building_slug: string;
+            context: components["schemas"]["AttemptContext"];
+            /** @description 사용자가 제출한 답안 */
+            answer: components["schemas"]["QuizAnswer"];
+            is_correct: boolean;
+            hint_level: number;
+            elapsed_ms: number | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        LabOverallProgress: {
+            total_experiments: number;
+            completed_experiments: number;
+            in_progress_experiments: number;
+            /** @description 전체 실험 완료율 (0~1) */
+            completion_rate: number;
+        };
+        BuildingProgressSummary: {
+            building_slug: string;
+            building_name: string;
+            color: string;
+            total_experiments: number;
+            completed_experiments: number;
+            in_progress_experiments: number;
+        };
+        RecentExperimentItem: {
+            /** Format: int64 */
+            experiment_id: number;
+            experiment_slug: string;
+            building_slug: string;
+            title: string;
+            type_key: components["schemas"]["ExperimentTypeKey"];
+            status: components["schemas"]["ProgressStatus"];
+            best_score: number | null;
+            /** Format: date-time */
+            last_visited_at: string;
+        };
+        WeakConceptItem: {
+            /** Format: int64 */
+            concept_id: number;
+            concept_slug: string;
+            concept_name: string;
+            building_slug: string;
+            wrong_count: number;
+            total_attempts: number;
+            /** @description 개념별 정답률 (0~1, 맞힌 횟수 / 총 풀이 횟수) */
+            accuracy: number;
+        };
+        AdvisorAssignmentSummary: {
+            /** Format: int64 */
+            id: number;
+            experiment_slug: string;
+            experiment_title: string;
+            kind: components["schemas"]["AdvisorAssignmentKind"];
+            /** @description 사용자에게 표시할 오개념 설명 */
+            misconception: string;
+            status: components["schemas"]["AdvisorAssignmentStatus"];
+            /** Format: date-time */
+            due_at: string | null;
+        };
+        AdvisorSummary: {
+            /** @description `status=assigned` 상태인 미완료 지도교수 과제 수 */
+            pending_assignments_count: number;
+            /** @description `review_schedules.next_review_at`이 현재 시각 이전인 복습 대상 개념 수 */
+            due_reviews_count: number;
+            /** @description 최근 배정된 지도교수 과제 요약 목록 */
+            recent_assignments: components["schemas"]["AdvisorAssignmentSummary"][];
+        };
+        MyLabSummary: {
+            overall: components["schemas"]["LabOverallProgress"];
+            buildings: components["schemas"]["BuildingProgressSummary"][];
+            /** @description 최근 방문한 실험 (최대 5개, `last_visited_at` 내림차순) */
+            recent_experiments: components["schemas"]["RecentExperimentItem"][];
+            /** @description 정답률이 낮은 약점 개념 (최대 5개) */
+            weak_concepts: components["schemas"]["WeakConceptItem"][];
+            advisor_summary: components["schemas"]["AdvisorSummary"];
+        };
         CampusMapResponse: {
             data: {
                 buildings: components["schemas"]["Building"][];
@@ -270,11 +657,66 @@ export interface components {
         ExperimentDetailResponse: {
             data: components["schemas"]["ExperimentDetail"];
         };
+        ExperimentProgressResponse: {
+            data: components["schemas"]["ExperimentProgress"];
+        };
         ExperimentQuestionsResponse: {
             data: {
                 questions: components["schemas"]["QuestionItem"][];
             };
         };
+        QuestionAttemptResponse: {
+            data: components["schemas"]["QuestionAttemptResult"];
+        };
+        QuestionHintResponse: {
+            data: components["schemas"]["QuestionHint"];
+        };
+        ConceptListResponse: {
+            data: {
+                concepts: components["schemas"]["ConceptGraphItem"][];
+            };
+        };
+        ConceptDetailResponse: {
+            data: components["schemas"]["ConceptDetail"];
+        };
+        MyProgressResponse: {
+            data: {
+                progress: components["schemas"]["MyProgressItem"][];
+            };
+        };
+        MyAttemptsResponse: {
+            data: {
+                attempts: components["schemas"]["MyAttemptItem"][];
+            };
+            meta: components["schemas"]["PaginationMeta"];
+        };
+        MyLabResponse: {
+            data: components["schemas"]["MyLabSummary"];
+        };
+        /**
+         * @description 04-api.md §0 표준 에러 코드 (INTERNAL_ERROR 포함)
+         * @enum {string}
+         */
+        ErrorCode: "VALIDATION_FAILED" | "AUTH_REQUIRED" | "AUTH_TOKEN_EXPIRED" | "AUTH_INVALID_CREDENTIALS" | "FORBIDDEN" | "GUEST_NOT_ALLOWED" | "EMAIL_NOT_VERIFIED" | "NOT_FOUND" | "EMAIL_TAKEN" | "ALREADY_SUBMITTED" | "INVALID_STATE" | "ACCOUNT_LOCKED" | "RATE_LIMITED" | "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE" | "INTERNAL_ERROR";
+        ErrorDetail: {
+            code: components["schemas"]["ErrorCode"];
+            /** @description 사용자에게 표시할 에러 메시지 */
+            message: string;
+            /** @description 필드 오류 등 부가 정보 */
+            details: {
+                [key: string]: unknown;
+            };
+            /** @description 요청 추적 ID */
+            trace_id: string;
+        };
+        ErrorResponse: {
+            error: components["schemas"]["ErrorDetail"];
+        };
+        /**
+         * @description 실험 타입 키 (11-experiment-types.md)
+         * @enum {string}
+         */
+        ExperimentTypeKey: "cpu_scheduler" | "url_journey" | "db_index" | "hash_table" | "cache_toggle" | "panel";
         /**
          * CpuSchedulerConfig
          * @description CPU 스케줄링 시뮬레이터 설정 (docs/spec/11-experiment-types.md#cpu_scheduler)
@@ -493,11 +935,134 @@ export interface components {
                 caption?: string;
             }[];
         };
+        /**
+         * @description 시뮬레이터 진행 상태 (11-experiment-types.md 공통 형식).
+         *     `type`과 타입별 진행 상태(`config`, `t` 또는 `panel`의 `step` 등)를 담는다.
+         *     JSON 직렬화 시 4KB 이내여야 하며 서버가 크기를 검증한다.
+         */
+        SimulatorState: {
+            type: components["schemas"]["ExperimentTypeKey"];
+            /** @description 현재 시뮬레이터 설정 스냅샷 */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** @description 현재 시뮬레이션 tick (panel 타입은 대신 `step` 사용) */
+            t?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        PaginationMeta: {
+            /** @description 다음 페이지 조회용 불투명 커서 (마지막 페이지면 null) */
+            next_cursor: string | null;
+        };
     };
-    responses: never;
-    parameters: never;
+    responses: {
+        /** @description 요청 수 제한 초과 */
+        RateLimited: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                "X-RateLimit-Remaining": components["headers"]["XRateLimitRemaining"];
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "RATE_LIMITED",
+                 *         "message": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
+                 *         "details": {},
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u429"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 요청 파라미터 또는 본문 유효성 검사 실패 */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "VALIDATION_FAILED",
+                 *         "message": "입력값을 다시 확인해 주세요.",
+                 *         "details": {
+                 *           "field": "status",
+                 *           "reason": "in_progress 또는 completed만 허용됩니다."
+                 *         },
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u400"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 요청한 리소스를 찾을 수 없음 */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "NOT_FOUND",
+                 *         "message": "요청한 리소스를 찾을 수 없어요.",
+                 *         "details": {},
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u405"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 인증 토큰 누락 또는 만료 */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 접근 권한 없음 */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+    };
+    parameters: {
+        /**
+         * @description 이전 응답의 `meta.next_cursor` 값
+         * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+         */
+        CursorParam: string;
+        /**
+         * @description 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+         * @example 20
+         */
+        LimitParam: number;
+    };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /**
+         * @description 다음 요청을 다시 시도하기까지 대기할 시간 (초)
+         * @example 60
+         */
+        RetryAfter: number;
+        /**
+         * @description 현재 제한 창에서 남은 요청 가능 횟수
+         * @example 0
+         */
+        XRateLimitRemaining: number;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -672,25 +1237,7 @@ export interface operations {
                     "application/json": components["schemas"]["CampusMapResponse"];
                 };
             };
-            /** @description IP당 요청 수 제한 초과 */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "error": {
-                     *         "code": "RATE_LIMITED",
-                     *         "message": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
-                     *         "details": {},
-                     *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u0v0"
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
+            429: components["responses"]["RateLimited"];
         };
     };
     getBuildingDetail: {
@@ -846,27 +1393,9 @@ export interface operations {
                     "application/json": components["schemas"]["BuildingDetailResponse"];
                 };
             };
-            /** @description 존재하지 않는 연구동 slug */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "error": {
-                     *         "code": "NOT_FOUND",
-                     *         "message": "요청한 연구동을 찾을 수 없어요.",
-                     *         "details": {
-                     *           "slug": "unknown-lab"
-                     *         },
-                     *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u0v1"
-                     *       }
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getExperimentDetail: {
@@ -893,27 +1422,165 @@ export interface operations {
                     "application/json": components["schemas"]["ExperimentDetailResponse"];
                 };
             };
-            /** @description 존재하지 않는 실험 slug */
-            404: {
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getExperimentProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 실험 slug (예: cpu-scheduling)
+                 * @example cpu-scheduling
+                 */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 실험 진행 상태 (기록이 없으면 not_started 기본값) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperimentProgressResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    upsertExperimentProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 실험 slug (예: cpu-scheduling)
+                 * @example cpu-scheduling
+                 */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "status": "in_progress",
+                 *       "last_state": {
+                 *         "type": "cpu_scheduler",
+                 *         "config": {
+                 *           "algorithm": "RR",
+                 *           "quantum": 2,
+                 *           "context_switch": 0,
+                 *           "processes": [
+                 *             {
+                 *               "id": "P1",
+                 *               "arrival": 0,
+                 *               "burst": 14
+                 *             },
+                 *             {
+                 *               "id": "P2",
+                 *               "arrival": 1,
+                 *               "burst": 3
+                 *             },
+                 *             {
+                 *               "id": "P3",
+                 *               "arrival": 2,
+                 *               "burst": 1
+                 *             },
+                 *             {
+                 *               "id": "P4",
+                 *               "arrival": 3,
+                 *               "burst": 1
+                 *             }
+                 *           ]
+                 *         },
+                 *         "t": 7,
+                 *         "ready_queue": [
+                 *           "P3",
+                 *           "P4"
+                 *         ],
+                 *         "running": "P1"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ExperimentProgressUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 저장된 실험 진행 상태 */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     /**
                      * @example {
-                     *       "error": {
-                     *         "code": "NOT_FOUND",
-                     *         "message": "요청한 실험을 찾을 수 없어요.",
-                     *         "details": {
-                     *           "slug": "unknown-experiment"
+                     *       "data": {
+                     *         "experiment_id": 101,
+                     *         "experiment_slug": "cpu-scheduling",
+                     *         "status": "in_progress",
+                     *         "best_score": 100,
+                     *         "attempts": 2,
+                     *         "last_state": {
+                     *           "type": "cpu_scheduler",
+                     *           "config": {
+                     *             "algorithm": "RR",
+                     *             "quantum": 2,
+                     *             "context_switch": 0,
+                     *             "processes": [
+                     *               {
+                     *                 "id": "P1",
+                     *                 "arrival": 0,
+                     *                 "burst": 14
+                     *               },
+                     *               {
+                     *                 "id": "P2",
+                     *                 "arrival": 1,
+                     *                 "burst": 3
+                     *               },
+                     *               {
+                     *                 "id": "P3",
+                     *                 "arrival": 2,
+                     *                 "burst": 1
+                     *               },
+                     *               {
+                     *                 "id": "P4",
+                     *                 "arrival": 3,
+                     *                 "burst": 1
+                     *               }
+                     *             ]
+                     *           },
+                     *           "t": 7,
+                     *           "ready_queue": [
+                     *             "P3",
+                     *             "P4"
+                     *           ],
+                     *           "running": "P1"
                      *         },
-                     *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u0v2"
+                     *         "last_visited_at": "2026-12-10T03:25:00Z",
+                     *         "updated_at": "2026-12-10T03:25:00Z"
                      *       }
                      *     }
                      */
-                    "application/json": components["schemas"]["ErrorResponse"];
+                    "application/json": components["schemas"]["ExperimentProgressResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getExperimentQuestions: {
@@ -959,27 +1626,513 @@ export interface operations {
                     "application/json": components["schemas"]["ExperimentQuestionsResponse"];
                 };
             };
-            /** @description 존재하지 않는 실험 slug */
-            404: {
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    submitQuestionAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 퀴즈 ID (예: 1001)
+                 * @example 1001
+                 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "answer": "RR",
+                 *       "context": "experiment",
+                 *       "hint_level": 1,
+                 *       "elapsed_ms": 18400
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuestionAttemptRequest"];
+            };
+        };
+        responses: {
+            /** @description 채점 결과 및 해설 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionAttemptResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getQuestionHint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 퀴즈 ID (예: 1001)
+                 * @example 1001
+                 */
+                id: number;
+                /**
+                 * @description 힌트 단계 (1: 되묻기, 2: 개념 힌트, 3: 풀이 핵심)
+                 * @example 1
+                 */
+                level: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 해당 단계의 정적 힌트 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionHintResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listConcepts: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 연구동 slug 필터 (예: os, network, db, ds)
+                 * @example os
+                 */
+                building_slug?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 개념 그래프 목록 */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     /**
                      * @example {
-                     *       "error": {
-                     *         "code": "NOT_FOUND",
-                     *         "message": "요청한 실험을 찾을 수 없어요.",
-                     *         "details": {
-                     *           "slug": "unknown-experiment"
-                     *         },
-                     *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u0v3"
+                     *       "data": {
+                     *         "concepts": [
+                     *           {
+                     *             "id": 1,
+                     *             "slug": "process",
+                     *             "name": "프로세스",
+                     *             "building_slug": "os",
+                     *             "prerequisite_slugs": []
+                     *           },
+                     *           {
+                     *             "id": 2,
+                     *             "slug": "cpu-scheduling",
+                     *             "name": "CPU 스케줄링",
+                     *             "building_slug": "os",
+                     *             "prerequisite_slugs": [
+                     *               "process"
+                     *             ]
+                     *           },
+                     *           {
+                     *             "id": 3,
+                     *             "slug": "round-robin",
+                     *             "name": "라운드 로빈",
+                     *             "building_slug": "os",
+                     *             "prerequisite_slugs": [
+                     *               "cpu-scheduling",
+                     *               "context-switch"
+                     *             ]
+                     *           },
+                     *           {
+                     *             "id": 4,
+                     *             "slug": "context-switch",
+                     *             "name": "문맥 교환",
+                     *             "building_slug": "os",
+                     *             "prerequisite_slugs": [
+                     *               "process"
+                     *             ]
+                     *           }
+                     *         ]
                      *       }
                      *     }
                      */
-                    "application/json": components["schemas"]["ErrorResponse"];
+                    "application/json": components["schemas"]["ConceptListResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getConceptDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 개념 slug (예: cpu-scheduling)
+                 * @example cpu-scheduling
+                 */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 개념 상세 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 2,
+                     *         "slug": "cpu-scheduling",
+                     *         "name": "CPU 스케줄링",
+                     *         "building_slug": "os",
+                     *         "prerequisites": [
+                     *           {
+                     *             "id": 1,
+                     *             "slug": "process",
+                     *             "name": "프로세스",
+                     *             "building_slug": "os"
+                     *           }
+                     *         ],
+                     *         "next_concepts": [
+                     *           {
+                     *             "id": 3,
+                     *             "slug": "round-robin",
+                     *             "name": "라운드 로빈",
+                     *             "building_slug": "os"
+                     *           }
+                     *         ],
+                     *         "experiments": [
+                     *           {
+                     *             "id": 101,
+                     *             "slug": "cpu-scheduling",
+                     *             "type_key": "cpu_scheduler",
+                     *             "title": "CPU 스케줄링 실험실",
+                     *             "is_flagship": true,
+                     *             "difficulty": 2,
+                     *             "sort_order": 1,
+                     *             "concepts": [
+                     *               {
+                     *                 "id": 1,
+                     *                 "slug": "process",
+                     *                 "name": "프로세스"
+                     *               },
+                     *               {
+                     *                 "id": 2,
+                     *                 "slug": "cpu-scheduling",
+                     *                 "name": "CPU 스케줄링"
+                     *               },
+                     *               {
+                     *                 "id": 3,
+                     *                 "slug": "round-robin",
+                     *                 "name": "라운드 로빈"
+                     *               },
+                     *               {
+                     *                 "id": 4,
+                     *                 "slug": "context-switch",
+                     *                 "name": "문맥 교환"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ConceptDetailResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getMyProgress: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 연구동 slug 필터 (예: os). 생략 시 전체 연구동의 진행 기록을 반환
+                 * @example os
+                 */
+                building_slug?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 실험별 진행 상태 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "progress": [
+                     *           {
+                     *             "experiment_id": 101,
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "building_slug": "os",
+                     *             "status": "in_progress",
+                     *             "best_score": 100,
+                     *             "attempts": 2,
+                     *             "last_visited_at": "2026-12-10T03:25:00Z"
+                     *           },
+                     *           {
+                     *             "experiment_id": 102,
+                     *             "experiment_slug": "process-and-thread",
+                     *             "building_slug": "os",
+                     *             "status": "completed",
+                     *             "best_score": 100,
+                     *             "attempts": 1,
+                     *             "last_visited_at": "2026-12-09T14:10:00Z"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MyProgressResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getMyAttempts: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 실험 slug 필터 (예: cpu-scheduling)
+                 * @example cpu-scheduling
+                 */
+                experiment_slug?: string;
+                /**
+                 * @description 정오 필터 (true: 정답만, false: 오답만)
+                 * @example false
+                 */
+                is_correct?: boolean;
+                /**
+                 * @description 이전 응답의 `meta.next_cursor` 값
+                 * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 퀴즈 풀이 기록 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "attempts": [
+                     *           {
+                     *             "id": 5001,
+                     *             "question_id": 1001,
+                     *             "question_key": "q1",
+                     *             "question_body": "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?",
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "experiment_title": "CPU 스케줄링 실험실",
+                     *             "building_slug": "os",
+                     *             "context": "experiment",
+                     *             "answer": "RR",
+                     *             "is_correct": true,
+                     *             "hint_level": 1,
+                     *             "elapsed_ms": 18400,
+                     *             "created_at": "2026-12-10T03:20:00Z"
+                     *           },
+                     *           {
+                     *             "id": 5000,
+                     *             "question_id": 1001,
+                     *             "question_key": "q1",
+                     *             "question_body": "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?",
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "experiment_title": "CPU 스케줄링 실험실",
+                     *             "building_slug": "os",
+                     *             "context": "experiment",
+                     *             "answer": "SJF",
+                     *             "is_correct": false,
+                     *             "hint_level": 0,
+                     *             "elapsed_ms": 11200,
+                     *             "created_at": "2026-12-10T03:15:00Z"
+                     *           }
+                     *         ]
+                     *       },
+                     *       "meta": {
+                     *         "next_cursor": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoxNTowMFoiLCJpZCI6NTAwMH0"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MyAttemptsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getMyLab: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 내 연구실 요약 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "overall": {
+                     *           "total_experiments": 24,
+                     *           "completed_experiments": 3,
+                     *           "in_progress_experiments": 2,
+                     *           "completion_rate": 0.125
+                     *         },
+                     *         "buildings": [
+                     *           {
+                     *             "building_slug": "os",
+                     *             "building_name": "운영체제 연구동",
+                     *             "color": "#F28C38",
+                     *             "total_experiments": 6,
+                     *             "completed_experiments": 2,
+                     *             "in_progress_experiments": 1
+                     *           },
+                     *           {
+                     *             "building_slug": "network",
+                     *             "building_name": "네트워크 연구동",
+                     *             "color": "#3B8BEB",
+                     *             "total_experiments": 6,
+                     *             "completed_experiments": 1,
+                     *             "in_progress_experiments": 1
+                     *           },
+                     *           {
+                     *             "building_slug": "db",
+                     *             "building_name": "데이터베이스 연구동",
+                     *             "color": "#2FB57A",
+                     *             "total_experiments": 6,
+                     *             "completed_experiments": 0,
+                     *             "in_progress_experiments": 0
+                     *           },
+                     *           {
+                     *             "building_slug": "ds",
+                     *             "building_name": "자료구조 연구동",
+                     *             "color": "#9B6BE8",
+                     *             "total_experiments": 6,
+                     *             "completed_experiments": 0,
+                     *             "in_progress_experiments": 0
+                     *           }
+                     *         ],
+                     *         "recent_experiments": [
+                     *           {
+                     *             "experiment_id": 101,
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "building_slug": "os",
+                     *             "title": "CPU 스케줄링 실험실",
+                     *             "type_key": "cpu_scheduler",
+                     *             "status": "in_progress",
+                     *             "best_score": 100,
+                     *             "last_visited_at": "2026-12-10T03:25:00Z"
+                     *           },
+                     *           {
+                     *             "experiment_id": 102,
+                     *             "experiment_slug": "process-and-thread",
+                     *             "building_slug": "os",
+                     *             "title": "프로세스와 스레드 비교",
+                     *             "type_key": "panel",
+                     *             "status": "completed",
+                     *             "best_score": 100,
+                     *             "last_visited_at": "2026-12-09T14:10:00Z"
+                     *           }
+                     *         ],
+                     *         "weak_concepts": [
+                     *           {
+                     *             "concept_id": 2,
+                     *             "concept_slug": "cpu-scheduling",
+                     *             "concept_name": "CPU 스케줄링",
+                     *             "building_slug": "os",
+                     *             "wrong_count": 2,
+                     *             "total_attempts": 3,
+                     *             "accuracy": 0.333
+                     *           },
+                     *           {
+                     *             "concept_id": 3,
+                     *             "concept_slug": "round-robin",
+                     *             "concept_name": "라운드 로빈",
+                     *             "building_slug": "os",
+                     *             "wrong_count": 1,
+                     *             "total_attempts": 2,
+                     *             "accuracy": 0.5
+                     *           }
+                     *         ],
+                     *         "advisor_summary": {
+                     *           "pending_assignments_count": 1,
+                     *           "due_reviews_count": 2,
+                     *           "recent_assignments": [
+                     *             {
+                     *               "id": 301,
+                     *               "experiment_slug": "cpu-scheduling",
+                     *               "experiment_title": "CPU 스케줄링 실험실",
+                     *               "kind": "misconception_lab",
+                     *               "misconception": "SJF는 도착 시간과 상관없이 항상 평균 대기 시간이 가장 짧다",
+                     *               "status": "assigned",
+                     *               "due_at": "2026-12-12T14:59:59Z"
+                     *             }
+                     *           ]
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MyLabResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
         };
     };
 }
