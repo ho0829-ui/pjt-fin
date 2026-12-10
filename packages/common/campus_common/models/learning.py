@@ -32,7 +32,7 @@ class ExperimentProgress(TimestampMixin, Base):
         nullable=False,
         server_default=text("'not_started'"),
     )
-    best_score: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    best_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     last_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     last_visited_at: Mapped[datetime | None] = mapped_column(
@@ -50,7 +50,7 @@ class QuizAttempt(BigIntPKMixin, TimestampMixin, Base):
     answer: Mapped[Any] = mapped_column(JSONB, nullable=False)
     is_correct: Mapped[bool] = mapped_column(Boolean, nullable=False)
     hint_level: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default=text("0"))
-    elapsed_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     __table_args__ = (
         Index("ix_quiz_attempts_user_created_desc", "user_id", text("created_at DESC")),

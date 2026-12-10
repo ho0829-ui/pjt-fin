@@ -8,7 +8,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.conftest import _to_asyncpg_dsn, run_alembic
 
 from campus_common.db import create_engine
-from campus_common.models import Base, GbEvent, GbParticipant, User
+from campus_common.models import (
+    Base,
+    Building,
+    Experiment,
+    ExperimentProgress,
+    ExperimentType,
+    GbEvent,
+    GbParticipant,
+    Question,
+    QuizAttempt,
+    User,
+)
 
 EXPECTED_TABLES: set[str] = {
     "users",
@@ -139,3 +150,90 @@ async def test_db_constraints_enforced(temp_database_url: str) -> None:
             assert result.scalar_one() == 1
     finally:
         await engine.dispose()
+
+
+async def test_progress_best_score_and_attempt_elapsed_ms_nullable_and_roundtrip(
+    temp_database_url: str,
+) -> None:
+    up1 = run_alembic(temp_database_url, "upgrade", "head")
+    assert up1.returncode == 0, up1.stderr
+
+    engine = create_engine(temp_database_url)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    try:
+        async with session_factory() as session:
+            user = User(email="nullable@example.com", password_hash="h", nickname="nulluser")
+            building = Building(
+                slug="os",
+                kind="lab",
+                name="운영체제 연구동",
+                status="open",
+                map_slot="lab-1",
+                theme="engine_room",
+                color="#F28C38",
+            )
+            exp_type = ExperimentType(
+                key="cpu_scheduler",
+                name="CPU 스케줄링",
+                config_schema={"type": "object"},
+            )
+            session.add_all([user, building, exp_type])
+            await session.flush()
+
+            experiment = Experiment(
+                slug="cpu-scheduling",
+                building_id=building.id,
+                type_key=exp_type.key,
+                title="CPU 스케줄링 실험실",
+                config={"algorithm": "FCFS"},
+                difficulty=2,
+                content_path="content/os/cpu-scheduling.md",
+                content_hash="abc123",
+            )
+            session.add(experiment)
+            await session.flush()
+
+            question = Question(
+                experiment_id=experiment.id,
+                key="q1",
+                kind="predict",
+                body="테스트 문제",
+                choices=["RR", "SJF"],
+                answer="RR",
+                hints=["h1", "h2", "h3"],
+                explanation="해설",
+                source="content",
+            )
+            session.add(question)
+            await session.flush()
+
+            progress = ExperimentProgress(
+                user_id=user.id,
+                experiment_id=experiment.id,
+            )
+            attempt = QuizAttempt(
+                user_id=user.id,
+                question_id=question.id,
+                context="experiment",
+                answer="RR",
+                is_correct=True,
+            )
+            session.add_all([progress, attempt])
+            await session.commit()
+
+            await session.refresh(progress)
+            await session.refresh(attempt)
+            assert progress.best_score is None
+            assert progress.attempts == 0
+            assert attempt.elapsed_ms is None
+    finally:
+        await engine.dispose()
+
+    down = run_alembic(temp_database_url, "downgrade", "0002_ai_vector_tables")
+    assert down.returncode == 0, down.stderr
+
+    up2 = run_alembic(temp_database_url, "upgrade", "head")
+    assert up2.returncode == 0, up2.stderr
+
+    check = run_alembic(temp_database_url, "check")
+    assert check.returncode == 0, check.stdout + check.stderr
