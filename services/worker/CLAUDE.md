@@ -5,7 +5,7 @@
 ## 소비자
 | 스트림 | 처리 |
 |---|---|
-| `gb:{id}:answers` | 채점 → `gb:{id}:board` 갱신 → 일정 개수/시간마다 `gb_answers` 일괄 INSERT |
+| `gb:{id}:answers` | 채점 → 정답이면 `gb:{id}:correct:{seq}` 추가 + `gb:{id}:board` 점수 갱신, `gb:{id}:dist:{seq}` 선택지 인원 증가 → 일정 개수/시간마다 `gb_answers` 일괄 INSERT (`ON CONFLICT DO NOTHING`) |
 | `events:attempt` | AI Service `/internal/advisor/run` 호출 |
 | `events:content` | 콘텐츠 파싱 → DB 반영 → 변경 청크만 재임베딩 |
 | `events:views` | 조회수 주기 반영 |

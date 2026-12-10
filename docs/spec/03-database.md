@@ -104,8 +104,9 @@
 ## 8. 골든벨
 - **gb_events**: id, title, scheduled_at, status(`scheduled`/`live`/`ended`), settings jsonb(문제 수, 제한 시간)
 - **gb_questions**: event_id, seq, question_id (PK: event_id, seq)
-- **gb_participants**: id, event_id, user_id NULL, guest_nickname NULL, final_score, final_rank, eliminated_at_seq — CHECK(user_id 또는 guest_nickname 중 하나)
-- **gb_answers**: participant_id, seq, answer jsonb, is_correct, latency_ms, received_at — 진행 중엔 Redis, 종료 후 Worker가 일괄 저장
+- **gb_participants**: id, event_id, user_id NULL, guest_id uuid NULL, guest_nickname NULL, final_score, total_latency_ms, final_rank, eliminated_at_seq — CHECK(user_id 또는 guest_id 중 하나)
+  - 부분 UNIQUE: `(event_id, user_id) WHERE user_id IS NOT NULL`, `(event_id, guest_id) WHERE guest_id IS NOT NULL` → join이 멱등 (재연결해도 같은 참가자)
+- **gb_answers** (PK: participant_id, seq): answer_id uuid, answer jsonb, is_correct, latency_ms, received_at — 진행 중엔 Redis, Worker가 일괄 저장 (`ON CONFLICT DO NOTHING` → 같은 메시지를 두 번 처리해도 결과 동일)
 
 ## 9. 라운지
 - **posts**: id, user_id, category(`question`/`free`/`conference`), title, body, view_count, like_count, comment_count, deleted_at
@@ -123,14 +124,20 @@
 | `auth:verify:{token}` | String | 24시간 | 이메일 인증 |
 | `auth:reset:{token}` | String | 30분, 1회용 | 비밀번호 재설정 |
 | `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 잠금 |
-| `guest:{token}` | Hash | 3시간 | 게스트 세션 |
+| `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`) |
 | `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한 |
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산 |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 사용량 |
 | `cache:*` | String | 서비스별 | API 응답 캐시 |
-| `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | 현재 문제, 마감 시각 |
-| `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위 |
+| `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`, `seq`, `deadline_ts`, `started_at` — 진행 상태의 유일한 원천 |
+| `gb:{id}:alive` | Set | 〃 | 생존 참가자 |
+| `gb:{id}:answered:{seq}` | Set | 〃 | 답안 제출자. `SADD` 결과가 0이면 중복 → 거부 |
+| `gb:{id}:correct:{seq}` | Set | 〃 | 정답자 (Worker가 채점하며 추가) |
+| `gb:{id}:dist:{seq}` | Hash | 〃 | 선택지별 인원 (실시간 선택 비율) |
+| `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위. 점수 = 맞힌 개수 × 10⁷ − 누적 응답 ms |
 | `gb:{id}:answers` | Stream | 〃 | 답안 큐 |
+| `gb:{id}:broadcast` | Pub/Sub 채널 | — | 서버 간 방송 (상태 변경·순위) |
+| `gb:ticket:{ticket}` | String | 30초, 1회용 | `ws_ticket` → 참가자·역할(player/host). `GETDEL`로 소비 |
 | `gb:{id}:online` | Set/Counter | 〃 | 접속 인원 |
 | `presence:{building}` | Counter | — | 연구동별 접속자 |
 | `views:post:{id}` | Counter | — | 조회수 (Worker가 주기 반영) |

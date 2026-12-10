@@ -23,7 +23,7 @@
 | 401 | `AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_INVALID_CREDENTIALS` |
 | 403 | `FORBIDDEN`, `GUEST_NOT_ALLOWED`, `EMAIL_NOT_VERIFIED` |
 | 404 | `NOT_FOUND` |
-| 409 | `EMAIL_TAKEN`, `ALREADY_SUBMITTED` |
+| 409 | `EMAIL_TAKEN`, `ALREADY_SUBMITTED`, `INVALID_STATE`(골든벨 진행 순서 위반 등) |
 | 423 | `ACCOUNT_LOCKED` |
 | 429 | `RATE_LIMITED`, `AI_BUDGET_EXCEEDED` |
 | 503 | `AI_UNAVAILABLE` |
@@ -105,7 +105,7 @@
 |---|---|---|
 | GET | `/golden-bell/events` | 예정·진행 중 회차 |
 | GET | `/golden-bell/events/{id}` | 회차 정보 + 입장 링크 |
-| POST | `/golden-bell/events/{id}/join` | 참가 등록 → `ws_ticket`(30초, 1회용). 로그인 또는 guest_token |
+| POST | `/golden-bell/events/{id}/join` | 참가 등록 → `ws_ticket`(30초, 1회용). 로그인 또는 guest_token. **멱등**: 같은 사용자·게스트는 같은 참가자이고, 재연결할 때도 다시 호출해 새 티켓을 받는다. admin이 `{"mode":"host"}`로 호출하면 호스트 티켓 |
 | GET | `/golden-bell/events/{id}/results` | 최종 순위 |
 
 ### 관제실
@@ -116,7 +116,10 @@
 ### 관리자 (`role=admin`)
 | POST | `/admin/golden-bell/events` | 회차 생성, 문제 선택 |
 |---|---|---|
-| POST | `/admin/golden-bell/events/{id}/start` | 시작 |
+| POST | `/admin/golden-bell/events/{id}/start` | 회차 시작 (대기실 열림, `phase=waiting`) |
+| POST | `/admin/golden-bell/events/{id}/next` | 다음 문제 공개 (`phase=question`, 마감 = 지금 + 제한 시간) |
+| POST | `/admin/golden-bell/events/{id}/reveal` | 정답 공개 (마감 이후만. 채점이 끝나길 기다린 뒤 탈락 처리) |
+| POST | `/admin/golden-bell/events/{id}/end` | 종료 (최종 순위 확정 → Worker 일괄 저장) |
 | GET / PATCH | `/admin/conference/submissions/{id}` | 승인·거절 |
 | POST | `/admin/content/sync` | 콘텐츠 파이프라인 수동 실행 |
 
@@ -154,7 +157,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 |---|---|---|
 | C→S | `answer` | `{seq, answer, answer_id, client_ts}` (answer_id로 중복 제거) |
 | C→S | `ping` | 유휴 타임아웃보다 짧은 주기 |
-| S→C | `state` | `{phase, online, starts_at}` |
+| S→C | `state` | `{phase, seq, online, alive, deadline_ts, starts_at, me: {alive, score}}` — 접속·재연결 직후 항상 먼저 보냄 |
 | S→C | `question` | `{seq, body, choices, deadline_ts}` (정답 없음, 마감은 서버 시각) |
 | S→C | `ack` | `{answer_id}` |
 | S→C | `reveal` | `{seq, answer, explanation, distribution}` |
@@ -162,7 +165,21 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | S→C | `eliminated` | `{seq}` |
 | S→C | `ended` | `{rank, score}` |
 | S→C | `host_stats` | (호스트 모드) `{answers_per_sec, servers, p95_ms, lost}` |
-- 재연결 시 `state`로 현재 단계 재동기화
+- 재연결: `join`을 다시 호출해 새 티켓 → 접속 → `state`로 현재 단계 재동기화
+
+### 골든벨 진행 (D31 — 1차안, 구현 상태를 보고 발전시킨다)
+**상태(phase)**: `waiting` → `question` → `closed` → `reveal` → (`question` …) → `ended`
+
+| 항목 | 규칙 |
+|---|---|
+| 진행 주체 | **호스트가 수동으로 진행**한다. G7의 버튼 = 관리자 API(`start`/`next`/`reveal`/`end`). Core가 `gb:{id}:state`를 바꾸고 `gb:{id}:broadcast`로 방송 → 모든 Realtime 서버가 자기 접속자에게 전달 |
+| 마감 | 타이머가 아니라 **서버 시각 비교**: 서버 시각 > `deadline_ts`면 답안 거부. `closed`는 시간이 지나면 저절로 성립 (Realtime 서버 메모리에 타이머를 두지 않는다 → 서버가 죽어도 진행 상태는 Redis에 남는다) |
+| 답안 접수 | Realtime이 검증(phase=`question`, seq 일치, 마감 전, 생존자, `SADD answered` 성공) → `gb:{id}:answers`에 추가 → `ack`. 같은 `answer_id` 재전송은 `ack`만 다시 보낸다 |
+| 정답 공개 | `reveal`은 해당 문제의 채점 대기 메시지가 0이 될 때까지(최대 3초) 기다린 뒤 공개. `alive` − `correct:{seq}` = 탈락 (오답·미응답) |
+| 점수·순위 | 점수 = 맞힌 개수. 순위 = 점수 내림차순 → 누적 응답 시간 오름차순 |
+| 탈락자 | `eliminated` 수신 후 관전 (문제·순위표는 계속 받고 답안은 못 냄). 패자부활은 여유 시 |
+| 호스트 | admin의 호스트 티켓으로 접속. 답안 불가, `host_stats`와 전체 선택 비율 수신 |
+| 서버 장애 | 클라이언트는 자동 재연결(`join` → 새 티켓) → `state`로 복구. 진행 상태는 전부 Redis |
 
 ### 캠퍼스 접속자 `wss://<domain>/rt/v1/campus`
 | C→S | `move` | `{building_slug | null}` |
