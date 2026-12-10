@@ -12,7 +12,7 @@ SSAFY 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) · 발표
 | 1 | `CLAUDE.md` | 모든 에이전트 공통 규칙 |
 | 2 | `docs/ownership.md` | 경로별 담당 (누가 무엇을 고칠 수 있는지) |
 | 3 | `docs/handoff-checklist.md` | 시작 전 체크리스트, 주의사항, 아직 안 정한 것 |
-| 4 | `docs/spec/00-overview.md` | 프로젝트 요약, 확정 결정 목록 (D01~D42) |
+| 4 | `docs/spec/00-overview.md` | 프로젝트 요약, 확정 결정 목록 (D01~D44) |
 | 5 | `docs/spec/01-scope.md` | 연구동·시설·실험·기능 범위 |
 | 6 | `docs/spec/02-architecture.md` | 서비스 구조, 로컬 개발 환경, 기술 선택 기록(ADR) |
 | 7 | `docs/spec/03-database.md` | DB 스키마, Redis 키 |
