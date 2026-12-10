@@ -23,5 +23,26 @@ repos:
     hooks:
       - id: gitleaks
 
-  # Frontend (apps/web) eslint / prettier hooks will be added here
-  # once apps/web is scaffolded by B (F-SHELL).
+  - repo: local
+    hooks:
+      - id: web-eslint
+        name: web eslint
+        language: system
+        files: ^apps/web/
+        types_or: [javascript, jsx, ts, tsx]
+        exclude: ^apps/web/src/api/
+        entry: >-
+          bash -c '[ -f apps/web/package.json ] || exit 0;
+          files=(); for f in "$@"; do files+=("${f#apps/web/}"); done;
+          [ ${#files[@]} -eq 0 ] && exit 0;
+          exec pnpm --dir apps/web exec eslint --no-warn-ignored "${files[@]}"' --
+      - id: web-prettier
+        name: web prettier
+        language: system
+        files: ^apps/web/
+        exclude: ^apps/web/src/api/
+        entry: >-
+          bash -c '[ -f apps/web/package.json ] || exit 0;
+          files=(); for f in "$@"; do files+=("${f#apps/web/}"); done;
+          [ ${#files[@]} -eq 0 ] && exit 0;
+          exec pnpm --dir apps/web exec prettier --check --ignore-unknown "${files[@]}"' --

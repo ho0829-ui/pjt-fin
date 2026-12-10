@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
@@ -42,12 +43,14 @@ class AppError(Exception):
         status: int,
         message: str,
         details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = ErrorCode(code) if not isinstance(code, ErrorCode) else code
         self.status = status
         self.message = message
         self.details: dict[str, Any] = {} if details is None else details
+        self.headers: dict[str, str] | None = dict(headers) if headers is not None else None
 
 
 def _resolve_trace_id(request: Request) -> str:
@@ -64,7 +67,14 @@ def _error_response(
     message: str,
     details: dict[str, Any] | None,
     trace_id: str,
+    headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
+    merged_headers: dict[str, str] = {}
+    if headers:
+        for key, value in headers.items():
+            if key.lower() != TRACE_ID_HEADER.lower():
+                merged_headers[key] = value
+    merged_headers[TRACE_ID_HEADER] = trace_id
     return JSONResponse(
         status_code=status,
         content={
@@ -75,7 +85,7 @@ def _error_response(
                 "trace_id": trace_id,
             }
         },
-        headers={TRACE_ID_HEADER: trace_id},
+        headers=merged_headers,
     )
 
 
@@ -106,6 +116,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             message=exc.message,
             details=exc.details,
             trace_id=trace_id,
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -148,6 +159,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             message=message,
             details={},
             trace_id=trace_id,
+            headers=exc.headers,
         )
 
     @app.exception_handler(Exception)

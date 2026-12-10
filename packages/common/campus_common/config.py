@@ -60,8 +60,8 @@ class Settings(BaseSettings):
     domain: str = "http://localhost:5173"
 
     # Database & Redis (no embedded credential default in code; loaded from .env)
-    database_url: str | None = None
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: SecretStr | None = None
+    redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
 
     # Auth
     jwt_secret: SecretStr | None = None
@@ -92,6 +92,7 @@ class Settings(BaseSettings):
     embed_dim: int = 1536
     ai_daily_budget_tokens: int | None = None
     ai_user_rpm: int | None = None
+    ai_user_daily_limit: int = 30
 
     @field_validator(
         "database_url",

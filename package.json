@@ -4,7 +4,8 @@
   "packageManager": "pnpm@12.14.0",
   "scripts": {
     "mock": "node scripts/mock.mjs",
-    "lint:api": "redocly lint"
+    "lint:api": "redocly lint",
+    "gen:api": "pnpm --dir apps/web gen:api"
   },
   "devDependencies": {
     "@redocly/cli": "^2.88.0",
