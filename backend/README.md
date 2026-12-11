@@ -52,9 +52,14 @@ cd backend
 # DEBUG=1 로컬에서 데모 골든벨 회차 생성 (회차 ID 한 줄 출력; 운영/비디버그에서는 --force 필요)
 uv run python manage.py gb_create_demo --questions 5 --time-limit-sec 15 --title "데모 골든벨"
 
-# 미확정 종료 회차 수동 확정(멱등)
+# 미확정 종료 회차 수동 확정(멱등, 실패 카운터 초기화) — live 회차에는 --repair만 사용
 uv run python manage.py gb_finalize <event_id>
+
+# 고착된 live 회차 강제 종료 + 확정 복구 (END Lua + DB ended + 확정)
+uv run python manage.py gb_finalize <event_id> --repair
 ```
+
+- `gb_finalize`는 종료된 회차(`status=ended` 또는 Redis `phase=ended`)만 확정합니다. `live` 회차에는 `--repair`만 사용하세요.
 
 - 서버 간 방송은 Channels Redis 그룹 `gb.{id}`를 사용하며, 미확정 종료 회차는 Celery Beat `goldenbell.refinalize_stale`(1분 주기)가 재발행합니다.
 - `quizzes.Question` 모델(B 담당)이 준비되기 전까지 관리자 문제 풀·`question_ids` 생성은 `503 SERVICE_UNAVAILABLE`를 반환하며, 시연·E2E는 `gb_create_demo`를 사용합니다.
