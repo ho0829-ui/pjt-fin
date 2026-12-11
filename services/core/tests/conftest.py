@@ -7,6 +7,7 @@ DB 가 필요한 테스트는 `db_client` 를 쓴다:
 
 import asyncio
 import os
+import random
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Iterator
@@ -24,6 +25,7 @@ from tests._fixtures import DbClient
 from app.main import app
 from campus_common import create_engine, get_session, get_settings
 from campus_common.models import Base
+from campus_common.redis import STREAM_EVENTS_ATTEMPT, close_redis, get_redis
 
 COMMON_DIR = Path(__file__).resolve().parents[3] / "packages" / "common"
 
@@ -77,16 +79,30 @@ async def db_client(migrated_database_url: str) -> AsyncIterator[DbClient]:
             yield session
 
     app.dependency_overrides[get_session] = _override_session
-    transport = httpx.ASGITransport(app=app)
+    ip = f"10.{random.randint(0, 255)}.{random.randint(0, 255)}.{random.randint(1, 254)}"
+    transport = httpx.ASGITransport(app=app, client=(ip, 50000))
+    # 테스트가 개발용 Redis 의 events:attempt 에 넣은 항목만 끝나고 지운다 (Worker 가 소비하지 않게)
+    last = await get_redis().xrevrange(STREAM_EVENTS_ATTEMPT, count=1)
+    events_after = f"({last[0][0]}" if last else "-"
     try:
         async with (
             httpx.AsyncClient(transport=transport, base_url="http://test") as client,
             factory() as seed_session,
         ):
-            yield DbClient(client=client, session=seed_session)
+            yield DbClient(client=client, session=seed_session, ip=ip)
     finally:
         app.dependency_overrides.pop(get_session, None)
         tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
         async with engine.begin() as conn:
             await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
         await engine.dispose()
+        try:
+            redis = get_redis()
+            keys = [k async for k in redis.scan_iter(match=f"rl:*:{ip}")]
+            if keys:
+                await redis.delete(*keys)
+            added = await redis.xrange(STREAM_EVENTS_ATTEMPT, min=events_after)
+            if added:
+                await redis.xdel(STREAM_EVENTS_ATTEMPT, *(entry_id for entry_id, _ in added))
+        finally:
+            await close_redis()  # 클라이언트가 테스트 이벤트 루프에 묶이지 않게

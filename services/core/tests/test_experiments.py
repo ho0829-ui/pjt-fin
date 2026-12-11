@@ -1,16 +1,8 @@
 """F-LAB 실험 조회 API: GET /experiments/{slug}, GET /experiments/{slug}/questions."""
 
-import json
-from pathlib import Path
-from typing import Any
-from urllib.parse import unquote, urlparse
-
-import jsonschema
 import pytest
-import yaml
-from referencing import Registry, Resource
-from referencing.jsonschema import DRAFT202012
 from tests._fixtures import DbClient
+from tests.openapi_contract import assert_matches_openapi
 
 from campus_common.models import (
     Building,
@@ -20,9 +12,6 @@ from campus_common.models import (
     ExperimentType,
     Question,
 )
-
-OPENAPI_DIR = Path(__file__).resolve().parents[3] / "docs" / "openapi"
-CORE_YAML_URI = (OPENAPI_DIR / "core.yaml").as_uri()
 
 CPU_CONTENT = "## 개념 소개\n\nRR은 퀀텀마다 CPU를 넘긴다.\n"
 
@@ -35,24 +24,6 @@ CPU_CONFIG = {
         {"id": "P2", "arrival": 1, "burst": 3},
     ],
 }
-
-
-def _retrieve(uri: str) -> Resource:
-    # as_uri() 는 공백·한글을 퍼센트 인코딩한다 → 되돌려서 연다
-    path = Path(unquote(urlparse(uri).path))
-    raw = path.read_text(encoding="utf-8")
-    contents = json.loads(raw) if path.suffix == ".json" else yaml.safe_load(raw)
-    return Resource.from_contents(contents, default_specification=DRAFT202012)
-
-
-def assert_matches_openapi(body: Any, schema_name: str) -> None:
-    """응답 본문이 docs/openapi/core.yaml 의 components.schemas[schema_name] 을 통과해야 한다."""
-    validator = jsonschema.Draft202012Validator(
-        {"$ref": f"{CORE_YAML_URI}#/components/schemas/{schema_name}"},
-        registry=Registry(retrieve=_retrieve),  # type: ignore[call-arg]
-        format_checker=jsonschema.FormatChecker(),
-    )
-    validator.validate(body)
 
 
 async def _seed(db: DbClient) -> dict[str, int]:
