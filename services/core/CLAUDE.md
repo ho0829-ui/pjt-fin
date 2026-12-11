@@ -31,6 +31,9 @@ tests/test_<도메인>.py
 - 비로그인 허용 API(지도·연구동·실험 조회, 퀴즈 조회·채점·힌트)는 기록을 저장하지 않는다. 채점은 IP당 요청 수 제한
 
 ## 골든벨 (04-api.md 골든벨 진행)
-- `join`은 멱등: 같은 `user_id`·`guest_id`면 기존 참가자를 돌려주고 새 티켓만 발급 (부분 UNIQUE 제약)
-- 관리자 진행 API(`start`/`next`/`reveal`/`end`)는 `gb:{id}:state`를 바꾸고 `gb:{id}:broadcast`로 방송한다. 잘못된 순서(예: 마감 전 `reveal`)는 409 `INVALID_STATE`
-- `reveal`은 해당 문제의 채점 대기 메시지가 0이 될 때까지 최대 3초 기다린 뒤 탈락을 계산한다
+- `join`은 멱등: 같은 `user_id`·`guest_id`면 기존 참가자를 돌려주고 새 티켓만 발급 (부분 UNIQUE 제약). 처음 참가의 Redis 초기화(phase 확인 → `SADD alive` → `ZADD NX board 0` → `HSET nick`)는 Lua 하나. 요청 제한 키 `rl:gb_join:u:{user_id}`·`rl:gb_join:g:{guest_id}`
+- 관리자 진행 API(`start`/`next`/`reveal`/`end`)는 `gb:{id}:state`를 바꾸고 `gb:{id}:broadcast`로 신호 `{kind, seq}`만 보낸다. 잘못된 순서(예: 마감 전 `reveal`)는 409 `INVALID_STATE`(`details.reason`)
+- 시각은 Redis `TIME`(ms)만 쓴다(Core 서버 시계로 출제·마감·마감 판정을 하지 않는다). `next`·`reveal`·`end`의 검사와 변경은 Redis Lua CAS 하나 → 겹친 둘째 요청은 409. `start`의 "동시에 `live` 1개"는 DB 부분 UNIQUE 인덱스(0007) 위반 → 409 `another_live`. `start`는 `gb:{id}:answer_key`(seq → 정답 인덱스)도 만든다
+- `reveal`: 채점 대기(`HLEN answered:{seq}` − `SCARD graded:{seq}` − `SCARD failed:{seq}`)가 0이 될 때까지 최대 3초 폴링 → 최종 판정(phase = `question` ∧ `TIME` > 마감 + `GB_ANSWER_GRACE_MS` ∧ 대기 0)·phase 전환·탈락 계산을 Lua 하나로. 대기가 남으면 409 `grading_pending`(일부만 채점된 채로 탈락시키지 않는다)
+- `end`는 `waiting`·`question`·`reveal`에서 된다(`question`은 안전밸브: 그 문제는 공개·탈락 없이 끝남). `phase=ended`와 `XADD gb:{id}:answers kind=end`를 같은 Lua에서. `results`는 `status = ended` ∧ `finalized_at IS NOT NULL`일 때만 200, 아니면 409 `not_finalized`
+- 게스트는 `join`·`results`에만 `Authorization: Bearer <guest_token>`(점 없는 값 = Redis `guest:{token}`). `results`는 만료·없는 게스트 토큰을 비인증으로 취급(`me: null`)

@@ -74,7 +74,7 @@ cs-campus/
 
 ## 서비스 간 통신과 내부 API 보호 (D30)
 CloudFront·ALB는 서비스 단위 접두사(`/ai`)로 경로를 나누므로, 막지 않으면 서비스 안의 **모든 경로가 인터넷에 공개**된다. 내부 API는 세 겹으로 막는다.
-1. **내부 주소로만 호출**: Worker → AI 내부 API는 ECS Service Connect 주소(`AI_SERVICE_URL`)로 호출한다. ALB·CloudFront를 거치지 않는다
+1. **내부 주소로만 호출**: Worker·Core → AI 내부 API는 ECS Service Connect 주소(`AI_SERVICE_URL`)로 호출한다. ALB·CloudFront를 거치지 않는다
 2. **외부 경로 차단**: CloudFront에서 `/ai/v1/internal/*`는 403
 3. **내부 토큰 검증**: 내부 API는 `X-Internal-Token` 헤더(`INTERNAL_API_TOKEN`)가 없거나 틀리면 403 `FORBIDDEN`. 1·2가 설정 실수로 뚫려도 막힌다
 
@@ -82,6 +82,7 @@ CloudFront·ALB는 서비스 단위 접두사(`/ai`)로 경로를 나누므로, 
 |---|---|
 | 브라우저 → 서비스 | CloudFront → ALB → 서비스 (`/api`, `/ai`, `/rt`) |
 | Worker → AI (`/ai/v1/internal/*`) | Service Connect 내부 주소 + 내부 토큰 |
+| Core → AI (`/ai/v1/internal/search`, 도서관 검색) | Service Connect 내부 주소(`AI_SERVICE_URL`) + 내부 토큰(`X-Internal-Token`) |
 | Core → Redis Streams → Worker | Redis (HTTP 호출 없음) |
 
 ## 기술 선택 기록 (ADR 요약)

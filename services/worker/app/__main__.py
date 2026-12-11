@@ -1,10 +1,17 @@
+"""`python -m app`: the long-running Worker (ECS task).
+
+stdout is line-delimited JSON only: first the startup payload (one line, flushed), then
+the JSON log records (`campus_common.logging`, 09-conventions). The human-facing CLI
+`python -m app.content …` keeps plain-text logs on stderr so its report on stdout stays
+clean.
+"""
+
 import argparse
 import asyncio
 import json
-import logging
-import sys
 
 from campus_common import get_settings, service_date
+from campus_common.logging import configure_logging
 from campus_common.redis import STREAM_EVENTS_CONTENT
 
 
@@ -41,11 +48,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from app.runner import serve
 
-    logging.basicConfig(
-        level=logging.INFO,
-        stream=sys.stderr,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging("worker")
     asyncio.run(serve(stream=args.stream))
     return 0
 
