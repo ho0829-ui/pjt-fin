@@ -248,6 +248,13 @@ LIBRARY_SEARCH_RATE_LIMIT_PER_MIN = int(os.environ.get("LIBRARY_SEARCH_RATE_LIMI
 RT_MAX_CONNECTIONS_PER_IP = _parse_int_range(
     "RT_MAX_CONNECTIONS_PER_IP", "200", min_value=0, max_value=100000
 )
+RT_DRAIN_TIMEOUT_SEC = _parse_int_range("RT_DRAIN_TIMEOUT_SEC", "10", min_value=0, max_value=60)
+RT_SEND_BUFFER_LIMIT_BYTES = _parse_int_range(
+    "RT_SEND_BUFFER_LIMIT_BYTES", "65536", min_value=4096, max_value=4194304
+)
+CAMPUS_BUILDINGS_YAML = os.environ.get("CAMPUS_BUILDINGS_YAML", "").strip() or str(
+    REPO_ROOT / "content" / "_buildings.yaml"
+)
 GB_ANSWER_GRACE_MS = _parse_int_range("GB_ANSWER_GRACE_MS", "500", min_value=0, max_value=5000)
 GB_TICKET_TTL_SEC = _parse_int_range("GB_TICKET_TTL_SEC", "30", min_value=5, max_value=300)
 GOLDEN_BELL_QUESTION_SOURCE = os.environ.get(

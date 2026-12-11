@@ -4,23 +4,39 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from apps.common.ws.codes import (
+    CLOSE_BAD_MESSAGE,
+    CLOSE_FORBIDDEN,
+    CLOSE_IDLE_TIMEOUT,
+    CLOSE_INTERNAL_ERROR,
+    CLOSE_INVALID_TICKET,
+    CLOSE_MESSAGE_TOO_BIG,
+    CLOSE_NORMAL,
+    CLOSE_RATE_LIMITED,
+    CLOSE_SERVER_RESTART,
+    CLOSE_SLOW_CONSUMER,
+)
+from apps.common.ws.protocol import MAX_INBOUND_BYTES, WsProtocolError
 from apps.goldenbell import redis_lua as gb
 
 TOP_N = 10
 MAX_TICKET_LEN = 128
-MAX_INBOUND_BYTES = 1024
 INBOUND_TYPES = frozenset({"answer", "ping"})
 
-# WebSocket close codes (04-api.md §3, D42)
-CLOSE_NORMAL = 1000
-CLOSE_MESSAGE_TOO_BIG = 1009
-CLOSE_INTERNAL_ERROR = 1011
-CLOSE_SERVER_RESTART = 1012
-CLOSE_BAD_MESSAGE = 4400
-CLOSE_INVALID_TICKET = 4401
-CLOSE_FORBIDDEN = 4403
-CLOSE_IDLE_TIMEOUT = 4408
-CLOSE_RATE_LIMITED = 4429
+__all__ = [
+    "CLOSE_BAD_MESSAGE",
+    "CLOSE_FORBIDDEN",
+    "CLOSE_IDLE_TIMEOUT",
+    "CLOSE_INTERNAL_ERROR",
+    "CLOSE_INVALID_TICKET",
+    "CLOSE_MESSAGE_TOO_BIG",
+    "CLOSE_NORMAL",
+    "CLOSE_RATE_LIMITED",
+    "CLOSE_SERVER_RESTART",
+    "CLOSE_SLOW_CONSUMER",
+    "MAX_INBOUND_BYTES",
+    "WsProtocolError",
+]
 
 _PHASE_STEP = {
     gb.Phase.WAITING: 0,
@@ -31,13 +47,6 @@ _PHASE_STEP = {
 }
 STEP_QUESTION = 1
 STEP_REVEAL = 2
-
-
-class WsProtocolError(Exception):
-    def __init__(self, code: int, reason: str) -> None:
-        super().__init__(reason)
-        self.code = code
-        self.reason = reason
 
 
 def version(state: gb.GbState) -> tuple[int, int]:

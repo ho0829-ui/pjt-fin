@@ -23,6 +23,7 @@
 - **에러 처리**: `apps.common.exceptions`의 공용 예외(`ApiError`, `ValidationFailed`, `AuthRequired`, `Forbidden`, `NotFound`, `Conflict`, `AccountLocked`, `RateLimited`, `ServiceUnavailable`)와 `ErrorCode` 대문자 코드만 쓴다.
 - **페이지네이션**: 목록 API는 기본 `DomainCursorPagination`을 사용하고 뷰에 `pagination_domain_key`를 지정한다.
 - **Redis 키 규칙**: 모든 앱 코드는 `apps.common.redis.get_redis()`(동기) 또는 `get_async_redis()`(Channels 비동기)로 연결을 재사용하고, **모든 Redis 키(Lua 스크립트의 `KEYS` 포함)를 반드시 `apps.common.redis.rkey(*parts)`로만 만든다.** `FLUSHDB`·`FLUSHALL` 금지.
+- **WebSocket · 실시간 공통 (F-RT, D42 · D60)**: 모든 도메인 WS consumer는 `apps.common.ws.base.GuardedWebsocketConsumer`를 상속하고 닫기 코드는 `apps.common.ws.codes`만 사용한다. IP당 연결 상한(`RT_MAX_CONNECTIONS_PER_IP`), 인스턴스 ID(`ws_runtime.instance_id`), SIGTERM 드레이닝(`ws_runtime.drain()`)은 `apps.common.ws.runtime.ws_runtime`이 프로세스 단위로 공유한다(캠퍼스·골든벨 합산). 서버 실행은 SIGTERM 드레이닝(503/1012)과 slow consumer(4503)가 포함된 `python -m config.daphne_server`를 사용한다.
 - **Celery (D56)**: 작업 본문은 순수 서비스 함수로 작성하고 Celery 태스크는 얇은 래퍼로 둔다. DB 커밋 이후 발행은 `apps.common.tasks.publish_on_commit()`, 영구 실패 기록은 `apps.common.tasks.record_dlq()`를 사용한다. Celery 로그 레벨은 `-l`이 아니라 `LOG_LEVEL` 환경 변수로 조절한다.
 - **시간·로그**: KST 날짜 경계는 `apps.common.time.service_date()` / `kst_now()`로만 계산한다. 로그에 비밀값·토큰·비밀번호·이메일 원문·쿼리 문자열을 남기지 않는다.
 

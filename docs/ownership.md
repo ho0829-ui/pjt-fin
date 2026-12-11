@@ -29,7 +29,7 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 |---|---|---|
 | `common` | 공용 모델·예외·페이지네이션·시간·캐시 | 🔒 A |
 | `accounts` | `/auth/*`, `/me`, `User` *(인증·`/me`만 — D53)* | A |
-| `campus` | `/campus/map`, `/buildings/*` *(경로 예외: `backend/apps/campus/consumers.py` = A, F-RT — D53)* | B *(consumers.py A)* |
+| `campus` | `/campus/map`, `/buildings/*` *(경로 예외: `backend/apps/campus/{consumers,presence,routing}.py` 및 F-RT 테스트 = A, F-RT — D53·D60)* | B *(WS 3파일 A)* |
 | `labs` | `/experiments/*`, `/concepts/*`, `/concepts/{slug}/videos`, 데이터 수집 명령(`collect_concepts`, `collect_videos`) | B |
 | `quizzes` | `/experiments/{slug}/questions`, `/questions/*`, `/me/progress`, `/me/attempts`, `/me/lab` | B |
 | `recommendations` | `GET /recommendations`, `/recommendations/{log_id}/clicks`, `PUT /me/interests`, `InterestProfile`·`ItemSimilarity`·`RecommendationLog` (D53) | B (F-REC) |
