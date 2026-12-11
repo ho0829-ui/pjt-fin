@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from django.conf import settings
 from django.test import override_settings
 
 from apps.campus import consumers as campus_consumers
+from apps.campus import presence as campus_presence_mod
 from apps.campus.presence import (
     BuildingSlugs,
     CampusPresence,
@@ -367,3 +369,205 @@ async def test_building_slugs_yaml_fallback_failure_retention_and_missing_warnin
         assert bs_missing.resolve("os") is None
     warns2 = [r for r in caplog.records if "building slugs refresh failed" in r.message]
     assert len(warns2) == 1
+
+
+# --- PR #37 review regressions: M1 (crash/cancel cleanup), L1 (blackhole), L4 (slugs) -------
+
+
+@pytest.mark.asyncio
+async def test_campus_consumer_crash_and_cancel_cleanup_and_immediate_drain() -> None:
+    """M1: CampusPresenceConsumer uses no channel layer and cleans up on exception or cancel."""
+    assert campus_consumers.CampusPresenceConsumer.channel_layer_alias is None
+    try:
+        for mode in ("exception", "cancel"):
+            connected = asyncio.Event()
+            trigger = asyncio.Event()
+            sent: list[dict[str, Any]] = []
+
+            async def _receive(
+                *,
+                _mode: str = mode,
+                _connected: asyncio.Event = connected,
+                _trigger: asyncio.Event = trigger,
+            ) -> dict[str, Any]:
+                if not _connected.is_set():
+                    _connected.set()
+                    return {"type": "websocket.connect"}
+                await _trigger.wait()
+                if _mode == "exception":
+                    raise RuntimeError("simulated transport failure without disconnect")
+                await asyncio.sleep(60)
+                return {"type": "websocket.disconnect", "code": 1006}
+
+            async def _send(msg: dict[str, Any], *, _sent: list[dict[str, Any]] = sent) -> None:
+                _sent.append(msg)
+
+            scope: dict[str, Any] = {
+                "type": "websocket",
+                "path": "/ws/campus/",
+                "headers": _headers(),
+                "client": ("127.0.0.1", 55001),
+            }
+            consumer = campus_consumers.CampusPresenceConsumer.as_asgi()
+            task = asyncio.create_task(consumer(scope, _receive, _send))
+            await asyncio.wait_for(connected.wait(), timeout=2.0)
+            await asyncio.sleep(0.05)
+
+            assert ws_runtime.active_count() == 1
+            assert ws_runtime.ip_count("127.0.0.1") == 1
+            assert campus_presence.count() == 1
+
+            if mode == "exception":
+                trigger.set()
+                with pytest.raises(RuntimeError, match="simulated transport failure"):
+                    await task
+            else:
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+
+            assert ws_runtime.active_count() == 0
+            assert dict(ws_runtime._ip_counts) == {}
+            assert campus_presence.count() == 0
+
+        # Subsequent drain finishes immediately with 0 remaining connections
+        t0 = time.monotonic()
+        remaining = await ws_runtime.drain(timeout_sec=2.0)
+        assert remaining == 0
+        assert time.monotonic() - t0 < 0.5
+    finally:
+        await close_async_redis()
+
+
+@pytest.mark.asyncio
+async def test_campus_presence_broadcast_interval_under_redis_blackhole(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """L1: Presence broadcasts stay <= 1.5s apart even when Redis calls hang indefinitely."""
+    try:
+        slugs = BuildingSlugs(loader=lambda: asyncio.sleep(0, result=["os"]))
+        await slugs.refresh()
+        presence = CampusPresence(
+            instance_id="blackhole-test-inst",
+            slugs=slugs,
+            tick_interval_sec=1.0,
+            redis_timeout_sec=0.8,
+        )
+
+        class _RecordingConsumer:
+            def __init__(self) -> None:
+                self.building: str | None = "os"
+                self.closed = False
+                self.times: list[float] = []
+                self.payloads: list[dict[str, Any]] = []
+
+            async def send_encoded(self, text: str) -> None:
+                self.times.append(time.monotonic())
+                self.payloads.append(json.loads(text))
+
+        client = _RecordingConsumer()
+        await presence.register(client)
+        # Seed initial snapshot with one healthy tick before blackhole
+        await presence.tick()
+        assert len(client.times) == 1
+        assert client.payloads[-1] == {"type": "presence", "counts": {"os": 1}, "total": 1}
+
+        async def _hang() -> tuple[dict[str, int], int, int]:
+            await asyncio.sleep(30.0)
+            return {}, 0, 0
+
+        with (
+            caplog.at_level("WARNING", logger="apps.campus.presence"),
+            mock.patch.object(presence, "publish_and_sum", side_effect=_hang),
+        ):
+            # Wait across ~3 tick cycles while Redis hangs
+            await asyncio.sleep(3.3)
+
+        await presence.unregister(client)
+        assert len(client.times) >= 4
+        gaps = [b - a for a, b in zip(client.times, client.times[1:], strict=False)]
+        assert all(gap < 1.5 for gap in gaps), f"presence gaps exceeded 1.5s: {gaps}"
+        warns = [r for r in caplog.records if "campus presence tick failed" in r.message]
+        assert len(warns) == 1
+    finally:
+        await close_async_redis()
+
+
+@pytest.mark.asyncio
+async def test_campus_concurrent_connects_do_not_block_on_slow_slug_loader_and_db_uses_helper() -> (
+    None
+):
+    """L4: 10 concurrent connects get presence immediately while loader hangs; move works after."""
+    calls = 0
+    release = asyncio.Event()
+
+    async def _slow_loader() -> list[str]:
+        nonlocal calls
+        calls += 1
+        await release.wait()
+        return ["os", "network"]
+
+    orig_slugs = campus_presence.slugs
+    campus_presence.slugs = BuildingSlugs(loader=_slow_loader, load_timeout_sec=5.0)
+    comms: list[WebsocketCommunicator] = []
+    try:
+        t0 = time.monotonic()
+
+        async def _connect_one() -> tuple[WebsocketCommunicator, dict[str, Any]]:
+            c = WebsocketCommunicator(application, "/ws/campus/", headers=_headers())
+            ok, _ = await c.connect()
+            assert ok is True
+            first = await asyncio.wait_for(c.receive_json_from(), timeout=1.0)
+            return c, first
+
+        results = await asyncio.gather(*(_connect_one() for _ in range(10)))
+        elapsed = time.monotonic() - t0
+        comms = [c for c, _ in results]
+        assert elapsed < 1.0, f"10 connects blocked on slug loader: {elapsed:.2f}s"
+        assert all(msg["type"] == "presence" for _, msg in results)
+        await asyncio.sleep(0.02)
+        assert calls == 1  # Started only once for the process
+
+        # Before load completes, move resolves to outside (None)
+        await comms[0].send_json_to({"type": "move", "building_slug": "os"})
+        await asyncio.sleep(0.02)
+        await campus_presence.tick()
+        before_msg = await comms[0].receive_json_from()
+        assert before_msg == {"type": "presence", "counts": {}, "total": 10}
+        for c in comms[1:]:
+            await c.receive_json_from()
+
+        # Once loader succeeds, move reflects on tick
+        release.set()
+        if campus_presence.slugs._initial_task is not None:
+            await campus_presence.slugs._initial_task
+        await comms[1].send_json_to({"type": "move", "building_slug": "network"})
+        await asyncio.sleep(0.02)
+        await campus_presence.tick()
+        after_msg = await comms[0].receive_json_from()
+        assert after_msg == {"type": "presence", "counts": {"os": 1, "network": 1}, "total": 10}
+        for c in comms[1:]:
+            await c.receive_json_from()
+
+        # Verify DB path invokes channels.db.database_sync_to_async
+        fake_model = mock.MagicMock()
+        fake_model.objects.values_list.return_value = ["os", "db"]
+        with (
+            mock.patch.object(
+                campus_presence_mod.django_apps, "get_model", return_value=fake_model
+            ),
+            mock.patch.object(
+                campus_presence_mod,
+                "database_sync_to_async",
+                wraps=campus_presence_mod.database_sync_to_async,
+            ) as spy_db,
+        ):
+            loaded = await campus_presence_mod.default_slug_loader()
+            assert loaded == ["os", "db"]
+            spy_db.assert_called_once()
+    finally:
+        for c in comms:
+            await c.disconnect()
+        campus_presence.slugs.reset()
+        campus_presence.slugs = orig_slugs
+        await close_async_redis()

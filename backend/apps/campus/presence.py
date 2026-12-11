@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from asgiref.sync import sync_to_async
+from channels.db import database_sync_to_async
 from django.apps import apps as django_apps
 from django.conf import settings
 
@@ -27,6 +27,8 @@ SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 TOTAL_FIELD = "_total"  # underscores cannot appear in valid building slugs
 PRESENCE_WINDOW_MS = 10_000
 TICK_INTERVAL_SEC = 1.0
+REDIS_TICK_TIMEOUT_SEC = 0.8
+BROADCAST_WAIT_BUDGET_SEC = 0.2
 BUILDING_REFRESH_INTERVAL_SEC = 60.0
 SLUG_LOAD_TIMEOUT_SEC = 5.0
 
@@ -113,24 +115,24 @@ def _load_slugs_from_yaml(yaml_path: str | Path) -> list[str]:
     return slugs
 
 
-def _load_slugs_sync() -> list[str]:
-    """Load valid building slugs from campus.Building if present, else CAMPUS_BUILDINGS_YAML."""
+def _load_slugs_from_db(building_model: Any) -> list[str]:
+    return list(building_model.objects.values_list("slug", flat=True))
+
+
+async def default_slug_loader() -> list[str]:
+    """Load valid building slugs from campus.Building (via DB sync_to_async) or YAML fallback."""
     try:
         building_model = django_apps.get_model("campus", "Building")
     except LookupError:
         building_model = None
 
     if building_model is not None:
-        return list(building_model.objects.values_list("slug", flat=True))
+        return await database_sync_to_async(_load_slugs_from_db)(building_model)
 
     yaml_path = getattr(settings, "CAMPUS_BUILDINGS_YAML", "")
     if not yaml_path:
         raise FileNotFoundError("CAMPUS_BUILDINGS_YAML is not configured")
-    return _load_slugs_from_yaml(yaml_path)
-
-
-async def default_slug_loader() -> list[str]:
-    return await sync_to_async(_load_slugs_sync, thread_sensitive=True)()
+    return await asyncio.to_thread(_load_slugs_from_yaml, yaml_path)
 
 
 class BuildingSlugs:
@@ -145,18 +147,25 @@ class BuildingSlugs:
         self.loader: SlugLoader = loader or default_slug_loader
         self._load_timeout_sec = load_timeout_sec
         self._failing = False
-        self._load_lock: asyncio.Lock | None = None
+        self._initial_started = False
+        self._initial_task: asyncio.Task[bool] | None = None
         self.slugs: frozenset[str] | None = None
 
     async def ensure_loaded(self) -> bool:
+        """Start the first slug load once in the background without blocking connects.
+
+        Per 04-api.md §3, before the first load succeeds all slugs resolve to ``None``
+        (outside). Failed initial loads are left to the periodic refresh loop.
+        """
         if self.slugs is not None:
             return True
-        if self._load_lock is None:
-            self._load_lock = asyncio.Lock()
-        async with self._load_lock:
-            if self.slugs is not None:
-                return True
-            return await self.refresh()
+        if not self._initial_started:
+            self._initial_started = True
+            self._initial_task = asyncio.create_task(
+                self.refresh(),
+                name="campus-buildings-initial-load",
+            )
+        return False
 
     def resolve(self, slug: str | None) -> str | None:
         if slug is None or self.slugs is None:
@@ -184,8 +193,11 @@ class BuildingSlugs:
         return True
 
     def reset(self) -> None:
+        if self._initial_task is not None and not self._initial_task.done():
+            self._initial_task.cancel()
+        self._initial_task = None
+        self._initial_started = False
         self._failing = False
-        self._load_lock = None
         self.slugs = None
 
 
@@ -200,15 +212,18 @@ class CampusPresence:
         window_ms: int = PRESENCE_WINDOW_MS,
         tick_interval_sec: float = TICK_INTERVAL_SEC,
         building_refresh_sec: float = BUILDING_REFRESH_INTERVAL_SEC,
+        redis_timeout_sec: float = REDIS_TICK_TIMEOUT_SEC,
     ) -> None:
         self._explicit_instance_id = instance_id
         self.slugs: BuildingSlugs = slugs or BuildingSlugs()
         self.window_ms = int(window_ms)
         self.tick_interval_sec = float(tick_interval_sec)
         self.building_refresh_sec = float(building_refresh_sec)
+        self.redis_timeout_sec = float(redis_timeout_sec)
         self._consumers: set[Any] = set()
         self._tick_task: asyncio.Task[None] | None = None
         self._refresh_task: asyncio.Task[None] | None = None
+        self._redis_task: asyncio.Task[tuple[dict[str, int], int, int] | None] | None = None
         self._failing = False
         self.snapshot: str | None = None
         self.instances: int = 0
@@ -227,7 +242,8 @@ class CampusPresence:
             if getattr(consumer, "closed", False):
                 continue
             total += 1
-            building = getattr(consumer, "building", None)
+            raw_building = getattr(consumer, "building", None)
+            building = self.slugs.resolve(raw_building)
             if building is not None:
                 counts[building] += 1
         return {TOTAL_FIELD: total, **counts}
@@ -260,7 +276,7 @@ class CampusPresence:
             await self.remove_self()
 
     def _stop_loops(self) -> None:
-        for attr in ("_tick_task", "_refresh_task"):
+        for attr in ("_tick_task", "_refresh_task", "_redis_task"):
             task = getattr(self, attr)
             setattr(self, attr, None)
             if task is not None and not task.done():
@@ -319,11 +335,13 @@ class CampusPresence:
         counts, total = sum_presence_hashes(hashes)
         return counts, total, len(members)
 
-    async def tick(self) -> tuple[dict[str, int], int, int] | None:
-        """Execute one 1-second presence tick and broadcast to all connected campus clients."""
-        result: tuple[dict[str, int], int, int] | None = None
+    async def _sync_redis(self) -> tuple[dict[str, int], int, int] | None:
+        """Run publish_and_sum bounded by redis_timeout_sec and update snapshot/failing state."""
         try:
-            counts, total, servers = await self.publish_and_sum()
+            counts, total, servers = await asyncio.wait_for(
+                self.publish_and_sum(),
+                timeout=self.redis_timeout_sec,
+            )
         except Exception as exc:
             if not self._failing:
                 logger.warning(
@@ -332,8 +350,6 @@ class CampusPresence:
                     "resending last snapshot" if self.snapshot else "sending local counts",
                 )
             self._failing = True
-            payload_text = self.snapshot if self.snapshot is not None else self.local_message()
-            await self._broadcast(payload_text)
             return None
 
         if self._failing:
@@ -341,8 +357,33 @@ class CampusPresence:
         self._failing = False
         self.snapshot = encode_json_message({"type": "presence", "counts": counts, "total": total})
         self.instances = servers
-        result = (counts, total, servers)
-        await self._broadcast(self.snapshot)
+        return counts, total, servers
+
+    async def tick(self) -> tuple[dict[str, int], int, int] | None:
+        """Execute one 1-second presence tick and broadcast to all connected campus clients.
+
+        When driven by ``_tick_loop``, Redis aggregation runs in a bounded background task
+        (``redis_timeout_sec``) and the broadcast waits at most ``BROADCAST_WAIT_BUDGET_SEC``
+        so clients receive a ``presence`` frame every ~1s even during a Redis blackhole.
+        """
+        result: tuple[dict[str, int], int, int] | None = None
+        if self._tick_task is not None and self._tick_task is asyncio.current_task():
+            if self._redis_task is None or self._redis_task.done():
+                self._redis_task = asyncio.create_task(
+                    self._sync_redis(),
+                    name="campus-presence-redis-sync",
+                )
+            wait_budget = min(BROADCAST_WAIT_BUDGET_SEC, max(0.05, self.tick_interval_sec * 0.25))
+            done, _ = await asyncio.wait({self._redis_task}, timeout=wait_budget)
+            if done:
+                task = next(iter(done))
+                if not task.cancelled() and task.exception() is None:
+                    result = task.result()
+        else:
+            result = await self._sync_redis()
+
+        payload_text = self.snapshot if self.snapshot is not None else self.local_message()
+        await self._broadcast(payload_text)
         return result
 
     async def _broadcast(self, text: str) -> None:
@@ -358,7 +399,7 @@ class CampusPresence:
             async with client.pipeline(transaction=True) as pipe:
                 pipe.zrem(presence_instances_key(), self.instance_id)
                 pipe.delete(presence_inst_key(self.instance_id))
-                await pipe.execute()
+                await asyncio.wait_for(pipe.execute(), timeout=self.redis_timeout_sec)
         except Exception as exc:
             logger.warning(
                 "campus presence remove_self failed (%s)",
