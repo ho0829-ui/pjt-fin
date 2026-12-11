@@ -66,6 +66,8 @@ services:
     container_name: campus-backend-migrate
     command: ["python", "manage.py", "migrate", "--noinput"]
     restart: "no"
+    healthcheck:
+      disable: true
     env_file:
       - path: .env
         required: false
@@ -132,7 +134,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "celery -A config inspect ping --timeout 5"]
       interval: 15s
-      timeout: 10s
+      timeout: 20s
       retries: 5
 
   celery-beat:
@@ -143,6 +145,8 @@ services:
       dockerfile: backend/Dockerfile
     container_name: campus-celery-beat
     command: ["celery", "-A", "config", "beat", "-l", "info"]
+    healthcheck:
+      disable: true
     env_file:
       - path: .env
         required: false

@@ -10,12 +10,13 @@
 ## 공용 영역 · 마이그레이션 🔒
 - `backend/config/`, `backend/apps/common/`, `backend/conftest.py`, `backend/pyproject.toml`, `backend/uv.lock`, `backend/requirements.txt`, `backend/Dockerfile`은 공용 영역이다.
 - 공용 영역과 모든 Django 마이그레이션(`*/migrations/*.py`)은 **조장(A)의 작업 지시서가 `[범위]`로 명시할 때만** 수정·생성한다.
-- `VectorField`, `gin_trgm_ops`, `Trigram*`을 사용하는 마이그레이션은 반드시 `dependencies`에 `("common", "0001_enable_pg_extensions")`를 넣는다(`test_migration_rules.py`가 강제한다). 운영/RDS에서는 마스터 계정이 `vector` 확장을 사전 생성한다.
+- `VectorField`, `trgm_ops`(`gin_trgm_ops`·`gist_trgm_ops`), `Trigram*`을 사용하는 마이그레이션은 반드시 `dependencies`에 `("common", "0001_enable_pg_extensions")`를 넣는다(`test_structure.py`가 강제한다). 운영/RDS에서는 마스터 계정이 `vector` 확장을 사전 생성한다.
 - 범위 밖 수정이 필요하면 직접 고치지 말고 완료 보고의 "변경 요청"에 남긴다.
 
 ## API · 권한 · 공용 기반 규칙
 - **끝 슬래시 없음 (D54)**: `APPEND_SLASH=False`다. 모든 REST 경로는 끝 슬래시 없이 작성하고 DRF 라우터는 `DefaultRouter(trailing_slash=False)`를 쓴다. WebSocket 경로(`/ws/health/` 등)는 끝 슬래시를 유지한다.
-- **권한 판정**: API 권한 판정은 `user.role`만 쓴다(`is_staff`를 직접 보지 않는다). `User.save()`가 `is_staff = (role == "admin")`을 자동으로 맞춘다.
+- **권한·인증**: F-AUTH는 `DEFAULT_AUTHENTICATION_CLASSES`의 `PlaceholderBearerAuthentication`을 JWT 인증 클래스로 교체한다. API 권한 판정은 `user.role`만 쓴다(`is_staff`를 직접 보지 않는다). `User.save()`와 DB `CheckConstraint`가 `is_staff = (role == "admin")` 및 `is_superuser → role == "admin"`을 강제한다.
+- **정적·미디어 파일**: 정적 파일은 `whitenoise`로 서빙하며, 컨테이너 `/app/backend`는 root 소유 읽기 전용이므로 `MEDIA_ROOT`는 운영(F-INFRA)에서 S3로 전환한다.
 - **성공 응답**: `EnvelopeJSONRenderer`가 모든 비어 있지 않은 2xx 응답을 `{"data": ..., "meta": {...}}`로 감싼다(204는 빈 본문). 커스텀 `meta`가 필요할 때만 `envelope_response()`를 사용한다.
 - **에러 처리**: `apps.common.exceptions`의 공용 예외(`ApiError`, `ValidationFailed`, `AuthRequired`, `Forbidden`, `NotFound`, `Conflict`, `RateLimited`, `ServiceUnavailable`)와 `ErrorCode` 대문자 코드만 쓴다.
 - **페이지네이션**: 목록 API는 기본 `DomainCursorPagination`을 사용하고 뷰에 `pagination_domain_key`를 지정한다.

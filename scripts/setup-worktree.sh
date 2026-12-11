@@ -36,6 +36,24 @@ fi
 OFFSET=$((SLOT * 10))
 DB_NAME="campus_${SLUG}"
 
+# 기존 .env가 있으면 백업하고 기존 DJANGO_SECRET_KEY 값을 보존한다(값 출력 금지).
+EXISTING_SECRET_KEY=""
+if [ -f .env ]; then
+  BACKUP_FILE=".env.bak.$(date +%Y%m%d%H%M%S)"
+  cp .env "$BACKUP_FILE"
+  echo "기존 .env 백업: ${BACKUP_FILE}"
+  EXISTING_SECRET_KEY="$(python3 - <<'PY'
+from pathlib import Path
+for line in Path(".env").read_text(encoding="utf-8").splitlines():
+    if line.startswith("DJANGO_SECRET_KEY="):
+        val = line.split("=", 1)[1].strip()
+        if val:
+            print(val)
+        break
+PY
+)"
+fi
+
 cp "$MAIN_REPO/.env" .env
 
 # 키가 있으면 값 교체, 없으면 맨 끝에 추가
@@ -57,8 +75,11 @@ set_var MOCK_PORT "$(port 4010)"
 set_var DOMAIN "http://localhost:$(port 5173)"
 set_var AI_PROXY_URL "http://localhost:$(port 8001)"
 
-# 로컬 프로세스 간(web/celery) 서명 일치를 위해 DJANGO_SECRET_KEY가 비어 있으면 로컬용 무작위 키 채움
-if ! grep -qE '^DJANGO_SECRET_KEY=.+$' .env; then
+# 기존 worktree의 DJANGO_SECRET_KEY가 있으면 유지하고, 없고 메인 값도 비어 있으면 새로 생성한다.
+if [ -n "$EXISTING_SECRET_KEY" ]; then
+  set_var DJANGO_SECRET_KEY "$EXISTING_SECRET_KEY"
+  unset EXISTING_SECRET_KEY
+elif ! grep -qE '^DJANGO_SECRET_KEY=.+$' .env; then
   GENERATED_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
   set_var DJANGO_SECRET_KEY "$GENERATED_KEY"
   unset GENERATED_KEY
