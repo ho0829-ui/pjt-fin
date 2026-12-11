@@ -18,14 +18,19 @@ NICKNAME_MAX_LENGTH = 12
 
 
 def normalize_nickname(raw: Any) -> str:
-    """Apply NFKC + strip and enforce 2..12 character length (D55)."""
+    """Apply NFKC + strip, reject Cc/Cf chars, and enforce 2..12 character length (D55, N17)."""
     if not isinstance(raw, str):
         raise ValidationFailed(
             details={
                 "nickname": [f"닉네임은 {NICKNAME_MIN_LENGTH}~{NICKNAME_MAX_LENGTH}자여야 해요."]
             }
         )
-    normalized = unicodedata.normalize("NFKC", raw).strip()
+    nfkc = unicodedata.normalize("NFKC", raw)
+    if any(unicodedata.category(ch) in {"Cc", "Cf"} for ch in nfkc):
+        raise ValidationFailed(
+            details={"nickname": ["닉네임에 제어 문자나 서식 문자를 사용할 수 없어요."]}
+        )
+    normalized = nfkc.strip()
     if not (NICKNAME_MIN_LENGTH <= len(normalized) <= NICKNAME_MAX_LENGTH):
         raise ValidationFailed(
             details={
@@ -107,6 +112,20 @@ class UserManager(BaseUserManager["User"]):
 
         return self._create_user(email, password, **extra_fields)
 
+    def set_role(self, user: User, role: UserRole | str) -> User:
+        """Update user role while keeping is_staff and is_superuser consistent (N19)."""
+        try:
+            resolved_role = UserRole(role) if not isinstance(role, UserRole) else role
+        except ValueError as exc:
+            raise ValidationFailed(details={"role": ["유효하지 않은 역할이에요."]}) from exc
+
+        user.role = resolved_role
+        user.is_staff = resolved_role == UserRole.ADMIN
+        if resolved_role != UserRole.ADMIN:
+            user.is_superuser = False
+        user.save(update_fields=["role", "is_staff", "is_superuser", "updated_at"])
+        return user
+
 
 class User(AbstractUser):
     """Email-based custom User model without a username field."""
@@ -154,10 +173,14 @@ class User(AbstractUser):
                     | (~Q(role=UserRole.ADMIN) & Q(is_staff=False))
                 ),
                 name="accounts_user_staff_matches_role",
+                violation_error_message=(
+                    "관리자(admin) 역할과 스태프(is_staff) 상태가 일치해야 해요."
+                ),
             ),
             models.CheckConstraint(
                 condition=Q(is_superuser=False) | Q(role=UserRole.ADMIN),
                 name="accounts_user_superuser_requires_admin",
+                violation_error_message="슈퍼유저(is_superuser)는 관리자(admin) 역할이어야 해요.",
             ),
         ]
 

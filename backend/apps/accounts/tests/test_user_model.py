@@ -159,6 +159,36 @@ def test_role_and_is_staff_single_source_of_truth_and_db_constraints() -> None:
 
     assert "is_staff" in UserAdmin.readonly_fields
 
+    # set_role() promotes/demotes cleanly, clearing is_superuser on demotion (N19).
+    su = User.objects.create_superuser(
+        email="demote_me@example.com",
+        password=raw_password,
+        nickname="demoteme",
+    )
+    User.objects.set_role(su, UserRole.USER)
+    su.refresh_from_db()
+    assert su.role == UserRole.USER
+    assert su.is_staff is False
+    assert su.is_superuser is False
+
+    User.objects.set_role(su, UserRole.ADMIN)
+    su.refresh_from_db()
+    assert su.role == UserRole.ADMIN
+    assert su.is_staff is True
+    assert su.is_superuser is False
+
+    with pytest.raises(ValidationFailed):
+        User.objects.set_role(su, "not_a_role")
+
+    constraints_by_name = {c.name: c for c in User._meta.constraints}
+    assert (
+        "관리자" in constraints_by_name["accounts_user_staff_matches_role"].violation_error_message
+    )
+    assert (
+        "슈퍼유저"
+        in constraints_by_name["accounts_user_superuser_requires_admin"].violation_error_message
+    )
+
 
 @pytest.mark.django_db
 def test_user_nickname_case_insensitive_uniqueness() -> None:
@@ -244,3 +274,15 @@ def test_user_nickname_nfkc_and_length_boundaries_d55_and_non_manager_paths() ->
                     )
                     """
                 )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("bad_nickname", ["ab\tcd", "ab\ncd", "ab\x00cd", "ab\u200bcd"])
+def test_user_nickname_rejects_control_and_format_characters_n17(bad_nickname: str) -> None:
+    raw_password = secrets.token_urlsafe(16)
+    with pytest.raises(ValidationFailed):
+        User.objects.create_user(
+            email="ctrl@example.com",
+            password=raw_password,
+            nickname=bad_nickname,
+        )
