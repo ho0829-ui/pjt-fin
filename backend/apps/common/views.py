@@ -15,6 +15,7 @@ from apps.common import health as health_checks
 from apps.common.exceptions import ErrorCode, ServiceUnavailable, build_error_payload
 from apps.common.logging import REQUEST_ID_HEADER, resolve_trace_id
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
+from apps.common.ws.runtime import is_draining
 
 
 class HealthStatusSerializer(serializers.Serializer):
@@ -30,9 +31,21 @@ class HealthView(APIView):
 
     @extend_schema(
         summary="Liveness check",
-        responses={200: HealthStatusSerializer},
+        responses={
+            200: HealthStatusSerializer,
+            503: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Server draining",
+            ),
+        },
     )
     def get(self, request: Request) -> Response:
+        if is_draining():
+            raise ServiceUnavailable(
+                code=ErrorCode.SERVICE_UNAVAILABLE,
+                message="서버가 종료 중이에요.",
+                details={"draining": True},
+            )
         return Response({"status": "ok"})
 
 
@@ -54,6 +67,12 @@ class ReadyView(APIView):
         },
     )
     def get(self, request: Request) -> Response:
+        if is_draining():
+            raise ServiceUnavailable(
+                code=ErrorCode.SERVICE_UNAVAILABLE,
+                message="서버가 종료 중이에요.",
+                details={"draining": True},
+            )
         failed = health_checks.get_readiness_failures()
         if failed:
             raise ServiceUnavailable(

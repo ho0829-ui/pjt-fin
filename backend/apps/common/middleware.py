@@ -8,13 +8,16 @@ from typing import Any
 from asgiref.sync import iscoroutinefunction, markcoroutinefunction
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
+from apps.common.exceptions import ErrorCode, build_error_payload
 from apps.common.logging import (
     REQUEST_ID_HEADER,
     client_request_id_var,
     extract_client_request_id,
     generate_trace_id,
+    resolve_trace_id,
     trace_id_var,
 )
+from apps.common.ws.runtime import is_draining
 
 access_logger = logging.getLogger("apps.common.access")
 
@@ -142,6 +145,20 @@ class HealthShortCircuitMiddleware:
 
     @staticmethod
     def _build_health_response(request: HttpRequest) -> HttpResponse:
+        if is_draining():
+            if request.method == "HEAD":
+                return HttpResponse(status=503, content_type="application/json")
+            trace_id = resolve_trace_id(request)
+            return JsonResponse(
+                build_error_payload(
+                    code=ErrorCode.SERVICE_UNAVAILABLE,
+                    message="서버가 종료 중이에요.",
+                    details={"draining": True},
+                    trace_id=trace_id,
+                ),
+                status=503,
+                json_dumps_params={"ensure_ascii": False},
+            )
         if request.method == "HEAD":
             return HttpResponse(status=200, content_type="application/json")
         return JsonResponse({"data": {"status": "ok"}, "meta": {}}, status=200)
