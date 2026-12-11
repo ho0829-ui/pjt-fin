@@ -5,16 +5,16 @@
 ## 0. 공통 규칙 (D50 · D54 · F-BASE PR #34 확정)
 | 구분 | 경로 | 끝 슬래시 | 비고 |
 |---|---|---|---|
-| REST API (Django DRF) | `/api/v1/...` | **없음** (`APPEND_SLASH=False`, `DefaultRouter(trailing_slash=False)`, dj-rest-auth 뷰는 명세 경로에 직접 매핑) | 단일 진입점 (`accounts`~`control_room`, 조교·관리자 포함) |
+| REST API (Django DRF) | `/api/v1/...` | **없음** (`APPEND_SLASH=False`, `DefaultRouter(trailing_slash=False)`, 모든 뷰를 명세 경로에 직접 매핑) | 단일 진입점 (`accounts`~`control_room`, 조교·관리자 포함) |
 | WebSocket (Django Channels) | `/ws/...` | **있음** (`/ws/campus/`, `/ws/golden-bell/{event_id}/`) | Channels 관례 유지 |
 | AI 프록시 (`ai-proxy/`, FastAPI) | **내부 전용 (외부 경로 없음)** | — | D47·D52. Django·Celery만 내부 주소 + `X-Internal-Token` 호출 |
 
-- **인증(v2)**: `dj-rest-auth` + `django-allauth` + `djangorestframework-simplejwt` 기반. `Authorization: Bearer <access>` 방식을 기본으로 하며, role과 이메일 인증 여부는 매 요청 DB에서 확인한다. 인증이 필요한 경로에 비로그인 요청이 오면 `401 AUTH_REQUIRED`와 함께 응답 헤더 `WWW-Authenticate: Bearer`를 반환한다(F-BASE 확정).
+- **인증(v2 · D58)**: `djangorestframework-simplejwt`(Access JWT 전용, HS256, `JWT_SECRET`, 15분) + 자체 DRF 뷰 + Redis 불투명 refresh 세션(`refresh_token` HttpOnly 쿠키) 기반. `Authorization: Bearer <access>` 방식을 기본으로 하며, role과 이메일 인증 여부는 매 요청 DB에서 확인한다. 인증이 필요한 경로에 비로그인 요청이 오면 `401 AUTH_REQUIRED`와 함께 응답 헤더 `WWW-Authenticate: Bearer`를 반환한다(F-BASE 확정).
 - **로그인 선택 API**: 헤더가 없으면 비로그인. 헤더가 있는데 만료면 401 `AUTH_TOKEN_EXPIRED`, 잘못되었으면 401 `AUTH_REQUIRED`(프론트는 토큰 갱신 후 재요청). **`/me/*` 경로는 모두 로그인 필수**로 통일한다(D54).
 - **게스트**: `guest_token` — 골든벨 `join`·`results`에만 `Authorization: Bearer <guest_token>`으로 보낸다. 값에 점(`.`)이 없으면 게스트 토큰으로 보고 Redis `guest:{token}`을 찾는다(없거나 만료면 401 `AUTH_REQUIRED`, D43·D44). WebSocket 접속은 `join`이 발급한 `ws_ticket`으로 한다.
   - 골든벨 밖 로그인 필수·선택 API에 게스트 토큰을 보내면 401 `AUTH_REQUIRED`(조교 API는 403 `GUEST_NOT_ALLOWED`, D43).
   - `results`(선택 인증)는 **만료·없는 게스트 토큰을 비인증으로 취급**한다(`me: null`, 200). access JWT가 만료·무효면 401.
-- **표현·시간**: JSON `snake_case`, 시간 ISO 8601 UTC, ID 숫자, 콘텐츠는 slug.
+- **표현·시간·요청 형식**: JSON `snake_case`, 시간 ISO 8601 UTC, ID 숫자, 콘텐츠는 slug. 요청 본문은 JSON(`application/json`)만 허용하며 그 외 `Content-Type`은 `415 VALIDATION_FAILED`를 반환한다(파일 업로드 등 multipart가 필요한 뷰만 개별 예외).
 - **서비스 날짜(D34·D50)**: "오늘의 복습", 일일 AI 한도처럼 날짜로 끊는 값은 KST 기준(`apps.common.time.service_date()`). "오늘의 복습"은 `next_review_at < 내일 0시(KST)`(D36).
 - **성공 응답 및 상태 코드 (D54 · F-BASE)**:
   - 형식: `{ "data": ..., "meta": {} }` — **`meta`는 항상 객체**다(목록이 아니면 `{}`, 커서 목록은 `{"next_cursor": "..."}`, 마지막 페이지는 `"next_cursor": null`). `204`는 본문 없음.
@@ -33,7 +33,8 @@
 | 403 | `FORBIDDEN`, `GUEST_NOT_ALLOWED`, `EMAIL_NOT_VERIFIED` |
 | 404 | `NOT_FOUND` |
 | 405 | `VALIDATION_FAILED` (허용하지 않은 Method — v1 코드 유지) |
-| 409 | `EMAIL_TAKEN`, `ALREADY_SUBMITTED`, `INVALID_STATE`(골든벨 `details.reason` 5종: `not_live` / `wrong_phase` / `not_closed` / `another_live` / `not_finalized` — D51) |
+| 409 | `EMAIL_TAKEN`, `NICKNAME_TAKEN`, `ALREADY_SUBMITTED`, `INVALID_STATE`(골든벨 `details.reason` 5종: `not_live` / `wrong_phase` / `not_closed` / `another_live` / `not_finalized` — D51) |
+| 415 | `VALIDATION_FAILED` (지원하지 않는 `Content-Type` — 기본 JSON 전용) |
 | 423 | `ACCOUNT_LOCKED` |
 | 429 | `RATE_LIMITED`, `AI_BUDGET_EXCEEDED` |
 | 500 | `INTERNAL_ERROR` (내부 정보 미노출, 원인은 로그에만) |
@@ -59,33 +60,38 @@
 
 ## 1. REST API (`/api/v1`)
 
-### 인증 (`accounts` — D55)
-> `dj-rest-auth` + `django-allauth` + `djangorestframework-simplejwt` 기반. 끝 슬래시 없이 명세 경로에 직접 매핑한다(D54).
-> - **F-AUTH 필수 유지 보안 규칙**: 쿠키 refresh에 `Origin` 검사, 로그인 이메일별 5회 실패 시 15분 `423 ACCOUNT_LOCKED`, IP·이메일 요청 수 제한(`03-database.md` `rl:*`), 계정 존재 여부를 드러내지 않는 `202` 응답, 비밀번호 재설정 시 기존 refresh 세션 전부 폐기.
-> - **라이브러리 기본값 허용**: refresh 회전·블랙리스트(`simplejwt`), 이메일 확인 토큰 형식(`allauth`).
+### 인증 (`accounts` — D55 · D58)
+> `django-allauth`·`dj-rest-auth` 없이 자체 DRF 뷰를 끝 슬래시 없는 명세 경로에 직접 매핑한다(D54·D58).
+> - **토큰·세션(D58)**:
+>   - **Access JWT**: `djangorestframework-simplejwt`(HS256, `JWT_SECRET`, 기본 15분 `JWT_ACCESS_TTL_MIN`). `AuthSession` 본문에는 refresh를 포함하지 않는다.
+>   - **Refresh 세션**: 불투명 토큰 `{sid}.{secret}`. 서버는 secret의 SHA-256만 Redis `auth:refresh:{sid}`(Hash)에, 사용자 활성 목록은 `auth:sessions:{user_id}`(Set, 14일 슬라이딩)에 저장한다. Lua로 원자 회전하며 **10초 동시 refresh 유예** 안 재사용은 새 access만 발급, 유예 밖 재사용은 탈취로 보고 해당 사용자의 모든 세션을 폐기한 뒤 `401 AUTH_REQUIRED`를 반환한다.
+>   - **쿠키·Origin**: HttpOnly 쿠키 `refresh_token`(`Path=/api/v1/auth`, `SameSite=Lax`, prod만 `Secure`). `POST /auth/token/refresh`·`/auth/logout`은 `Origin` 헤더를 `DOMAIN` + `CORS_ALLOWED_ORIGINS`와 비교하며 없거나 목록 밖이면 `403 FORBIDDEN`. `POST /auth/login`·`/auth/signup`·`/auth/google` 및 `GET /auth/google/start`는 `Origin`이 있으면 허용 목록을 검사하며 목록 밖이면 `403 FORBIDDEN`. refresh 실패 응답에는 쿠키 삭제 `Set-Cookie`를 포함한다.
+>   - **메일 토큰·발송**: 이메일 인증(`EmailVerificationTokenGenerator`, 24시간, 1회용)과 비밀번호 재설정(Django 기본 생성기, 1시간)은 `{uidb64}.{token}` 서명 토큰을 `?token=` 링크(`{DOMAIN}/auth/verify-email?token=`, `{DOMAIN}/auth/password?token=`)로 보내며, Celery 작업 `accounts.send_email`·`accounts.dispatch_auth_email`(resend·reset)을 `transaction.on_commit`으로 발행한다(D56).
+> - **F-AUTH 필수 유지 보안 규칙**: 쿠키 refresh에 `Origin` 검사, 로그인 이메일별 5회 실패 시 15분 `423 ACCOUNT_LOCKED`, IP·이메일 요청 수 제한(`03-database.md` `rl:*`), 계정 존재 여부를 드러내지 않는 `202` 응답, 비밀번호 재설정 시 기존 refresh 세션 전부 폐기·잠금 해제.
 > - **입력·응답·프록시 규칙(v1 계승)**:
 >   - `AuthSession` = `{access_token, token_type:"Bearer", expires_in, user: Me}`, `Me` = `{id, email, nickname, role, email_verified, auth_provider("local"|"google"), created_at}`.
->   - 비밀번호: **8~128자, 영문·숫자 각 1자 이상**(Argon2id 권장). 닉네임: **NFKC 정규화·앞뒤 공백 제거 후 2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, **제어·서식 문자(Unicode `Cc`·`Cf`) 거부**(예약어·욕설 금지). 회원가입(`POST /auth/signup`)과 프로필 수정(`PATCH /me`) 모두 동일 규칙으로 검증한다.
+>   - 이메일: **ASCII만 허용**(비 ASCII는 `400 VALIDATION_FAILED`). 비밀번호: **8~128자, 영문·숫자 각 1자 이상**(Argon2id 기본). 닉네임: **NFKC 정규화·앞뒤 공백 제거 후 2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, **제어·서식 문자(Unicode `Cc`·`Cf`) 거부**(예약어·욕설 금지). 중복 시 `POST /auth/signup`과 `PATCH /me` 모두 **`409 NICKNAME_TAKEN`**을 반환한다.
 >   - 클라이언트 IP: `TRUSTED_PROXY_HOPS`(운영 2 = CloudFront → ALB)만큼 `X-Forwarded-For` 오른쪽에서 읽는다.
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → `201 AuthSession` + 인증 메일. 같은 이메일 중복 409 `EMAIL_TAKEN`. IP당 1분 20회 | 공개 |
-| POST | `/auth/login` | 이메일·비밀번호 로그인 → `200 AuthSession`. 미인증 계정도 로그인 가능. 이메일별 5회 실패 시 15분 423 `ACCOUNT_LOCKED`. IP당 1분 30회 | 공개 |
-| POST | `/auth/logout` | 세션/refresh 폐기 → `204` (`Origin` 검사, 멱등) | 인증/쿠키 |
-| POST | `/auth/token/refresh` | Access 토큰 갱신·Refresh 회전 → `200 AuthSession` (`Origin` 검사) | 쿠키/토큰 |
-| POST | `/auth/verify-email` | 이메일 인증 완료 (1회용 토큰) → `200 {user}` | 공개 |
+| POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → `201 AuthSession` + `refresh_token` 쿠키 + 인증 메일. 이메일 중복 `409 EMAIL_TAKEN`, 닉네임 중복 `409 NICKNAME_TAKEN`. IP당 1분 20회 | 공개 |
+| POST | `/auth/login` | 이메일·비밀번호 로그인 → `200 AuthSession` + `refresh_token` 쿠키. 미인증 계정도 로그인 가능. 이메일별 5회 실패 시 15분 `423 ACCOUNT_LOCKED`. IP당 1분 30회 | 공개 |
+| POST | `/auth/logout` | 세션/refresh 폐기·쿠키 삭제 → `204` (`Origin` 검사, 멱등). Redis 등 의존성 장애 시 `503`(쿠키 유지, 재시도 가능) | 쿠키 |
+| POST | `/auth/token/refresh` | Access 토큰 갱신·Refresh 회전 → `200 AuthSession` (`Origin` 검사, 10초 유예, 유예 밖 재사용 전 세션 폐기, 실패 시 쿠키 삭제) | 쿠키 |
+| POST | `/auth/verify-email` | 이메일 인증 완료 (`{token}` 1회용) → `200 {user}` | 공개 |
 | POST | `/auth/verify-email/resend` | 인증 메일 재발송 → 항상 `202` (계정 존재 여부 무관). IP당 1분 5회 + 주소당 1분 1회 | 공개 |
 | POST | `/auth/password/reset` | 비밀번호 재설정 메일 요청 → 항상 `202` (계정 존재 여부 무관). IP당 1분 5회 + 주소당 1분 1회 | 공개 |
-| POST | `/auth/password/reset/confirm` | 재설정 토큰 + 새 비밀번호 적용 → `200`, 기존 refresh 전부 폐기·잠금 해제 | 공개 |
-| POST | `/auth/google` | Google OAuth 로그인(`django-allauth`, `email_verified=true`일 때 인증 처리). **자동 연결 안 함**: 같은 이메일의 로컬 계정이 있으면 **`409 EMAIL_TAKEN`** 반환(D55) | 공개 |
+| POST | `/auth/password/reset/confirm` | 재설정 토큰 + 새 비밀번호 적용 → `200 {reset: true}`, 기존 refresh 전부 폐기·잠금 해제. IP당 1분 10회 | 공개 |
+| GET | `/auth/google/start` | **(D58)** PKCE Google 인가 URL 발급 → `200 {authorize_url}` + `oauth_state` HttpOnly 쿠키(`Path=/api/v1/auth/google`) + Redis `auth:google:state:{state}` 10분 1회용. 미설정 시 `503 SERVICE_UNAVAILABLE`. IP당 1분 20회 | 공개 |
+| POST | `/auth/google` | **(D58)** `{code, state}` → `oauth_state` 쿠키 일치·Redis `GETDEL` 확인 후 서버 토큰 교환(PKCE `code_verifier`)·userinfo 조회 → `200 AuthSession`(기존 연결) / `201 AuthSession`(신규) + `refresh_token` 쿠키. **`email_verified=false`이면 `403 FORBIDDEN` 거부**(계정·`SocialAccount` 미생성). **자동 연결 안 함**: 같은 이메일의 로컬 계정이 있으면 **`409 EMAIL_TAKEN`**(D55). 미설정 시 `503 SERVICE_UNAVAILABLE`. IP당 1분 20회 | 공개 |
 | POST | `/auth/guest` | `{nickname}` → `201 {guest_token, guest_id, nickname, expires_at}` (3시간). IP당 1분 `GUEST_RATE_LIMIT_PER_MIN`(기본 60) | 공개 |
-| POST | `/auth/test-token` | `{count≤1000, email_verified, ttl_minutes≤180}` → 부하 테스트용 access 대량 발급 + `X-Internal-Token` | **테스트 환경 전용, 운영 미등록** |
+| POST | `/auth/test-token` | `{count≤1000, email_verified, ttl_minutes≤180}` → 부하 테스트용 access 대량 발급 + `X-Internal-Token` | **테스트 환경 전용(`AUTH_TEST_TOKEN_ENABLED=1`), 운영 미등록** |
 
 ### 내 정보 (`accounts`) · 내 연구실 (`quizzes`, `conference`)
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET / PATCH / DELETE | `/me` | 내 정보 조회(`Me`) · 닉네임 수정(NFKC·2~12자·`Lower(nickname)` 유일·`Cc`/`Cf` 거부, D55) · 소프트 삭제(`204`, refresh 전부 폐기) | 로그인 |
+| GET / PATCH / DELETE | `/me` | 내 정보 조회(`Me`) · 닉네임 수정(NFKC·2~12자·`Lower(nickname)` 유일·`Cc`/`Cf` 거부, 중복 시 `409 NICKNAME_TAKEN`, D55) · 소프트 삭제(`204`, `email=NULL`·소셜 연결 삭제·refresh 전부 폐기, **닉네임은 사칭 방지로 계속 예약**) | 로그인 |
 | GET | `/me/lab` | 내 연구실 요약: 진척도(`overall`, `buildings`), 최근 실험·약점 개념(각 최대 5), `due_reviews_count`(KST 오늘의 복습 수 — D36), 내 게시글·팔로우 수 | 로그인 |
 | GET | `/me/progress` | 실험별 진행 상태 목록(`last_state` 제외), `?building_slug=` | 로그인 |
 | GET | `/me/attempts` | 풀이 기록(커서), `?experiment_slug=&is_correct=` | 로그인 |

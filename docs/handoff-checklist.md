@@ -10,7 +10,7 @@
   - 불가 시 대안: Celery → Django 관리 명령 + Redis 소비자, TresJS → Three.js 직접 사용
 - [ ] ✅ **GitLab `13-pjt` 저장소 준비 (D48)**: 팀 대표 계정으로 저장소 생성, 담당 강사 Maintainer 등록, 매일 09:00 KST GitHub `main`·태그 동기화 설정 *(GitLab `main`은 조장 동기화 전용, 팀원 push 권한은 제출 요건용으로 직접 push 금지)*
 - [ ] ✅ **GMS 접속 정보 확인 (미결 2)**: GMS base URL, 채팅·임베딩 모델명, 일일 크레딧 한도 확인 → `AI_DAILY_BUDGET_TOKENS`·`EMBED_DIM` 확정
-- [ ] ✅ **Google OAuth 리디렉션 URI 갱신**: v2 `django-allauth` 콜백 경로(로컬 `http://localhost:8000/...` 및 운영 도메인)를 Google Cloud Console에 등록
+- [ ] ✅ **Google OAuth 리디렉션 URI 갱신**: `{DOMAIN}/auth/google/done` (로컬 `http://localhost:5173/auth/google/done` 및 운영 도메인, S06 — D58)을 Google Cloud Console에 등록
 - [ ] ✅ **YouTube Data API v3 키 발급 (미결 4)**: API 키 발급·일일 할당량 확인(`search.list` = 100 unit/회, 기본 10,000 unit/일 → 실험 연계 개념 60~100개 우선 수집 — D57) → `.env`에 서버 전용 키로 등록(프론트 `VITE_` 금지)
 - [ ] ✅ **메인 `.env` DB 이름 변경**: 메인 체크아웃 `.env`의 `DATABASE_URL`을 v1 `campus`에서 **`campus_v2`** 로 변경(v1 DB와 충돌 방지)
 - [ ] ✅ **학습 데이터 500개 출처·라이선스 확인 (미결 3)**: 위키백과 CS 문서 CC BY-SA 4.0 표기 방식 확정
@@ -33,10 +33,11 @@
 - [ ] ✅ 도메인 결정 (연 단위 결제이므로 사전 합의)
 - [ ] ✅ ACM 인증서 (CloudFront용은 `us-east-1`)
 - [ ] ⚠️ **프론트와 API를 같은 도메인으로**: CloudFront에서 `/` → S3(Vue 빌드), `/api/*`·`/ws/*` → ALB/Nginx → Django ASGI. CORS·SameSite 문제 차단
+- [ ] ⚠️ **ALB 접근 제한 및 프록시 홉 (M5)**: 운영은 `TRUSTED_PROXY_HOPS=2`(CloudFront → ALB)와 `JWT_SECRET`(32바이트 이상, `DJANGO_SECRET_KEY`와 분리)을 필수로 설정하고, **ALB 보안 그룹은 CloudFront 관리형 prefix list만 허용**해 `X-Forwarded-For` 직접 위조를 차단한다
 
 ### Google 로그인
 - [ ] ✅ Google Cloud Console에서 OAuth 클라이언트 생성
-- [ ] ⚠️ 리디렉션 URI를 **로컬(v2 `django-allauth` 경로)과 운영 둘 다** 등록
+- [ ] ⚠️ 리디렉션 URI를 **로컬(`http://localhost:5173/auth/google/done`)과 운영(`https://<도메인>/auth/google/done`) 둘 다** 등록 (D58)
 - [ ] ✅ OAuth 동의 화면 테스트 사용자 등록
 
 ### 메일 (AWS SES)
@@ -115,7 +116,7 @@
 | 배포 중 연결 | 배포 시 WebSocket 끊김 | 드레이닝(1012) + 클라이언트 자동 재연결 + Redis `state` 복구 |
 | 골든벨 시간·중복 | 시계 차이·중복 답안 | 마감은 **Redis `TIME`**, 답안은 `HSETNX` + `answer_id` |
 | pgvector | 차원 변경 불가, HNSW 메모리 | GMS 임베딩 모델·차원 먼저 확정 후 인덱스 생성 |
-| JWT / OAuth | Refresh 탈취, state 누락 | `dj-rest-auth`·`allauth`·`simplejwt` 검증 설정, 회전·쿠키 적용 |
+| JWT / OAuth | Refresh 탈취, state 누락 | `simplejwt` Access 전용 + Redis 불투명 refresh 회전(10초 유예·재사용 전 세션 폐기) + `Origin` 검사 + PKCE `oauth_state` 쿠키·Redis 검증 (D58) |
 | 시간대 | KST·UTC 혼용 | DB·API는 UTC, 날짜 경계는 `apps.common.time.service_date()`(KST) |
 | 3D·큰 파일 | 거대한 glb·원본 영상 커밋 | Draco·KTX2 압축, `.blend`·원본 영상은 저장소 밖 |
 | AI | 프롬프트 인젝션, 비용 폭주 | nonce 경계, Django 분당 제한·일일 한도 + `ai-proxy` 일일 예산 가드 (D52) |

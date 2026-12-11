@@ -1,6 +1,6 @@
 # CS Campus Backend (Django 5.2)
 
-Python 3.11 + Django 5.2 + Django REST Framework + Channels(Daphne) + Celery + WhiteNoise 기반 백엔드입니다.
+Python 3.11 + Django 5.2 + Django REST Framework + SimpleJWT + Argon2id + Channels(Daphne) + Celery + WhiteNoise 기반 백엔드입니다.
 
 ## 처음 실행
 
@@ -38,6 +38,12 @@ uv run python manage.py runserver 127.0.0.1:${BACKEND_PORT:-8000}
 docker exec campus-postgres createdb -U app campus_v2
 docker compose --profile full up --build
 ```
+
+## 인증 · 메일 (F-AUTH, D58)
+
+- Access JWT는 `djangorestframework-simplejwt`(HS256, `JWT_SECRET`, 기본 15분)만 사용하고, Refresh 세션은 Redis 기반 불투명 토큰(`HttpOnly` 쿠키 `refresh_token`, `Path=/api/v1/auth`, 10초 동시 refresh 유예, 유예 밖 재사용 시 전 세션 폐기)으로 관리합니다.
+- Google OAuth는 Authorization Code + PKCE(S256) 서버 교환(`GET /api/v1/auth/google/start` → `POST /api/v1/auth/google`)을 사용하며 기존 로컬 계정에 자동 연결하지 않습니다(409 `EMAIL_TAKEN`).
+- 메일은 Celery 작업 `accounts.send_email`을 `transaction.on_commit`으로 발행하며 로컬 기본 백엔드는 Mailpit(`SMTP_HOST=localhost`, `SMTP_PORT=1025`, 웹 UI `http://localhost:8025`)입니다.
 
 ## Celery Worker · Beat
 

@@ -20,7 +20,7 @@
 |---|---|---|---|
 | F-BASE | 공용 뼈대 | `backend/config/`, `backend/apps/common/`, 13앱 초기 구조·마이그레이션, `uv`+`requirements.txt`, `docker-compose.yml`, CI, pre-commit | **A** |
 | F-INFRA | 인프라·배포 (F1305) | AWS(ECS Fargate 또는 EC2, RDS, ElastiCache, CloudFront + S3), Terraform, CD, 비용 관리 | **A** |
-| F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`만 — D53, `users.deleted_at` 추가), `dj-rest-auth`·`allauth`·`simplejwt`, S01~S06 | **A** |
+| F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`만 — D53·D58, `users.deleted_at`·`SocialAccount` 추가), `simplejwt`(Access 전용)·Redis 불투명 refresh·Google PKCE·Argon2id, S01~S06 | **A** |
 | F-TA | 조교·콘텐츠 파이프라인 (F1311) | `assistant` 앱(조교 + 콘텐츠 동기화·임베딩 `sync_content`/`embed_content` — D53), `ai-proxy/`(FastAPI), T2, A3, A4 | **A** |
 | F-ADV | 지도교수 (F1312) | `advisor` 앱(Celery 에이전트·SM-2 복습·과제), T3 | **A** |
 | F-RT | 실시간 공통 (F1307) | Channels·`channels-redis`·Daphne 뼈대, `/ws/campus/`(`campus/consumers.py` 예외 소유 — D53) | **A** |

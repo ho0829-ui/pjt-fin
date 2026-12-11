@@ -95,6 +95,7 @@ set_var AI_PROXY_PORT "$(port 8001)"
 set_var WEB_PORT "$(port 5173)"
 set_var MOCK_PORT "$(port 4010)"
 set_var DOMAIN "http://localhost:$(port 5173)"
+set_var GOOGLE_REDIRECT_URI "http://localhost:$(port 5173)/auth/google/done"
 set_var AI_PROXY_URL "http://localhost:$(port 8001)"
 
 # 기존 worktree의 DJANGO_SECRET_KEY가 있으면 유지하고, 없고 메인 값도 비어 있으면 새로 생성한다.

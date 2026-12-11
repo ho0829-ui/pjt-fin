@@ -6,10 +6,29 @@ from config.settings.base import *  # noqa: F403
 from config.settings.base import _build_origins, _split_csv
 
 DEBUG = False
+IS_PRODUCTION = True
+AUTH_COOKIE_SECURE = True
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 if not SECRET_KEY:
     raise ImproperlyConfigured("DJANGO_SECRET_KEY must be set in production.")
+
+JWT_SECRET = os.environ.get("JWT_SECRET", "").strip()
+if len(JWT_SECRET.encode("utf-8")) < 32:
+    raise ImproperlyConfigured("JWT_SECRET must be set to at least 32 bytes in production.")
+
+if os.environ.get("AUTH_TEST_TOKEN_ENABLED", "0") == "1":
+    raise ImproperlyConfigured("AUTH_TEST_TOKEN_ENABLED cannot be enabled in production.")
+AUTH_TEST_TOKEN_ENABLED = False
+
+SIMPLE_JWT = {  # noqa: F405
+    **SIMPLE_JWT,  # noqa: F405
+    "SIGNING_KEY": JWT_SECRET,
+}
+
+TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "0"))
+if TRUSTED_PROXY_HOPS < 1:
+    raise ImproperlyConfigured("TRUSTED_PROXY_HOPS must be >= 1 in production.")
 
 if not os.environ.get("DATABASE_URL", "").strip():
     raise ImproperlyConfigured("DATABASE_URL must be set in production.")
@@ -21,6 +40,10 @@ if not ALLOWED_HOSTS:
 DOMAIN = os.environ.get("DOMAIN", "").strip().rstrip("/")
 if not DOMAIN.startswith("https://"):
     raise ImproperlyConfigured("DOMAIN must be an https origin in production.")
+
+GOOGLE_REDIRECT_URI = (
+    os.environ.get("GOOGLE_REDIRECT_URI", "").strip() or f"{DOMAIN}/auth/google/done"
+)
 
 CORS_ALLOWED_ORIGINS = _build_origins(DOMAIN, os.environ.get("CORS_ALLOWED_ORIGINS", ""))
 for _origin in CORS_ALLOWED_ORIGINS:

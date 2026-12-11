@@ -187,6 +187,8 @@ jobs:
           set -euo pipefail
           DJANGO_SETTINGS_MODULE=config.settings.prod \
           DJANGO_SECRET_KEY="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+          JWT_SECRET="$(uv run python -c 'import secrets; print(secrets.token_hex(32))')" \
+          TRUSTED_PROXY_HOPS="2" \
           DJANGO_ALLOWED_HOSTS="api.campus.example" \
           DOMAIN="https://campus.example" \
           uv run python manage.py check --deploy --fail-level WARNING

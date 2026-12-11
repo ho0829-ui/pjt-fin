@@ -19,7 +19,7 @@
 | 앱 (`backend/apps/`) | Django 모델 | 주요 테이블 | 담당 | 비고 |
 |---|---|---|---|---|
 | `common` | *(추상 모델 `TimeStampedModel` 등)* | — | 🔒 A | 공용 예외·페이지네이션·`service_date()`·캐시·권한 |
-| `accounts` | `User` | `users` | A | `AbstractUser` 확장(`username` 없음, `email` 로그인). Google 계정은 `django-allauth` `SocialAccount` |
+| `accounts` | `User`, **`SocialAccount`** | `users`, `accounts_socialaccount` | A | `AbstractUser` 확장(`username` 없음, `email` 로그인, `deleted_at`). Google 계정은 자체 `accounts.SocialAccount` (D58) |
 | `campus` | `Building` | `buildings` | B | `kind = lab/facility`, `status = open/construction/planned` *(WS `consumers.py`는 A)* |
 | `labs` | `ExperimentType`, `Experiment`, `Concept`, `ConceptPrerequisite`, `ExperimentConcept`, **`ConceptSource`**, **`Video`** | `experiment_types`, `experiments`, `concepts`, `concept_prerequisites`, `experiment_concepts`, `concept_sources`, `videos` | B | `Concept`에 `origin`·`building_id NULL`, `ConceptSource` = 출처·라이선스, `Video` = YouTube |
 | `quizzes` | `Question`, `QuestionConcept`, `QuizAttempt`, `ExperimentProgress` | `questions`, `question_concepts`, `quiz_attempts`, `experiment_progress` | B | `best_score`·`attempts`는 서버 계산 |
@@ -36,7 +36,7 @@
 
 ## 도메인 지도
 ```text
-[사용자]   accounts.User ─ allauth SocialAccount
+[사용자]   accounts.User ─< accounts.SocialAccount
 [캠퍼스]   Building ─< Experiment >─ ExperimentType
 [개념]     Concept ─< ConceptPrerequisite, ExperimentConcept, ConceptSource, Video
 [퀴즈]     Question ─< QuestionConcept
@@ -55,19 +55,31 @@
 | 컬럼 | 타입 | 설명 |
 |---|---|---|
 | id | bigint PK | |
-| email | varchar UNIQUE | 로그인 아이디(이메일) |
-| password | varchar | Django 비밀번호 해시(Argon2id 권장, 소셜 전용은 unusable password) |
+| email | varchar UNIQUE NULL | 로그인 아이디(대소문자 무시 유일 `Lower(email)`, 소프트 삭제 시 NULL로 해제) |
+| password | varchar | Django 비밀번호 해시(Argon2id 기본, 소셜 전용·탈퇴 계정은 unusable password) |
 | email_verified_at | timestamptz NULL | NULL = 미인증(로그인·학습 기록·커뮤니티 가능, AI 사용 불가 — D32) |
-| nickname | varchar(12) UNIQUE | NFKC·앞뒤 공백 제거 후 **2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, 제어·서식 문자(Unicode `Cc`·`Cf`) 거부(D55). 프로필 경로(`/researchers/{nickname}`)에 사용 |
+| nickname | varchar(12) UNIQUE | NFKC·앞뒤 공백 제거 후 **2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, 제어·서식 문자(Unicode `Cc`·`Cf`) 거부(D55). 프로필 경로(`/researchers/{nickname}`)에 사용. **탈퇴 후에도 사칭 방지로 계속 예약**한다 |
 | role | varchar | `user` / `admin`. `is_staff`는 `role`을 따르며(DB `CheckConstraint`), 슈퍼유저는 `role=admin`이다. API 권한 판정은 `role`만 쓴다 |
 | last_login | timestamptz NULL | Django `AbstractUser` 기본 필드 |
 | is_active | bool | 비활성/소프트 삭제 제어 |
-| deleted_at | timestamptz NULL | 소프트 삭제 시각 *(F-AUTH에서 추가)* |
+| deleted_at | timestamptz NULL | 소프트 삭제 시각 (D58 `0002` 마이그레이션 추가) |
 
-- **Google 계정 정책 (D55)**: 별도 `oauth_accounts` 대신 `django-allauth`의 `SocialAccount`를 사용한다. **자동 연결하지 않는다**:
-  - 연결된 `SocialAccount`가 있으면 해당 계정으로 로그인.
-  - 같은 이메일 계정이 없으면 새 계정 생성(unusable password, Google `email_verified=true`면 `email_verified_at` 설정 — D39).
-  - 같은 이메일의 로컬 계정이 이미 있으면 연결하지 않고 **409 `EMAIL_TAKEN`** 반환(`SOCIALACCOUNT_EMAIL_AUTHENTICATION=False`, `SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT=False`, 커스텀 `SocialAccountAdapter.pre_social_login`).
+**`SocialAccount` (`accounts_socialaccount`, D58)** — 자체 OAuth 연결 테이블
+
+| 컬럼 | 타입 | 설명 |
+|---|---|---|
+| id | bigint PK | |
+| provider | varchar(32) | `"google"` |
+| uid | varchar(255) | 공급자 고유 식별자(Google `sub`). `UniqueConstraint(provider, uid)` |
+| user_id | bigint FK | `users` (`ON DELETE CASCADE`) |
+| email | varchar NULL | 공급자 이메일 스냅샷 |
+| created_at | timestamptz | 연결 시각 |
+
+- **Google 계정 정책 (D55 · D58)**: `django-allauth` 없이 자체 `accounts.SocialAccount`와 PKCE 서버 교환으로 처리하며 **자동 연결하지 않는다**:
+  - Google 응답의 `email_verified=false`이면 계정 선점 방지를 위해 **로그인·가입 모두 `403 FORBIDDEN`으로 거부**한다(계정·`SocialAccount` 미생성).
+  - 연결된 `SocialAccount`가 있으면 해당 활성 계정으로 로그인(`200`, 정지 계정 `is_active=False`는 링크를 유지한 채 `403 FORBIDDEN`).
+  - 같은 이메일의 활성 로컬 계정이 이미 있으면 연결하지 않고 **409 `EMAIL_TAKEN`** 반환.
+  - 둘 다 없으면 새 계정 생성(`201`, unusable password, `email_verified_at` 즉시 설정).
 
 ## 2. 캠퍼스 구조 (`campus`, `labs`)
 **`Building` (`buildings`)**: id, slug UNIQUE, kind(`lab`/`facility`), name, status(`open`/`construction`/`planned`), map_slot, theme NULL(lab), module_key NULL(facility), color, sort_order
@@ -227,12 +239,10 @@
 
 | 키 | 자료구조 | TTL | 용도 |
 |---|---|---|---|
-| `auth:refresh:{sid}` | Hash | 14일 (회전마다 연장) | *(v1 규칙 참고, simplejwt 회전·블랙리스트 적용 세부 키는 F-AUTH 확정)* |
-| `auth:sessions:{user_id}` | Set | 14일 | 사용자의 활성 refresh 세션 목록 → 비밀번호 재설정·탈퇴 시 전부 폐기 |
-| `auth:verify:{sha256(token)}` | String | 24시간, 1회용 | 이메일 인증 토큰 *(allauth 또는 Redis 1회용 키, F-AUTH 확정)* |
-| `auth:reset:{sha256(token)}` | String | 30분, 1회용 | 비밀번호 재설정 토큰 *(F-AUTH 확정)* |
-| `auth:oauth:{state}` | String | 10분, 1회용 | Google OAuth `state` *(allauth 세션/Redis, F-AUTH 확정)* |
-| `auth:fail:{email}` | Counter | 15분 | 로그인 실패 5회 → 15분 423 잠금 (없는 이메일에도 동일, D55) |
+| `auth:refresh:{sid}` | Hash | 14일 (회전마다 연장) | **(D58)** 불투명 refresh 토큰 `{sid}.{secret}` 세션(`user_id`, `secret_hash`(SHA-256), `prev_secret_hash`, `rotated_at`). Lua 원자 회전, 10초 동시 refresh 유예, 유예 밖 재사용 시 전 세션 폐기 |
+| `auth:sessions:{user_id}` | Set | 14일 | 사용자의 활성 refresh `sid` 목록 → 비밀번호 재설정·탈퇴·재사용 탐지 시 전부 폐기 |
+| `auth:google:state:{state}` | String | 10분, 1회용 | **(D58)** Google OAuth PKCE `code_verifier` (`GETDEL` 1회 소비, `oauth_state` 쿠키와 함께 검증) |
+| `auth:fail:{sha256(email)[:32]}` | Counter | 15분 | 로그인 실패 5회 → 15분 423 잠금 (없는 이메일에도 동일, D55) |
 | `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`, `created_at`) |
 | `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한(고정 창, 모두 Django 관리). `id` = 클라이언트 IP, 이메일 SHA-256 앞 32자, 또는 `user_id`. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, `ai_chat`(`user_id`, `AI_USER_RPM` — D52), `quiz_anon`(D37), `community_write`(`user_id`, 분당 10회 — L-9) |
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산(`ai-proxy` 관리, D47·D52). `date` = 서비스 날짜(KST, `YYYYMMDD`). 조교(채팅 입력+출력+질문 임베딩) + 도서관 검색 질문 임베딩 + 지도교수 LLM 토큰 합계. 예약(INCRBY) → 실제 값 보정, 실패 시 환불. 값 ≥ `AI_DAILY_BUDGET_TOKENS`이면 거부 (`06-ai.md` §4) |

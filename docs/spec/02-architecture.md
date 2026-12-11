@@ -154,7 +154,7 @@ cs-campus/
 | 영역 | 선택 |
 |---|---|
 | Python / 백엔드 | Python 3.11, Django 5.2, Django REST Framework, `uv` + `requirements.txt`, `ruff`, `pytest-django` |
-| 인증 | `dj-rest-auth`, `django-allauth`, `djangorestframework-simplejwt` |
+| 인증 | `djangorestframework-simplejwt`(Access JWT 전용), 자체 DRF 뷰 + Redis 불투명 refresh 세션 + `accounts.SocialAccount` + `argon2-cffi` + `httpx` (D58) |
 | 실시간·비동기 | Django Channels, `channels-redis`, Daphne(ASGI), Celery + beat |
 | AI 프록시 | FastAPI (`ai-proxy/`, 내부 전용), OpenAI 호환 클라이언트(GMS) |
 | API 문서 | `drf-spectacular` (OpenAPI 3, `/api/schema/`, `/api/docs/`) |

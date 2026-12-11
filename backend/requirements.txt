@@ -2,6 +2,12 @@
 #    uv export --locked --no-dev --no-hashes --format requirements-txt
 amqp==5.4.2
     # via kombu
+anyio==4.16.0
+    # via httpx
+argon2-cffi==25.1.0
+    # via cs-campus-backend
+argon2-cffi-bindings==26.2.0
+    # via argon2-cffi
 asgiref==3.13.0
     # via
     #   channels
@@ -29,8 +35,13 @@ cbor2==6.3.0 ; platform_python_implementation != 'PyPy'
     # via autobahn
 celery==5.7.0
     # via cs-campus-backend
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
 cffi==2.1.1
     # via
+    #   argon2-cffi-bindings
     #   autobahn
     #   cryptography
 channels==4.3.2
@@ -70,6 +81,7 @@ django==5.2.20
     #   django-cors-headers
     #   django-redis
     #   djangorestframework
+    #   djangorestframework-simplejwt
     #   drf-spectacular
 django-cors-headers==4.9.0
     # via cs-campus-backend
@@ -78,8 +90,17 @@ django-redis==6.0.0
 djangorestframework==3.18.3
     # via
     #   cs-campus-backend
+    #   djangorestframework-simplejwt
     #   drf-spectacular
+djangorestframework-simplejwt==5.5.1
+    # via cs-campus-backend
 drf-spectacular==0.30.0
+    # via cs-campus-backend
+h11==0.16.0
+    # via httpcore
+httpcore==1.0.9
+    # via httpx
+httpx==0.29.0
     # via cs-campus-backend
 hyperlink==21.0.0
     # via
@@ -87,6 +108,8 @@ hyperlink==21.0.0
     #   twisted
 idna==3.22
     # via
+    #   anyio
+    #   httpx
     #   hyperlink
     #   twisted
 incremental==24.11.0
@@ -115,6 +138,8 @@ psycopg-binary==3.3.10 ; implementation_name != 'pypy'
     # via psycopg
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
+pyjwt==2.15.1
+    # via djangorestframework-simplejwt
 pyopenssl==26.5.1
     # via twisted
 python-dateutil==2.9.0.post0
@@ -148,6 +173,7 @@ txaio==26.11.1
     # via autobahn
 typing-extensions==4.16.0
     # via
+    #   anyio
     #   click-repl
     #   psycopg
     #   pyopenssl
