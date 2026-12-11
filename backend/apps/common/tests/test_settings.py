@@ -69,6 +69,20 @@ def test_prod_settings_hardening_defaults(monkeypatch: pytest.MonkeyPatch) -> No
     assert mod.SECURE_HSTS_PRELOAD is False  # type: ignore[attr-defined]
     assert mod.SECURE_SSL_REDIRECT is True  # type: ignore[attr-defined]
     assert mod.CORS_ALLOWED_ORIGINS == ["https://campus.example"]  # type: ignore[attr-defined]
+    assert mod.AUTH_COOKIE_SECURE is True  # type: ignore[attr-defined]
+    assert mod.IS_PRODUCTION is True  # type: ignore[attr-defined]
+
+
+def test_prod_settings_rejects_auth_test_token_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DJANGO_SECRET_KEY", secrets.token_urlsafe(50))
+    monkeypatch.setenv("DATABASE_URL", "postgres://app:app@localhost:5432/campus_v2")
+    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "api.campus.example")
+    monkeypatch.setenv("DOMAIN", "https://campus.example")
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
+    monkeypatch.setenv("AUTH_TEST_TOKEN_ENABLED", "1")
+
+    with pytest.raises(ImproperlyConfigured, match="AUTH_TEST_TOKEN_ENABLED"):
+        _reload_prod()
 
 
 def test_normalize_database_url_converts_v1_schemes() -> None:
@@ -95,7 +109,7 @@ def test_database_test_name_prefix_and_truncation() -> None:
 
 def test_drf_default_auth_and_append_slash_settings() -> None:
     assert settings.REST_FRAMEWORK["DEFAULT_AUTHENTICATION_CLASSES"] == [
-        "apps.common.authentication.PlaceholderBearerAuthentication"
+        "apps.common.authentication.BearerAuthentication"
     ]
     assert settings.REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] == [
         "rest_framework.permissions.AllowAny"
