@@ -19,7 +19,7 @@ class UserAdmin(BaseUserAdmin):
     )
     list_filter = ("role", "is_staff", "is_superuser", "is_active")
     search_fields = ("email", "nickname")
-    readonly_fields = ("created_at", "updated_at", "last_login", "date_joined")
+    readonly_fields = ("is_staff", "created_at", "updated_at", "last_login", "date_joined")
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),
@@ -42,7 +42,6 @@ class UserAdmin(BaseUserAdmin):
                     "role",
                     "password1",
                     "password2",
-                    "is_staff",
                     "is_active",
                 ),
             },

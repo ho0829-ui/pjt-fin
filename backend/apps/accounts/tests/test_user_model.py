@@ -3,10 +3,13 @@ from __future__ import annotations
 import secrets
 
 import pytest
+from django.contrib.auth import authenticate
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, connection, transaction
 
+from apps.accounts.admin import UserAdmin
 from apps.accounts.models import User, UserRole
+from apps.common.exceptions import ValidationFailed
 
 
 @pytest.mark.django_db
@@ -30,7 +33,46 @@ def test_create_user_normalizes_email_and_hashes_password() -> None:
 
 
 @pytest.mark.django_db
-def test_create_superuser_sets_admin_role_and_staff_flags() -> None:
+def test_email_case_insensitive_uniqueness_and_login() -> None:
+    raw_password = secrets.token_urlsafe(16)
+    user = User.objects.create_user(
+        email="Mixed.Case@Example.com",
+        password=raw_password,
+        nickname="mixedcase",
+    )
+    assert user.email == "mixed.case@example.com"
+
+    with pytest.raises(IntegrityError):
+        with transaction.atomic():
+            User.objects.create(
+                email="MIXED.CASE@EXAMPLE.COM",
+                nickname="mixedcase2",
+            )
+
+    # DB-level functional unique index blocks even direct SQL bypass.
+    with pytest.raises(IntegrityError):
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO accounts_user (
+                        password, is_superuser, first_name, last_name,
+                        is_staff, is_active, date_joined, email, nickname,
+                        role, created_at, updated_at
+                    ) VALUES (
+                        '', false, '', '', false, true, NOW(),
+                        'MIXED.CASE@Example.COM', 'rawbypass', 'user', NOW(), NOW()
+                    )
+                    """
+                )
+
+    authed = authenticate(email="MIXED.CASE@example.com", password=raw_password)
+    assert authed is not None
+    assert authed.id == user.id
+
+
+@pytest.mark.django_db
+def test_create_superuser_sets_admin_role_and_enforces_invariants() -> None:
     raw_password = secrets.token_urlsafe(16)
     admin_user = User.objects.create_superuser(
         email="Admin@Example.COM",
@@ -43,6 +85,51 @@ def test_create_superuser_sets_admin_role_and_staff_flags() -> None:
     assert admin_user.is_staff is True
     assert admin_user.is_superuser is True
     assert admin_user.check_password(raw_password) is True
+
+    with pytest.raises(ValueError, match="is_staff"):
+        User.objects.create_superuser(
+            email="bad1@example.com",
+            password=raw_password,
+            nickname="badadmin1",
+            is_staff=False,
+        )
+
+    with pytest.raises(ValueError, match="role"):
+        User.objects.create_superuser(
+            email="bad2@example.com",
+            password=raw_password,
+            nickname="badadmin2",
+            role=UserRole.USER,
+        )
+
+
+@pytest.mark.django_db
+def test_role_and_is_staff_single_source_of_truth() -> None:
+    raw_password = secrets.token_urlsafe(16)
+
+    promoted = User.objects.create_user(
+        email="roleadmin@example.com",
+        password=raw_password,
+        nickname="roleadmin",
+        role=UserRole.ADMIN,
+    )
+    assert promoted.is_staff is True
+
+    forced_user = User.objects.create_user(
+        email="roleuser@example.com",
+        password=raw_password,
+        nickname="roleuser",
+        role=UserRole.USER,
+        is_staff=True,
+    )
+    assert forced_user.is_staff is False
+
+    forced_user.role = UserRole.ADMIN
+    forced_user.save(update_fields=["role"])
+    forced_user.refresh_from_db()
+    assert forced_user.is_staff is True
+
+    assert "is_staff" in UserAdmin.readonly_fields
 
 
 @pytest.mark.django_db
@@ -69,10 +156,52 @@ def test_user_has_no_username_field() -> None:
 
 
 @pytest.mark.django_db
-def test_user_nickname_length_validation() -> None:
+def test_user_nickname_nfkc_and_length_boundaries_d55() -> None:
     raw_password = secrets.token_urlsafe(16)
+
+    # 1 char rejected by manager (ValidationFailed)
+    with pytest.raises(ValidationFailed):
+        User.objects.create_user(email="n1@example.com", password=raw_password, nickname="a")
+
+    # 13 chars rejected by manager (ValidationFailed)
+    with pytest.raises(ValidationFailed):
+        User.objects.create_user(email="n13@example.com", password=raw_password, nickname="a" * 13)
+
+    # 2 chars and 12 chars accepted; NFKC + strip applied
+    u2 = User.objects.create_user(
+        email="n2@example.com",
+        password=raw_password,
+        nickname="  ＡＢ  ",
+    )
+    assert u2.nickname == "AB"
+
+    u12 = User.objects.create_user(
+        email="n12@example.com",
+        password=raw_password,
+        nickname="a" * 12,
+    )
+    assert len(u12.nickname) == 12
+
+    # full_clean validates MinLengthValidator(2)
     too_short = User(email="short@example.com", nickname="a")
     too_short.set_password(raw_password)
     with pytest.raises(ValidationError) as exc_info:
         too_short.full_clean()
     assert "nickname" in exc_info.value.message_dict
+
+    # DB CheckConstraint rejects 1-char bypass via direct SQL
+    with pytest.raises(IntegrityError):
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO accounts_user (
+                        password, is_superuser, first_name, last_name,
+                        is_staff, is_active, date_joined, email, nickname,
+                        role, created_at, updated_at
+                    ) VALUES (
+                        '', false, '', '', false, true, NOW(),
+                        'shortdb@example.com', 'x', 'user', NOW(), NOW()
+                    )
+                    """
+                )

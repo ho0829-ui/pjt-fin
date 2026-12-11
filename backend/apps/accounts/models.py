@@ -1,10 +1,37 @@
 from __future__ import annotations
 
+import unicodedata
 from typing import Any
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.core.validators import MinLengthValidator
 from django.db import models
+from django.db.models import Value
+from django.db.models.functions import Length, Lower
+from django.db.models.lookups import GreaterThanOrEqual
+
+from apps.common.exceptions import ValidationFailed
+
+NICKNAME_MIN_LENGTH = 2
+NICKNAME_MAX_LENGTH = 12
+
+
+def normalize_nickname(raw: Any) -> str:
+    """Apply NFKC + strip and enforce 2..12 character length (D55)."""
+    if not isinstance(raw, str):
+        raise ValidationFailed(
+            details={
+                "nickname": [f"닉네임은 {NICKNAME_MIN_LENGTH}~{NICKNAME_MAX_LENGTH}자여야 해요."]
+            }
+        )
+    normalized = unicodedata.normalize("NFKC", raw).strip()
+    if not (NICKNAME_MIN_LENGTH <= len(normalized) <= NICKNAME_MAX_LENGTH):
+        raise ValidationFailed(
+            details={
+                "nickname": [f"닉네임은 {NICKNAME_MIN_LENGTH}~{NICKNAME_MAX_LENGTH}자여야 해요."]
+            }
+        )
+    return normalized
 
 
 class UserRole(models.TextChoices):
@@ -13,7 +40,7 @@ class UserRole(models.TextChoices):
 
 
 class UserManager(BaseUserManager["User"]):
-    """Custom manager using email as the unique login identifier."""
+    """Custom manager using case-insensitive email as the unique login identifier."""
 
     use_in_migrations = True
 
@@ -22,6 +49,10 @@ class UserManager(BaseUserManager["User"]):
         if not email:
             return ""
         return email.strip().lower()
+
+    def get_by_natural_key(self, username: str | None) -> User:
+        normalized = self.normalize_email(username)
+        return self.get(**{f"{self.model.USERNAME_FIELD}__iexact": normalized})
 
     def _create_user(
         self,
@@ -33,10 +64,7 @@ class UserManager(BaseUserManager["User"]):
         if not normalized_email:
             raise ValueError("이메일은 필수입니다.")
 
-        nickname = extra_fields.get("nickname")
-        if not isinstance(nickname, str) or not nickname.strip():
-            raise ValueError("닉네임은 필수입니다.")
-        extra_fields["nickname"] = nickname.strip()
+        extra_fields["nickname"] = normalize_nickname(extra_fields.get("nickname"))
 
         user = self.model(email=normalized_email, **extra_fields)
         if password:
@@ -52,9 +80,9 @@ class UserManager(BaseUserManager["User"]):
         password: str | None = None,
         **extra_fields: Any,
     ) -> User:
-        extra_fields.setdefault("is_staff", False)
         extra_fields.setdefault("is_superuser", False)
         extra_fields.setdefault("role", UserRole.USER)
+        extra_fields["is_staff"] = extra_fields["role"] == UserRole.ADMIN
         return self._create_user(email, password, **extra_fields)
 
     def create_superuser(
@@ -83,9 +111,9 @@ class User(AbstractUser):
     username = None  # type: ignore[assignment]
     email = models.EmailField(unique=True)
     nickname = models.CharField(
-        max_length=20,
+        max_length=NICKNAME_MAX_LENGTH,
         unique=True,
-        validators=[MinLengthValidator(2)],
+        validators=[MinLengthValidator(NICKNAME_MIN_LENGTH)],
     )
     role = models.CharField(
         max_length=20,
@@ -104,6 +132,29 @@ class User(AbstractUser):
     class Meta:
         db_table = "accounts_user"
         ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                Lower("email"),
+                name="accounts_user_email_ci_uniq",
+            ),
+            models.CheckConstraint(
+                condition=GreaterThanOrEqual(Length("nickname"), Value(NICKNAME_MIN_LENGTH)),
+                name="accounts_user_nickname_min_len",
+            ),
+        ]
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        self.email = type(self).objects.normalize_email(self.email)
+        if isinstance(self.nickname, str):
+            self.nickname = unicodedata.normalize("NFKC", self.nickname).strip()
+        self.is_staff = self.role == UserRole.ADMIN
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None:
+            fields = set(update_fields)
+            if "role" in fields:
+                fields.add("is_staff")
+                kwargs["update_fields"] = list(fields)
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return self.email
