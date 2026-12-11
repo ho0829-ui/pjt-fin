@@ -37,7 +37,7 @@ flowchart TB
 ```
 
 - **단일 도메인 경로 분기**: `/`는 S3(Vue 3 정적 빌드·에셋), `/api/*`(끝 슬래시 없음, `APPEND_SLASH=False` — D54)와 `/ws/*`(끝 슬래시 있음)는 ALB(또는 Nginx)를 거쳐 Django ASGI(Daphne)로 간다.
-- **Django ASGI(Daphne)**: HTTP(DRF)와 WebSocket(Channels)을 하나의 ASGI 서버로 처리한다. 다중 태스크로 수평 확장하고, Channels Redis 레이어(그룹 `gb.{id}`)로 서버 간 WebSocket 이벤트를 전달한다. 골든벨 답안은 Consumer의 Redis Lua 안에서 즉시 채점한다(D51).
+- **Django ASGI(Daphne)**: HTTP(DRF)와 WebSocket(Channels)을 하나의 ASGI 서버로 처리한다. 운영·컨테이너 실행기는 `python -m config.daphne_server`(Daphne `CommandLineInterface.server_class` 확장)로 SIGTERM 드레이닝(503/1012)과 slow consumer(4503)를 제공한다(D60). 다중 태스크로 수평 확장하고, Channels Redis 레이어(그룹 `gb.{id}`)로 서버 간 WebSocket 이벤트를 전달한다. 골든벨 답안은 Consumer의 Redis Lua 안에서 즉시 채점한다(D51).
 - **Celery Worker + Beat**: Redis를 브로커로 비동기 작업(골든벨 종료 확정 저장 `finalize_event`·미확정 재시도 `refinalize_stale`, 지도교수 실행, 콘텐츠 동기화·청크 임베딩, 협업 필터링 유사도 갱신, 조회수 반영, 일일 복습·과제 만료)을 처리한다. 워커 수를 늘려 수평 확장한다. *(미결 1: 강사 확인에서 Celery 불가 시 Django 관리 명령 + Redis 소비자로 대체 — 작업은 서비스 함수 + 얇은 Celery 래퍼로 분리, D56)*
 - **AI 프록시(`ai-proxy/`, FastAPI — D47·D52)**: 외부에 노출하지 않는 내부 전용 프록시다. GMS(OpenAI 호환) 채팅 스트리밍·임베딩 호출, 목업 모드, 일일 토큰 예산(`ai:budget:{date}`) 예약·정산, 모델 이름 설정, 타임아웃·재시도만 담당한다(사용자 분당 제한은 Django, D52). **DB에 접근하지 않는다.** Google OAuth·YouTube·MediaWiki는 Django/Celery가 직접 호출하며 프록시를 거치지 않는다.
 
@@ -104,7 +104,7 @@ cs-campus/
 | 구분 | 실행 | 개수 |
 |---|---|---|
 | Postgres 16(`pgvector` 이미지, `container_name: campus-postgres`), Redis, Mailpit | 메인 체크아웃에서 `docker compose up -d` (`name: campus`) | **머신당 1벌 (공유)** |
-| Django ASGI (DRF + Channels) | `uv run daphne ...` 또는 `manage.py runserver` | worktree마다 |
+| Django ASGI (DRF + Channels) | `uv run python -m config.daphne_server ...` (또는 `daphne` / `manage.py runserver`) | worktree마다 |
 | Celery Worker / Beat | `uv run celery -A config worker` / `beat` | worktree마다 |
 | AI 프록시 (`ai-proxy/`) | `uv run uvicorn ... --reload` | worktree마다 |
 | Vue 프론트 (`frontend/`) | Vite dev 서버 (`/api`·`/ws` → 해당 슬롯 Django로 프록시) | worktree마다 |

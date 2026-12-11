@@ -21,12 +21,15 @@ uv run python manage.py migrate
 개발 서버 실행 (`--access-log /dev/null`로 쿼리 문자열 평문 로그를 끄고 미들웨어 JSON 로그로 통일):
 
 ```bash
-# HTTP + WebSocket (권장, ASGI)
-uv run daphne --access-log /dev/null -b 127.0.0.1 -p ${BACKEND_PORT:-8000} config.asgi:application
+# HTTP + WebSocket (권장, ASGI + SIGTERM 드레이닝 503/1012 + slow consumer 4503)
+uv run python -m config.daphne_server --access-log /dev/null -b 127.0.0.1 -p ${BACKEND_PORT:-8000} config.asgi:application
 
-# 또는 Django 개발 서버 (daphne가 INSTALLED_APPS 최상단에 있어 ASGI로 동작)
+# 또는 일반 daphne / Django 개발 서버 (드레이닝·4503 없이 개발용)
+uv run daphne --access-log /dev/null -b 127.0.0.1 -p ${BACKEND_PORT:-8000} config.asgi:application
 uv run python manage.py runserver 127.0.0.1:${BACKEND_PORT:-8000}
 ```
+
+- `config.daphne_server`는 Daphne `CommandLineInterface.server_class`를 확장해 SIGTERM 시 `/api/v1/health`·`/health/ready` 503, 새 WS 핸드셰이크 HTTP 503, 기존 WS 연결 분산 `1012 server_restart`, Redis 인스턴스 키 즉시 정리(`RT_DRAIN_TIMEOUT_SEC`, 기본 10초)를 수행하며, Twisted `IPushProducer`로 전송 버퍼가 `RT_SEND_BUFFER_LIMIT_BYTES`(기본 65536B)를 5초 연속 초과한 slow consumer를 `4503`으로 정리합니다.
 
 정적 파일은 `whitenoise`가 서빙합니다(개발은 `WHITENOISE_USE_FINDERS=True`, Docker 이미지는 빌드 시 `collectstatic` 수행).
 
@@ -51,6 +54,9 @@ docker compose --profile full up --build
 cd backend
 # DEBUG=1 로컬에서 데모 골든벨 회차 생성 (회차 ID 한 줄 출력; 운영/비디버그에서는 --force 필요)
 uv run python manage.py gb_create_demo --questions 5 --time-limit-sec 15 --title "데모 골든벨"
+
+# 캠퍼스 접속자 2대 서버·50명·SIGTERM 드레이닝 라이브 E2E 스모크
+uv run python ../loadtest/smoke/campus_presence.py
 
 # 미확정 종료 회차 수동 확정(멱등, 실패 카운터 초기화) — live 회차에는 --repair만 사용
 uv run python manage.py gb_finalize <event_id>

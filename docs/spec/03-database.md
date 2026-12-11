@@ -267,7 +267,7 @@
 | `advisor:reviewed:{attempt_id}` | String | 2일 | 해당 풀이의 복습 간격 반영 완료 표시 → 재시도에도 1회만 실행 |
 | `control:cache_off` | String | `duration_sec`(10~120초) | 존재하면 공개 GET **9개** 응답 캐시 우회(`CONTROL_ROOM_DEMO=1`일 때만). TTL 만료 시 자동 복구 |
 | `content:sync:last` | Hash | — | 마지막 콘텐츠 동기화 결과 → A3. 9필드 고정(`message_id`=Celery task id, `status`, `finished_at`, `only`, `force`, `requested_by`, `total_changes`, `warnings`, `errors`, 모두 문자열 — D56) |
-| `presence:inst:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{building_slug: 인원, _total: 캠퍼스 전체 연결 수}`. 인원 0인 건물은 제외 |
-| `presence:instances` | Sorted Set | — | ASGI 서버 목록, 점수 = 마지막 갱신 시각(Redis `TIME` ms). 최근 10초 이내만 합산, 정상 종료 시 즉시 삭제 |
+| `presence:inst:{instance}` | Hash | 10초 (1초마다 Lua 교체) | 서버별 `{building_slug: 인원, _total: 캠퍼스 전체 연결 수}`. 인원 0인 건물은 제외. 연결 0이 되거나 SIGTERM 드레이닝 시 즉시 삭제(D42·D60) |
+| `presence:instances` | Sorted Set | — | ASGI 서버 목록, 점수 = 마지막 갱신 시각(Redis `TIME` ms). 매 틱 Lua가 10초 초과 오래된 항목 정리(`ZREMRANGEBYSCORE`), 최근 10초 이내만 합산, 연결 0 또는 드레이닝 종료 시 즉시 `ZREM` |
 | `views:post:{id}`, `views:dirty` | Counter / Set | — | 조회수 증가 시 `INCR views:post:{id}` + `SADD views:dirty {id}`. Celery beat가 `SPOP`으로 꺼내 DB 반영(`KEYS`·`SCAN` 금지) |
 | `dlq:{task}` | List | 7일 | **(D56)** 재시도 3회 초과 실패 Celery 작업 기록(인자·오류 요약·시각) |
