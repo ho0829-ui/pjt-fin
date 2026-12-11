@@ -47,6 +47,9 @@ uv run celery -A config worker -l info
 uv run celery -A config beat -l info
 ```
 
+- Celery 로그 레벨은 `-l` 옵션이 아니라 `LOG_LEVEL` 환경 변수로 조절합니다(`setup_logging` 수신기가 `settings.LOGGING`으로 로거를 통일합니다).
+- Beat 스케줄 파일 기본 경로는 `/tmp/celerybeat-schedule-${WORKTREE_SLOT:-0}`이며 `CELERY_BEAT_SCHEDULE_FILENAME`으로 덮을 수 있습니다.
+
 ## 테스트 · 린트 · 스키마 · 배포 점검
 
 ```bash

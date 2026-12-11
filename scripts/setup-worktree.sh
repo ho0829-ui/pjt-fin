@@ -36,7 +36,7 @@ fi
 OFFSET=$((SLOT * 10))
 DB_NAME="campus_${SLUG}"
 
-# 기존 .env가 있으면 백업하고 기존 DJANGO_SECRET_KEY 값을 보존한다(값 출력 금지).
+# 기존 .env가 있으면 백업(최근 3개만 유지)하고 기존 DJANGO_SECRET_KEY 값을 보존한다(값 출력 금지).
 EXISTING_SECRET_KEY=""
 if [ -f .env ]; then
   BACKUP_FILE=".env.bak.$(date +%Y%m%d%H%M%S)"
@@ -52,17 +52,39 @@ for line in Path(".env").read_text(encoding="utf-8").splitlines():
         break
 PY
 )"
+  # 최근 3개 백업 파일만 남기고 이전 백업은 정리한다.
+  python3 - <<'PY'
+from pathlib import Path
+backups = sorted(Path(".").glob(".env.bak.*"), key=lambda p: p.name, reverse=True)
+for old in backups[3:]:
+    old.unlink(missing_ok=True)
+PY
 fi
 
 cp "$MAIN_REPO/.env" .env
 
-# 키가 있으면 값 교체, 없으면 맨 끝에 추가
+# 키가 있으면 값 교체, 없으면 맨 끝에 추가 (Python 치환으로 &, |, \ 등 특수문자에도 안전)
 set_var() {
-  if grep -q "^$1=" .env; then
-    sed -i.bak "s|^$1=.*|$1=$2|" .env
-  else
-    printf '%s=%s\n' "$1" "$2" >> .env
-  fi
+  python3 - "$1" "$2" <<'PY'
+from pathlib import Path
+import sys
+
+key, value = sys.argv[1], sys.argv[2]
+env_path = Path(".env")
+lines = env_path.read_text(encoding="utf-8").splitlines()
+prefix = f"{key}="
+replaced = False
+out: list[str] = []
+for line in lines:
+    if not replaced and line.startswith(prefix):
+        out.append(f"{prefix}{value}")
+        replaced = True
+    else:
+        out.append(line)
+if not replaced:
+    out.append(f"{prefix}{value}")
+env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
 }
 port() { echo $(( $1 + OFFSET )); }
 
@@ -128,7 +150,6 @@ if not has_redis:
 
 env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
 PY
-rm -f .env.bak
 
 # DB 생성 (메인에서 띄운 campus-postgres 컨테이너 필요)
 if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx campus-postgres; then
