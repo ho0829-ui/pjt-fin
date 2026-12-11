@@ -17,6 +17,7 @@ IDLE_TIMEOUT_SEC = _DEFAULT_IDLE_TIMEOUT_SEC
 class CampusPresenceConsumer(GuardedWebsocketConsumer):
     """Public campus presence consumer: C->S `move` / `ping`, S->C `presence` every 1s."""
 
+    channel_layer_alias = None
     allowed_inbound_types = CAMPUS_INBOUND_TYPES
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -46,8 +47,8 @@ class CampusPresenceConsumer(GuardedWebsocketConsumer):
         slug = payload["building_slug"]
         if slug is not None and not is_valid_slug(slug):
             raise WsProtocolError(CLOSE_BAD_MESSAGE, "bad_message")
-        # Unknown well-formed slug resolves to None (outside) while keeping connection open.
-        self.building = campus_presence.slugs.resolve(slug)
+        # Store well-formed slug (or None); unknown/unloaded slugs resolve to None at aggregation.
+        self.building = slug
 
     async def on_cleanup(self) -> None:
         if self._presence_registered:

@@ -346,3 +346,111 @@ async def test_daphne_server_slow_consumer_4503_disconnects_and_releases_ip_slot
                 proc.wait(timeout=3)
         if proc.stderr is not None:
             proc.stderr.close()
+
+
+def _encode_client_text_frame(text: str) -> bytes:
+    payload = text.encode("utf-8")
+    mask = secrets.token_bytes(4)
+    header = bytearray([0x81])
+    length = len(payload)
+    if length < 126:
+        header.append(0x80 | length)
+    elif length < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", length))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", length))
+    header.extend(mask)
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    return bytes(header) + masked
+
+
+@pytest.mark.asyncio
+async def test_plain_daphne_oversized_frame_closes_1000_releases_slot_and_unmatched_ws_403() -> (
+    None
+):
+    """L3 & Nit 6: Plain daphne falls back 1009->1000 cleanly; unknown WS -> HTTP 403."""
+    port = _free_port()
+    tag = secrets.token_hex(4)
+    proc_prefix = f"test:{settings.WORKTREE_SLOT}:plain-{tag}:"
+    prev_prefix = settings.REDIS_KEY_PREFIX
+
+    env = dict(os.environ)
+    env["DJANGO_SETTINGS_MODULE"] = "config.settings.dev"
+    env["REDIS_KEY_PREFIX"] = proc_prefix
+    env["RT_MAX_CONNECTIONS_PER_IP"] = "2"
+
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "daphne",
+            "--access-log",
+            "/dev/null",
+            "-b",
+            "127.0.0.1",
+            "-p",
+            str(port),
+            "config.asgi:application",
+        ],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    writers: list[asyncio.StreamWriter] = []
+    try:
+        await _wait_http_200(f"http://127.0.0.1:{port}/api/v1/health")
+        origin = settings.DOMAIN
+
+        # Nit 6: Unmatched WS route rejected with HTTP 403 before accept (not 500)
+        unmatched_status, _ur, uw = await _ws_handshake(port, "/ws/golden-bell/abc/", origin)
+        uw.close()
+        assert unmatched_status == 403
+
+        # L3: Oversized 1025+ byte frame on plain daphne closes with 1000 (no zombie slot)
+        st1, r1, w1 = await _ws_handshake(port, "/ws/campus/", origin)
+        assert st1 == 101
+        writers.append(w1)
+        w1.write(_encode_client_text_frame('{"type":"ping","pad":"' + ("x" * 1050) + '"}'))
+        await w1.drain()
+        code1, _reason1 = await _read_until_close(r1, timeout=5.0)
+        assert code1 == 1000
+        w1.close()
+        writers.remove(w1)
+        await asyncio.sleep(0.2)
+
+        # Both IP slots (cap=2) are free: 2 fresh connections succeed, 3rd gets 4429
+        live: list[tuple[asyncio.StreamReader, asyncio.StreamWriter]] = []
+        for _ in range(2):
+            st, rdr, wr = await _ws_handshake(port, "/ws/campus/", origin)
+            assert st == 101
+            writers.append(wr)
+            live.append((rdr, wr))
+
+        st3, r3, w3 = await _ws_handshake(port, "/ws/campus/", origin)
+        assert st3 == 101
+        writers.append(w3)
+        code3, _reason3 = await _read_until_close(r3, timeout=5.0)
+        assert code3 == 4429
+
+        # First two connections are still open (neither received a close frame)
+        for rdr, _wr in live:
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(_read_until_close(rdr, timeout=0.4), timeout=0.35)
+    finally:
+        for wr in writers:
+            with contextlib.suppress(Exception):
+                wr.close()
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=3)
+        if proc.stderr is not None:
+            proc.stderr.close()
+        settings.REDIS_KEY_PREFIX = prev_prefix
+        delete_by_prefix(proc_prefix)

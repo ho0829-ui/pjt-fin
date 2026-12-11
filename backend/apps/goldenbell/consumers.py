@@ -114,12 +114,15 @@ class GoldenBellConsumer(GuardedWebsocketConsumer):
             hub.unregister(self.event_id, self)
             self._registered = False
         if self._group_joined and self.channel_layer is not None:
-            with contextlib.suppress(Exception):
-                await self.channel_layer.group_discard(
-                    gb.group_name(self.event_id),
-                    self.channel_name,
-                )
             self._group_joined = False
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(
+                    self.channel_layer.group_discard(
+                        gb.group_name(self.event_id),
+                        self.channel_name,
+                    ),
+                    timeout=1.0,
+                )
 
     async def gb_signal(self, event: dict[str, Any]) -> None:
         """Channels group handler woken by start/next/reveal/end (D59)."""

@@ -7,6 +7,7 @@ import contextlib
 import logging
 from typing import Any
 
+from channels.exceptions import StopConsumer
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
 
@@ -14,6 +15,7 @@ from apps.common.client_ip import resolve_client_ip
 from apps.common.ws.codes import (
     CLOSE_IDLE_TIMEOUT,
     CLOSE_INTERNAL_ERROR,
+    CLOSE_NORMAL,
     CLOSE_RATE_LIMITED,
     CLOSE_SERVER_RESTART,
     IDLE_TIMEOUT,
@@ -94,12 +96,39 @@ class GuardedWebsocketConsumer(AsyncWebsocketConsumer):
             return
         await self.send(text_data=text)
 
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> Any:
+        """Guarantee idempotent cleanup even if the consumer terminates without disconnect()."""
+        try:
+            return await super().__call__(scope, receive, send)
+        finally:
+            await self._cleanup_all()
+
     async def close_with_reason(self, code: int, reason: str | None = None) -> None:
         if self.closed:
             return
         self.closed = True
-        with contextlib.suppress(Exception):
+        try:
             await self.close(code=code, reason=reason)
+            return
+        except Exception:
+            pass
+
+        # Plain daphne/runserver (Autobahn sendClose) rejects non-1000/3xxx/4xxx codes such as
+        # 1009/1011/1012. Fall back to 1000 (keeping reason), and always clean up on failure.
+        if code != CLOSE_NORMAL:
+            try:
+                await self.close(code=CLOSE_NORMAL, reason=reason)
+                return
+            except Exception:
+                pass
+            try:
+                await self.close(code=CLOSE_NORMAL)
+                return
+            except Exception:
+                pass
+
+        await self._cleanup_all()
+        raise StopConsumer
 
     async def close_for_drain(
         self,
@@ -107,7 +136,8 @@ class GuardedWebsocketConsumer(AsyncWebsocketConsumer):
         code: int = CLOSE_SERVER_RESTART,
         reason: str = SERVER_RESTART.reason,
     ) -> None:
-        await self.close_with_reason(code, reason)
+        with contextlib.suppress(StopConsumer):
+            await self.close_with_reason(code, reason)
 
     def _reset_idle_timer(self) -> None:
         if self._idle_task is not None and not self._idle_task.done():
@@ -119,7 +149,7 @@ class GuardedWebsocketConsumer(AsyncWebsocketConsumer):
             await asyncio.sleep(self._get_idle_timeout_sec())
             if not self.closed:
                 await self.close_with_reason(CLOSE_IDLE_TIMEOUT, IDLE_TIMEOUT.reason)
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, StopConsumer):
             return
 
     async def _cleanup_all(self) -> None:
@@ -160,6 +190,8 @@ class GuardedWebsocketConsumer(AsyncWebsocketConsumer):
             if admitted and not self.closed:
                 self._reset_idle_timer()
                 ok = True
+        except StopConsumer:
+            raise
         except Exception as exc:
             logger.warning(
                 "websocket connect failed path=%s (%s)",
@@ -201,6 +233,8 @@ class GuardedWebsocketConsumer(AsyncWebsocketConsumer):
         try:
             payload = parse_json_message(text, self.allowed_inbound_types)
             await self.handle_message(payload)
+        except StopConsumer:
+            raise
         except WsProtocolError as exc:
             await self.close_with_reason(exc.code, exc.reason)
         except Exception as exc:
