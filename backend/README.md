@@ -45,6 +45,20 @@ docker compose --profile full up --build
 - Google OAuth는 Authorization Code + PKCE(S256) 서버 교환(`GET /api/v1/auth/google/start` → `POST /api/v1/auth/google`)을 사용하며 기존 로컬 계정에 자동 연결하지 않습니다(409 `EMAIL_TAKEN`).
 - 메일은 Celery 작업 `accounts.send_email`을 `transaction.on_commit`으로 발행하며 로컬 기본 백엔드는 Mailpit(`SMTP_HOST=localhost`, `SMTP_PORT=1025`, 웹 UI `http://localhost:8025`)입니다.
 
+## 골든벨 데모 · 확정 명령 (F-GB, D51 · D59)
+
+```bash
+cd backend
+# DEBUG=1 로컬에서 데모 골든벨 회차 생성 (회차 ID 한 줄 출력; 운영/비디버그에서는 --force 필요)
+uv run python manage.py gb_create_demo --questions 5 --time-limit-sec 15 --title "데모 골든벨"
+
+# 미확정 종료 회차 수동 확정(멱등)
+uv run python manage.py gb_finalize <event_id>
+```
+
+- 서버 간 방송은 Channels Redis 그룹 `gb.{id}`를 사용하며, 미확정 종료 회차는 Celery Beat `goldenbell.refinalize_stale`(1분 주기)가 재발행합니다.
+- `quizzes.Question` 모델(B 담당)이 준비되기 전까지 관리자 문제 풀·`question_ids` 생성은 `503 SERVICE_UNAVAILABLE`를 반환하며, 시연·E2E는 `gb_create_demo`를 사용합니다.
+
 ## Celery Worker · Beat
 
 ```bash

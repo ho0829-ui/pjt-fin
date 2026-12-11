@@ -24,13 +24,13 @@
 | F-TA | 조교·콘텐츠 파이프라인 (F1311) | `assistant` 앱(조교 + 콘텐츠 동기화·임베딩 `sync_content`/`embed_content` — D53), `ai-proxy/`(FastAPI), T2, A3, A4 | **A** |
 | F-ADV | 지도교수 (F1312) | `advisor` 앱(Celery 에이전트·SM-2 복습·과제), T3 | **A** |
 | F-RT | 실시간 공통 (F1307) | Channels·`channels-redis`·Daphne 뼈대, `/ws/campus/`(`campus/consumers.py` 예외 소유 — D53) | **A** |
-| F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels + Redis Lua 즉시 채점 + Celery 종료 확정 `finalize_event`·Beat `refinalize_stale`·관리 명령 `gb_finalize` — D51), G1~G7, A1 | **A** |
+| F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels 그룹 `gb.{id}` + Redis Lua 즉시 채점 + `GbQuestion` 스냅샷·`QuestionSource` 어댑터·`gb_create_demo` + Celery `finalize_event`·Beat `refinalize_stale`·`gb_finalize` — D51·D59), G1~G7, A1 | **A** |
 | F-CTRL | 관제실 (F1317) | `control_room` 앱, 지표·캐시 끄기, S24, `cache_toggle` | **A** |
 | F-LIB | 도서관 (F1316) | `library` 앱(하이브리드 검색·문서·YouTube 연계), S21 | **A** |
 | F-LOUNGE | 라운지 (F1303 필수) | `lounge` 앱(글·댓글·대댓글·좋아요·채택, 조회수 Celery), S22, S26, S27 | **A** |
 | F-SHELL | Vue 셸·디자인 시스템 (NF1304) | `frontend/` 초기화, Vue Router(43화면 사전 등록), Pinia, Axios, Bootstrap 5.3 + 디자인 토큰, 공용 컴포넌트, 단말기 프레임, OpenAPI 타입 생성, E01~E03 | **B** |
 | F-MAP | 캠퍼스 지도·진입 (F1307·F1308) | `campus` 앱, S10, S11, S25 | **B** |
-| F-LAB | 연구실·실험·퀴즈 (F1308~F1310) | `labs`·`quizzes` 앱, S12, S13, S14 | **B** |
+| F-LAB | 연구실·실험·퀴즈 (F1308~F1310) | `labs`·`quizzes` 앱(`Question` 모델이 들어오면 `GbQuestion.question_id` FK 후속 — A), S12, S13, S14 | **B** |
 | F-SIM | 시뮬레이터 (F1309) | `cpu_scheduler`, `url_journey`, `db_index`, `hash_table`, `panel` (v1 순수 TS 엔진 이식 + Vue 화면), 콘텐츠 정답 검증 스크립트 | **B** |
 | F-TERM | 연구원 단말기 (F1314) | T1, T4, T5, T6 (T2는 A, T3는 A, T7은 F-REC) | **B** |
 | F-MYLAB | 내 연구실 (F1315) | `/me/lab`, `/me/submissions`, S20 | **B** |

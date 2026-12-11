@@ -205,9 +205,9 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 ### 관리자 (`role=admin`)
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET / POST | `/admin/golden-bell/events` | 회차 목록(커서) / 회차 생성(`201`, `{title, scheduled_at, time_limit_sec 5~60(기본 15), question_ids 1~30}`). `golden_bell_ok`·`verified` 문제만 |
-| GET | `/admin/golden-bell/events/{id}` | 문제·정답 + 진행 상태 |
-| GET | `/admin/golden-bell/questions` | 골든벨 출제 가능 문제 풀(커서, `?building_slug=`) |
+| GET / POST | `/admin/golden-bell/events` | 회차 목록(커서) / 회차 생성(`201`, `{title, scheduled_at, time_limit_sec 5~60(기본 15), question_ids 1~30}`). `golden_bell_ok`·`verified` 문제 스냅샷 저장. `quizzes.Question` 준비 전에는 `503 SERVICE_UNAVAILABLE`(데모·시연은 `python manage.py gb_create_demo` — D59) |
+| GET | `/admin/golden-bell/events/{id}` | 문제 스냅샷·정답 + 진행 상태 |
+| GET | `/admin/golden-bell/questions` | 골든벨 출제 가능 문제 풀(커서, `?building_slug=`). `quizzes.Question` 준비 전에는 `503 SERVICE_UNAVAILABLE`(D59) |
 | POST | `/admin/golden-bell/events/{id}/start` | `scheduled` → `live`·`waiting`, `gb:{id}:answer_key` 준비. 동시 `live` 1개 DB 부분 UNIQUE 보장(위반 409 `another_live`) |
 | POST | `/admin/golden-bell/events/{id}/next` | `waiting`·`reveal` → `question`(seq+1, 출제·마감 = Redis `TIME`, Lua CAS) |
 | POST | `/admin/golden-bell/events/{id}/reveal` | **(D51)** 즉시 판정 Lua(`question` ∧ Redis `TIME` > 마감 + `GB_ANSWER_GRACE_MS` → `reveal` + 탈락 처리). 409 사유: `not_live`·`wrong_phase`·`not_closed` |
@@ -268,7 +268,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 | 항목 | 규칙 |
 |---|---|
-| 진행 주체 | 호스트 수동 진행(`start`/`next`/`reveal`/`end`). 상태 변경 후 Channels 그룹 `gb.{id}` / Redis 신호(`{"kind", "seq"}`)만 보내고, 각 ASGI 서버가 Redis에서 최신 값을 읽어 전송 |
+| 진행 주체 | 호스트 수동 진행(`start`/`next`/`reveal`/`end`). 상태 변경 후 Channels 그룹 `gb.{id}`로 신호(`{"type": "gb.signal", "kind", "seq"}`)만 보내고, 각 ASGI 서버가 Redis에서 최신 값을 읽어 전송(원시 Pub/Sub 미사용 — D59) |
 | 원자성 | `next`·`reveal`·`end`는 **Redis Lua CAS** 하나(겹친 둘째 요청 409). 동시 `live` 1개는 DB 부분 UNIQUE 인덱스(`WHERE status='live'`) |
 | 마감·유예 | 타이머가 아닌 **Redis `TIME`(ms)** 비교. 수신 ≤ `deadline_ts + GB_ANSWER_GRACE_MS`(기본 500, 0~5000) 접수 |
 | 답안 접수·즉시 채점 (D51) | Consumer가 **Lua 하나로 원자 실행**: `phase=question` → `seq` 일치 → `TIME ≤ 마감+유예` → 생존자 → `0 ≤ answer < choice_count` → `HSETNX answered:{seq}` → `gb:{id}:answer_key` 비교해 정답이면 **`SADD correct:{seq}` + `ZINCRBY board (10⁷ − latency_ms)`** → `HINCRBY dist:{seq}` → `HSET gb:{id}:ans:{seq}`(선택지·`is_correct`·`latency_ms`·`answer_id`·`received_at`) → `ack`. 같은 `answer_id` 재전송 시 `ack` 재응답 |

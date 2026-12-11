@@ -1,6 +1,6 @@
 # 03-ERD. 테이블 관계도 (v2)
 
-> [`03-database.md`](03-database.md)(v2, D46~D58 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
+> [`03-database.md`](03-database.md)(v2, D46~D59 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
 > ERD의 테이블 이름은 **논리 이름**이며, 물리 이름은 Django 기본 `<app>_<model>`(예: `accounts_user`)을 따른다.
 > 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다.
 > **PK 원칙(D53)**: 복합 PK는 쓰지 않으며, 예외 3건(`ta_conversations.id` uuid, `interest_profiles.user_id` OneToOne PK, `experiment_types.key` 문자열 자연 키 PK)을 제외한 모든 테이블은 `bigint id PK` 대리 키 + `UniqueConstraint`를 둔다.
@@ -379,7 +379,14 @@ erDiagram
         bigint id PK
         bigint event_id FK "UNIQUE(event_id, seq)"
         int seq
-        bigint question_id FK "golden_bell_ok = true"
+        bigint question_id "NULL 인덱스, quizzes.Question 도입 후 FK(SET_NULL) 전환 (D59)"
+        varchar experiment_slug "스냅샷"
+        varchar building_slug "스냅샷"
+        varchar kind "choice | predict | ox"
+        text body "스냅샷"
+        jsonb choices "스냅샷"
+        int answer "0-based 정답 인덱스"
+        text explanation "스냅샷"
     }
     gb_participants {
         bigint id PK
