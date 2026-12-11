@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
 import dj_database_url
+from corsheaders.defaults import default_headers
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -26,11 +26,6 @@ def _normalize_database_url(url: str) -> str:
     return url
 
 
-def _replace_redis_db(url: str, db: int) -> str:
-    parsed = urlsplit(url)
-    return urlunsplit((parsed.scheme, parsed.netloc, f"/{db}", parsed.query, parsed.fragment))
-
-
 def _build_origins(domain: str, extra_origins: str) -> list[str]:
     seen: set[str] = set()
     origins: list[str] = []
@@ -43,6 +38,20 @@ def _build_origins(domain: str, extra_origins: str) -> list[str]:
     return origins
 
 
+def _parse_worktree_slot() -> int:
+    raw = os.environ.get("WORKTREE_SLOT", "0").strip()
+    try:
+        return int(raw)
+    except ValueError:
+        return 0
+
+
+def _test_database_name(db_name: str) -> str:
+    return f"campus_test_{db_name}"[:63]
+
+
+WORKTREE_SLOT = _parse_worktree_slot()
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "").strip()
 DEBUG = os.environ.get("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS: list[str] = _split_csv(os.environ.get("DJANGO_ALLOWED_HOSTS", ""))
@@ -50,7 +59,28 @@ ALLOWED_HOSTS: list[str] = _split_csv(os.environ.get("DJANGO_ALLOWED_HOSTS", "")
 DOMAIN = os.environ.get("DOMAIN", "http://localhost:5173").strip().rstrip("/")
 CORS_ALLOWED_ORIGINS = _build_origins(DOMAIN, os.environ.get("CORS_ALLOWED_ORIGINS", ""))
 CORS_ALLOW_CREDENTIALS = True
+CORS_EXPOSE_HEADERS = ["X-Request-ID", "Retry-After", "X-RateLimit-Remaining"]
+CORS_ALLOW_HEADERS = (*default_headers, "x-request-id")
 CSRF_TRUSTED_ORIGINS = list(CORS_ALLOWED_ORIGINS)
+CSRF_FAILURE_VIEW = "apps.common.views.csrf_failure_view"
+
+APPEND_SLASH = False
+
+PROJECT_APPS: tuple[str, ...] = (
+    "common",
+    "accounts",
+    "campus",
+    "labs",
+    "quizzes",
+    "recommendations",
+    "assistant",
+    "advisor",
+    "goldenbell",
+    "lounge",
+    "conference",
+    "library",
+    "control_room",
+)
 
 INSTALLED_APPS = [
     "daphne",
@@ -65,24 +95,14 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "corsheaders",
     "channels",
-    "apps.common",
-    "apps.accounts",
-    "apps.campus",
-    "apps.labs",
-    "apps.quizzes",
-    "apps.recommendations",
-    "apps.assistant",
-    "apps.advisor",
-    "apps.goldenbell",
-    "apps.lounge",
-    "apps.conference",
-    "apps.library",
-    "apps.control_room",
+    *(f"apps.{app_name}" for app_name in PROJECT_APPS),
 ]
 
 MIDDLEWARE = [
     "apps.common.middleware.TraceIdMiddleware",
+    "apps.common.middleware.HealthShortCircuitMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -121,10 +141,10 @@ DATABASES = {
     )
 }
 _db_name = str(DATABASES["default"].get("NAME") or "campus_v2")
-DATABASES["default"]["TEST"] = {"NAME": f"campus_test_{_db_name}"[:63]}
+DATABASES["default"]["TEST"] = {"NAME": _test_database_name(_db_name)}
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0").strip()
-REDIS_HEALTH_URL = REDIS_URL
+REDIS_KEY_PREFIX = ""
 
 CACHES = {
     "default": {
@@ -142,6 +162,7 @@ CHANNEL_LAYERS = {
         "BACKEND": "channels_redis.core.RedisChannelLayer",
         "CONFIG": {
             "hosts": [REDIS_URL],
+            "prefix": f"campus{WORKTREE_SLOT}",
         },
     }
 }
@@ -151,6 +172,12 @@ CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TIMEZONE = "Asia/Seoul"
 CELERY_ENABLE_UTC = True
 CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {}
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_REJECT_ON_WORKER_LOST = True
+CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 3600}
+CELERY_ACCEPT_CONTENT = ["json"]
+CELERY_TASK_SERIALIZER = "json"
+CELERY_RESULT_SERIALIZER = "json"
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -172,18 +199,31 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 API_DOCS_ENABLED = os.environ.get("API_DOCS_ENABLED", "0") == "1"
 
 REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [],  # F-AUTH에서 JWT 인증 클래스를 추가한다
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.AllowAny",
+    ],
     "DEFAULT_RENDERER_CLASSES": [
         "apps.common.renderers.EnvelopeJSONRenderer",
     ],
     "EXCEPTION_HANDLER": "apps.common.exceptions.api_exception_handler",
     "DEFAULT_PAGINATION_CLASS": "apps.common.pagination.DomainCursorPagination",
     "PAGE_SIZE": 20,
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    "DEFAULT_SCHEMA_CLASS": "apps.common.schema.EnvelopeAutoSchema",
 }
 
 SPECTACULAR_SETTINGS = {

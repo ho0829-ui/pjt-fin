@@ -1,10 +1,10 @@
 import os
+import uuid
 import warnings
 
 from django.core.management.utils import get_random_secret_key
 
 from config.settings.base import *  # noqa: F403
-from config.settings.base import _replace_redis_db
 
 DEBUG = False
 API_DOCS_ENABLED = os.environ.get("API_DOCS_ENABLED", "1") == "1"
@@ -37,13 +37,13 @@ CHANNEL_LAYERS = {
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
 
-_slot_raw = os.environ.get("WORKTREE_SLOT", "0").strip()
-try:
-    _slot = int(_slot_raw)
-except ValueError:
-    _slot = 0
+# Isolate Redis keys per test run within the worktree's own slot DB.
+REDIS_KEY_PREFIX = f"test:{WORKTREE_SLOT}:{uuid.uuid4().hex[:8]}:"  # noqa: F405
 
-REDIS_TEST_URL = (
-    os.environ.get("REDIS_TEST_URL", "").strip() or _replace_redis_db(REDIS_URL, 10 + (_slot % 6))  # noqa: F405
-)
-REDIS_HEALTH_URL = REDIS_TEST_URL
+WHITENOISE_USE_FINDERS = True
+STORAGES = {
+    **STORAGES,  # noqa: F405
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}

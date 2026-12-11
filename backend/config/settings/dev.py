@@ -18,3 +18,11 @@ if not SECRET_KEY:  # noqa: F405
         RuntimeWarning,
         stacklevel=2,
     )
+
+WHITENOISE_USE_FINDERS = True
+STORAGES = {
+    **STORAGES,  # noqa: F405
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
