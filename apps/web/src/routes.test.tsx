@@ -24,7 +24,8 @@ function expandRange(token: string): string[] {
 
 describe("화면 라우트 등록", () => {
   it("05-screens.md의 모든 화면 ID를 빠짐없이, 중복 없이 등록한다", () => {
-    const spec = read("docs/spec/05-screens.md");
+    // v1 React 앱은 v1 명세 보관본(docs/v1/)과 비교한다. v2 Vue 전환 때 apps/web과 함께 삭제.
+    const spec = read("docs/v1/spec/05-screens.md");
     const fromTable = [...spec.matchAll(/^\| ([SGTA]\d{1,2}) \|/gm)].map((m) => m[1]);
     const fromCommon = [...spec.matchAll(/\b(E0\d)\b/g)].map((m) => m[1]);
     const specIds = [...new Set([...fromTable, ...fromCommon])].sort();
@@ -35,7 +36,7 @@ describe("화면 라우트 등록", () => {
   });
 
   it("경로가 05-screens.md 표의 경로 열과 같다", () => {
-    const spec = read("docs/spec/05-screens.md");
+    const spec = read("docs/v1/spec/05-screens.md");
     const specPaths = new Map(
       [...spec.matchAll(/^\| ([SGTAE]\d{1,2}) \| [^|]*\| `([^`]+)` \|/gm)].map((m) => [m[1], m[2]]),
     );
@@ -55,7 +56,7 @@ describe("화면 라우트 등록", () => {
   });
 
   it("담당자가 docs/ownership.md의 프론트 표와 같다", () => {
-    const ownership = read("docs/ownership.md");
+    const ownership = read("docs/v1/ownership.md");
     const owners = new Map<string, string>();
     for (const m of ownership.matchAll(/^\| `src\/screens\/` (.+?) \| ([AB]) \|$/gm)) {
       for (const token of m[1]!.split(",").map((t: string) => t.trim())) {

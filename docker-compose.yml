@@ -1,17 +1,17 @@
 # Local infrastructure (default) + app service containers (`full` profile).
 # Default stack runs 1 instance per machine from the main checkout; app services
-# normally run locally via uv / pnpm per worktree (docs/spec/02-architecture.md).
+# normally run locally via uv / pnpm per worktree.
 # Use `docker compose --profile full up --build` from the main checkout for
-# full-container integration checks.
+# full-container integration checks (create `campus_v2` DB first; see backend/README.md).
 name: campus
 
 x-app-env: &app-env
   # Fixed to main-checkout container network addresses (overrides localhost in .env)
-  DATABASE_URL: postgresql+asyncpg://app:app@postgres:5432/campus
+  DJANGO_SETTINGS_MODULE: config.settings.dev
+  DATABASE_URL: postgres://app:app@postgres:5432/campus_v2
   REDIS_URL: redis://redis:6379/0
   SMTP_HOST: mailpit
   SMTP_PORT: "1025"
-  AI_SERVICE_URL: http://ai:8001
 
 services:
   postgres:
@@ -57,19 +57,43 @@ services:
       timeout: 5s
       retries: 5
 
-  core:
+  backend-migrate:
     profiles: [full]
+    image: campus-backend:local
     build:
       context: .
-      dockerfile: services/core/Dockerfile
-    container_name: campus-core
+      dockerfile: backend/Dockerfile
+    container_name: campus-backend-migrate
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  backend:
+    profiles: [full]
+    image: campus-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: campus-backend
+    command: ["daphne", "--access-log", "/dev/null", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
     env_file:
       - path: .env
         required: false
     environment:
       <<: *app-env
     ports:
-      - "${CORE_PORT:-8000}:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -77,74 +101,27 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  ai:
+  celery-worker:
     profiles: [full]
+    image: campus-backend:local
     build:
       context: .
-      dockerfile: services/ai/Dockerfile
-    container_name: campus-ai
+      dockerfile: backend/Dockerfile
+    container_name: campus-celery-worker
+    command: ["celery", "-A", "config", "worker", "-l", "info"]
     env_file:
       - path: .env
         required: false
     environment:
       <<: *app-env
-    ports:
-      - "${AI_PORT:-8001}:8001"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/ai/v1/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  realtime:
-    profiles: [full]
-    build:
-      context: .
-      dockerfile: services/realtime/Dockerfile
-    container_name: campus-realtime
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      <<: *app-env
-    ports:
-      - "${RT_PORT:-8002}:8002"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/rt/v1/health')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  worker:
-    profiles: [full]
-    build:
-      context: .
-      dockerfile: services/worker/Dockerfile
-    container_name: campus-worker
-    # TODO: 실제 Redis Streams 소비 루프가 추가되면 restart 정책을 설정한다 (현재는 스텁이라 기동 페이로드 출력 후 종료).
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      <<: *app-env
-    ports:
-      - "${WORKER_METRICS_PORT:-8003}:8003"
     depends_on:
       postgres:
         condition: service_healthy
@@ -152,6 +129,36 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping --timeout 5"]
+      interval: 15s
+      timeout: 20s
+      retries: 5
+
+  celery-beat:
+    profiles: [full]
+    image: campus-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: campus-celery-beat
+    command: ["celery", "-A", "config", "beat", "-l", "info"]
+    healthcheck:
+      disable: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:
