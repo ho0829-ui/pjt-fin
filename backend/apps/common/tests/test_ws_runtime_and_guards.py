@@ -19,7 +19,7 @@ from daphne.cli import CommandLineInterface
 from daphne.ws_protocol import WebSocketProtocol
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
-from django.test import Client, override_settings
+from django.test import AsyncClient, Client, override_settings
 from twisted.internet import abstract
 from twisted.internet.interfaces import IPushProducer
 from twisted.python.failure import Failure
@@ -370,6 +370,28 @@ async def test_draining_health_503_emits_no_django_request_error_and_drain_logs_
     ]
     assert len(drain_warns) == 1
 
+    request_errs = [
+        rec
+        for rec in caplog.records
+        if rec.name == "django.request" and rec.levelno >= logging.WARNING
+    ]
+    assert request_errs == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db
+async def test_draining_health_503_async_client_emits_no_django_request_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Nit (_has_been_logged): ASGI path health 503 during drain emits 0 django.request ERRORs."""
+    async_client = AsyncClient()
+    ws_runtime.set_draining(True)
+    with caplog.at_level(logging.WARNING):
+        r_mw = await async_client.get("/api/v1/health")
+        r_view = await async_client.get("/api/v1/health", HTTP_ORIGIN="http://localhost:5203")
+        r_ready = await async_client.get("/api/v1/health/ready")
+
+    assert [r.status_code for r in (r_mw, r_view, r_ready)] == [503, 503, 503]
     request_errs = [
         rec
         for rec in caplog.records
