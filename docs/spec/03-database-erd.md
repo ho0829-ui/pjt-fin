@@ -1,17 +1,21 @@
-# 03-ERD. 테이블 관계도
+# 03-ERD. 테이블 관계도 (v2)
 
-> `03-database.md`(2026-12-10 기준, D21~D36 반영)에서 그린 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 고친다.
+> [`03-database.md`](03-database.md)(v2, D46~D50 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
 > 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다. Redis 키는 `03-database.md` 끝의 표를 본다.
-> GitHub에서 Mermaid 그림으로 보인다.
+> 제출용 README에는 `django-extensions graph_models`로 생성한 ERD 이미지도 함께 넣는다.
 
-## 1. 전체 관계 (테이블 27개)
+## 1. 전체 관계 (핵심 테이블 35개)
 ```mermaid
 erDiagram
-    users ||--o{ oauth_accounts : ""
+    users ||--o{ socialaccount_socialaccount : "allauth"
+    users ||--o{ follows : "follower/following"
+    users ||--o| interest_profiles : ""
     buildings ||--o{ experiments : ""
     experiment_types ||--o{ experiments : ""
     buildings ||--o{ concepts : ""
     concepts ||--o{ concept_prerequisites : ""
+    concepts ||--o{ concept_sources : ""
+    concepts ||--o{ videos : ""
     experiments ||--o{ experiment_concepts : ""
     concepts ||--o{ experiment_concepts : ""
     experiments ||--o{ questions : ""
@@ -21,10 +25,15 @@ erDiagram
     experiments ||--o{ experiment_progress : ""
     users ||--o{ quiz_attempts : ""
     questions ||--o{ quiz_attempts : ""
+    experiments ||--o{ item_similarities : "source/target"
+    users |o--o{ recommendation_logs : ""
+    experiments ||--o{ recommendation_logs : ""
     experiments |o--o{ rag_chunks : ""
     experiments ||--o{ ta_semcache : ""
+    users ||--o{ ta_conversations : ""
+    experiments |o--o{ ta_conversations : ""
+    ta_conversations ||--o{ ta_messages : ""
     users ||--o{ ta_messages : ""
-    experiments |o--o{ ta_messages : ""
     users ||--o{ agent_runs : ""
     users ||--o{ advisor_assignments : ""
     experiments ||--o{ advisor_assignments : ""
@@ -48,43 +57,56 @@ erDiagram
     users ||--o{ conference_submissions : ""
     experiment_types ||--o{ conference_submissions : ""
     posts |o--o| conference_submissions : ""
+    conference_submissions ||--o{ submission_likes : ""
+    users ||--o{ submission_likes : ""
 ```
 
-## 2. 사용자·캠퍼스·개념·퀴즈·학습 기록
+## 2. 사용자·팔로우·관심사 (`accounts`) + 캠퍼스·개념·출처·영상 (`campus`, `labs`)
 ```mermaid
 erDiagram
-    users ||--o{ oauth_accounts : "구글 로그인"
-    users ||--o{ experiment_progress : "진행"
-    users ||--o{ quiz_attempts : "풀이"
+    users ||--o{ socialaccount_socialaccount : "Google 로그인 (allauth)"
+    users ||--o{ follows : "follower_id"
+    users ||--o{ follows : "following_id"
+    users ||--o| interest_profiles : "T7 관심사"
     buildings ||--o{ experiments : "연구동의 실험"
     experiment_types ||--o{ experiments : "설정 형식"
     buildings ||--o{ concepts : "소속"
     concepts ||--o{ concept_prerequisites : "concept_id"
     concepts ||--o{ concept_prerequisites : "prerequisite_id"
+    concepts ||--o{ concept_sources : "출처·라이선스"
+    concepts ||--o{ videos : "강의 영상"
     experiments ||--o{ experiment_concepts : ""
     concepts ||--o{ experiment_concepts : ""
-    experiments ||--o{ questions : "퀴즈"
-    questions ||--o{ question_concepts : ""
-    concepts ||--o{ question_concepts : ""
-    experiments ||--o{ experiment_progress : ""
-    questions ||--o{ quiz_attempts : ""
 
     users {
         bigint id PK
-        varchar email "NULL, 로컬 계정은 lower(email) 부분 UNIQUE"
-        varchar password_hash "NULL = 구글 전용"
+        varchar email "UNIQUE, 로그인 아이디"
+        varchar password "Django 해시 (소셜 전용은 unusable)"
         timestamptz email_verified_at "NULL = 미인증 (AI 사용 불가)"
-        varchar nickname "20자"
+        varchar nickname "UNIQUE, 20자"
         varchar role "researcher | admin"
-        timestamptz last_login_at "NULL"
+        timestamptz last_login "NULL"
+        bool is_active
         timestamptz deleted_at "NULL = 활성"
     }
-    oauth_accounts {
+    socialaccount_socialaccount {
         bigint id PK
         bigint user_id FK
-        varchar provider "google"
-        varchar provider_user_id "UNIQUE(provider, provider_user_id)"
-        varchar email
+        varchar provider "google (django-allauth)"
+        varchar uid "UNIQUE(provider, uid)"
+        jsonb extra_data
+    }
+    follows {
+        bigint id PK
+        bigint follower_id FK "UNIQUE(follower_id, following_id)"
+        bigint following_id FK
+    }
+    interest_profiles {
+        bigint user_id PK, FK
+        jsonb preferred_buildings "관심 연구동 slug 목록"
+        varchar goal "interview | fundamentals | project"
+        varchar level "beginner | intermediate | advanced"
+        jsonb weights "초기 추천 가중치"
     }
     buildings {
         bigint id PK
@@ -115,7 +137,7 @@ erDiagram
         bool is_flagship
         smallint difficulty "1~3"
         text content "마크다운 본문, NOT NULL DEFAULT ''"
-        jsonb sources "title, url, license (머리말), DEFAULT '[]'"
+        jsonb sources "title, url, license, DEFAULT '[]'"
         varchar content_path
         varchar content_hash
         varchar status "draft | published"
@@ -125,6 +147,7 @@ erDiagram
         bigint id PK
         varchar slug "UNIQUE"
         varchar name
+        text summary "개념 요약 (실데이터 500+)"
         bigint building_id FK
     }
     concept_prerequisites {
@@ -135,6 +158,39 @@ erDiagram
         bigint experiment_id PK, FK
         bigint concept_id PK, FK
     }
+    concept_sources {
+        bigint id PK
+        bigint concept_id FK
+        varchar source_url
+        varchar license "예: CC BY-SA 4.0"
+        timestamptz fetched_at
+    }
+    videos {
+        bigint id PK
+        bigint concept_id FK
+        varchar youtube_id
+        varchar title
+        varchar channel
+        timestamptz published_at "NULL"
+        timestamptz fetched_at
+    }
+```
+
+## 3. 퀴즈·학습 기록 (`quizzes`) + 추천 (`recommendations`)
+```mermaid
+erDiagram
+    experiments ||--o{ questions : "퀴즈"
+    questions ||--o{ question_concepts : ""
+    concepts ||--o{ question_concepts : ""
+    users ||--o{ experiment_progress : "진행"
+    experiments ||--o{ experiment_progress : ""
+    users ||--o{ quiz_attempts : "풀이"
+    questions ||--o{ quiz_attempts : ""
+    experiments ||--o{ item_similarities : "source_experiment_id"
+    experiments ||--o{ item_similarities : "target_experiment_id"
+    users |o--o{ recommendation_logs : "NULL = 비로그인"
+    experiments ||--o{ recommendation_logs : "추천 실험"
+
     questions {
         bigint id PK
         bigint experiment_id FK
@@ -173,15 +229,35 @@ erDiagram
         smallint hint_level "0~3"
         int elapsed_ms "NULL"
     }
+    item_similarities {
+        bigint id PK
+        bigint source_experiment_id FK "UNIQUE(source, target)"
+        bigint target_experiment_id FK
+        float score "코사인 유사도 0~1"
+        timestamptz computed_at
+    }
+    recommendation_logs {
+        bigint id PK
+        bigint user_id FK "NULL"
+        bigint experiment_id FK
+        varchar context "result | home | post"
+        bigint source_experiment_id FK "NULL"
+        float score
+        text reason
+        jsonb signals "prereq, misconception, cf, follow"
+        timestamptz clicked_at "NULL"
+    }
 ```
 
-## 3. AI·지도교수
+## 4. AI·지도교수 (`assistant`, `advisor`)
 ```mermaid
 erDiagram
     experiments |o--o{ rag_chunks : "NULL = 외부 자료"
     experiments ||--o{ ta_semcache : ""
+    users ||--o{ ta_conversations : ""
+    experiments |o--o{ ta_conversations : "NULL = 단말기 질문"
+    ta_conversations ||--o{ ta_messages : ""
     users ||--o{ ta_messages : ""
-    experiments |o--o{ ta_messages : "NULL = 단말기 질문"
     users ||--o{ agent_runs : ""
     users ||--o{ advisor_assignments : "과제"
     experiments ||--o{ advisor_assignments : ""
@@ -196,8 +272,8 @@ erDiagram
         text content "GIN gin_trgm_ops"
         vector embedding "1536차원, HNSW cosine"
         varchar embed_model "mock = 목업 벡터"
-        varchar source_url
-        varchar license
+        varchar source_url "NULL"
+        varchar license "NULL"
         varchar content_hash
     }
     ta_semcache {
@@ -212,11 +288,16 @@ erDiagram
         int hit_count
         timestamptz expires_at "7일"
     }
-    ta_messages {
-        bigint id PK
+    ta_conversations {
+        uuid id PK
         bigint user_id FK
         bigint experiment_id FK "NULL"
-        uuid conversation_id
+    }
+    ta_messages {
+        bigint id PK
+        uuid conversation_id FK
+        bigint user_id FK
+        bigint experiment_id FK "NULL"
         varchar role "user | assistant"
         text content
         smallint hint_level
@@ -244,7 +325,7 @@ erDiagram
         text reason
         varchar status "assigned | done | expired"
         timestamptz due_at
-        bigint agent_run_id FK
+        bigint agent_run_id FK "NULL"
     }
     review_schedules {
         bigint user_id PK, FK
@@ -256,7 +337,7 @@ erDiagram
     }
 ```
 
-## 4. 골든벨·라운지·학회장
+## 5. 골든벨·라운지·학회장 (`goldenbell`, `lounge`, `conference`)
 ```mermaid
 erDiagram
     gb_events ||--o{ gb_questions : "문제 순서"
@@ -276,18 +357,21 @@ erDiagram
     users ||--o{ conference_submissions : "제출"
     experiment_types ||--o{ conference_submissions : "설정 형식"
     posts |o--o| conference_submissions : "채택 시 토론 글"
+    conference_submissions ||--o{ submission_likes : ""
+    users ||--o{ submission_likes : ""
 
     gb_events {
         bigint id PK
         varchar title
         timestamptz scheduled_at
         varchar status "scheduled | live | ended"
-        jsonb settings "문제 수, 제한 시간"
+        jsonb settings "time_limit_sec"
+        timestamptz finalized_at "NULL, 최종 순위 확정 시각"
     }
     gb_questions {
         bigint event_id PK, FK
         int seq PK
-        bigint question_id FK "golden_bell_ok = true 인 문제"
+        bigint question_id FK "golden_bell_ok = true"
     }
     gb_participants {
         bigint id PK
@@ -315,6 +399,8 @@ erDiagram
         varchar category "question | free | conference"
         varchar title
         text body
+        jsonb simulator_state "NULL, 실험 질문 첨부"
+        bigint accepted_comment_id FK "NULL, 채택 답변"
         int view_count "Redis에서 주기 반영"
         int like_count
         int comment_count
@@ -349,6 +435,10 @@ erDiagram
         text review_note
         bigint post_id FK "NULL"
         int like_count
+    }
+    submission_likes {
+        bigint submission_id PK, FK
+        bigint user_id PK, FK
     }
 ```
 
