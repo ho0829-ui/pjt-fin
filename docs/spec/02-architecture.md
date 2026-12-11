@@ -1,119 +1,172 @@
-# 02. 아키텍처
+# 02. 아키텍처 (v2)
 
-## 전체 구조
-```
-[브라우저 / 휴대폰(연구원 단말기)]
-        │  (같은 도메인)
-   CloudFront ─┬─ /          → S3 : 프론트 빌드, 조감도, 3D 에셋, 전환 영상
-               └─ /api /ai /rt → ALB
-                                 ├── Core API   (FastAPI) : 인증, 사용자, 캠퍼스, 실험, 퀴즈, 기록, 지도교수 조회, 시설
-                                 ├── AI Service (FastAPI) : 조교(RAG, SSE), 지도교수 에이전트, 검수
-                                 └── Realtime   (FastAPI) : 골든벨 WebSocket, 캠퍼스 접속자
-   Worker (Python) : Redis Streams 소비 — 답안 채점·집계, 지도교수 실행, 콘텐츠 반영·임베딩, 조회수 반영
-   PostgreSQL + pgvector  |  Redis
-   Prometheus + Grafana (모니터링)  |  k6 (부하 테스트)
+> v1(FastAPI 4서비스 + React 19) 구조 설명은 [`docs/v1/spec/02-architecture.md`](../v1/spec/02-architecture.md)에 보관되어 있다.
+
+## 전체 구조 (v2)
+
+```mermaid
+flowchart TB
+    Browser["브라우저 / 휴대폰(연구원 단말기)"]
+    CF["CloudFront (같은 도메인)"]
+    S3["S3 (Vue 3 SPA 빌드·조감도·3D·전환 영상)"]
+    ALB["ALB (또는 Nginx)"]
+    Django["Django 5.2 ASGI (Daphne, 13앱)<br/>DRF /api/v1/* · Channels /ws/*"]
+    CeleryW["Celery Worker<br/>(골든벨 종료 확정·지도교수·콘텐츠·임베딩·추천 유사도)"]
+    CeleryB["Celery Beat<br/>(골든벨 미확정 재시도·일일 복습·만료·유사도 갱신·조회수 반영)"]
+    AIProxy["AI 프록시 (FastAPI, 내부 전용)<br/>채팅 스트리밍·임베딩·목업·일일 예산"]
+    GMS["외부: GMS (OpenAI 호환)"]
+    EXT["외부 API: Google OAuth · YouTube Data API v3 · MediaWiki"]
+    PG[("PostgreSQL 16<br/>pgvector · pg_trgm")]
+    Redis[("Redis<br/>캐시 · Channels · Celery 브로커<br/>요청 제한 · 골든벨 즉시 채점/상태")]
+
+    Browser --> CF
+    CF -->|"/"| S3
+    CF -->|"/api/*, /ws/*"| ALB
+    ALB --> Django
+    Django --> PG
+    Django --> Redis
+    Django -->|"내부 주소 + X-Internal-Token"| AIProxy
+    Django --> EXT
+    CeleryW --> PG
+    CeleryW --> Redis
+    CeleryW -->|"내부 주소 + X-Internal-Token"| AIProxy
+    CeleryW --> EXT
+    CeleryB --> Redis
+    AIProxy --> Redis
+    AIProxy --> GMS
 ```
 
-## 저장소 구조 (모노레포)
-```
+- **단일 도메인 경로 분기**: `/`는 S3(Vue 3 정적 빌드·에셋), `/api/*`(끝 슬래시 없음, `APPEND_SLASH=False` — D54)와 `/ws/*`(끝 슬래시 있음)는 ALB(또는 Nginx)를 거쳐 Django ASGI(Daphne)로 간다.
+- **Django ASGI(Daphne)**: HTTP(DRF)와 WebSocket(Channels)을 하나의 ASGI 서버로 처리한다. 다중 태스크로 수평 확장하고, Channels Redis 레이어(그룹 `gb.{id}`)로 서버 간 WebSocket 이벤트를 전달한다. 골든벨 답안은 Consumer의 Redis Lua 안에서 즉시 채점한다(D51).
+- **Celery Worker + Beat**: Redis를 브로커로 비동기 작업(골든벨 종료 확정 저장 `finalize_event`·미확정 재시도 `refinalize_stale`, 지도교수 실행, 콘텐츠 동기화·청크 임베딩, 협업 필터링 유사도 갱신, 조회수 반영, 일일 복습·과제 만료)을 처리한다. 워커 수를 늘려 수평 확장한다. *(미결 1: 강사 확인에서 Celery 불가 시 Django 관리 명령 + Redis 소비자로 대체 — 작업은 서비스 함수 + 얇은 Celery 래퍼로 분리, D56)*
+- **AI 프록시(`ai-proxy/`, FastAPI — D47·D52)**: 외부에 노출하지 않는 내부 전용 프록시다. GMS(OpenAI 호환) 채팅 스트리밍·임베딩 호출, 목업 모드, 일일 토큰 예산(`ai:budget:{date}`) 예약·정산, 모델 이름 설정, 타임아웃·재시도만 담당한다(사용자 분당 제한은 Django, D52). **DB에 접근하지 않는다.** Google OAuth·YouTube·MediaWiki는 Django/Celery가 직접 호출하며 프록시를 거치지 않는다.
+
+## 저장소 구조 (v2)
+```text
 cs-campus/
-├── CLAUDE.md  AGENTS.md  README.md
-├── docs/{spec, openapi, design, worklog, perf}/  docs/ownership.md
-├── apps/web/                 # React + TS + Vite + R3F
-├── services/{core, ai, realtime, worker}/
-├── packages/common/          # 공통 Python: 설정, DB 세션·모델, 마이그레이션, 에러, 인증 의존성
-├── content/{os,network,db,ds}/*.md   # 실험 콘텐츠 원본
-├── infra/terraform/
-├── loadtest/k6/
-├── scripts/                  # setup-worktree.sh, seed 등
-└── docker-compose.yml        # 인프라(기본) + 앱 서비스(full 프로필)
+├── AGENTS.md  CLAUDE.md  README.md
+├── docs/
+│   ├── spec/                # v2 명세 (현재 원천)
+│   ├── v1/                  # v1 문서 아카이브
+│   ├── planning/            # v2 명세 초안 등 기획 문서
+│   ├── openapi/             # v1 계약 참고본 + 실험 타입 JSON Schema (schemas/experiment-types/)
+│   ├── design/              # 시안·레퍼런스·프롬프트
+│   ├── worklog/             # 사람별 작업 일지 (jaeho/, giyoung/)
+│   ├── perf/                # 부하 테스트 결과
+│   ├── ownership.md
+│   └── handoff-checklist.md
+├── backend/                 # Django 5.2 + DRF 프로젝트 (Python 3.11, uv + requirements.txt)
+│   ├── config/              # settings(base·dev·prod), urls, asgi, celery
+│   ├── apps/
+│   │   ├── common/          # 공용: 예외 처리기, 페이지네이션, time.service_date(), 권한, 캐시
+│   │   ├── accounts/        # 사용자·인증·/me (A)
+│   │   ├── campus/          # 연구동·시설·지도 (B, consumers.py는 A)
+│   │   ├── labs/            # 실험·실험 타입·개념·출처·영상·데이터 수집 (B)
+│   │   ├── quizzes/         # 퀴즈·풀이·진행도 (B)
+│   │   ├── recommendations/ # 다음 실험 추천·관심사 문답 (F1301, B)
+│   │   ├── assistant/       # 조교 RAG·SSE·의미 캐시·대화·콘텐츠 동기화/임베딩 (A)
+│   │   ├── advisor/         # 지도교수·과제·복습 (A)
+│   │   ├── goldenbell/      # 골든벨 REST + Channels consumer (A)
+│   │   ├── lounge/          # 라운지 게시판 (F1303, A)
+│   │   ├── conference/      # 학회장 실험 공유·연구원 프로필·팔로우 (F1303, B)
+│   │   ├── library/         # 도서관 하이브리드 검색·문서·영상 (A)
+│   │   └── control_room/    # 관제실 지표·캐시 끄기 (A)
+│   ├── fixtures/            # 500개 이상 실데이터 + 커뮤니티 샘플 (NF1303)
+│   ├── pyproject.toml       # uv 관리
+│   └── requirements.txt     # uv export (제출·배포용, CI 일치 검사)
+├── ai-proxy/                # FastAPI 내부 전용 AI 프록시 (D47, DB 미접근)
+├── frontend/                # Vue 3 SPA + Vite + Pinia + Bootstrap 5.3 + Axios + Three.js
+│   └── src/{router, stores, api, views, components, simulators, three}
+├── content/                 # 실험 마크다운 원본 ({os,network,db,ds,control-room}/*.md)
+├── infra/                   # AWS Terraform·배포 설정 (F1305)
+├── loadtest/k6/             # k6 부하 테스트 스크립트
+├── scripts/                 # setup-worktree.sh, verify-content 등
+└── docker-compose.yml       # 공유 인프라 (Postgres pgvector, Redis, Mailpit)
 ```
+
+## 서비스 간 통신과 내부 API 보호 (D30 · D47)
+`ai-proxy/`는 브라우저에서 직접 호출할 수 없다.
+1. **내부 네트워크 전용**: ALB·CloudFront 라우팅 대상에 `ai-proxy/`를 등록하지 않는다. Django·Celery만 내부 주소(`AI_PROXY_URL`)로 호출한다.
+2. **내부 토큰 검증**: `ai-proxy/`의 모든 호출 엔드포인트는 `X-Internal-Token` 헤더(`INTERNAL_API_TOKEN`)가 없거나 틀리면 403 `FORBIDDEN`을 반환한다(상수 시간 바이트 비교).
+3. **DB 무접근 경계**: `ai-proxy/`는 Postgres에 연결하지 않으며, Redis의 일일 예산 키(`ai:budget:{date}`)만 사용한다. 권한·이메일 인증·분당 제한·사용자 일일 한도·RAG 검색·의미 캐시·대화 저장은 모두 Django가 처리한다(D52).
+
+| 호출 | 경로·수단 |
+|---|---|
+| 브라우저 → Django REST | CloudFront → ALB → Django ASGI (`/api/v1/*`) |
+| 브라우저 → Django Channels | CloudFront → ALB → Django ASGI (`/ws/campus/`, `/ws/golden-bell/{id}/`) |
+| 브라우저 → 조교 SSE | 브라우저 → Django(`POST /api/v1/ta/chat`, SSE) → `ai-proxy` → GMS |
+| Django / Celery → AI 프록시 | 내부 주소(`AI_PROXY_URL`) + `X-Internal-Token` (채팅 스트리밍·임베딩·GMS 점검) |
+| Django → Celery Worker | Redis 브로커 (비동기 작업 큐) |
 
 ## 로컬 개발 환경 (D25)
-**인프라만 Docker, 앱은 로컬에서 실행한다.**
+**인프라(Postgres·Redis·Mailpit)만 메인 체크아웃에서 Docker로 머신당 1벌 띄우고, 앱은 worktree마다 로컬에서 실행한다.**
 
 | 구분 | 실행 | 개수 |
 |---|---|---|
-| postgres(pgvector 이미지, `container_name: campus-postgres`), redis, mailpit | 메인 체크아웃에서 `docker compose up -d` (compose 파일 최상단 `name: campus`) | **머신당 1벌** |
-| Core·AI·Realtime | `uv run uvicorn ... --reload` | worktree마다 |
-| Worker | `uv run python -m ...` | worktree마다 |
-| 웹 | `pnpm dev` (Vite 프록시: `/api` → `API_MODE`에 따라 Prism 또는 Core, `/ai` → AI, `/rt` → Realtime(ws)) | worktree마다 |
-| 목업 서버 | `pnpm mock` (Prism, 현재 worktree의 `docs/openapi`를 읽음) | worktree마다 |
-| 전체 컨테이너 | `docker compose --profile full up --build` (서비스별 Dockerfile. 통합 확인·배포 이미지 검증용) | 필요할 때 |
+| Postgres 16(`pgvector` 이미지, `container_name: campus-postgres`), Redis, Mailpit | 메인 체크아웃에서 `docker compose up -d` (`name: campus`) | **머신당 1벌 (공유)** |
+| Django ASGI (DRF + Channels) | `uv run daphne ...` 또는 `manage.py runserver` | worktree마다 |
+| Celery Worker / Beat | `uv run celery -A config worker` / `beat` | worktree마다 |
+| AI 프록시 (`ai-proxy/`) | `uv run uvicorn ... --reload` | worktree마다 |
+| Vue 프론트 (`frontend/`) | Vite dev 서버 (`/api`·`/ws` → 해당 슬롯 Django로 프록시) | worktree마다 |
 
-### worktree 격리
+### worktree 격리 규칙
+여러 작업자가 한 머신의 Docker 인프라를 공유하므로 아래 격리 규칙을 반드시 지킨다(`AGENTS.md` §4).
+
 | 자원 | 메인 (슬롯 0) | worktree (슬롯 N = 1~9) |
 |---|---|---|
-| Postgres | DB `campus` | 같은 서버, DB `campus_<worktree 이름>` — 브랜치마다 마이그레이션 상태가 달라서 DB를 공유하면 Alembic이 깨진다 |
-| Redis | DB 0 | DB N. ⚠️ Pub/Sub 채널은 DB 번호와 무관하게 공유된다 → 골든벨·접속자를 두 worktree에서 동시에 돌리면 메시지가 섞인다 |
-| 앱 포트 | 기본값 | 기본값 + N×10 |
-| Google 로그인 | ✅ | ❌ (리디렉션 URI가 포트까지 일치해야 함. 필요하면 URI 추가 등록) |
-| 메일 | Mailpit 하나에 모두 모인다 (http://localhost:8025) | 〃 |
+| Postgres | DB `campus_v2` *(v1 메인 `campus`와 분리)* | 같은 컨테이너, DB `campus_<worktree 이름>` (테스트 DB는 `campus_test_*`만 생성 후 자기 것만 삭제) |
+| Redis | DB 0 | DB N (`FLUSHDB`·`FLUSHALL` 금지, 자기 접두사·테스트 키만 삭제). Channels 레이어는 worktree별 `prefix`(`CHANNEL_LAYERS.CONFIG.prefix = "campus_<슬롯>"`)를 사용한다. 단, 원시 Pub/Sub(`gb:*:broadcast`)은 DB 번호와 무관하게 공유되므로 골든벨 실시간 기능은 한 worktree에서만 동시 실행 |
+| 앱 포트 | 기본값 | 기본값 + N×10 (이미 사용 중이면 프로세스를 죽이지 말고 다른 포트 사용 후 보고) |
+| Google 로그인 | ✅ | ❌ (리디렉션 URI 포트 일치 필요) |
+| 메일 | Mailpit 공유 (`http://localhost:8025`) | 〃 |
 
-새 worktree: `scripts/setup-worktree.sh <메인 경로> <슬롯>` → `.env` 복사, 포트·DB 이름·Redis 번호 설정, DB 생성.
+> 금지: `docker compose down`, `down -v`, 공유 컨테이너·볼륨 삭제, 메인 DB 조작.
 
-### 기본 포트
-| 웹 | Core | AI | Realtime | Worker 지표 | Prism | Postgres | Redis | Mailpit SMTP / UI |
-|---|---|---|---|---|---|---|---|---|
-| 5173 | 8000 | 8001 | 8002 | 8003 | 4010 | 5432 | 6379 | 1025 / 8025 |
-앞의 6개는 worktree마다 +슬롯×10, 뒤의 인프라 포트는 머신당 1벌이라 고정.
+### 기본 포트 (v2)
+| Vue (Vite) | Django ASGI | AI 프록시 | Postgres | Redis | Mailpit SMTP / UI |
+|---|---|---|---|---|---|
+| 5173 | 8000 | 8001 | 5432 | 6379 | 1025 / 8025 |
 
-### 전부 Docker로 하지 않는 이유
-- worktree마다 전체 스택(서비스 4개 + 웹 + DB + Redis + 관측)을 띄우면 메모리·포트가 부족하다 (개발 Mac의 Docker 메모리 약 4GB)
-- 에이전트가 테스트를 자주 돌린다: `uv run pytest`가 컨테이너 안 실행보다 빠르고 단순하다
-- macOS에서 폴더를 컨테이너에 연결하면 파일 변경 감지가 느려 자동 재시작·화면 갱신(HMR)이 굼뜨다
-- 배포(Fargate)는 이미지로 하므로 Dockerfile은 처음부터 만들고 CI에서 빌드한다 → 운영과의 차이는 `full` 프로필로 확인
+앞의 3개(Vue·Django·AI 프록시)는 worktree마다 `+슬롯×10`, 뒤의 인프라 포트는 머신당 1벌이라 고정한다.
 
-## 서비스를 나눈 이유
-| 서비스 | 이유 |
-|---|---|
-| Core API | 일반 요청-응답. 가장 흔하고 가벼운 트래픽 |
-| AI Service | 느리고 비쌈. 같이 두면 AI 몰릴 때 로그인까지 느려짐 → 따로 확장·제한 |
-| Realtime | 연결 유지형으로 성격이 다름. 골든벨 때만 대폭 확장 |
-| Worker | 사용자를 기다리게 할 필요 없는 일을 비동기로 |
+## 수평 확장 (v2)
+- **HTTP·WebSocket**: Django ASGI(Daphne) 태스크를 여러 대로 늘리고 ALB 뒤에 배치한다. Channels `channels-redis` 레이어(그룹 이름 `gb.{id}`, Redis 키 이름과 별개) 또는 Redis 신호(`gb:{id}:broadcast`)로 서버 간 WebSocket 이벤트를 전달한다.
+- **비동기 작업**: Celery 워커 프로세스·태스크 수를 늘려 골든벨 종료 확정 저장·지도교수·임베딩·추천 유사도 처리량을 확보한다.
+- **AI 프록시**: 상태를 메모리 대신 Redis(`ai:budget:{date}`)에 두므로 독립 확장이 가능하다.
 
-## 서비스 간 통신과 내부 API 보호 (D30)
-CloudFront·ALB는 서비스 단위 접두사(`/ai`)로 경로를 나누므로, 막지 않으면 서비스 안의 **모든 경로가 인터넷에 공개**된다. 내부 API는 세 겹으로 막는다.
-1. **내부 주소로만 호출**: Worker·Core → AI 내부 API는 ECS Service Connect 주소(`AI_SERVICE_URL`)로 호출한다. ALB·CloudFront를 거치지 않는다
-2. **외부 경로 차단**: CloudFront에서 `/ai/v1/internal/*`는 403
-3. **내부 토큰 검증**: 내부 API는 `X-Internal-Token` 헤더(`INTERNAL_API_TOKEN`)가 없거나 틀리면 403 `FORBIDDEN`. 1·2가 설정 실수로 뚫려도 막힌다
-
-| 호출 | 경로 |
-|---|---|
-| 브라우저 → 서비스 | CloudFront → ALB → 서비스 (`/api`, `/ai`, `/rt`) |
-| Worker → AI (`/ai/v1/internal/*`) | Service Connect 내부 주소 + 내부 토큰 |
-| Core → AI (`/ai/v1/internal/search`, 도서관 검색) | Service Connect 내부 주소(`AI_SERVICE_URL`) + 내부 토큰(`X-Internal-Token`) |
-| Core → Redis Streams → Worker | Redis (HTTP 호출 없음) |
-
-## 기술 선택 기록 (ADR 요약)
+## 기술 선택 기록 (ADR 요약, v2)
 | ID | 결정 | 이유 | 대안 → 안 쓴 이유 |
 |---|---|---|---|
-| ADR-01 | 백엔드 Python + FastAPI 통일 | 둘 다 Python 주력, 규칙 하나, AI 결과물 검증 쉬움 | Django(비동기 약함), Spring(14일에 새 언어) |
-| ADR-02 | 서비스 4분리 | 트래픽 성격별 독립 확장 | 단일 서버 → AI·실시간 부하가 전체에 전파 |
-| ADR-03 | PostgreSQL + pgvector | 일반 데이터와 벡터 검색을 DB 하나로 | 별도 벡터 DB → 운영 대상 증가 |
-| ADR-04 | Redis 다목적 | 캐시·세션·제한·Pub/Sub·순위표·큐를 하나로 | Memcached → 캐시 외 기능 없음 |
-| ADR-05 | 큐 = Redis Streams | 추가 운영 없음, 지연 짧음 | SQS/Kafka → 이 규모에서 과함. 커지면 Kafka 전환 |
-| ADR-06 | ECS Fargate | 컨테이너만 올리면 됨, 자동 확장 시연 쉬움 | EKS → 14일 안에 완성도 위험 |
-| ADR-07 | Terraform | 부하 테스트 때만 키우고 즉시 축소, 재현성 | 콘솔 수작업 → 재현 불가 |
-| ADR-08 | GitHub Actions + ECR | 빌드·배포·콘텐츠 파이프라인 자동화 | Jenkins → 별도 서버 |
-| ADR-09 | Prometheus + Grafana | 관제실 전시 데이터 원천, 화면 자유도 | CloudWatch만 → 커스터마이즈 어려움 |
-| ADR-10 | 같은 도메인 경로 분기 | CORS·쿠키 문제 제거 | 서브도메인 분리 → SameSite·CORS 설정 부담 |
-| ADR-11 | API 계약 우선(OpenAPI) | 병렬 개발 시 프론트·백 결합점 고정, 타입 자동 생성 | 코드 우선 → 에이전트가 필드 지어냄 |
-| ADR-12 | quiz_attempts 월별 파티셔닝 (**후순위**: 14일 범위 밖) | 가장 많이 쌓이는 테이블 | 단일 테이블 → 커지면 인덱스 비대. 도입 시 PK에 `created_at`을 포함해야 한다 |
+| ADR-01 (v2) | 백엔드 Django 5.2 + DRF 단일 프로젝트(13앱) | 관통 템플릿 필수 조건 충족, ORM·마이그레이션·admin·drf-spectacular 통합 | v1 FastAPI 4서비스 → 템플릿 조건 위반(D46) |
+| ADR-02 (v2) | 내부 전용 FastAPI `ai-proxy/` 분리 (D47) | 템플릿의 Proxy 서버 예외 조항 활용, LLM 호출·스트리밍·예산·목업을 얇게 격리 | Django 직접 호출 → 동기/비동기 LLM 스트리밍·재시도 경계 혼재 |
+| ADR-03 | PostgreSQL 16 + pgvector + pg_trgm | 일반 데이터와 하이브리드 검색(벡터 + 한국어 trigram)을 DB 하나로 | 별도 벡터 DB → 운영 대상 증가 |
+| ADR-04 (v2) | Redis 다목적 | 캐시·요청 제한·순위표·골든벨 상태 + Channels 레이어 + Celery 브로커를 하나로 | 별도 브로커(RabbitMQ 등) → 운영 대상 증가 |
+| ADR-05 (v2) | 비동기 큐 = Celery + Redis (미결 1 시 Django 관리 명령 소비자) | Django 생태계 표준, beat 주기 작업(복습·유사도 갱신) 내장 | v1 자체 Streams Worker → Django 모델 공유 비용 |
+| ADR-06 (v2) | 프론트 Vue 3 SPA + Bootstrap 5.3 + Axios | 관통 템플릿 필수 조건 충족, Composition API + Pinia + 순수 TS 시뮬레이터 엔진 재사용 | v1 React + Tailwind → 템플릿 조건 위반(D46) |
+| ADR-07 | AWS 배포 (ECS Fargate 또는 EC2) + Terraform + CloudFront + S3 | 부하 테스트·발표 시 확장 후 즉시 축소, 재현성 (F1305 선택) | 콘솔 수작업 → 재현 불가 |
+| ADR-08 (v2) | GitHub 주 개발 + GitLab `13-pjt` 매일 동기화 (D48) | PR·CI·ruleset·포트폴리오 유지 + 관통 제출 요건 충족 | GitLab 단독 → 기존 CI·리뷰 워크플로 상실 |
+| ADR-09 | 관측(Prometheus/Grafana 또는 Redis 지표) + k6 | 관제실 전시 원천 + 골든벨·API 부하 테스트 검증 | 수동 측정 → 재현 불가 |
+| ADR-10 | 같은 도메인 경로 분기 | CORS·쿠키(SameSite) 문제 제거 | 서브도메인 분리 → 쿠키·CORS 설정 부담 |
+| ADR-11 (v2) | OpenAPI 원천 = `drf-spectacular` (`/api/schema/`) | 코드·시리얼라이저와 문서 일치 보장, 프론트 TS 타입 자동 생성 (D50) | 수동 YAML 관리 → Django 전환 시 이중 관리 부담 |
+| ADR-12 | `quiz_attempts` 월별 파티셔닝 (**후순위**: 14일 범위 밖) | 가장 많이 쌓이는 테이블 | 단일 테이블 → 커지면 인덱스 비대 |
 
-## 기술 스택 상세
+## 기술 스택 상세 (v2)
 | 영역 | 선택 |
 |---|---|
-| Python | 3.12, FastAPI, SQLAlchemy 2.0(async), Pydantic v2, Alembic, uv, ruff, pytest |
-| 프론트 | TypeScript, React, Vite, React Three Fiber + drei, TanStack Query, Zustand, Tailwind, openapi-typescript |
+| Python / 백엔드 | Python 3.11, Django 5.2, Django REST Framework, `uv` + `requirements.txt`, `ruff`, `pytest-django` |
+| 인증 | `dj-rest-auth`, `django-allauth`, `djangorestframework-simplejwt` |
+| 실시간·비동기 | Django Channels, `channels-redis`, Daphne(ASGI), Celery + beat |
+| AI 프록시 | FastAPI (`ai-proxy/`, 내부 전용), OpenAI 호환 클라이언트(GMS) |
+| API 문서 | `drf-spectacular` (OpenAPI 3, `/api/schema/`, `/api/docs/`) |
+| DB·캐시 | PostgreSQL 16 (`pgvector`, `pg_trgm`), Redis |
+| 프론트 | Vue 3 (Composition API `<script setup>`), TypeScript, Vite, Vue Router, Pinia, Axios, Bootstrap 5.3 + 디자인 토큰(CSS 변수), Three.js(TresJS는 미결 1 확인 후), Vitest, ESLint |
 | 3D·영상 | Blender(glTF, Draco/KTX2), Higgsfield(전환 영상·컨셉), Nano Banana(이미지) |
-| 인증 | OAuth2(Authorization Code + PKCE), 자체 JWT(Access 15분, Refresh httpOnly 쿠키 + rotation), Argon2 |
-| 메일 | AWS SES |
-| 인프라 | AWS(ECS Fargate, ALB, CloudFront, S3, ECR, SES, Route 53, ACM), Terraform |
-| 관측 | Prometheus, Grafana, JSON 로그 + trace_id |
-| 테스트 | pytest, k6, (프론트) Vitest |
+| 환경 변수 | `python-dotenv`(Django), Vite `.env`(Vue `VITE_` 공개 값만) |
+| 메일 | AWS SES (로컬 Mailpit) |
+| 인프라 | AWS(ECS Fargate 또는 EC2, ALB/Nginx, CloudFront, S3, RDS, ElastiCache, SES), Terraform |
+| 테스트 | `pytest-django`, Vitest, k6 |
 
 ## 비용 운영 원칙
-- 평소: 서비스당 1개 태스크, 최소 사양
-- 부하 테스트·발표: Terraform 변수로 확장 → 끝나면 즉시 축소
-- NAT Gateway 사용 안 함, 로그 보존 기간 설정, Budgets 알림
+- 평소: 최소 사양 단일 태스크/인스턴스
+- 부하 테스트·발표: 확장 → 끝나면 즉시 축소
+- NAT Gateway 미사용, CloudWatch 로그 보존 기간 설정, AWS Budgets 알림

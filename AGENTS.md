@@ -26,7 +26,7 @@
 
 - **수정 범위 = 작업 지시서의 [범위].** 범위 밖 파일을 고쳐야 하면 고치지 말고 완료 보고에 "변경 요청"으로 남긴다.
 - 🔒 **공용 영역**은 A의 작업 지시서가 [범위]로 명시할 때만 수정한다:
-  `docs/spec/`, API 계약 문서, DB 마이그레이션, 공용 설정(`backend/config/`), `infra/`, CI(`.github/`), `docker-compose.yml`, `AGENTS.md`, 모든 `CLAUDE.md`, `README.md`.
+  `docs/spec/`, `docs/ownership.md`, `docs/handoff-checklist.md`, API 계약 문서(`docs/openapi/`), DB 마이그레이션(`backend/apps/*/migrations/`), 공용 설정(`backend/config/`), 공용 앱(`backend/apps/common/`), `content/_template.md`, `content/_buildings.yaml`, `infra/`, CI(`.github/`), `docker-compose.yml`, `.env.example`, `.pre-commit-config.yaml`, `scripts/`(단 `scripts/verify-content*`는 B), `AGENTS.md`, 모든 `CLAUDE.md`, `README.md`.
 - 비밀값(키·토큰·비밀번호, GMS 키 포함)을 코드·로그·커밋·출력·보고서에 넣지 않는다. 환경 변수로만 읽는다.
   - 테스트에도 비밀처럼 보이는 문자열 리터럴을 쓰지 않는다(gitleaks가 모든 브랜치를 검사). 필요하면 `secrets.token_urlsafe()`로 만든다.
 - 커밋 금지: `.env`(`.env.example`만 커밋), `*.tfstate`, `*.tfvars`, `*.pem`, 대용량 바이너리(`.blend`, `.glb` 원본, 영상), `node_modules/`, 빌드 결과물.
@@ -59,6 +59,7 @@
 
 - 백엔드: Python 3.11, Django 5.2 + Django REST Framework, `backend/`(설정 `backend/config/`, 앱 `backend/apps/<앱>/`).
   - 실시간: Django Channels(Redis 채널 레이어). 비동기 작업: Celery + Redis.
+  - Celery 작업(D56): 본문은 **서비스 함수 + 얇은 Celery 래퍼**로 분리하고, `acks_late=True`·`task_reject_on_worker_lost=True`·`transaction.on_commit` 발행·일시 장애만 지수 백오프 최대 3회 재시도(실패는 Redis `dlq:<task>`)를 지킨다.
   - 설정은 `python-dotenv`로 `.env`에서 읽는다. 기본값에 비밀값 금지. 키 이름은 `.env.example`에 추가(A 범위일 때).
   - 마이그레이션은 앱별 Django migrations. 모델을 바꾸는 작업은 지시서에 마이그레이션이 [범위]로 있을 때만 만든다.
   - API 문서는 drf-spectacular(OpenAPI 3)가 만든다.
@@ -66,11 +67,12 @@
 - 프론트: Vue 3(Composition API, `<script setup>`), Vite, Vue Router, Pinia, Axios, Bootstrap 5.3 + 디자인 토큰(CSS 변수), 3D는 Three.js(TresJS는 확인 후). `frontend/`.
   - `VITE_` 변수는 빌드에 포함돼 공개된다. 공개해도 되는 값(API 주소 등)만 넣는다. 비밀 키가 필요한 외부 API는 백엔드가 대신 호출한다.
 - API 공통 규칙:
-  - REST는 `/api/v1/` 아래 리소스 복수 명사 + 관계(`/experiments/{slug}/questions`), WebSocket은 `/ws/` 아래.
-  - Method: 조회 GET, 생성 POST, 부분 수정 PATCH, 삭제 DELETE. ViewSet의 `http_method_names`로 허용 Method를 제한한다.
-  - 상태 코드: 200·201·204·400·401·403·404·405·409·429.
-  - 에러 본문은 `{"error": {"code", "message", "details"}}` 하나로 통일.
-  - 목록은 커서 페이지네이션(기본 20, 최대 100).
+  - REST는 `/api/v1/` 아래 리소스 복수 명사 + 관계(`/experiments/{slug}/questions`)로 두고 **끝 슬래시 없음**(`APPEND_SLASH=False`, `DefaultRouter(trailing_slash=False)`). WebSocket은 `/ws/` 아래 **끝 슬래시 있음**(D54).
+  - Method: 조회 GET, 생성 POST, 단일 리소스 전체 교체 PUT, 부분 수정 PATCH, 삭제 DELETE. ViewSet의 `http_method_names`로 허용 Method를 제한한다.
+  - 상태 코드: 200·201·202·204·400·401·403·404·405·409·423·429·500·503(`503`은 의존성 준비 실패 `SERVICE_UNAVAILABLE`, AI 프록시 장애 `AI_UNAVAILABLE`로 구분).
+  - 성공 응답은 `{"data": ..., "meta": {}}`(`meta`는 항상 객체, 204는 본문 없음).
+  - 에러 본문은 `{"error": {"code", "message", "details", "trace_id"}}` 하나로 통일한다(검증 실패 `details`는 DRF 필드 매핑 `{"field": ["메시지"]}`·`non_field_errors`, 응답 헤더 `X-Request-ID` = 서버 생성 `tr_<hex>` = `trace_id`, 클라이언트 `X-Request-ID`는 로그 `client_request_id`로만 기록).
+  - 목록은 커서 페이지네이션(기본 20, 최대 100). `next_cursor`는 URL-safe base64 불투명 토큰이며 형식 오류·조작 시 400 `VALIDATION_FAILED`.
 - 시간: 저장·API는 UTC(ISO 8601). "오늘"·일일 한도의 날짜 경계는 **KST 서비스 날짜**.
 - 로그에 비밀값·토큰·비밀번호·이메일 원문을 남기지 않는다.
 
