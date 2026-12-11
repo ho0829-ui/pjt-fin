@@ -36,8 +36,9 @@ fi
 OFFSET=$((SLOT * 10))
 DB_NAME="campus_${SLUG}"
 
-# 기존 .env가 있으면 백업(최근 3개만 유지)하고 기존 DJANGO_SECRET_KEY 값을 보존한다(값 출력 금지).
+# 기존 .env가 있으면 백업(최근 3개만 유지)하고 기존 비밀키 값을 보존한다(값 출력 금지).
 EXISTING_SECRET_KEY=""
+EXISTING_INTERNAL_API_TOKEN=""
 if [ -f .env ]; then
   BACKUP_FILE=".env.bak.$(date +%Y%m%d%H%M%S)"
   cp .env "$BACKUP_FILE"
@@ -46,6 +47,16 @@ if [ -f .env ]; then
 from pathlib import Path
 for line in Path(".env").read_text(encoding="utf-8").splitlines():
     if line.startswith("DJANGO_SECRET_KEY="):
+        val = line.split("=", 1)[1].strip()
+        if val:
+            print(val)
+        break
+PY
+)"
+  EXISTING_INTERNAL_API_TOKEN="$(python3 - <<'PY'
+from pathlib import Path
+for line in Path(".env").read_text(encoding="utf-8").splitlines():
+    if line.startswith("INTERNAL_API_TOKEN="):
         val = line.split("=", 1)[1].strip()
         if val:
             print(val)
@@ -106,6 +117,16 @@ elif ! grep -qE '^DJANGO_SECRET_KEY=.+$' .env; then
   GENERATED_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
   set_var DJANGO_SECRET_KEY "$GENERATED_KEY"
   unset GENERATED_KEY
+fi
+
+# 기존 worktree의 INTERNAL_API_TOKEN이 있으면 유지하고, 없고 메인 값도 비어 있으면 새로 생성한다.
+if [ -n "$EXISTING_INTERNAL_API_TOKEN" ]; then
+  set_var INTERNAL_API_TOKEN "$EXISTING_INTERNAL_API_TOKEN"
+  unset EXISTING_INTERNAL_API_TOKEN
+elif ! grep -qE '^INTERNAL_API_TOKEN=.+$' .env; then
+  GENERATED_INTERNAL_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  set_var INTERNAL_API_TOKEN "$GENERATED_INTERNAL_TOKEN"
+  unset GENERATED_INTERNAL_TOKEN
 fi
 
 # DATABASE_URL / REDIS_URL이 없으면 기본값 추가 후 쿼리 문자열(?...)을 보존하며 안전하게 치환

@@ -10,6 +10,7 @@ x-app-env: &app-env
   DJANGO_SETTINGS_MODULE: config.settings.dev
   DATABASE_URL: postgres://app:app@postgres:5432/campus_v2
   REDIS_URL: redis://redis:6379/0
+  AI_PROXY_URL: http://ai-proxy:8001
   SMTP_HOST: mailpit
   SMTP_PORT: "1025"
 
@@ -53,6 +54,30 @@ services:
       - "8025:8025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ai-proxy:
+    profiles: [full]
+    image: campus-ai-proxy:local
+    build:
+      context: ./ai-proxy
+      dockerfile: Dockerfile
+    container_name: campus-ai-proxy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      ENV: dev
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "${AI_PROXY_PORT:-8001}:8001"
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -102,6 +127,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      ai-proxy:
+        condition: service_healthy
       backend-migrate:
         condition: service_completed_successfully
     healthcheck:
@@ -129,6 +156,8 @@ services:
       redis:
         condition: service_healthy
       mailpit:
+        condition: service_healthy
+      ai-proxy:
         condition: service_healthy
       backend-migrate:
         condition: service_completed_successfully
