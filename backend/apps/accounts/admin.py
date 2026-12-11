@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from apps.accounts.models import User
+from apps.accounts.models import SocialAccount, User
 
 
 @admin.register(User)
@@ -19,7 +19,14 @@ class UserAdmin(BaseUserAdmin):
     )
     list_filter = ("role", "is_staff", "is_superuser", "is_active")
     search_fields = ("email", "nickname")
-    readonly_fields = ("is_staff", "created_at", "updated_at", "last_login", "date_joined")
+    readonly_fields = (
+        "is_staff",
+        "deleted_at",
+        "created_at",
+        "updated_at",
+        "last_login",
+        "date_joined",
+    )
 
     fieldsets = (
         (None, {"fields": ("email", "password")}),
@@ -28,7 +35,10 @@ class UserAdmin(BaseUserAdmin):
             "Permissions",
             {"fields": ("is_active", "is_staff", "is_superuser", "groups", "user_permissions")},
         ),
-        ("Timestamps", {"fields": ("last_login", "date_joined", "created_at", "updated_at")}),
+        (
+            "Timestamps",
+            {"fields": ("last_login", "date_joined", "deleted_at", "created_at", "updated_at")},
+        ),
     )
 
     add_fieldsets = (
@@ -47,3 +57,11 @@ class UserAdmin(BaseUserAdmin):
             },
         ),
     )
+
+
+@admin.register(SocialAccount)
+class SocialAccountAdmin(admin.ModelAdmin):
+    list_display = ("id", "provider", "uid", "user", "email", "created_at")
+    list_filter = ("provider",)
+    search_fields = ("uid", "email", "user__email", "user__nickname")
+    readonly_fields = ("created_at",)

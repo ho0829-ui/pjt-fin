@@ -58,7 +58,11 @@ class UserManager(BaseUserManager["User"]):
 
     def get_by_natural_key(self, username: str | None) -> User:
         normalized = self.normalize_email(username)
-        return self.alias(_lower_email=Lower("email")).get(_lower_email=normalized)
+        return self.alias(_lower_email=Lower("email")).get(
+            _lower_email=normalized,
+            is_active=True,
+            deleted_at__isnull=True,
+        )
 
     def _create_user(
         self,
@@ -131,7 +135,7 @@ class User(AbstractUser):
     """Email-based custom User model without a username field."""
 
     username = None  # type: ignore[assignment]
-    email = models.EmailField(unique=True)
+    email = models.EmailField(unique=True, null=True, blank=True)
     nickname = models.CharField(
         max_length=NICKNAME_MAX_LENGTH,
         unique=True,
@@ -143,6 +147,7 @@ class User(AbstractUser):
         default=UserRole.USER,
     )
     email_verified_at = models.DateTimeField(null=True, blank=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -186,7 +191,8 @@ class User(AbstractUser):
 
     def clean(self) -> None:
         super().clean()
-        self.email = type(self).objects.normalize_email(self.email)
+        if self.email is not None:
+            self.email = type(self).objects.normalize_email(self.email)
         try:
             self.nickname = normalize_nickname(self.nickname)
         except ValidationFailed as exc:
@@ -194,7 +200,8 @@ class User(AbstractUser):
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         update_fields = kwargs.get("update_fields")
-        self.email = type(self).objects.normalize_email(self.email)
+        if self.email is not None:
+            self.email = type(self).objects.normalize_email(self.email)
         if update_fields is None or "nickname" in update_fields:
             self.nickname = normalize_nickname(self.nickname)
         self.is_staff = self.role == UserRole.ADMIN
@@ -206,4 +213,30 @@ class User(AbstractUser):
         super().save(*args, **kwargs)
 
     def __str__(self) -> str:
-        return self.email
+        return self.email or f"deleted-user-{self.pk}"
+
+
+class SocialAccount(models.Model):
+    """External OAuth account linked to a User (D58: Google login without auto-linking)."""
+
+    provider = models.CharField(max_length=32)
+    uid = models.CharField(max_length=255)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="social_accounts",
+    )
+    email = models.EmailField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "accounts_socialaccount"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["provider", "uid"],
+                name="accounts_socialaccount_provider_uid_uniq",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.provider}:{self.uid}"
