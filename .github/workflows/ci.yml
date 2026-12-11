@@ -66,7 +66,7 @@ jobs:
               web="${has_web}"
               docker=true
             else
-              if grep -Eq '^(packages/|services/|scripts/|docs/openapi/|pyproject\.toml$|uv\.lock$|\.python-version$)' <<< "${changed_files}"; then
+              if grep -Eq '^(backend/|scripts/|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 python=true
               fi
               if grep -Eq '^(docs/openapi/|redocly\.yaml$|package\.json$|pnpm-lock\.yaml$)' <<< "${changed_files}"; then
@@ -75,7 +75,7 @@ jobs:
               if [[ "${has_web}" == "true" ]] && grep -Eq '^(apps/web/|docs/spec/05-screens\.md$|docs/ownership\.md$|docs/openapi/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "${changed_files}"; then
                 web=true
               fi
-              if grep -Eq '^(services/|packages/|pyproject\.toml$|uv\.lock$|\.dockerignore$|\.python-version$)' <<< "${changed_files}"; then
+              if grep -Eq '^backend/' <<< "${changed_files}"; then
                 docker=true
               fi
             fi
@@ -114,7 +114,7 @@ jobs:
             git --redact --verbose /repo
 
   python:
-    name: Python lint & test
+    name: Backend lint & test
     needs:
       - changes
     if: ${{ needs.changes.outputs.python == 'true' }}
@@ -125,11 +125,11 @@ jobs:
         env:
           POSTGRES_USER: app
           POSTGRES_PASSWORD: app
-          POSTGRES_DB: campus
+          POSTGRES_DB: campus_v2
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U app -d campus"
+          --health-cmd "pg_isready -U app -d campus_v2"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -143,9 +143,12 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql+asyncpg://app:app@localhost:5432/campus
+      DATABASE_URL: postgres://app:app@localhost:5432/campus_v2
       REDIS_URL: redis://localhost:6379/0
-      ENV: test
+      DJANGO_SETTINGS_MODULE: config.settings.test
+    defaults:
+      run:
+        working-directory: backend
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -154,9 +157,10 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
+          python-version: "3.11"
 
-      - name: Sync Python workspace
-        run: uv sync --frozen --all-packages
+      - name: Sync backend dependencies
+        run: uv sync --frozen
 
       - name: Lint with ruff
         run: uv run ruff check .
@@ -164,12 +168,23 @@ jobs:
       - name: Check formatting with ruff
         run: uv run ruff format --check .
 
-      - name: Run Alembic migrations
-        if: ${{ hashFiles('packages/common/alembic.ini') != '' }}
-        run: uv run --directory packages/common alembic upgrade head
+      - name: Verify requirements.txt is up to date
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -u requirements.txt <(uv export --no-dev --no-hashes --format requirements-txt)
 
-      - name: Run pytest across all packages and services
-        run: ./scripts/pytest-all.sh
+      - name: Check Django migrations
+        run: uv run python manage.py makemigrations --check --dry-run
+
+      - name: Apply Django migrations
+        run: uv run python manage.py migrate
+
+      - name: Run pytest
+        run: uv run pytest
+
+      - name: Validate OpenAPI schema
+        run: uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/openapi-schema.yml
 
   openapi:
     name: OpenAPI lint
@@ -244,7 +259,7 @@ jobs:
           fi
 
   docker:
-    name: Docker build (${{ matrix.service }})
+    name: Docker build (backend)
     needs:
       - changes
       - python
@@ -253,14 +268,6 @@ jobs:
       (needs.python.result == 'success' || needs.python.result == 'skipped') &&
       needs.changes.outputs.docker == 'true' }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        service:
-          - core
-          - ai
-          - realtime
-          - worker
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -268,14 +275,14 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build ${{ matrix.service }} image
+      - name: Build backend image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: services/${{ matrix.service }}/Dockerfile
+          file: backend/Dockerfile
           push: false
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
   ci:
     name: ci
