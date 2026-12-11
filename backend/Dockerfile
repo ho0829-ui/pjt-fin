@@ -31,6 +31,8 @@ COPY backend /app/backend
 
 RUN DJANGO_SETTINGS_MODULE=config.settings.prod \
     DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+    JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')" \
+    TRUSTED_PROXY_HOPS="2" \
     DATABASE_URL="postgres://build:build@localhost:5432/build" \
     DJANGO_ALLOWED_HOSTS="localhost" \
     DOMAIN="https://localhost" \
