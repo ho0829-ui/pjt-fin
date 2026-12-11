@@ -20,24 +20,48 @@ def _reload_prod() -> object:
         sys.modules.pop("config.settings.prod", None)
 
 
-def test_prod_settings_requires_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DJANGO_SECRET_KEY", "")
+def _set_valid_prod_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DJANGO_SECRET_KEY", secrets.token_urlsafe(50))
+    monkeypatch.setenv("JWT_SECRET", secrets.token_hex(32))
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "2")
     monkeypatch.setenv("DATABASE_URL", "postgres://app:app@localhost:5432/campus_v2")
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "api.campus.example")
     monkeypatch.setenv("DOMAIN", "https://campus.example")
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
+    monkeypatch.setenv("AUTH_TEST_TOKEN_ENABLED", "0")
+
+
+def test_prod_settings_requires_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_valid_prod_env(monkeypatch)
+    monkeypatch.setenv("DJANGO_SECRET_KEY", "")
 
     with pytest.raises(ImproperlyConfigured, match="DJANGO_SECRET_KEY"):
+        _reload_prod()
+
+
+def test_prod_settings_requires_jwt_secret_min_32_bytes_and_trusted_proxy_hops_m5(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_valid_prod_env(monkeypatch)
+    monkeypatch.setenv("JWT_SECRET", "")
+    with pytest.raises(ImproperlyConfigured, match="JWT_SECRET"):
+        _reload_prod()
+
+    monkeypatch.setenv("JWT_SECRET", "a" * 31)
+    with pytest.raises(ImproperlyConfigured, match="JWT_SECRET"):
+        _reload_prod()
+
+    monkeypatch.setenv("JWT_SECRET", secrets.token_hex(32))
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "0")
+    with pytest.raises(ImproperlyConfigured, match="TRUSTED_PROXY_HOPS"):
         _reload_prod()
 
 
 def test_prod_settings_requires_allowed_hosts_and_https_origins(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DJANGO_SECRET_KEY", secrets.token_urlsafe(50))
-    monkeypatch.setenv("DATABASE_URL", "postgres://app:app@localhost:5432/campus_v2")
+    _set_valid_prod_env(monkeypatch)
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "")
-    monkeypatch.setenv("DOMAIN", "https://campus.example")
-    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
 
     with pytest.raises(ImproperlyConfigured, match="DJANGO_ALLOWED_HOSTS"):
         _reload_prod()
@@ -56,11 +80,9 @@ def test_prod_settings_requires_allowed_hosts_and_https_origins(
 
 
 def test_prod_settings_hardening_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DJANGO_SECRET_KEY", secrets.token_urlsafe(50))
-    monkeypatch.setenv("DATABASE_URL", "postgres://app:app@localhost:5432/campus_v2")
-    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "api.campus.example")
-    monkeypatch.setenv("DOMAIN", "https://campus.example")
-    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
+    _set_valid_prod_env(monkeypatch)
+    jwt_secret = secrets.token_hex(32)
+    monkeypatch.setenv("JWT_SECRET", jwt_secret)
 
     mod = _reload_prod()
     assert mod.DEBUG is False  # type: ignore[attr-defined]
@@ -71,14 +93,12 @@ def test_prod_settings_hardening_defaults(monkeypatch: pytest.MonkeyPatch) -> No
     assert mod.CORS_ALLOWED_ORIGINS == ["https://campus.example"]  # type: ignore[attr-defined]
     assert mod.AUTH_COOKIE_SECURE is True  # type: ignore[attr-defined]
     assert mod.IS_PRODUCTION is True  # type: ignore[attr-defined]
+    assert mod.SIMPLE_JWT["SIGNING_KEY"] == jwt_secret  # type: ignore[attr-defined]
+    assert mod.TRUSTED_PROXY_HOPS == 2  # type: ignore[attr-defined]
 
 
 def test_prod_settings_rejects_auth_test_token_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DJANGO_SECRET_KEY", secrets.token_urlsafe(50))
-    monkeypatch.setenv("DATABASE_URL", "postgres://app:app@localhost:5432/campus_v2")
-    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "api.campus.example")
-    monkeypatch.setenv("DOMAIN", "https://campus.example")
-    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
+    _set_valid_prod_env(monkeypatch)
     monkeypatch.setenv("AUTH_TEST_TOKEN_ENABLED", "1")
 
     with pytest.raises(ImproperlyConfigured, match="AUTH_TEST_TOKEN_ENABLED"):
@@ -113,6 +133,9 @@ def test_drf_default_auth_and_append_slash_settings() -> None:
     ]
     assert settings.REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] == [
         "rest_framework.permissions.AllowAny"
+    ]
+    assert settings.REST_FRAMEWORK["DEFAULT_PARSER_CLASSES"] == [
+        "rest_framework.parsers.JSONParser"
     ]
     assert settings.APPEND_SLASH is False
     assert settings.LOGGING["loggers"]["django.channels.server"]["level"] == "ERROR"

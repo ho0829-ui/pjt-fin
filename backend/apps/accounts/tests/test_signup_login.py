@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
+import redis
+from django.conf import settings
 from django.core import mail
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import override_settings
 from rest_framework.test import APIClient
 
@@ -12,7 +17,7 @@ from apps.accounts import services
 from apps.accounts.models import User
 from apps.accounts.tests.conftest import extract_query_token
 from apps.accounts.web import AUTH_COOKIE_PATH, REFRESH_COOKIE
-from apps.common.redis import get_redis
+from apps.common.redis import get_redis, rkey
 
 VALID_PW = "CampusPass123"
 
@@ -303,3 +308,278 @@ def test_login_ip_rate_limit_returns_429(
     )
     assert limited.status_code == 429
     assert limited.json()["error"]["code"] == "RATE_LIMITED"
+
+
+@pytest.mark.django_db
+def test_login_and_signup_reject_form_and_multipart_csrf_with_415_and_evil_origin_403_m1(
+    api_client: APIClient,
+) -> None:
+    User.objects.create_user(email="csrf@example.com", password=VALID_PW, nickname="csrfusr")
+
+    # Form-encoded POSTs are rejected with 415 (no refresh cookie set).
+    form_login = api_client.post(
+        "/api/v1/auth/login",
+        data=f"email=csrf@example.com&password={VALID_PW}",
+        content_type="application/x-www-form-urlencoded",
+    )
+    assert form_login.status_code == 415
+    assert REFRESH_COOKIE not in form_login.cookies
+
+    form_signup = api_client.post(
+        "/api/v1/auth/signup",
+        data=f"email=csrf2@example.com&password={VALID_PW}&nickname=csrfusr2",
+        content_type="application/x-www-form-urlencoded",
+    )
+    assert form_signup.status_code == 415
+    assert REFRESH_COOKIE not in form_signup.cookies
+
+    # Multipart POSTs are also rejected with 415.
+    mp_login = api_client.post(
+        "/api/v1/auth/login",
+        {"email": "csrf@example.com", "password": VALID_PW},
+        format="multipart",
+    )
+    assert mp_login.status_code == 415
+    assert REFRESH_COOKIE not in mp_login.cookies
+
+    mp_signup = api_client.post(
+        "/api/v1/auth/signup",
+        {"email": "csrf3@example.com", "password": VALID_PW, "nickname": "csrfusr3"},
+        format="multipart",
+    )
+    assert mp_signup.status_code == 415
+
+    # Defense-in-depth: disallowed Origin on JSON login/signup -> 403 FORBIDDEN.
+    evil_login = api_client.post(
+        "/api/v1/auth/login",
+        {"email": "csrf@example.com", "password": VALID_PW},
+        format="json",
+        HTTP_ORIGIN="https://evil.example",
+    )
+    assert evil_login.status_code == 403
+    assert evil_login.json()["error"]["code"] == "FORBIDDEN"
+
+    evil_signup = api_client.post(
+        "/api/v1/auth/signup",
+        {"email": "csrf4@example.com", "password": VALID_PW, "nickname": "csrfusr4"},
+        format="json",
+        HTTP_ORIGIN="https://evil.example",
+    )
+    assert evil_signup.status_code == 403
+    assert evil_signup.json()["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_login_lockout_is_atomic_under_20_concurrent_threads_m2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    User.objects.create_user(email="race-lock@example.com", password=VALID_PW, nickname="racelock")
+
+    eval_lock = threading.Lock()
+    eval_count = 0
+    original_check = User.check_password
+
+    def _counting_check(self: User, raw_password: str) -> bool:
+        nonlocal eval_count
+        with eval_lock:
+            eval_count += 1
+        return original_check(self, raw_password)
+
+    monkeypatch.setattr(User, "check_password", _counting_check)
+
+    def _attempt(idx: int) -> int:
+        try:
+            client = APIClient()
+            res = client.post(
+                "/api/v1/auth/login",
+                {"email": "race-lock@example.com", "password": f"WrongPass{idx}"},
+                format="json",
+                REMOTE_ADDR=f"10.0.1.{idx + 1}",
+            )
+            return res.status_code
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        statuses = list(pool.map(_attempt, range(20)))
+
+    assert eval_count <= 5
+    counter = int(get_redis().get(services._auth_fail_key("race-lock@example.com")) or 0)
+    assert counter <= 5
+    assert statuses.count(401) == 4
+    assert statuses.count(423) == 16
+
+    # After lockout, even the correct password gets 423 without evaluating password.
+    before_evals = eval_count
+    client = APIClient()
+    right = client.post(
+        "/api/v1/auth/login",
+        {"email": "race-lock@example.com", "password": VALID_PW},
+        format="json",
+        REMOTE_ADDR="10.0.2.1",
+    )
+    assert right.status_code == 423
+    assert eval_count == before_evals
+
+
+@pytest.mark.django_db
+def test_redis_outage_maps_login_and_signup_to_503_without_db_mutation_m3(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING)
+
+    class _BrokenRedis:
+        def eval(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise redis.exceptions.ConnectionError("Connection refused")
+
+    broken = _BrokenRedis()
+    monkeypatch.setattr("apps.common.ratelimit.get_redis", lambda: broken)
+    monkeypatch.setattr("apps.accounts.services.get_redis", lambda: broken)
+
+    before_users = User.objects.count()
+    s_res = api_client.post(
+        "/api/v1/auth/signup",
+        {"email": "outage@example.com", "password": VALID_PW, "nickname": "outageusr"},
+        format="json",
+    )
+    l_res = api_client.post(
+        "/api/v1/auth/login",
+        {"email": "outage@example.com", "password": VALID_PW},
+        format="json",
+    )
+
+    assert s_res.status_code == 503
+    assert s_res.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert l_res.status_code == 503
+    assert l_res.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert User.objects.count() == before_users
+    redis_warnings = [r for r in caplog.records if "Redis dependency unavailable" in r.getMessage()]
+    assert len(redis_warnings) >= 2
+    assert all(r.levelno == logging.WARNING and r.exc_info is None for r in redis_warnings)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "bad_email",
+    ["dup@\uff45xample.com", "dup@exam\xadple.com", "유저@example.com"],
+)
+def test_non_ascii_and_idn_emails_rejected_across_auth_endpoints_l3(
+    api_client: APIClient,
+    bad_email: str,
+) -> None:
+    endpoints = [
+        ("/api/v1/auth/signup", {"email": bad_email, "password": VALID_PW, "nickname": "idnusr"}),
+        ("/api/v1/auth/login", {"email": bad_email, "password": VALID_PW}),
+        ("/api/v1/auth/verify-email/resend", {"email": bad_email}),
+        ("/api/v1/auth/password/reset", {"email": bad_email}),
+    ]
+    for url, payload in endpoints:
+        res = api_client.post(url, payload, format="json")
+        assert res.status_code == 400, f"Expected 400 for {url} with {bad_email!r}"
+        err = res.json()["error"]
+        assert err["code"] == "VALIDATION_FAILED"
+        assert "email" in err["details"]
+
+
+@pytest.mark.django_db
+def test_signup_email_constraint_race_with_nickname_in_email_maps_to_email_taken_l5(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Real Postgres accounts_user_email_ci_uniq IntegrityError when email contains "nickname".
+    User.objects.create_user(
+        email="nickname@example.com",
+        password=VALID_PW,
+        nickname="firstowner",
+    )
+    monkeypatch.setattr(services, "_active_user_by_email", lambda *_a, **_kw: None)
+
+    res = api_client.post(
+        "/api/v1/auth/signup",
+        {"email": "nickname@example.com", "password": VALID_PW, "nickname": "goodnick"},
+        format="json",
+    )
+    assert res.status_code == 409
+    assert res.json()["error"]["code"] == "EMAIL_TAKEN"
+
+
+@pytest.mark.django_db
+@override_settings(TRUSTED_PROXY_HOPS=2)
+def test_rate_limit_integration_uses_trusted_proxy_hops(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(services, "LOGIN_RATE_PER_MIN", 2)
+
+    for _ in range(2):
+        r = api_client.post(
+            "/api/v1/auth/login",
+            {"email": "a@example.com", "password": VALID_PW},
+            format="json",
+            REMOTE_ADDR="10.0.0.1",
+            HTTP_X_FORWARDED_FOR="203.0.113.10, 198.51.100.1",
+        )
+        assert r.status_code == 401
+
+    # Same resolved client IP (203.0.113.10) -> 429 even if last proxy IP changes.
+    blocked = api_client.post(
+        "/api/v1/auth/login",
+        {"email": "a@example.com", "password": VALID_PW},
+        format="json",
+        REMOTE_ADDR="10.0.0.1",
+        HTTP_X_FORWARDED_FOR="203.0.113.10, 198.51.100.2",
+    )
+    assert blocked.status_code == 429
+
+    # Different resolved client IP (203.0.113.20) gets its own bucket -> 401.
+    other_ip = api_client.post(
+        "/api/v1/auth/login",
+        {"email": "a@example.com", "password": VALID_PW},
+        format="json",
+        REMOTE_ADDR="10.0.0.1",
+        HTTP_X_FORWARDED_FOR="203.0.113.20, 198.51.100.2",
+    )
+    assert other_ip.status_code == 401
+
+
+@pytest.mark.django_db
+def test_auth_flow_logs_do_not_leak_email_password_or_tokens(
+    api_client: APIClient,
+    django_capture_on_commit_callbacks: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO)
+    email = "pii.secret.user@example.com"
+    password = "UniquePassword999"
+
+    with django_capture_on_commit_callbacks(execute=True):
+        s_res = api_client.post(
+            "/api/v1/auth/signup",
+            {"email": email, "password": password, "nickname": "logcheck"},
+            format="json",
+        )
+    assert s_res.status_code == 201
+    access = s_res.json()["data"]["access_token"]
+    refresh_cookie = s_res.cookies[REFRESH_COOKIE].value
+    refresh_secret = refresh_cookie.split(".")[1]
+    verify_token = extract_query_token(mail.outbox[0].body)
+
+    api_client.post("/api/v1/auth/verify-email", {"token": verify_token}, format="json")
+    api_client.post(
+        "/api/v1/auth/login",
+        {"email": email, "password": "WrongPassword1"},
+        format="json",
+    )
+    api_client.post("/api/v1/auth/login", {"email": email, "password": password}, format="json")
+    api_client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=settings.DOMAIN)
+    # Trigger reuse detection outside grace
+    sid = refresh_cookie.split(".")[0]
+    get_redis().hset(rkey("auth", "refresh", sid), "rotated_at", "1")
+    api_client.cookies[REFRESH_COOKIE] = refresh_cookie
+    api_client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=settings.DOMAIN)
+
+    joined = "\n".join(rec.getMessage() for rec in caplog.records)
+    for sensitive in (email, password, access, refresh_secret, verify_token):
+        assert sensitive not in joined

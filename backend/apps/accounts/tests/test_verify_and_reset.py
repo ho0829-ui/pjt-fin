@@ -8,14 +8,21 @@ from typing import Any
 import pytest
 from celery.exceptions import Retry
 from django.conf import settings
+from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.test import override_settings
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from rest_framework.test import APIClient
 
 from apps.accounts.models import SocialAccount, User
-from apps.accounts.tasks import send_email_task
+from apps.accounts.tasks import dispatch_auth_email_task, send_email_task
 from apps.accounts.tests.conftest import extract_query_token
-from apps.accounts.tokens import email_verification_token_generator
+from apps.accounts.tokens import (
+    email_verification_token_generator,
+    make_password_reset_token,
+    make_verify_email_token,
+)
 from apps.accounts.web import REFRESH_COOKIE
 from apps.common.redis import get_redis, rkey
 from apps.common.time import utc_now
@@ -278,3 +285,133 @@ def test_send_email_task_retries_transient_smtp_error_and_records_redacted_dlq(
     entry = json.loads(dlq_entries[0])
     assert "secret.person@example.com" not in json.dumps(entry)
     assert entry["payload"]["to"] == "***@***"
+
+
+@pytest.mark.parametrize(
+    "exc_factory",
+    [
+        lambda: smtplib.SMTPRecipientsRefused({"a@example.com": (550, b"No such user")}),
+        lambda: smtplib.SMTPAuthenticationError(535, b"Auth failed"),
+        lambda: smtplib.SMTPSenderRefused(550, b"Rejected", "noreply@localhost"),
+    ],
+)
+@override_settings(CELERY_TASK_ALWAYS_EAGER=True, CELERY_TASK_EAGER_PROPAGATES=True)
+def test_permanent_smtp_errors_go_directly_to_dlq_without_retrying_l6(
+    monkeypatch: pytest.MonkeyPatch,
+    exc_factory: Any,
+) -> None:
+    calls = 0
+
+    def _permanent_fail(**_kwargs: Any) -> None:
+        nonlocal calls
+        calls += 1
+        raise exc_factory()
+
+    monkeypatch.setattr("apps.accounts.tasks.deliver_email", _permanent_fail)
+
+    send_email_task.apply(
+        kwargs={
+            "to": "bad@example.com",
+            "subject": "인증",
+            "text": "body",
+            "html": "<p>body</p>",
+            "kind": "verify",
+        },
+        retries=0,
+        throw=True,
+    )
+
+    assert calls == 1
+    dlq_entries = get_redis().lrange(rkey("dlq", "accounts.send_email"), 0, -1)
+    assert len(dlq_entries) == 1
+    assert "bad@example.com" not in dlq_entries[0]
+
+
+@pytest.mark.django_db
+def test_resend_and_reset_always_enqueue_single_unified_task_l11(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    published: list[tuple[Any, dict[str, Any]]] = []
+
+    def _capture(task: Any, *args: Any, **kwargs: Any) -> None:
+        published.append((task, kwargs))
+
+    monkeypatch.setattr("apps.accounts.services.publish_on_commit", _capture)
+    User.objects.create_user(email="real@example.com", password=VALID_PW, nickname="realusr")
+
+    api_client.post(
+        "/api/v1/auth/verify-email/resend", {"email": "real@example.com"}, format="json"
+    )
+    api_client.post(
+        "/api/v1/auth/verify-email/resend", {"email": "ghost@example.com"}, format="json"
+    )
+    api_client.post("/api/v1/auth/password/reset", {"email": "real@example.com"}, format="json")
+    api_client.post("/api/v1/auth/password/reset", {"email": "ghost@example.com"}, format="json")
+
+    assert len(published) == 4
+    assert all(task is dispatch_auth_email_task for task, _ in published)
+    assert [kw["kind"] for _, kw in published] == [
+        "verify_resend",
+        "verify_resend",
+        "password_reset",
+        "password_reset",
+    ]
+
+
+@pytest.mark.django_db
+def test_token_expiry_uid_tampering_and_cross_purpose_rejection(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_a = User.objects.create_user(email="a@example.com", password=VALID_PW, nickname="useraaa")
+    user_b = User.objects.create_user(email="b@example.com", password=VALID_PW, nickname="userbbb")
+
+    verify_token = make_verify_email_token(user_a)
+    reset_token = make_password_reset_token(user_a)
+
+    # Cross-purpose use is rejected: reset token in verify, verify token in reset confirm.
+    assert (
+        api_client.post(
+            "/api/v1/auth/verify-email", {"token": reset_token}, format="json"
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/v1/auth/password/reset/confirm",
+            {"token": verify_token, "new_password": NEW_PW},
+            format="json",
+        ).status_code
+        == 400
+    )
+
+    # UID tampering on both verify and reset tokens is rejected.
+    b_uidb64 = urlsafe_base64_encode(force_bytes(user_b.pk))
+    tampered_verify = f"{b_uidb64}.{verify_token.split('.', 1)[1]}"
+    tampered_reset = f"{b_uidb64}.{reset_token.split('.', 1)[1]}"
+    assert (
+        api_client.post(
+            "/api/v1/auth/verify-email", {"token": tampered_verify}, format="json"
+        ).status_code
+        == 400
+    )
+    assert (
+        api_client.post(
+            "/api/v1/auth/password/reset/confirm",
+            {"token": tampered_reset, "new_password": NEW_PW},
+            format="json",
+        ).status_code
+        == 400
+    )
+
+    # Password reset token expires after PASSWORD_RESET_TIMEOUT (1h + 5s).
+    future = datetime.now(UTC).replace(tzinfo=None) + timedelta(seconds=3605)
+    monkeypatch.setattr(default_token_generator, "_now", lambda: future)
+    expired_reset = api_client.post(
+        "/api/v1/auth/password/reset/confirm",
+        {"token": reset_token, "new_password": NEW_PW},
+        format="json",
+    )
+    assert expired_reset.status_code == 400
+    assert expired_reset.json()["error"]["code"] == "VALIDATION_FAILED"

@@ -4,12 +4,13 @@ import secrets
 from typing import Any
 
 import pytest
+import redis
 from django.conf import settings
 from django.db import IntegrityError
 from django.test import override_settings
 from django.urls import path
 from drf_spectacular.generators import SchemaGenerator
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.test import APIClient
@@ -23,8 +24,10 @@ from apps.accounts.views import TestTokenView as _TestTokenView
 from apps.accounts.web import REFRESH_COOKIE
 from apps.common.authentication import (
     AssistantBearerAuthentication,
+    BearerAuthentication,
     GuestPrincipal,
     GuestTokenAuthentication,
+    OptionalGuestTokenAuthentication,
 )
 from apps.common.client_ip import resolve_client_ip
 from apps.common.permissions import IsAdminRole, IsAuthenticatedOrGuest, IsEmailVerified
@@ -49,14 +52,35 @@ class _AdminOnlyView(APIView):
 
 
 class _GuestAllowedView(APIView):
-    authentication_classes = [GuestTokenAuthentication]
+    authentication_classes = [GuestTokenAuthentication, BearerAuthentication]
     permission_classes = [IsAuthenticatedOrGuest]
 
     def get(self, request: Request) -> Response:
         user = request.user
         if isinstance(user, GuestPrincipal):
-            return Response({"kind": "guest", "guest_id": user.guest_id})
+            return Response(
+                {
+                    "kind": "guest",
+                    "guest_id": user.guest_id,
+                    "pk": user.pk,
+                    "is_authenticated": user.is_authenticated,
+                    "is_anonymous": user.is_anonymous,
+                }
+            )
         return Response({"kind": "user", "user_id": user.id})
+
+
+class _OptionalGuestView(APIView):
+    authentication_classes = [OptionalGuestTokenAuthentication, BearerAuthentication]
+    permission_classes = [AllowAny]
+
+    def get(self, request: Request) -> Response:
+        user = request.user
+        if isinstance(user, GuestPrincipal):
+            return Response({"me": {"kind": "guest", "id": user.pk}})
+        if getattr(user, "is_authenticated", False):
+            return Response({"me": {"kind": "user", "id": user.id}})
+        return Response({"me": None})
 
 
 class _AssistantView(APIView):
@@ -74,6 +98,7 @@ urlpatterns = [
     path("api/v1/probe/verified", _VerifiedOnlyView.as_view()),
     path("api/v1/probe/admin", _AdminOnlyView.as_view()),
     path("api/v1/probe/guest-allowed", _GuestAllowedView.as_view()),
+    path("api/v1/probe/optional-guest", _OptionalGuestView.as_view()),
     path("api/v1/probe/assistant", _AssistantView.as_view()),
 ]
 
@@ -119,7 +144,13 @@ def test_guest_token_allowed_on_goldenbell_view_and_403_on_assistant_view(
         HTTP_AUTHORIZATION=f"Bearer {guest_token}",
     )
     assert gb_res.status_code == 200
-    assert gb_res.json()["data"] == {"kind": "guest", "guest_id": guest_id}
+    assert gb_res.json()["data"] == {
+        "kind": "guest",
+        "guest_id": guest_id,
+        "pk": guest_id,
+        "is_authenticated": True,
+        "is_anonymous": False,
+    }
 
     asst_res = api_client.get(
         "/api/v1/probe/assistant",
@@ -127,6 +158,56 @@ def test_guest_token_allowed_on_goldenbell_view_and_403_on_assistant_view(
     )
     assert asst_res.status_code == 403
     assert asst_res.json()["error"]["code"] == "GUEST_NOT_ALLOWED"
+
+
+@pytest.mark.django_db
+@override_settings(ROOT_URLCONF=__name__)
+def test_optional_guest_auth_treats_expired_guest_as_anonymous_but_rejects_bad_jwt_l8(
+    api_client: APIClient,
+) -> None:
+    user = User.objects.create_user(email="opt@example.com", password=VALID_PW, nickname="optusr")
+    r = api_client.post("/api/v1/auth/guest", {"nickname": "선택게스트"}, format="json")
+    guest_token = r.json()["data"]["guest_token"]
+    guest_id = r.json()["data"]["guest_id"]
+
+    # Missing header -> anonymous 200 (me: null)
+    anon = api_client.get("/api/v1/probe/optional-guest")
+    assert anon.status_code == 200
+    assert anon.json()["data"] == {"me": None}
+
+    # Valid guest token -> 200 with guest principal
+    ok_guest = api_client.get(
+        "/api/v1/probe/optional-guest",
+        HTTP_AUTHORIZATION=f"bearer {guest_token}",
+    )
+    assert ok_guest.status_code == 200
+    assert ok_guest.json()["data"] == {"me": {"kind": "guest", "id": guest_id}}
+
+    # Expired/unknown guest token -> 200 anonymous (me: null), NOT 401
+    expired_guest = api_client.get(
+        "/api/v1/probe/optional-guest",
+        HTTP_AUTHORIZATION="Bearer expiredguesttokenwithoutdots",
+    )
+    assert expired_guest.status_code == 200
+    assert expired_guest.json()["data"] == {"me": None}
+
+    # Valid JWT -> 200 user
+    valid_jwt, _ = issue_access_token(user)
+    ok_user = api_client.get(
+        "/api/v1/probe/optional-guest",
+        HTTP_AUTHORIZATION=f"Bearer {valid_jwt}",
+    )
+    assert ok_user.status_code == 200
+    assert ok_user.json()["data"] == {"me": {"kind": "user", "id": user.id}}
+
+    # Expired JWT -> 401 AUTH_TOKEN_EXPIRED (still rejected!)
+    expired_jwt, _ = issue_access_token(user, lifetime_sec=-60)
+    bad_jwt = api_client.get(
+        "/api/v1/probe/optional-guest",
+        HTTP_AUTHORIZATION=f"Bearer {expired_jwt}",
+    )
+    assert bad_jwt.status_code == 401
+    assert bad_jwt.json()["error"]["code"] == "AUTH_TOKEN_EXPIRED"
 
 
 @pytest.mark.django_db
@@ -216,6 +297,15 @@ def test_me_get_patch_nickname_conflicts_and_soft_delete(
     )
     assert refresh_after.status_code == 401
 
+    # L12: Withdrawn user's nickname remains reserved against impersonation (409 NICKNAME_TAKEN).
+    reuse_nick = api_client.post(
+        "/api/v1/auth/signup",
+        {"email": "impersonator@example.com", "password": VALID_PW, "nickname": "mynick"},
+        format="json",
+    )
+    assert reuse_nick.status_code == 409
+    assert reuse_nick.json()["error"]["code"] == "NICKNAME_TAKEN"
+
     # Same email can sign up again after soft delete, and a second user can also soft delete.
     resignup = api_client.post(
         "/api/v1/auth/signup",
@@ -229,6 +319,30 @@ def test_me_get_patch_nickname_conflicts_and_soft_delete(
         HTTP_AUTHORIZATION=f"Bearer {second_access}",
     )
     assert second_del.status_code == 204
+
+
+@pytest.mark.django_db
+def test_delete_me_redis_outage_returns_503_and_leaves_user_intact_m3(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User.objects.create_user(email="keep@example.com", password=VALID_PW, nickname="keepusr")
+    token, _ = issue_access_token(user)
+
+    class _BrokenRedis:
+        def smembers(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise redis.exceptions.ConnectionError("Redis unavailable")
+
+    monkeypatch.setattr("apps.accounts.sessions.get_redis", lambda: _BrokenRedis())
+
+    res = api_client.delete("/api/v1/me", HTTP_AUTHORIZATION=f"Bearer {token}")
+    assert res.status_code == 503
+    assert res.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+
+    user.refresh_from_db()
+    assert user.deleted_at is None
+    assert user.is_active is True
+    assert user.email == "keep@example.com"
 
 
 @pytest.mark.django_db
@@ -255,8 +369,14 @@ def test_bearer_auth_expired_invalid_and_permission_classes(api_client: APIClien
     assert bad_sig.json()["error"]["code"] == "AUTH_REQUIRED"
     assert bad_sig["WWW-Authenticate"] == "Bearer"
 
-    # Unverified user hits IsEmailVerified -> 403 EMAIL_NOT_VERIFIED
+    # L7: Case-insensitive Bearer scheme is accepted (RFC 7235).
     user_token, _ = issue_access_token(user)
+    lower_res = api_client.get("/api/v1/me", HTTP_AUTHORIZATION=f"bearer {user_token}")
+    assert lower_res.status_code == 200
+    mixed_res = api_client.get("/api/v1/me", HTTP_AUTHORIZATION=f"BeArEr {user_token}")
+    assert mixed_res.status_code == 200
+
+    # Unverified user hits IsEmailVerified -> 403 EMAIL_NOT_VERIFIED
     unv_res = api_client.get("/api/v1/probe/verified", HTTP_AUTHORIZATION=f"Bearer {user_token}")
     assert unv_res.status_code == 403
     assert unv_res.json()["error"]["code"] == "EMAIL_NOT_VERIFIED"

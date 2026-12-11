@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import secrets
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -203,7 +204,50 @@ def test_google_same_email_local_account_returns_409_no_auto_link_d55(
     GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET=TEST_GOOGLE_CLIENT_SECRET,
 )
-def test_google_unverified_email_and_nickname_collision_appends_suffix(
+def test_google_unverified_email_is_rejected_with_403_and_creates_no_account_m4(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start_res = api_client.get("/api/v1/auth/google/start")
+    state = start_res.cookies[OAUTH_STATE_COOKIE].value
+
+    _mock_google_transport(
+        monkeypatch,
+        _ok_google_handler(
+            sub="google-sub-unv",
+            email="victim@corp.example",
+            name="Alice",
+            email_verified=False,
+        ),
+    )
+    api_client.cookies[OAUTH_STATE_COOKIE] = state
+    res = api_client.post(
+        "/api/v1/auth/google",
+        {"code": "auth-code-unv", "state": state},
+        format="json",
+    )
+    assert res.status_code == 403
+    err = res.json()["error"]
+    assert err["code"] == "FORBIDDEN"
+    assert err["message"] == "이메일 인증이 된 Google 계정만 사용할 수 있어요."
+    assert not User.objects.filter(email="victim@corp.example").exists()
+    assert not SocialAccount.objects.filter(uid="google-sub-unv").exists()
+
+    # True owner can still register locally with that email (pre-hijacking prevented).
+    local = api_client.post(
+        "/api/v1/auth/signup",
+        {"email": "victim@corp.example", "password": "OwnerPassword1", "nickname": "trueowner"},
+        format="json",
+    )
+    assert local.status_code == 201
+
+
+@pytest.mark.django_db
+@override_settings(
+    GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET=TEST_GOOGLE_CLIENT_SECRET,
+)
+def test_google_nickname_collision_appends_suffix(
     api_client: APIClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -219,22 +263,153 @@ def test_google_unverified_email_and_nickname_collision_appends_suffix(
     _mock_google_transport(
         monkeypatch,
         _ok_google_handler(
-            sub="google-sub-unv",
+            sub="google-sub-nick",
             email="alice.google@example.com",
             name="Alice",
-            email_verified=False,
+            email_verified=True,
         ),
     )
     api_client.cookies[OAUTH_STATE_COOKIE] = state
     res = api_client.post(
         "/api/v1/auth/google",
-        {"code": "auth-code-unv", "state": state},
+        {"code": "auth-code-nick", "state": state},
         format="json",
     )
     assert res.status_code == 201
     user_data = res.json()["data"]["user"]
-    assert user_data["email_verified"] is False
+    assert user_data["email_verified"] is True
     assert user_data["nickname"] == "Alice1"
+
+
+@pytest.mark.django_db
+@override_settings(
+    GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET=TEST_GOOGLE_CLIENT_SECRET,
+)
+def test_google_suspended_user_gets_403_and_preserves_social_link_l4(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    suspended = User(email="susp@example.com", nickname="suspuser", is_active=False)
+    suspended.set_unusable_password()
+    suspended.save()
+    SocialAccount.objects.create(
+        provider="google",
+        uid="google-sub-susp",
+        user=suspended,
+        email="susp@example.com",
+    )
+
+    start1 = api_client.get("/api/v1/auth/google/start")
+    state1 = start1.cookies[OAUTH_STATE_COOKIE].value
+    _mock_google_transport(
+        monkeypatch,
+        _ok_google_handler(sub="google-sub-susp", email="susp@example.com", email_verified=True),
+    )
+    api_client.cookies[OAUTH_STATE_COOKIE] = state1
+    res_susp = api_client.post(
+        "/api/v1/auth/google",
+        {"code": "c1", "state": state1},
+        format="json",
+    )
+    assert res_susp.status_code == 403
+    assert res_susp.json()["error"]["code"] == "FORBIDDEN"
+    # SocialAccount must NOT be deleted for a suspended (non-deleted) user.
+    assert SocialAccount.objects.filter(provider="google", uid="google-sub-susp").exists()
+
+    # Once unsuspended, Google login succeeds again with 200.
+    suspended.is_active = True
+    suspended.save(update_fields=["is_active", "updated_at"])
+    start2 = api_client.get("/api/v1/auth/google/start")
+    state2 = start2.cookies[OAUTH_STATE_COOKIE].value
+    _mock_google_transport(
+        monkeypatch,
+        _ok_google_handler(sub="google-sub-susp", email="susp@example.com", email_verified=True),
+    )
+    api_client.cookies[OAUTH_STATE_COOKIE] = state2
+    res_ok = api_client.post(
+        "/api/v1/auth/google",
+        {"code": "c2", "state": state2},
+        format="json",
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json()["data"]["user"]["id"] == suspended.id
+
+
+@pytest.mark.django_db
+@override_settings(
+    GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET=TEST_GOOGLE_CLIENT_SECRET,
+)
+def test_google_concurrent_social_uid_race_resolves_to_200_login_l5(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Real Postgres accounts_socialaccount_provider_uid_uniq race:
+    # Existing SocialAccount already committed by concurrent tab; first lookup misses,
+    # INSERT hits the real DB unique constraint, and _create_google_user recovers to 200 login.
+    existing = User(email="raceg-prev@example.com", nickname="racegusr")
+    existing.set_unusable_password()
+    existing.save()
+    SocialAccount.objects.create(
+        provider="google",
+        uid="google-sub-race",
+        user=existing,
+        email="raceg-prev@example.com",
+    )
+
+    lookups = 0
+    original_select_related = SocialAccount.objects.select_related
+
+    def _miss_first_lookup(*args: Any, **kwargs: Any) -> Any:
+        nonlocal lookups
+        lookups += 1
+        if lookups == 1:
+            return SocialAccount.objects.none()
+        return original_select_related(*args, **kwargs)
+
+    monkeypatch.setattr(SocialAccount.objects, "select_related", _miss_first_lookup)
+
+    start_res = api_client.get("/api/v1/auth/google/start")
+    state = start_res.cookies[OAUTH_STATE_COOKIE].value
+    _mock_google_transport(
+        monkeypatch,
+        _ok_google_handler(
+            sub="google-sub-race",
+            email="raceg-new@example.com",
+            email_verified=True,
+        ),
+    )
+    api_client.cookies[OAUTH_STATE_COOKIE] = state
+    res = api_client.post(
+        "/api/v1/auth/google",
+        {"code": "code-race", "state": state},
+        format="json",
+    )
+    assert res.status_code == 200
+    assert res.json()["data"]["user"]["id"] == existing.id
+
+
+@pytest.mark.django_db
+@override_settings(
+    GOOGLE_CLIENT_ID=TEST_GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET=TEST_GOOGLE_CLIENT_SECRET,
+)
+def test_google_start_and_exchange_reject_disallowed_origin_header_m1(
+    api_client: APIClient,
+) -> None:
+    s_res = api_client.get("/api/v1/auth/google/start", HTTP_ORIGIN="https://evil.example")
+    assert s_res.status_code == 403
+    assert s_res.json()["error"]["code"] == "FORBIDDEN"
+
+    e_res = api_client.post(
+        "/api/v1/auth/google",
+        {"code": "c", "state": "s"},
+        format="json",
+        HTTP_ORIGIN="https://evil.example",
+    )
+    assert e_res.status_code == 403
+    assert e_res.json()["error"]["code"] == "FORBIDDEN"
 
 
 @pytest.mark.django_db
