@@ -19,8 +19,11 @@
 **/__pycache__
 **/*.py[cod]
 .pytest_cache
+**/.pytest_cache
 .ruff_cache
+**/.ruff_cache
 .mypy_cache
+**/.mypy_cache
 coverage
 htmlcov
 .coverage
@@ -36,19 +39,16 @@ dist
 apps
 frontend
 
-# Non-runtime directories
+# Non-runtime directories & files
 docs
 infra
 loadtest
 scripts
+content
 backend/apps/*/tests
+backend/conftest.py
 backend/README.md
 backend/CLAUDE.md
-
-# Content sync reads content/ and the experiment-type schemas at runtime
-!docs/openapi/schemas/experiment-types
-content/**/CLAUDE.md
-content/**/AGENTS.md
 
 # Large assets, logs & editor files
 *.blend

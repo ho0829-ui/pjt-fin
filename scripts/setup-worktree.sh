@@ -14,6 +14,10 @@ case "$SLOT" in
   *) echo "슬롯은 1~9 중 하나여야 합니다 (0은 메인 체크아웃 — .env의 DATABASE_URL을 campus_v2로 직접 설정)" >&2; exit 1 ;;
 esac
 
+# 하위 디렉토리(backend/ 등)에서 실행해도 항상 worktree 루트를 기준으로 동작한다.
+WORKTREE_ROOT="$(git rev-parse --show-toplevel)"
+cd "$WORKTREE_ROOT"
+
 if [ ! -f "$MAIN_REPO/.env" ]; then
   echo "메인 저장소에 .env가 없습니다: $MAIN_REPO/.env (.env.example을 복사해 먼저 만드세요)" >&2
   exit 1
@@ -49,12 +53,60 @@ set_var PORT_OFFSET "$OFFSET"
 set_var BACKEND_PORT "$(port 8000)"
 set_var AI_PROXY_PORT "$(port 8001)"
 set_var WEB_PORT "$(port 5173)"
+set_var MOCK_PORT "$(port 4010)"
 set_var DOMAIN "http://localhost:$(port 5173)"
 set_var AI_PROXY_URL "http://localhost:$(port 8001)"
-# v1 asyncpg/psycopg 스킴이 남아있으면 postgres://로 변환하고 DB 이름·Redis DB 번호를 슬롯에 맞게 교체
-sed -i.bak -E 's#^DATABASE_URL=postgresql(\+[a-z0-9_]+)?://#DATABASE_URL=postgres://#' .env
-sed -i.bak -E "s|^(DATABASE_URL=.*/)[^/?]*(\?.*)?$|\1${DB_NAME}\2|" .env
-sed -i.bak -E "s|^(REDIS_URL=.*/)[0-9]+(\?.*)?$|\1${SLOT}\2|" .env
+
+# 로컬 프로세스 간(web/celery) 서명 일치를 위해 DJANGO_SECRET_KEY가 비어 있으면 로컬용 무작위 키 채움
+if ! grep -qE '^DJANGO_SECRET_KEY=.+$' .env; then
+  GENERATED_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+  set_var DJANGO_SECRET_KEY "$GENERATED_KEY"
+  unset GENERATED_KEY
+fi
+
+# DATABASE_URL / REDIS_URL이 없으면 기본값 추가 후 쿼리 문자열(?...)을 보존하며 안전하게 치환
+python3 - "$DB_NAME" "$SLOT" <<'PY'
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+import sys
+
+db_name, slot = sys.argv[1], sys.argv[2]
+env_path = Path(".env")
+lines = env_path.read_text(encoding="utf-8").splitlines()
+
+has_db = False
+has_redis = False
+out: list[str] = []
+
+for line in lines:
+    if line.startswith("DATABASE_URL="):
+        has_db = True
+        raw = line.split("=", 1)[1].strip() or "postgres://app:app@localhost:5432/campus_v2"
+        if raw.startswith("postgresql+asyncpg://"):
+            raw = "postgres://" + raw.removeprefix("postgresql+asyncpg://")
+        elif raw.startswith("postgresql+psycopg://"):
+            raw = "postgres://" + raw.removeprefix("postgresql+psycopg://")
+        elif raw.startswith("postgresql://"):
+            raw = "postgres://" + raw.removeprefix("postgresql://")
+        parsed = urlsplit(raw)
+        updated = urlunsplit((parsed.scheme, parsed.netloc, f"/{db_name}", parsed.query, parsed.fragment))
+        out.append(f"DATABASE_URL={updated}")
+    elif line.startswith("REDIS_URL="):
+        has_redis = True
+        raw = line.split("=", 1)[1].strip() or "redis://localhost:6379/0"
+        parsed = urlsplit(raw)
+        updated = urlunsplit((parsed.scheme, parsed.netloc, f"/{slot}", parsed.query, parsed.fragment))
+        out.append(f"REDIS_URL={updated}")
+    else:
+        out.append(line)
+
+if not has_db:
+    out.append(f"DATABASE_URL=postgres://app:app@localhost:5432/{db_name}")
+if not has_redis:
+    out.append(f"REDIS_URL=redis://localhost:6379/{slot}")
+
+env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
 rm -f .env.bak
 
 # DB 생성 (메인에서 띄운 campus-postgres 컨테이너 필요)
@@ -71,6 +123,6 @@ else
   echo "⚠️  campus-postgres 컨테이너가 실행 중이 아닙니다. 메인에서 'docker compose up -d' 후 이 스크립트를 다시 실행하세요." >&2
 fi
 
-echo "완료: 슬롯 ${SLOT} · 포트 +${OFFSET} (backend $(port 8000), ai-proxy $(port 8001), web $(port 5173)) · DB ${DB_NAME} · Redis DB ${SLOT}"
+echo "완료: 슬롯 ${SLOT} · 포트 +${OFFSET} (backend $(port 8000), ai-proxy $(port 8001), web $(port 5173), mock $(port 4010)) · DB ${DB_NAME} · Redis DB ${SLOT}"
 echo "메인 체크아웃(슬롯 0)은 DATABASE_URL의 DB 이름을 campus_v2로 유지하세요."
 echo "Google 로그인은 메인(슬롯 0)에서만 테스트하세요 (리디렉션 URI가 포트까지 일치해야 함)."

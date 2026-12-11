@@ -75,7 +75,7 @@ jobs:
               if [[ "${has_web}" == "true" ]] && grep -Eq '^(apps/web/|docs/spec/05-screens\.md$|docs/ownership\.md$|docs/openapi/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "${changed_files}"; then
                 web=true
               fi
-              if grep -Eq '^backend/' <<< "${changed_files}"; then
+              if grep -Eq '^(backend/|\.dockerignore$)' <<< "${changed_files}"; then
                 docker=true
               fi
             fi
@@ -156,11 +156,12 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
         with:
+          version: "0.13.13"
           enable-cache: true
           python-version: "3.11"
 
       - name: Sync backend dependencies
-        run: uv sync --frozen
+        run: uv sync --locked
 
       - name: Lint with ruff
         run: uv run ruff check .
@@ -172,13 +173,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          diff -u requirements.txt <(uv export --no-dev --no-hashes --format requirements-txt)
+          diff -u requirements.txt <(uv export --locked --no-dev --no-hashes --format requirements-txt)
 
       - name: Check Django migrations
         run: uv run python manage.py makemigrations --check --dry-run
 
       - name: Apply Django migrations
         run: uv run python manage.py migrate
+
+      - name: Run Django deploy check (prod settings)
+        shell: bash
+        run: |
+          set -euo pipefail
+          DJANGO_SETTINGS_MODULE=config.settings.prod \
+          DJANGO_SECRET_KEY="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+          DJANGO_ALLOWED_HOSTS="api.campus.example" \
+          DOMAIN="https://campus.example" \
+          uv run python manage.py check --deploy --fail-level WARNING
 
       - name: Run pytest
         run: uv run pytest

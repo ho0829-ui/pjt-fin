@@ -2,11 +2,12 @@
 # Default stack runs 1 instance per machine from the main checkout; app services
 # normally run locally via uv / pnpm per worktree.
 # Use `docker compose --profile full up --build` from the main checkout for
-# full-container integration checks.
+# full-container integration checks (create `campus_v2` DB first; see backend/README.md).
 name: campus
 
 x-app-env: &app-env
   # Fixed to main-checkout container network addresses (overrides localhost in .env)
+  DJANGO_SETTINGS_MODULE: config.settings.dev
   DATABASE_URL: postgres://app:app@postgres:5432/campus_v2
   REDIS_URL: redis://redis:6379/0
   SMTP_HOST: mailpit
@@ -56,6 +57,26 @@ services:
       timeout: 5s
       retries: 5
 
+  backend-migrate:
+    profiles: [full]
+    image: campus-backend:local
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: campus-backend-migrate
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    restart: "no"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   backend:
     profiles: [full]
     image: campus-backend:local
@@ -63,7 +84,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     container_name: campus-backend
-    command: ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
+    command: ["daphne", "--access-log", "/dev/null", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
     env_file:
       - path: .env
         required: false
@@ -78,6 +99,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
       interval: 10s
@@ -104,6 +127,13 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping --timeout 5"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
 
   celery-beat:
     profiles: [full]
@@ -123,6 +153,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      backend-migrate:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:

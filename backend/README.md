@@ -1,25 +1,42 @@
 # CS Campus Backend (Django 5.2)
 
-Python 3.11 + Django 5.2 + Django REST Framework + Channels(Daphne) + Celery 기반 백엔드입니다.
+Python 3.11 + Django 5.2 + Django REST Framework + Channels(Daphne) + Celery + WhiteNoise 기반 백엔드입니다.
 
 ## 처음 실행
 
-저장소 루트에 `.env`가 있어야 합니다(메인 체크아웃은 `.env.example` 복사 후 `DATABASE_URL`을 `campus_v2`로 설정, worktree는 `scripts/setup-worktree.sh <메인 경로> <슬롯>` 실행).
+저장소 루트에 `.env`가 있어야 합니다.
+
+- **메인 체크아웃(슬롯 0)**: `.env.example`을 복사해 `DATABASE_URL`을 `campus_v2`로 맞추고 DB를 먼저 생성합니다.
+  ```bash
+  docker exec campus-postgres createdb -U app campus_v2
+  ```
+- **worktree(슬롯 1~9)**: `scripts/setup-worktree.sh <메인 경로> <슬롯>` 실행(포트·DB·Redis·로컬 `DJANGO_SECRET_KEY` 자동 설정).
 
 ```bash
 cd backend
-uv sync
+uv sync --locked
 uv run python manage.py migrate
 ```
 
-개발 서버 실행:
+개발 서버 실행 (`--access-log /dev/null`로 쿼리 문자열 평문 로그를 끄고 미들웨어 JSON 로그로 통일):
 
 ```bash
 # HTTP + WebSocket (권장, ASGI)
-uv run daphne -b 127.0.0.1 -p ${BACKEND_PORT:-8000} config.asgi:application
+uv run daphne --access-log /dev/null -b 127.0.0.1 -p ${BACKEND_PORT:-8000} config.asgi:application
 
 # 또는 Django 개발 서버 (daphne가 INSTALLED_APPS 최상단에 있어 ASGI로 동작)
 uv run python manage.py runserver 127.0.0.1:${BACKEND_PORT:-8000}
+```
+
+정적 파일은 `whitenoise`가 서빙합니다(개발은 `WHITENOISE_USE_FINDERS=True`, Docker 이미지는 빌드 시 `collectstatic` 수행).
+
+## Docker Compose (`full` 프로필)
+
+메인 체크아웃에서 `campus_v2` DB를 생성한 뒤 실행합니다(`backend-migrate`가 마이그레이션을 먼저 완료합니다):
+
+```bash
+docker exec campus-postgres createdb -U app campus_v2
+docker compose --profile full up --build
 ```
 
 ## Celery Worker · Beat
@@ -30,7 +47,7 @@ uv run celery -A config worker -l info
 uv run celery -A config beat -l info
 ```
 
-## 테스트 · 린트 · 스키마 검증
+## 테스트 · 린트 · 스키마 · 배포 점검
 
 ```bash
 cd backend
@@ -41,24 +58,29 @@ uv run pytest
 uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/openapi-schema.yml
 ```
 
-- 테스트 설정(`config.settings.test`)은 테스트 DB를 `campus_test_<원래 DB 이름>`(최대 63자)으로 생성하고 종료 시 자동 삭제합니다.
-- Redis 직접 호출 테스트는 `REDIS_TEST_URL`(미지정 시 `REDIS_URL`의 DB 번호를 `10 + (WORKTREE_SLOT % 6)`으로 치환)을 사용합니다.
+- 테스트는 `pyproject.toml`의 `addopts = "--ds=config.settings.test"`로 항상 `config.settings.test`를 사용합니다.
+- 테스트 DB는 `campus_test_<원래 DB 이름>`(최대 63자)으로 생성되고 종료 시 자동 삭제됩니다.
+- Redis 테스트는 worktree 자기 슬롯 DB(`REDIS_URL`)에 실행별 키 접두사 `test:<slot>:<uuid8>:`을 사용하고 세션 종료 시 자기 접두사만 `SCAN`+`DEL`로 정리합니다.
+
+## 운영 DB 확장 권한 참고 (`pgvector`)
+
+`pgvector/pgvector:pg16`의 `vector.control`은 `trusted = true`가 아니므로, 운영/RDS에서는 마스터(`rds_superuser`) 계정으로 `CREATE EXTENSION IF NOT EXISTS vector;`와 `CREATE EXTENSION IF NOT EXISTS pg_trgm;`을 미리 생성해야 합니다. Django 마이그레이션(`common.0001_enable_pg_extensions`)은 `IF NOT EXISTS`를 사용해 안전하게 통과합니다.
 
 ## 앱 추가 규칙
 
-`config/settings/base.py`, `config/urls.py`, `config/asgi.py`에는 13개 도메인 앱이 미리 등록되어 있습니다.
+`config/settings/base.py`의 `PROJECT_APPS`에 13개 도메인 앱이 한 곳에서 정의되며 `urls.py`·`asgi.py`가 이를 공유합니다.
 
-- 일반 기능 PR은 자기 담당 앱(`backend/apps/<앱>/`) 내부의 `urls.py`, `routing.py`, `views.py`, `serializers.py`, `services.py`, `tests/`만 수정합니다.
-- 새 앱을 추가해야 하는 경우 공용 영역(`config/`) 변경이 필요하므로 조장(A)에게 변경 요청을 남깁니다.
+- 일반 기능 PR은 자기 담당 앱(`backend/apps/<앱>/`) 내부만 수정합니다.
+- 새 앱 추가 등 공용 영역(`config/`) 변경이 필요하면 조장(A)에게 변경 요청을 남깁니다.
 
 ## 의존성 추가 방법
 
 1. `backend/pyproject.toml`에 의존성을 추가하고 `cd backend && uv sync`로 `uv.lock`을 갱신합니다.
-2. 배포·제출용 `requirements.txt`를 재생성합니다(CI에서 일치 여부를 검사합니다):
+2. 배포·제출용 `requirements.txt`를 재생성합니다(CI에서 `--locked`로 일치 여부를 검사합니다):
 
 ```bash
 cd backend
-uv export --no-dev --no-hashes --format requirements-txt > requirements.txt
+uv export --locked --no-dev --no-hashes --format requirements-txt > requirements.txt
 ```
 
 3. PR 설명과 완료 보고에 새 의존성을 추가한 이유를 적습니다.
