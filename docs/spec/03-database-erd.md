@@ -1,6 +1,6 @@
 # 03-ERD. 테이블 관계도 (v2)
 
-> [`03-database.md`](03-database.md)(v2, D46~D57 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
+> [`03-database.md`](03-database.md)(v2, D46~D58 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
 > ERD의 테이블 이름은 **논리 이름**이며, 물리 이름은 Django 기본 `<app>_<model>`(예: `accounts_user`)을 따른다.
 > 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다.
 > **PK 원칙(D53)**: 복합 PK는 쓰지 않으며, 예외 3건(`ta_conversations.id` uuid, `interest_profiles.user_id` OneToOne PK, `experiment_types.key` 문자열 자연 키 PK)을 제외한 모든 테이블은 `bigint id PK` 대리 키 + `UniqueConstraint`를 둔다.
@@ -9,7 +9,7 @@
 ## 1. 전체 관계 (핵심 테이블 35개)
 ```mermaid
 erDiagram
-    users ||--o{ socialaccount_socialaccount : "allauth"
+    users ||--o{ accounts_socialaccount : "Google (D58)"
     users ||--o{ follows : "follower/following"
     users ||--o| interest_profiles : ""
     buildings ||--o{ experiments : ""
@@ -67,7 +67,7 @@ erDiagram
 ## 2. 사용자 (`accounts`) + 캠퍼스·개념·출처·영상 (`campus`, `labs`)
 ```mermaid
 erDiagram
-    users ||--o{ socialaccount_socialaccount : "Google 로그인 (allauth)"
+    users ||--o{ accounts_socialaccount : "Google 로그인 (D58)"
     buildings ||--o{ experiments : "연구동의 실험"
     experiment_types ||--o{ experiments : "설정 형식"
     buildings |o--o{ concepts : "NULL = 연구동 외 개념"
@@ -80,21 +80,22 @@ erDiagram
 
     users {
         bigint id PK
-        varchar email "UNIQUE, 로그인 아이디"
-        varchar password "Django 해시 (소셜 전용은 unusable)"
+        varchar email "UNIQUE NULL, Lower(email), 탈퇴 시 NULL"
+        varchar password "Django Argon2id 해시 (소셜·탈퇴는 unusable)"
         timestamptz email_verified_at "NULL = 미인증 (AI 사용 불가)"
         varchar nickname "UNIQUE Lower(nickname), 2~12자 NFKC, Cc/Cf 거부"
         varchar role "user | admin (is_staff 연동 CheckConstraint)"
         timestamptz last_login "NULL"
         bool is_active
-        timestamptz deleted_at "NULL = 활성 (F-AUTH에서 추가)"
+        timestamptz deleted_at "NULL = 활성 (D58)"
     }
-    socialaccount_socialaccount {
+    accounts_socialaccount {
         bigint id PK
         bigint user_id FK
-        varchar provider "google (django-allauth)"
+        varchar provider "google"
         varchar uid "UNIQUE(provider, uid)"
-        jsonb extra_data
+        varchar email "NULL"
+        timestamptz created_at
     }
     buildings {
         bigint id PK
