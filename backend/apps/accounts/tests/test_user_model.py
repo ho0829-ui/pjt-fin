@@ -6,6 +6,7 @@ import pytest
 from django.contrib.auth import authenticate
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
+from django.db.models.functions import Lower
 
 from apps.accounts.admin import UserAdmin
 from apps.accounts.models import User, UserRole
@@ -33,7 +34,7 @@ def test_create_user_normalizes_email_and_hashes_password() -> None:
 
 
 @pytest.mark.django_db
-def test_email_case_insensitive_uniqueness_and_login() -> None:
+def test_email_case_insensitive_uniqueness_login_and_index_plan() -> None:
     raw_password = secrets.token_urlsafe(16)
     user = User.objects.create_user(
         email="Mixed.Case@Example.com",
@@ -70,6 +71,16 @@ def test_email_case_insensitive_uniqueness_and_login() -> None:
     assert authed is not None
     assert authed.id == user.id
 
+    # Verify natural-key lookup uses the functional Lower(email) index (N6).
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL enable_seqscan = off")
+        qs = User.objects.alias(_lower_email=Lower("email")).filter(
+            _lower_email="mixed.case@example.com"
+        )
+        plan = qs.explain()
+    assert "accounts_user_email_ci_uniq" in plan
+
 
 @pytest.mark.django_db
 def test_create_superuser_sets_admin_role_and_enforces_invariants() -> None:
@@ -85,6 +96,14 @@ def test_create_superuser_sets_admin_role_and_enforces_invariants() -> None:
     assert admin_user.is_staff is True
     assert admin_user.is_superuser is True
     assert admin_user.check_password(raw_password) is True
+
+    with pytest.raises(ValueError, match="create_superuser"):
+        User.objects.create_user(
+            email="sneaky@example.com",
+            password=raw_password,
+            nickname="sneakyusr",
+            is_superuser=True,
+        )
 
     with pytest.raises(ValueError, match="is_staff"):
         User.objects.create_superuser(
@@ -104,7 +123,7 @@ def test_create_superuser_sets_admin_role_and_enforces_invariants() -> None:
 
 
 @pytest.mark.django_db
-def test_role_and_is_staff_single_source_of_truth() -> None:
+def test_role_and_is_staff_single_source_of_truth_and_db_constraints() -> None:
     raw_password = secrets.token_urlsafe(16)
 
     promoted = User.objects.create_user(
@@ -124,6 +143,15 @@ def test_role_and_is_staff_single_source_of_truth() -> None:
     )
     assert forced_user.is_staff is False
 
+    # DB CheckConstraints block QuerySet.update() bypasses (N7).
+    with pytest.raises(IntegrityError):
+        with transaction.atomic():
+            User.objects.filter(pk=forced_user.pk).update(role=UserRole.ADMIN)
+
+    with pytest.raises(IntegrityError):
+        with transaction.atomic():
+            User.objects.filter(pk=forced_user.pk).update(is_superuser=True)
+
     forced_user.role = UserRole.ADMIN
     forced_user.save(update_fields=["role"])
     forced_user.refresh_from_db()
@@ -133,20 +161,21 @@ def test_role_and_is_staff_single_source_of_truth() -> None:
 
 
 @pytest.mark.django_db
-def test_user_nickname_must_be_unique() -> None:
+def test_user_nickname_case_insensitive_uniqueness() -> None:
     raw_password = secrets.token_urlsafe(16)
     User.objects.create_user(
         email="first@example.com",
         password=raw_password,
-        nickname="shared_nick",
+        nickname="Kim",
     )
 
     with pytest.raises(IntegrityError):
-        User.objects.create_user(
-            email="second@example.com",
-            password=raw_password,
-            nickname="shared_nick",
-        )
+        with transaction.atomic():
+            User.objects.create_user(
+                email="second@example.com",
+                password=raw_password,
+                nickname="kim",
+            )
 
 
 def test_user_has_no_username_field() -> None:
@@ -156,16 +185,22 @@ def test_user_has_no_username_field() -> None:
 
 
 @pytest.mark.django_db
-def test_user_nickname_nfkc_and_length_boundaries_d55() -> None:
+def test_user_nickname_nfkc_and_length_boundaries_d55_and_non_manager_paths() -> None:
     raw_password = secrets.token_urlsafe(16)
 
-    # 1 char rejected by manager (ValidationFailed)
+    # 1 char & 13 chars rejected by manager (ValidationFailed)
     with pytest.raises(ValidationFailed):
         User.objects.create_user(email="n1@example.com", password=raw_password, nickname="a")
 
-    # 13 chars rejected by manager (ValidationFailed)
     with pytest.raises(ValidationFailed):
         User.objects.create_user(email="n13@example.com", password=raw_password, nickname="a" * 13)
+
+    # Non-manager objects.create() / save() also raise ValidationFailed, never 500 DataError (N8)
+    with pytest.raises(ValidationFailed):
+        User.objects.create(email="create13@example.com", nickname="a" * 13)
+
+    with pytest.raises(ValidationFailed):
+        User.objects.create(email="create1@example.com", nickname="a")
 
     # 2 chars and 12 chars accepted; NFKC + strip applied
     u2 = User.objects.create_user(
@@ -181,6 +216,10 @@ def test_user_nickname_nfkc_and_length_boundaries_d55() -> None:
         nickname="a" * 12,
     )
     assert len(u12.nickname) == 12
+
+    u12.nickname = "b" * 13
+    with pytest.raises(ValidationFailed):
+        u12.save()
 
     # full_clean validates MinLengthValidator(2)
     too_short = User(email="short@example.com", nickname="a")

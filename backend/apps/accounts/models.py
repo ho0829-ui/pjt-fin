@@ -4,9 +4,10 @@ import unicodedata
 from typing import Any
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import MinLengthValidator
 from django.db import models
-from django.db.models import Value
+from django.db.models import Q, Value
 from django.db.models.functions import Length, Lower
 from django.db.models.lookups import GreaterThanOrEqual
 
@@ -52,7 +53,7 @@ class UserManager(BaseUserManager["User"]):
 
     def get_by_natural_key(self, username: str | None) -> User:
         normalized = self.normalize_email(username)
-        return self.get(**{f"{self.model.USERNAME_FIELD}__iexact": normalized})
+        return self.alias(_lower_email=Lower("email")).get(_lower_email=normalized)
 
     def _create_user(
         self,
@@ -80,6 +81,8 @@ class UserManager(BaseUserManager["User"]):
         password: str | None = None,
         **extra_fields: Any,
     ) -> User:
+        if extra_fields.get("is_superuser") is True:
+            raise ValueError("Superuser must be created via create_superuser().")
         extra_fields.setdefault("is_superuser", False)
         extra_fields.setdefault("role", UserRole.USER)
         extra_fields["is_staff"] = extra_fields["role"] == UserRole.ADMIN
@@ -137,18 +140,41 @@ class User(AbstractUser):
                 Lower("email"),
                 name="accounts_user_email_ci_uniq",
             ),
+            models.UniqueConstraint(
+                Lower("nickname"),
+                name="accounts_user_nickname_ci_uniq",
+            ),
             models.CheckConstraint(
                 condition=GreaterThanOrEqual(Length("nickname"), Value(NICKNAME_MIN_LENGTH)),
                 name="accounts_user_nickname_min_len",
             ),
+            models.CheckConstraint(
+                condition=(
+                    Q(role=UserRole.ADMIN, is_staff=True)
+                    | (~Q(role=UserRole.ADMIN) & Q(is_staff=False))
+                ),
+                name="accounts_user_staff_matches_role",
+            ),
+            models.CheckConstraint(
+                condition=Q(is_superuser=False) | Q(role=UserRole.ADMIN),
+                name="accounts_user_superuser_requires_admin",
+            ),
         ]
 
-    def save(self, *args: Any, **kwargs: Any) -> None:
+    def clean(self) -> None:
+        super().clean()
         self.email = type(self).objects.normalize_email(self.email)
-        if isinstance(self.nickname, str):
-            self.nickname = unicodedata.normalize("NFKC", self.nickname).strip()
-        self.is_staff = self.role == UserRole.ADMIN
+        try:
+            self.nickname = normalize_nickname(self.nickname)
+        except ValidationFailed as exc:
+            raise DjangoValidationError(exc.details) from exc
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
         update_fields = kwargs.get("update_fields")
+        self.email = type(self).objects.normalize_email(self.email)
+        if update_fields is None or "nickname" in update_fields:
+            self.nickname = normalize_nickname(self.nickname)
+        self.is_staff = self.role == UserRole.ADMIN
         if update_fields is not None:
             fields = set(update_fields)
             if "role" in fields:
