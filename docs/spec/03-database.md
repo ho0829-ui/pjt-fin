@@ -108,7 +108,7 @@
 | sort_order | 머리말 `sort_order`(선택). 없으면 flagship = 1, 나머지 = 100 |
 
 - 시설 실험도 같은 경로 규칙: `content/<건물 slug>/<slug>.md` (예: `content/control-room/<slug>.md`, `type: cache_toggle`).
-- **콘텐츠 동기화(v2, D53)**: `assistant` 앱 관리 명령(`python manage.py sync_content`) + Celery 작업(`assistant.sync_and_embed_content`). 전체를 파싱·검증해 오류가 하나라도 있으면 DB를 바꾸지 않고, 통과하면 한 트랜잭션에서 자연 키(slug, `experiment_types.key`, `questions (experiment_id, key)`)로 갱신해 행 id를 유지한다(`source=content` 퀴즈만 생성·삭제, `ai_generated`는 건드리지 않음). 풀이 기록(`quiz_attempts`·`gb_questions`)이 있는 퀴즈를 파일에서 지우면 동기화 실패(전체 롤백), 기록이 없으면 삭제(D40).
+- **콘텐츠 동기화(v2, D53·D59)**: `assistant` 앱 관리 명령(`python manage.py sync_content`) + Celery 작업(`assistant.sync_and_embed_content`). 전체를 파싱·검증해 오류가 하나라도 있으면 DB를 바꾸지 않고, 통과하면 한 트랜잭션에서 자연 키(slug, `experiment_types.key`, `questions (experiment_id, key)`)로 갱신해 행 id를 유지한다(`source=content` 퀴즈만 생성·삭제, `ai_generated`는 건드리지 않음). 풀이 기록(`quiz_attempts`)이 있는 퀴즈를 파일에서 지우면 동기화 실패(전체 롤백), 기록이 없으면 삭제(D40; `gb_questions`는 스냅샷이므로 동기화에 영향 없음 — D59).
 
 ## 3. 개념 그래프·실데이터 출처 (`labs` — D53·D57)
 - **`Concept` (`concepts`)**: id PK, slug UNIQUE, name, summary text (`DEFAULT ''`), building_id FK **NULL**(4개 연구동에 속하지 않는 일반 CS 개념 허용), **`origin`**(`content` | `collected`, DEFAULT `'content'`)
@@ -214,8 +214,8 @@
 ## 9. 골든벨 (`goldenbell` — D51)
 - **`GbEvent` (`gb_events`)**: id PK, title, scheduled_at, status(`scheduled`/`live`/`ended`), settings jsonb(`{"time_limit_sec": n}`), finalized_at timestamptz NULL(최종 순위 확정 시각)
   - 부분 UNIQUE 인덱스 `WHERE status = 'live'` → 동시에 `live` 회차는 1개(위반 시 409 `another_live`). `end` 요청은 Lua 성공 직후 **같은 요청 안에서 DB `status = ended`를 저장**해 부분 UNIQUE를 즉시 해제한다.
-- **`GbQuestion` (`gb_questions`)**: id PK, event_id FK, seq, question_id FK (`UniqueConstraint(event_id, seq)`)
-- **`GbParticipant` (`gb_participants`)**: id PK, event_id FK, user_id FK NULL, guest_id uuid NULL, guest_nickname NULL, final_score, total_latency_ms, final_rank, eliminated_at_seq — `CHECK((user_id IS NOT NULL) <> (guest_id IS NOT NULL))`
+- **`GbQuestion` (`gb_questions`, D59)**: id PK, event_id FK, seq (`UniqueConstraint(event_id, seq)`), `question_id` bigint NULL 인덱스*(B의 `quizzes.Question` 도입 후 `FK(on_delete=SET_NULL)` 후속 전환)*, 출제 시점 스냅샷(`experiment_slug`, `building_slug`, `kind`, `body`, `choices` jsonb, `answer` 정답 인덱스, `explanation`)
+- **`GbParticipant` (`gb_participants`)**: id PK, event_id FK, `user_id` FK NULL(`on_delete=SET_NULL`, 하드 삭제 시 둘 다 NULL 허용 → `"탈퇴한 연구원"` 표시), guest_id uuid NULL, guest_nickname NULL, final_score, total_latency_ms, final_rank, eliminated_at_seq — `CHECK(NOT (user_id IS NOT NULL AND guest_id IS NOT NULL))`
   - 부분 UNIQUE: `(event_id, user_id) WHERE user_id IS NOT NULL`, `(event_id, guest_id) WHERE guest_id IS NOT NULL` → `join` 멱등.
 - **`GbAnswer` (`gb_answers`)**: id PK, participant_id FK, seq (`UniqueConstraint(participant_id, seq)`), answer_id uuid, answer jsonb, is_correct, latency_ms, received_at — 진행 중엔 Redis(`gb:{id}:ans:{seq}`)에 즉시 채점과 함께 남기고, 종료 시 Celery `goldenbell.finalize_event`가 일괄 `INSERT ON CONFLICT DO NOTHING`으로 저장한다(D51).
   - `answer` = 선택지 인덱스(0부터, `ox`는 `["O","X"]`), `latency_ms = max(0, 수신 − 출제)`(둘 다 Redis `TIME`).
@@ -234,7 +234,7 @@
 
 ## Redis 키
 - 서버 여러 대가 같이 세는 값(접속자 수·골든벨 통계)은 **서버별 키 + 짧은 TTL**로 둔다 (D34). 서버가 죽으면 그 서버 몫이 TTL로 사라져 숫자가 틀어지지 않는다.
-- `{instance}` = Django ASGI(Daphne) 서버 인스턴스 ID (프로세스 시작 시 생성: `asgi-<랜덤 12 hex>`).
+- `{instance}` = Django ASGI(Daphne) 서버 인스턴스 ID (프로세스 시작 시 생성: `{hostname}-{pid}-{랜덤 8 hex}`).
 - v2에서는 Redis가 Django Channels 채널 레이어(`prefix = "campus_<슬롯>"`)와 Celery 브로커/결과 키도 함께 사용한다.
 
 | 키 | 자료구조 | TTL | 용도 |
@@ -248,15 +248,14 @@
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산(`ai-proxy` 관리, D47·D52). `date` = 서비스 날짜(KST, `YYYYMMDD`). 조교(채팅 입력+출력+질문 임베딩) + 도서관 검색 질문 임베딩 + 지도교수 LLM 토큰 합계. 예약(INCRBY) → 실제 값 보정, 실패 시 환불. 값 ≥ `AI_DAILY_BUDGET_TOKENS`이면 거부 (`06-ai.md` §4) |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 질문 수(Django `assistant` 관리, KST 날짜). 질문 시 +1(캐시 적중 포함), 한도 초과 시 되돌리고 거부, 프록시 `AI_BUDGET_EXCEEDED`·장애 시 −1(D52). `/me/ai-usage`의 `used_today` |
 | `cache:*` | String | 서비스별 | Django 공개 GET 응답 캐시 (관제실 캐시 끄기 allow-list **9개** — D54) |
-| `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`(`waiting`/`question`/`reveal`/`ended`, `closed`는 계산), `seq`, `question_count`, `time_limit_ms`, `opened_ts`·`deadline_ts`(epoch ms, **Redis `TIME`**), `choice_count`, `starts_at`, `question`, `reveal`. `next`·`reveal`·`end`는 Lua CAS로만 변경 |
+| `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`(`waiting`/`question`/`reveal`/`ended`, `closed`는 계산), `seq`, `scored_seq`(점수 반영 완료 seq), `question_count`, `time_limit_ms`, `opened_ts`·`deadline_ts`(epoch ms, **Redis `TIME`**), `choice_count`, `starts_at`, `question`, `reveal`. `next`·`reveal`·`end`는 Lua CAS로만 변경 |
 | `gb:{id}:answer_key` | Hash | 〃 | seq → 정답 인덱스 (`start`가 생성, 답안 Lua 즉시 채점용, 플레이어 비노출 — D51) |
 | `gb:{id}:alive` | Set | 〃 | 생존 참가자 (`waiting`에 join한 참가자로 시작, 정답 공개 Lua에서 탈락자 제거) |
 | `gb:{id}:answered:{seq}` | Hash | 〃 | 답안 제출자 → `answer_id`. `HSETNX` 0이면 중복(같은 `answer_id`면 `ack` 재전송, 다르면 거부) |
-| `gb:{id}:ans:{seq}` | Hash | 〃 | **(D51)** `participant_id → JSON {answer, is_correct, latency_ms, answer_id, received_at}`. 답안 Lua가 즉시 채점과 함께 기록, `finalize_event`가 `gb_answers` 일괄 INSERT에 사용 |
-| `gb:{id}:correct:{seq}` | Set | 〃 | 정답자 (**답안 Lua가 즉시 추가 — D51**) |
+| `gb:{id}:ans:{seq}` | Hash | 〃 | **(D51)** `participant_id → JSON {answer, is_correct, latency_ms, answer_id, received_at}`. 답안 Lua가 즉시 채점과 함께 기록, `reveal`/`end` Lua 점수 반영 및 `finalize_event` `gb_answers` 일괄 INSERT에 사용 |
+| `gb:{id}:correct:{seq}` | Set | 〃 | 정답자 (**답안 Lua가 즉시 추가**, `reveal`/`end` Lua가 `board` 점수 반영·탈락 계산에 사용 — D51·D59) |
 | `gb:{id}:dist:{seq}` | Hash | 〃 | 선택지 인덱스(`0 ≤ i < choice_count`) → 인원 (실시간 선택 비율) |
-| `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위. 점수 `z = 맞힌 개수 × 10⁷ − 누적 응답 ms`(맞힌 답만, 답안 Lua가 즉시 `ZINCRBY` — D51). 모든 참가자 join 시 0 등록(`ZADD NX`). 순위 = `1 + ZCOUNT (z +inf`. 역산: `final_score = (z + 10⁷ − 1) // 10⁷`, `total_latency_ms = final_score × 10⁷ − z` |
-| `gb:{id}:broadcast` | Pub/Sub 채널 | — | 서버 간 신호 `{"kind": "state"\|"question"\|"reveal"\|"ended", "seq": n}`만 전달. Channels 그룹을 쓸 경우 그룹 이름은 **`gb.{id}`**(Redis 키와 별개, `:` 금지). 수신 서버가 Redis에서 최신 값을 읽어 전송 |
+| `gb:{id}:board` | Sorted Set | 〃 | 실시간 순위. 점수 `z = 맞힌 개수 × 10⁷ − 누적 응답 ms`(맞힌 답만, **`reveal`/`end` Lua가 `scored_seq` 가드로 1회 `ZINCRBY` — 공개 전 정답 노출 차단, D51·D59**). 모든 참가자 join 시 0 등록(`ZADD NX`). 순위 = `1 + ZCOUNT (z +inf`. 역산: `final_score = (z + 10⁷ − 1) // 10⁷`, `total_latency_ms = final_score × 10⁷ − z` |
 | `gb:ticket:{ticket}` | String | 30초, 1회용 | `ws_ticket` → JSON `{event_id, participant_id(호스트 null), role(player/host)}`. `GETDEL` 소비 |
 | `gb:{id}:eliminated` | Hash | 이벤트 종료 후 1일 | 참가자 → 탈락한 seq (정답 공개 Lua가 기록) |
 | `gb:{id}:nick` | Hash | 〃 | 참가자 → 닉네임 (`join` 시 저장, `board` 표시용) |

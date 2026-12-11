@@ -205,13 +205,13 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 ### 관리자 (`role=admin`)
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET / POST | `/admin/golden-bell/events` | 회차 목록(커서) / 회차 생성(`201`, `{title, scheduled_at, time_limit_sec 5~60(기본 15), question_ids 1~30}`). `golden_bell_ok`·`verified` 문제만 |
-| GET | `/admin/golden-bell/events/{id}` | 문제·정답 + 진행 상태 |
-| GET | `/admin/golden-bell/questions` | 골든벨 출제 가능 문제 풀(커서, `?building_slug=`) |
+| GET / POST | `/admin/golden-bell/events` | 회차 목록(커서) / 회차 생성(`201`, `{title, scheduled_at, time_limit_sec 5~60(기본 15), question_ids 1~30}`). `golden_bell_ok`·`verified` 문제 스냅샷 저장. `quizzes.Question` 준비 전에는 `503 SERVICE_UNAVAILABLE`(데모·시연은 `python manage.py gb_create_demo` — D59) |
+| GET | `/admin/golden-bell/events/{id}` | 문제 스냅샷·정답 + 진행 상태 |
+| GET | `/admin/golden-bell/questions` | 골든벨 출제 가능 문제 풀(커서, `?building_slug=`). `quizzes.Question` 준비 전에는 `503 SERVICE_UNAVAILABLE`(D59) |
 | POST | `/admin/golden-bell/events/{id}/start` | `scheduled` → `live`·`waiting`, `gb:{id}:answer_key` 준비. 동시 `live` 1개 DB 부분 UNIQUE 보장(위반 409 `another_live`) |
 | POST | `/admin/golden-bell/events/{id}/next` | `waiting`·`reveal` → `question`(seq+1, 출제·마감 = Redis `TIME`, Lua CAS) |
 | POST | `/admin/golden-bell/events/{id}/reveal` | **(D51)** 즉시 판정 Lua(`question` ∧ Redis `TIME` > 마감 + `GB_ANSWER_GRACE_MS` → `reveal` + 탈락 처리). 409 사유: `not_live`·`wrong_phase`·`not_closed` |
-| POST | `/admin/golden-bell/events/{id}/end` | **(D51)** `waiting`·`question`·`reveal` → `ended`(Lua CAS) 직후 **같은 요청 안에서 DB `gb_events.status=ended`를 저장**(부분 UNIQUE 해제)하고 `goldenbell.finalize_event` Celery 작업을 발행한다. `question`에서 종료 시(안전밸브) 공개·탈락 없이 이미 채점된 정답을 점수에 반영 |
+| POST | `/admin/golden-bell/events/{id}/end` | **(D51)** `waiting`·`question`·`reveal` → `ended`(Lua CAS) 직후 **같은 요청 안에서 DB `gb_events.status=ended`를 저장**(부분 UNIQUE 해제)하고 `goldenbell.finalize_event` Celery 작업을 발행한다. `question`에서 종료 시(안전밸브) 공개·탈락 없이 이미 채점된 정답을 `board` 점수에 1회 반영(`scored_seq`). 예외: Redis는 `ended`이거나 상태가 없는데 DB가 `live`인 고착 상태면 재요청 시 DB `ended` 저장·확정 발행을 복구하고 200 반환 |
 | GET | `/admin/submissions` | **(D54)** 검수 목록 조회(커서, `?status=reviewing\|accepted\|rejected`, A2) |
 | PATCH | `/admin/submissions/{id}` | **(D54)** `{status: "accepted"\|"rejected", review_note}` — `reviewing` 상태가 아니면 `409 INVALID_STATE`. `accepted` 시 라운지 토론 글 1:1 자동 생성 |
 | GET / POST | `/admin/content/sync` | 동기화 상태 조회(A3: 대기 수·최근 실패·`content:sync:last`) / 수동 실행(`{only?, force?}` → `assistant.sync_and_embed_content` Celery 작업 → `202 {message_id}`) |
@@ -268,13 +268,13 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 | 항목 | 규칙 |
 |---|---|
-| 진행 주체 | 호스트 수동 진행(`start`/`next`/`reveal`/`end`). 상태 변경 후 Channels 그룹 `gb.{id}` / Redis 신호(`{"kind", "seq"}`)만 보내고, 각 ASGI 서버가 Redis에서 최신 값을 읽어 전송 |
+| 진행 주체 | 호스트 수동 진행(`start`/`next`/`reveal`/`end`). 상태 변경 후 Channels 그룹 `gb.{id}`로 신호(`{"type": "gb.signal", "kind", "seq"}`)만 보내고, 각 ASGI 서버가 Redis에서 최신 값을 읽어 전송(원시 Pub/Sub 미사용 — D59) |
 | 원자성 | `next`·`reveal`·`end`는 **Redis Lua CAS** 하나(겹친 둘째 요청 409). 동시 `live` 1개는 DB 부분 UNIQUE 인덱스(`WHERE status='live'`) |
 | 마감·유예 | 타이머가 아닌 **Redis `TIME`(ms)** 비교. 수신 ≤ `deadline_ts + GB_ANSWER_GRACE_MS`(기본 500, 0~5000) 접수 |
-| 답안 접수·즉시 채점 (D51) | Consumer가 **Lua 하나로 원자 실행**: `phase=question` → `seq` 일치 → `TIME ≤ 마감+유예` → 생존자 → `0 ≤ answer < choice_count` → `HSETNX answered:{seq}` → `gb:{id}:answer_key` 비교해 정답이면 **`SADD correct:{seq}` + `ZINCRBY board (10⁷ − latency_ms)`** → `HINCRBY dist:{seq}` → `HSET gb:{id}:ans:{seq}`(선택지·`is_correct`·`latency_ms`·`answer_id`·`received_at`) → `ack`. 같은 `answer_id` 재전송 시 `ack` 재응답 |
-| 정답 공개 (D51) | 별도 채점 대기 없이 **Lua 하나**로 `question` ∧ `TIME > 마감+유예` 판정 후 즉시 `phase=reveal` 전환 및 탈락(`alive − correct:{seq}`) 계산. 409 사유는 `not_live`·`wrong_phase`·`not_closed`만 존재 |
-| 점수·순위 | `board` 점수 `z = 맞힌 수 × 10⁷ − 누적 응답 ms`. 순위 = `1 + ZCOUNT (z +inf`. 역산: `final_score = (z + 10⁷ − 1) // 10⁷`, `total_latency_ms = final_score × 10⁷ − z`. 관전자도 0점으로 포함 |
-| 종료·확정 (D51) | `end` 요청이 Lua로 `phase=ended` 전환 직후 **같은 요청 안에서 DB `gb_events.status=ended`를 저장**(부분 UNIQUE 해제)하고 Celery `goldenbell.finalize_event` 발행 → `finalize_event`가 Redis `gb:{id}:ans:{seq}`에서 `gb_answers` 일괄 `INSERT ON CONFLICT DO NOTHING`, `gb_participants` 최종 점수·누적 시간·경쟁 순위·`eliminated_at_seq`와 `gb_events.finalized_at = COALESCE(finalized_at, now())`를 멱등 저장 → `/results` 열림(참가자 0명도 확정) → 회차 키 TTL 1일. 발행·실행 실패 시 Celery Beat `goldenbell.refinalize_stale`(1분마다)가 `status=ended ∧ finalized_at IS NULL ∧ updated_at < now()−1분` 회차에 `finalize_event`를 재발행하며(관리 명령 `gb_finalize <event_id>` 병행), 확정 재시도는 Beat가 보장한다(D56 보완) |
+| 답안 접수·즉시 채점 (D51) | Consumer가 **Lua 하나로 원자 실행**: `phase=question` → `seq` 일치 → `TIME ≤ 마감+유예` → 생존자 → `0 ≤ answer < choice_count` → `HSETNX answered:{seq}` → `gb:{id}:answer_key` 비교해 정답이면 **`SADD correct:{seq}`** → `HINCRBY dist:{seq}` → `HSET gb:{id}:ans:{seq}`(선택지·`is_correct`·`latency_ms`·`answer_id`·`received_at`) → `ack`. 점수(`ZINCRBY board`)는 공개 전 정답 노출을 막기 위해 `reveal`/`end` Lua에서 반영(D59 보완). 같은 `answer_id` 재전송 시 `ack` 재응답 |
+| 정답 공개 (D51) | 별도 채점 대기 없이 **Lua 하나**로 `question` ∧ `TIME > 마감+유예` 판정 후 `correct:{seq}`의 `ans:{seq}.latency_ms`로 `ZINCRBY board (10⁷ − latency_ms)`를 1회 반영(`scored_seq`)하고 즉시 `phase=reveal` 전환 및 탈락(`alive − correct:{seq}`) 계산. 409 사유는 `not_live`·`wrong_phase`·`not_closed`만 존재 |
+| 점수·순위 | `board` 점수 `z = 맞힌 수 × 10⁷ − 누적 응답 ms`. 순위 = `1 + ZCOUNT (z +inf`. 역산: `final_score = (z + 10⁷ − 1) // 10⁷`, `total_latency_ms = final_score × 10⁷ − z`. `question`·`closed` 단계의 `board`·`state.me.score`·`rank`는 직전 공개 기준(D59 보완). 관전자도 0점으로 포함 |
+| 종료·확정 (D51) | `end` 요청이 Lua로 `phase=ended` 전환(`question` 단계 종료 시 `scored_seq` 가드로 미반영 정답 점수 1회 반영) 직후 **같은 요청 안에서 DB `gb_events.status=ended`를 저장**(부분 UNIQUE 해제)하고 Celery `goldenbell.finalize_event` 발행 → `finalize_event`가 Redis `gb:{id}:ans:{seq}`에서 `gb_answers` 일괄 `INSERT ON CONFLICT DO NOTHING`, `gb_participants` 최종 점수·누적 시간·경쟁 순위·`eliminated_at_seq`와 `gb_events.finalized_at = COALESCE(finalized_at, now())`를 멱등 저장 → `/results` 열림(참가자 0명도 확정) → 회차 키 TTL 1일. 발행·실행 실패 또는 DB `live` 고착 시 Celery Beat `goldenbell.refinalize_stale`(1분마다)가 `finalize_event`를 재발행하며(관리 명령 `gb_finalize <event_id>` 병행), 확정 재시도는 Beat가 보장한다(D56 보완) |
 
 ### 캠퍼스 접속자 `wss://<domain>/ws/campus/`
 | 방향 | type | 필드 |

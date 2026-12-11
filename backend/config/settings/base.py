@@ -6,6 +6,7 @@ from pathlib import Path
 
 import dj_database_url
 from corsheaders.defaults import default_headers
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -13,6 +14,17 @@ REPO_ROOT = BASE_DIR.parent
 
 # Load repository root .env without overriding already-set environment variables.
 load_dotenv(REPO_ROOT / ".env", override=False)
+
+
+def _parse_int_range(name: str, default: str, *, min_value: int, max_value: int) -> int:
+    raw = os.environ.get(name, default).strip()
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"{name} must be an integer.") from exc
+    if not (min_value <= value <= max_value):
+        raise ImproperlyConfigured(f"{name} must be between {min_value} and {max_value}.")
+    return value
 
 
 def _split_csv(value: str) -> list[str]:
@@ -145,7 +157,7 @@ _db_name = str(DATABASES["default"].get("NAME") or "campus_v2")
 DATABASES["default"]["TEST"] = {"NAME": _test_database_name(_db_name)}
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0").strip()
-REDIS_KEY_PREFIX = ""
+REDIS_KEY_PREFIX = os.environ.get("REDIS_KEY_PREFIX", "")
 
 CACHES = {
     "default": {
@@ -172,7 +184,12 @@ CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TIMEZONE = "Asia/Seoul"
 CELERY_ENABLE_UTC = True
-CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {}
+CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {
+    "goldenbell-refinalize-stale": {
+        "task": "goldenbell.refinalize_stale",
+        "schedule": 60.0,
+    },
+}
 CELERY_BEAT_SCHEDULE_FILENAME = os.environ.get(
     "CELERY_BEAT_SCHEDULE_FILENAME",
     f"/tmp/celerybeat-schedule-{WORKTREE_SLOT}",
@@ -228,6 +245,15 @@ TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "0"))
 GUEST_RATE_LIMIT_PER_MIN = int(os.environ.get("GUEST_RATE_LIMIT_PER_MIN", "60"))
 QUIZ_ANON_RATE_LIMIT_PER_MIN = int(os.environ.get("QUIZ_ANON_RATE_LIMIT_PER_MIN", "30"))
 LIBRARY_SEARCH_RATE_LIMIT_PER_MIN = int(os.environ.get("LIBRARY_SEARCH_RATE_LIMIT_PER_MIN", "30"))
+RT_MAX_CONNECTIONS_PER_IP = _parse_int_range(
+    "RT_MAX_CONNECTIONS_PER_IP", "200", min_value=0, max_value=100000
+)
+GB_ANSWER_GRACE_MS = _parse_int_range("GB_ANSWER_GRACE_MS", "500", min_value=0, max_value=5000)
+GB_TICKET_TTL_SEC = _parse_int_range("GB_TICKET_TTL_SEC", "30", min_value=5, max_value=300)
+GOLDEN_BELL_QUESTION_SOURCE = os.environ.get(
+    "GOLDEN_BELL_QUESTION_SOURCE",
+    "apps.goldenbell.question_source.DjangoQuizzesQuestionSource",
+).strip()
 
 AUTH_TEST_TOKEN_ENABLED = os.environ.get("AUTH_TEST_TOKEN_ENABLED", "0") == "1"
 INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "").strip()
@@ -295,6 +321,9 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "AI-based Interactive CS Experiment Campus API",
     "VERSION": "2.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "GbRoleEnum": [("player", "player"), ("host", "host")],
+    },
 }
 
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()

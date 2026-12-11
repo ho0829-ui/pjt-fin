@@ -130,7 +130,7 @@ cs-campus/
 앞의 3개(Vue·Django·AI 프록시)는 worktree마다 `+슬롯×10`, 뒤의 인프라 포트는 머신당 1벌이라 고정한다.
 
 ## 수평 확장 (v2)
-- **HTTP·WebSocket**: Django ASGI(Daphne) 태스크를 여러 대로 늘리고 ALB 뒤에 배치한다. Channels `channels-redis` 레이어(그룹 이름 `gb.{id}`, Redis 키 이름과 별개) 또는 Redis 신호(`gb:{id}:broadcast`)로 서버 간 WebSocket 이벤트를 전달한다.
+- **HTTP·WebSocket**: Django ASGI(Daphne) 태스크를 여러 대로 늘리고 ALB 뒤에 배치한다. Channels `channels-redis` 레이어(그룹 이름 `gb.{id}`, Redis 키 이름과 별개 — D59)로 서버 간 WebSocket 신호 이벤트를 전달한다.
 - **비동기 작업**: Celery 워커 프로세스·태스크 수를 늘려 골든벨 종료 확정 저장·지도교수·임베딩·추천 유사도 처리량을 확보한다.
 - **AI 프록시**: 상태를 메모리 대신 Redis(`ai:budget:{date}`)에 두므로 독립 확장이 가능하다.
 
