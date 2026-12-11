@@ -20,6 +20,16 @@ if not SECRET_KEY:  # noqa: F405
         stacklevel=2,
     )
 
+SIMPLE_JWT = {  # noqa: F405
+    **SIMPLE_JWT,  # noqa: F405
+    "SIGNING_KEY": JWT_SECRET or SECRET_KEY,  # noqa: F405
+}
+
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.MD5PasswordHasher",
+]
+EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+
 DATABASES["default"]["CONN_MAX_AGE"] = 0  # noqa: F405
 
 CACHES = {

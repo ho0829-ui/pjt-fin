@@ -16,7 +16,6 @@ from django.core.exceptions import (
 from django.http import Http404
 from rest_framework import exceptions as drf_exceptions
 from rest_framework.response import Response
-from rest_framework.views import set_rollback
 
 from apps.common.logging import REQUEST_ID_HEADER, resolve_trace_id
 
@@ -35,6 +34,7 @@ class ErrorCode(StrEnum):
     EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
     NOT_FOUND = "NOT_FOUND"
     EMAIL_TAKEN = "EMAIL_TAKEN"
+    NICKNAME_TAKEN = "NICKNAME_TAKEN"
     ALREADY_SUBMITTED = "ALREADY_SUBMITTED"
     INVALID_STATE = "INVALID_STATE"
     ACCOUNT_LOCKED = "ACCOUNT_LOCKED"
@@ -125,6 +125,32 @@ class Conflict(ApiError):
         super().__init__(409, code, message, details=details)
 
 
+class AccountLocked(ApiError):
+    def __init__(
+        self,
+        *,
+        retry_after: int,
+        message: str | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        retry_sec = max(1, int(retry_after))
+        minutes = max(1, (retry_sec + 59) // 60)
+        resolved_message = (
+            message
+            or f"로그인에 여러 번 실패해 잠시 잠겼어요. {minutes}분 뒤에 다시 시도해 주세요."
+        )
+        resolved_details = {"retry_after_sec": retry_sec}
+        if details:
+            resolved_details.update(details)
+        super().__init__(
+            423,
+            ErrorCode.ACCOUNT_LOCKED,
+            resolved_message,
+            details=resolved_details,
+            headers={"Retry-After": str(retry_sec)},
+        )
+
+
 class RateLimited(ApiError):
     def __init__(
         self,
@@ -134,7 +160,7 @@ class RateLimited(ApiError):
         message: str = "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.",
         details: dict[str, Any] | None = None,
     ) -> None:
-        headers: dict[str, str] = {}
+        headers: dict[str, str] = {"X-RateLimit-Remaining": "0"}
         if retry_after is not None:
             headers["Retry-After"] = str(max(0, int(retry_after)))
         super().__init__(429, code, message, details=details, headers=headers)
@@ -254,6 +280,8 @@ def _make_response(
 
 def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
     """DRF exception handler returning the standard error envelope for all errors."""
+    from rest_framework.views import set_rollback
+
     request = context.get("request")
     trace_id = resolve_trace_id(request)
 

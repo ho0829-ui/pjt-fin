@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
@@ -185,12 +186,66 @@ CELERY_RESULT_SERIALIZER = "json"
 
 AUTH_USER_MODEL = "accounts.User"
 
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+]
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+
+JWT_SECRET = os.environ.get("JWT_SECRET", "").strip()
+JWT_ACCESS_TTL_MIN = int(os.environ.get("JWT_ACCESS_TTL_MIN", "15"))
+JWT_REFRESH_TTL_DAYS = int(os.environ.get("JWT_REFRESH_TTL_DAYS", "14"))
+EMAIL_VERIFY_TTL_HOURS = int(os.environ.get("EMAIL_VERIFY_TTL_HOURS", "24"))
+PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", "3600"))
+AUTH_COOKIE_SECURE = False
+IS_PRODUCTION = False
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=JWT_ACCESS_TTL_MIN),
+    "ALGORITHM": "HS256",
+    "SIGNING_KEY": JWT_SECRET or SECRET_KEY,
+    "AUTH_HEADER_TYPES": ("Bearer",),
+    "USER_ID_FIELD": "id",
+    "USER_ID_CLAIM": "sub",
+    "TOKEN_TYPE_CLAIM": "type",
+    "JTI_CLAIM": "jti",
+    "LEEWAY": timedelta(seconds=10),
+}
+
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+GOOGLE_REDIRECT_URI = (
+    os.environ.get("GOOGLE_REDIRECT_URI", "").strip() or f"{DOMAIN}/auth/google/done"
+)
+
+TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "0"))
+GUEST_RATE_LIMIT_PER_MIN = int(os.environ.get("GUEST_RATE_LIMIT_PER_MIN", "60"))
+QUIZ_ANON_RATE_LIMIT_PER_MIN = int(os.environ.get("QUIZ_ANON_RATE_LIMIT_PER_MIN", "30"))
+LIBRARY_SEARCH_RATE_LIMIT_PER_MIN = int(os.environ.get("LIBRARY_SEARCH_RATE_LIMIT_PER_MIN", "30"))
+
+AUTH_TEST_TOKEN_ENABLED = os.environ.get("AUTH_TEST_TOKEN_ENABLED", "0") == "1"
+INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "").strip()
+
+_MAIL_BACKENDS = {
+    "smtp": "django.core.mail.backends.smtp.EmailBackend",
+    "console": "django.core.mail.backends.console.EmailBackend",
+    "locmem": "django.core.mail.backends.locmem.EmailBackend",
+}
+MAIL_BACKEND = os.environ.get("MAIL_BACKEND", "smtp").strip().lower()
+EMAIL_BACKEND = _MAIL_BACKENDS.get(MAIL_BACKEND, _MAIL_BACKENDS["smtp"])
+EMAIL_HOST = os.environ.get("SMTP_HOST", "localhost").strip()
+EMAIL_PORT = int(os.environ.get("SMTP_PORT", "1025"))
+EMAIL_HOST_USER = os.environ.get("SMTP_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("SMTP_USE_TLS", "0") == "1"
+DEFAULT_FROM_EMAIL = os.environ.get("MAIL_FROM", "noreply@localhost").strip()
+EMAIL_TIMEOUT = 10
 
 LANGUAGE_CODE = "ko-kr"
 TIME_ZONE = "UTC"
@@ -218,8 +273,8 @@ API_DOCS_ENABLED = os.environ.get("API_DOCS_ENABLED", "0") == "1"
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "apps.common.authentication.PlaceholderBearerAuthentication",
-    ],  # F-AUTH에서 JWT 인증 클래스로 교체한다
+        "apps.common.authentication.BearerAuthentication",
+    ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.AllowAny",
     ],

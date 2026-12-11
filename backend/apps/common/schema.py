@@ -11,10 +11,10 @@ from rest_framework import serializers
 from apps.common.pagination import DomainCursorPagination
 
 
-class PlaceholderBearerAuthenticationScheme(OpenApiAuthenticationExtension):
-    """Register BearerAuth OpenAPI security scheme for PlaceholderBearerAuthentication."""
+class BearerAuthenticationScheme(OpenApiAuthenticationExtension):
+    """Register BearerAuth OpenAPI security scheme for BearerAuthentication."""
 
-    target_class = "apps.common.authentication.PlaceholderBearerAuthentication"
+    target_class = "apps.common.authentication.BearerAuthentication"
     name = "BearerAuth"
 
     def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
@@ -22,6 +22,34 @@ class PlaceholderBearerAuthenticationScheme(OpenApiAuthenticationExtension):
             "type": "http",
             "scheme": "bearer",
             "bearerFormat": "JWT",
+        }
+
+
+class AssistantBearerAuthenticationScheme(OpenApiAuthenticationExtension):
+    """Register BearerAuth OpenAPI security scheme for AssistantBearerAuthentication."""
+
+    target_class = "apps.common.authentication.AssistantBearerAuthentication"
+    name = "BearerAuth"
+
+    def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
+        return {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+        }
+
+
+class GuestTokenAuthenticationScheme(OpenApiAuthenticationExtension):
+    """Register GuestBearerAuth OpenAPI security scheme for GuestTokenAuthentication."""
+
+    target_class = "apps.common.authentication.GuestTokenAuthentication"
+    name = "GuestBearerAuth"
+
+    def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
+        return {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "GuestToken",
         }
 
 

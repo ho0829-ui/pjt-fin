@@ -19,6 +19,11 @@ if not SECRET_KEY:  # noqa: F405
         stacklevel=2,
     )
 
+SIMPLE_JWT = {  # noqa: F405
+    **SIMPLE_JWT,  # noqa: F405
+    "SIGNING_KEY": JWT_SECRET or SECRET_KEY,  # noqa: F405
+}
+
 WHITENOISE_USE_FINDERS = True
 STORAGES = {
     **STORAGES,  # noqa: F405
