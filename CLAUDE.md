@@ -26,7 +26,7 @@ AI 조교(RAG)·지도교수(에이전트)·실험 추천(F1301)·연구원 커�
 ## 절대 규칙 (`AGENTS.md` §3 일치)
 - **수정 범위 = 작업 지시서의 `[범위]`.** 범위 밖 수정이 필요하면 고치지 말고 완료 보고에 "변경 요청"으로 남긴다.
 - 🔒 **공용 영역**은 최재호(A)의 작업 지시서가 `[범위]`로 명시할 때만 수정한다:
-  `docs/spec/`, `docs/ownership.md`, `docs/handoff-checklist.md`, API 계약 문서(`docs/openapi/`), DB 마이그레이션(`backend/apps/*/migrations/`), 공용 설정(`backend/config/`), 공용 앱(`backend/apps/common/`), `infra/`, CI(`.github/`), `docker-compose.yml`, `.env.example`, `.pre-commit-config.yaml`, `scripts/`(단 `scripts/verify-content*`는 B), `AGENTS.md`, 모든 `CLAUDE.md`, `README.md`.
+  `docs/spec/`, `docs/ownership.md`, `docs/handoff-checklist.md`, API 계약 문서(`docs/openapi/`), DB 마이그레이션(`backend/apps/*/migrations/`), 공용 설정(`backend/config/`), 공용 앱(`backend/apps/common/`), `content/_template.md`, `content/_buildings.yaml`, `infra/`, CI(`.github/`), `docker-compose.yml`, `.env.example`, `.pre-commit-config.yaml`, `scripts/`(단 `scripts/verify-content*`는 B), `AGENTS.md`, 모든 `CLAUDE.md`, `README.md`.
 - 비밀값(키·토큰·비밀번호, GMS·YouTube·OAuth 키 포함)을 코드·로그·커밋·테스트·보고서에 넣지 않는다(gitleaks 전 브랜치 검사).
 - `.env`(`.env.example`만 커밋), `*.tfstate`, `*.tfvars`, `*.pem`, 대용량 바이너리(`.blend`, `.glb` 원본, 영상), `node_modules/`, 빌드 결과물은 커밋하지 않는다.
 - 사람의 명시적 승인 없이 실행 금지: `git push --force`, `rm -rf`, DB 초기화·삭제, `terraform apply/destroy`, AWS 리소스 생성·삭제, `docker compose down`/`down -v`.

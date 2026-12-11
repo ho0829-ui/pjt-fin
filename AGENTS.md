@@ -26,7 +26,7 @@
 
 - **수정 범위 = 작업 지시서의 [범위].** 범위 밖 파일을 고쳐야 하면 고치지 말고 완료 보고에 "변경 요청"으로 남긴다.
 - 🔒 **공용 영역**은 A의 작업 지시서가 [범위]로 명시할 때만 수정한다:
-  `docs/spec/`, `docs/ownership.md`, `docs/handoff-checklist.md`, API 계약 문서(`docs/openapi/`), DB 마이그레이션(`backend/apps/*/migrations/`), 공용 설정(`backend/config/`), 공용 앱(`backend/apps/common/`), `infra/`, CI(`.github/`), `docker-compose.yml`, `.env.example`, `.pre-commit-config.yaml`, `scripts/`(단 `scripts/verify-content*`는 B), `AGENTS.md`, 모든 `CLAUDE.md`, `README.md`.
+  `docs/spec/`, `docs/ownership.md`, `docs/handoff-checklist.md`, API 계약 문서(`docs/openapi/`), DB 마이그레이션(`backend/apps/*/migrations/`), 공용 설정(`backend/config/`), 공용 앱(`backend/apps/common/`), `content/_template.md`, `content/_buildings.yaml`, `infra/`, CI(`.github/`), `docker-compose.yml`, `.env.example`, `.pre-commit-config.yaml`, `scripts/`(단 `scripts/verify-content*`는 B), `AGENTS.md`, 모든 `CLAUDE.md`, `README.md`.
 - 비밀값(키·토큰·비밀번호, GMS 키 포함)을 코드·로그·커밋·출력·보고서에 넣지 않는다. 환경 변수로만 읽는다.
   - 테스트에도 비밀처럼 보이는 문자열 리터럴을 쓰지 않는다(gitleaks가 모든 브랜치를 검사). 필요하면 `secrets.token_urlsafe()`로 만든다.
 - 커밋 금지: `.env`(`.env.example`만 커밋), `*.tfstate`, `*.tfvars`, `*.pem`, 대용량 바이너리(`.blend`, `.glb` 원본, 영상), `node_modules/`, 빌드 결과물.

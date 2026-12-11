@@ -17,10 +17,10 @@
   - DB 변경 뒤 발행은 `transaction.on_commit`에서 수행하고, 발행 실패는 로그만 남기고 API 응답은 성공한다. 일시 장애만 지수 백오프 최대 3회 재시도하고 실패는 Redis `dlq:<task>` 목록에 남긴다.
 - **설정·보안 (NF1302)**: `python-dotenv`로 `.env`에서 읽는다. 기본값에 비밀값 금지. 키 이름은 `.env.example`에 추가(A 범위).
 - **에러·응답·추적 (D50 · F-BASE PR #34)**:
-  - 성공 응답은 `{"data": ..., "meta": {}}` — `meta`는 항상 객체(목록이면 `next_cursor` 포함), 204는 본문 없음.
+  - 성공 응답은 `{"data": ..., "meta": {}}` — `meta`는 항상 객체(목록이 아니면 `{}`, 커서 목록은 `next_cursor` 포함, 마지막 페이지는 `null`), 204는 본문 없음.
   - `next_cursor`는 URL-safe base64 불투명 토큰이며 형식 오류·조작 시 `400 VALIDATION_FAILED`.
-  - 에러는 `apps.common.exceptions`가 `{"error": {"code", "message", "details", "trace_id"}}`로 통일한다. 검증 실패 `details`는 DRF 필드 매핑 형식(`{"field": ["메시지"]}`, 중첩 dict, 필드 밖 `non_field_errors` — v1의 `details.errors[]`에서 변경). 503은 의존성 준비 실패 `SERVICE_UNAVAILABLE`와 AI 프록시 장애 `AI_UNAVAILABLE`로 구분한다.
-  - 추적 ID: 서버가 항상 `tr_<hex>`를 생성해 응답 헤더 `X-Request-ID`와 에러 본문 `trace_id`에 같은 값으로 싣는다(v1 `X-Trace-Id` 대체). 클라이언트가 보낸 `X-Request-ID`는 로그의 `client_request_id`로만 남긴다.
+  - 에러는 `apps.common.exceptions`가 `{"error": {"code", "message", "details", "trace_id"}}`로 통일한다. 검증 실패 `details`는 DRF 필드 매핑 형식(`{"field": ["메시지"]}`, 중첩 dict, 필드 밖 `non_field_errors` — v1의 `details.errors[]`에서 변경). 요청 본문 크기 초과·의심 요청도 `400 VALIDATION_FAILED`, 비로그인은 `401 AUTH_REQUIRED` + `WWW-Authenticate: Bearer`. 503은 의존성 준비 실패 `SERVICE_UNAVAILABLE`와 AI 프록시 장애 `AI_UNAVAILABLE`로 구분한다.
+  - 추적 ID: 서버가 항상 `tr_<hex>`를 생성해 응답 헤더 `X-Request-ID`와 에러 본문 `trace_id`에 같은 값으로 싣는다(v1 `X-Trace-Id` 대체). 클라이언트가 보낸 `X-Request-ID`는 응답 헤더·`trace_id`에는 쓰지 않고 로그의 `client_request_id`로만 남긴다.
 - **로그**: JSON, `trace_id` 필수. 비밀값·토큰·비밀번호·이메일 원문 로그 금지.
 - **마이그레이션**: 앱별 Django migrations(`backend/apps/<앱>/migrations/`). 복합 PK 금지(`BigAutoField` + `UniqueConstraint`, D53). 🔒 공용 영역이므로 F-BASE·최재호(A) 지시서로만 생성한다. 커밋 전 `python manage.py makemigrations --check --dry-run` 확인.
 

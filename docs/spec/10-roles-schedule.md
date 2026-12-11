@@ -20,11 +20,11 @@
 |---|---|---|---|
 | F-BASE | 공용 뼈대 | `backend/config/`, `backend/apps/common/`, 13앱 초기 구조·마이그레이션, `uv`+`requirements.txt`, `docker-compose.yml`, CI, pre-commit | **A** |
 | F-INFRA | 인프라·배포 (F1305) | AWS(ECS Fargate 또는 EC2, RDS, ElastiCache, CloudFront + S3), Terraform, CD, 비용 관리 | **A** |
-| F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`만 — D53), `dj-rest-auth`·`allauth`·`simplejwt`, S01~S06 | **A** |
+| F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`만 — D53, `users.deleted_at` 추가), `dj-rest-auth`·`allauth`·`simplejwt`, S01~S06 | **A** |
 | F-TA | 조교·콘텐츠 파이프라인 (F1311) | `assistant` 앱(조교 + 콘텐츠 동기화·임베딩 `sync_content`/`embed_content` — D53), `ai-proxy/`(FastAPI), T2, A3, A4 | **A** |
 | F-ADV | 지도교수 (F1312) | `advisor` 앱(Celery 에이전트·SM-2 복습·과제), T3 | **A** |
 | F-RT | 실시간 공통 (F1307) | Channels·`channels-redis`·Daphne 뼈대, `/ws/campus/`(`campus/consumers.py` 예외 소유 — D53) | **A** |
-| F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels + Redis Lua 즉시 채점 + Celery 종료 확정 `finalize_event` — D51), G1~G7, A1 | **A** |
+| F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels + Redis Lua 즉시 채점 + Celery 종료 확정 `finalize_event`·Beat `refinalize_stale`·관리 명령 `gb_finalize` — D51), G1~G7, A1 | **A** |
 | F-CTRL | 관제실 (F1317) | `control_room` 앱, 지표·캐시 끄기, S24, `cache_toggle` | **A** |
 | F-LIB | 도서관 (F1316) | `library` 앱(하이브리드 검색·문서·YouTube 연계), S21 | **A** |
 | F-LOUNGE | 라운지 (F1303 필수) | `lounge` 앱(글·댓글·대댓글·좋아요·채택, 조회수 Celery), S22, S26, S27 | **A** |
@@ -36,7 +36,7 @@
 | F-MYLAB | 내 연구실 (F1315) | `/me/lab`, `/me/submissions`, S20 | **B** |
 | F-CONF | 학회장·팔로우 (F1303 필수) | `conference` 앱(학회장 + 연구원 프로필·팔로우 `Follow` — D53), S23, S28, S29, S30, A2 | **B** |
 | **F-REC** | **실험 추천 (F1301 필수)** | `recommendations` 앱(4신호 추천·관심사 문답 `InterestProfile`·Celery 유사도 갱신·클릭 로그 — D53), T7 + S14·T1·S26 추천 위젯 | **B** |
-| **F-DATA** | **학습 데이터 수집 (NF1303 필수)** | `collect_concepts`(위키백과 500+, `origin=collected`), `collect_videos`(YouTube — 실험 연계 개념 약 60~100개당 1개 필수·나머지 선택, D57 **B 확인 필요**), `backend/fixtures/` (`concepts`, `concept_links`, `videos`, `questions`, `community` JSON, 자연 키) | **B** |
+| **F-DATA** | **학습 데이터 수집 (NF1303 필수)** | `collect_concepts`(위키백과 500+, `origin=collected`), `collect_videos`(YouTube — 실험 연계 개념 약 60~100개당 1개 필수·나머지 선택, D57 **B 확인 필요**), `backend/fixtures/` (`concepts`, `concept_links`, `videos`, `questions` — `source=ai_generated`·검수 후 `verified=true`·`golden_bell_ok`만, 실험 예측 퀴즈는 `content/**/*.md`로만 추가 **B 확인 필요**, `community` JSON, 자연 키) | **B** |
 | **F-ADMIN** | **관리자 (F1318)** | A1(골든벨)·A3(콘텐츠)·A4(AI 상태) = **A** / A2(학회 검수) = **B** | A·B |
 | F-ASSET | 디자인 에셋 | 생성: A / 압축·화면 적용: B | A·B |
 | F-CONTENT | 실험 콘텐츠 24개 | 초안 작성 / 검수: A = os·network, B = db·ds | A·B |

@@ -3,8 +3,9 @@
 > 관계도(ERD)는 [`03-database-erd.md`](03-database-erd.md). v1 원본은 [`docs/v1/spec/03-database.md`](../v1/spec/03-database.md)에 보관되어 있다.
 
 ## 원칙 (D53)
+- **논리/물리 테이블 이름**: 본문과 ERD의 테이블 이름(`users`, `buildings` 등)은 **논리 이름**이다. 물리 테이블 이름은 Django 기본 `<app>_<model>`(예: `accounts_user`)을 따른다.
 - **PK**: 모든 테이블은 `BIGINT` 대리 키(`BigAutoField`)를 둔다. **복합 PK는 쓰지 않는다**(Django `CompositePrimaryKey`의 FK 대상 불가·admin/DRF 제약). 조합 유일성은 `UniqueConstraint`로 건다.
-  - 예외 2건: `ta_conversations.id`는 `uuid`(SSE `meta` 외부 노출 식별자), `interest_profiles.user_id`는 `OneToOneField(primary_key=True)`.
+  - 예외 3건: `ta_conversations.id`는 `uuid`(SSE `meta` 외부 노출 식별자), `interest_profiles.user_id`는 `OneToOneField(primary_key=True)`, `experiment_types.key`는 문자열 자연 키 PK(JSON Schema 파일명과 1:1, `type_key` FK 대상).
 - 콘텐츠(연구동·실험·개념)는 `slug`를 병행하며, fixture는 자연 키(`slug`)로 참조한다.
 - 모든 모델 `created_at`, `updated_at` (`timestamptz`, UTC — `apps.common.models.TimeStampedModel` 상속).
 - **서비스 날짜 = KST** (D34·D50): "오늘"·일일 한도처럼 날짜로 끊는 값은 한국 시간 기준 날짜를 쓴다(`apps.common.time.service_date()`). DB 저장 시각은 그대로 UTC(`TIME_ZONE = "UTC"`).
@@ -57,11 +58,11 @@
 | email | varchar UNIQUE | 로그인 아이디(이메일) |
 | password | varchar | Django 비밀번호 해시(Argon2id 권장, 소셜 전용은 unusable password) |
 | email_verified_at | timestamptz NULL | NULL = 미인증(로그인·학습 기록·커뮤니티 가능, AI 사용 불가 — D32) |
-| nickname | varchar(12) UNIQUE | NFKC·앞뒤 공백 제거 후 **2~12자** 한글·영문·숫자·`_`(D55). 프로필 경로(`/researchers/{nickname}`)에 사용 |
-| role | varchar | `researcher` / `admin` (`is_staff`·`is_superuser`와 구분해 서비스 권한 판정) |
+| nickname | varchar(12) UNIQUE | NFKC·앞뒤 공백 제거 후 **2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, 제어·서식 문자(Unicode `Cc`·`Cf`) 거부(D55). 프로필 경로(`/researchers/{nickname}`)에 사용 |
+| role | varchar | `user` / `admin`. `is_staff`는 `role`을 따르며(DB `CheckConstraint`), 슈퍼유저는 `role=admin`이다. API 권한 판정은 `role`만 쓴다 |
 | last_login | timestamptz NULL | Django `AbstractUser` 기본 필드 |
 | is_active | bool | 비활성/소프트 삭제 제어 |
-| deleted_at | timestamptz NULL | 소프트 삭제 시각 |
+| deleted_at | timestamptz NULL | 소프트 삭제 시각 *(F-AUTH에서 추가)* |
 
 - **Google 계정 정책 (D55)**: 별도 `oauth_accounts` 대신 `django-allauth`의 `SocialAccount`를 사용한다. **자동 연결하지 않는다**:
   - 연결된 `SocialAccount`가 있으면 해당 계정으로 로그인.
@@ -95,7 +96,7 @@
 | sort_order | 머리말 `sort_order`(선택). 없으면 flagship = 1, 나머지 = 100 |
 
 - 시설 실험도 같은 경로 규칙: `content/<건물 slug>/<slug>.md` (예: `content/control-room/<slug>.md`, `type: cache_toggle`).
-- **콘텐츠 동기화(v2, D53)**: `assistant` 앱 관리 명령(`python manage.py sync_content`) + Celery 작업(`assistant.sync_and_embed_content`). 전체를 파싱·검증해 오류가 하나라도 있으면 DB를 바꾸지 않고, 통과하면 한 트랜잭션에서 자연 키(slug, `experiment_types.key`, `questions (experiment_id, key)`)로 갱신해 행 id를 유지한다. 풀이 기록(`quiz_attempts`·`gb_questions`)이 있는 퀴즈를 파일에서 지우면 동기화 실패(전체 롤백), 기록이 없으면 삭제(D40).
+- **콘텐츠 동기화(v2, D53)**: `assistant` 앱 관리 명령(`python manage.py sync_content`) + Celery 작업(`assistant.sync_and_embed_content`). 전체를 파싱·검증해 오류가 하나라도 있으면 DB를 바꾸지 않고, 통과하면 한 트랜잭션에서 자연 키(slug, `experiment_types.key`, `questions (experiment_id, key)`)로 갱신해 행 id를 유지한다(`source=content` 퀴즈만 생성·삭제, `ai_generated`는 건드리지 않음). 풀이 기록(`quiz_attempts`·`gb_questions`)이 있는 퀴즈를 파일에서 지우면 동기화 실패(전체 롤백), 기록이 없으면 삭제(D40).
 
 ## 3. 개념 그래프·실데이터 출처 (`labs` — D53·D57)
 - **`Concept` (`concepts`)**: id PK, slug UNIQUE, name, summary text (`DEFAULT ''`), building_id FK **NULL**(4개 연구동에 속하지 않는 일반 CS 개념 허용), **`origin`**(`content` | `collected`, DEFAULT `'content'`)
@@ -116,6 +117,7 @@
 - `answer`: `predict`·`choice` = 선택지 문자열, `ox` = `true`/`false`.
 - `misconception`: 틀리면 드러나는 오개념 id (`experiments.misconceptions[].id`).
 - `verified`: 콘텐츠 퀴즈는 실험이 `published`면 true, `draft`면 false.
+- **퀴즈 fixture 규칙(N-4)**: `questions.json` fixture는 `source=ai_generated`(key `ai-<uuid>`, 사람 검수 후 `verified=true`, `golden_bell_ok`)만 담는다. 실험 예측 퀴즈(`source=content`)는 `content/**/*.md` 머리말로만 추가한다.
 
 **`QuestionConcept` (`question_concepts`)**: id PK, question_id FK, concept_id FK — `UniqueConstraint(question_id, concept_id)`. 콘텐츠 퀴즈는 머리말 `concepts`(선택, 실험 `concepts`의 부분집합), 없으면 실험 `concepts` 전부.
 
@@ -199,13 +201,13 @@
 
 ## 9. 골든벨 (`goldenbell` — D51)
 - **`GbEvent` (`gb_events`)**: id PK, title, scheduled_at, status(`scheduled`/`live`/`ended`), settings jsonb(`{"time_limit_sec": n}`), finalized_at timestamptz NULL(최종 순위 확정 시각)
-  - 부분 UNIQUE 인덱스 `WHERE status = 'live'` → 동시에 `live` 회차는 1개(위반 시 409 `another_live`).
+  - 부분 UNIQUE 인덱스 `WHERE status = 'live'` → 동시에 `live` 회차는 1개(위반 시 409 `another_live`). `end` 요청은 Lua 성공 직후 **같은 요청 안에서 DB `status = ended`를 저장**해 부분 UNIQUE를 즉시 해제한다.
 - **`GbQuestion` (`gb_questions`)**: id PK, event_id FK, seq, question_id FK (`UniqueConstraint(event_id, seq)`)
 - **`GbParticipant` (`gb_participants`)**: id PK, event_id FK, user_id FK NULL, guest_id uuid NULL, guest_nickname NULL, final_score, total_latency_ms, final_rank, eliminated_at_seq — `CHECK((user_id IS NOT NULL) <> (guest_id IS NOT NULL))`
   - 부분 UNIQUE: `(event_id, user_id) WHERE user_id IS NOT NULL`, `(event_id, guest_id) WHERE guest_id IS NOT NULL` → `join` 멱등.
 - **`GbAnswer` (`gb_answers`)**: id PK, participant_id FK, seq (`UniqueConstraint(participant_id, seq)`), answer_id uuid, answer jsonb, is_correct, latency_ms, received_at — 진행 중엔 Redis(`gb:{id}:ans:{seq}`)에 즉시 채점과 함께 남기고, 종료 시 Celery `goldenbell.finalize_event`가 일괄 `INSERT ON CONFLICT DO NOTHING`으로 저장한다(D51).
   - `answer` = 선택지 인덱스(0부터, `ox`는 `["O","X"]`), `latency_ms = max(0, 수신 − 출제)`(둘 다 Redis `TIME`).
-- `gb_participants`의 최종 집계(`final_score`, `total_latency_ms`, `final_rank`, `eliminated_at_seq`)는 종료 시 Celery `finalize_event`가 `status = ended`, `finalized_at = COALESCE(finalized_at, now())`과 한 트랜잭션으로 멱등 저장한다 → `status = ended` ∧ `finalized_at IS NOT NULL`이면 `/results` 열림(관전자도 0점 참가자로 포함, 참가자 0명도 확정).
+- `gb_participants`의 최종 집계(`final_score`, `total_latency_ms`, `final_rank`, `eliminated_at_seq`)와 `gb_events.finalized_at = COALESCE(finalized_at, now())`는 `finalize_event`가 한 트랜잭션으로 멱등 저장한다 → `status = ended` ∧ `finalized_at IS NOT NULL`이면 `/results` 열림(관전자도 0점 참가자로 포함, 참가자 0명도 확정). 발행·실행 실패로 미확정이 남으면 Celery Beat `goldenbell.refinalize_stale`(1분마다)가 `status=ended ∧ finalized_at IS NULL ∧ updated_at < now()−1분`인 회차에 `finalize_event`를 재발행하며(관리 명령 `gb_finalize <event_id>` 병행), 확정 재시도는 Beat가 보장한다(D56 보완).
 
 ## 10. 라운지 (`lounge` · F1303)
 - **`Post` (`posts`)**: id PK, user_id FK, category(`question`/`free`/`conference`), title, body(원문 저장, 프론트 마크다운 렌더 후 DOMPurify 정화), simulator_state jsonb NULL(조교와 같은 검증: `type` 필수, 4KB, `11-experiment-types.md` 형식), accepted_comment_id FK NULL → `comments`(`on_delete=SET_NULL`, 같은 글 댓글만 400 검증, `category=question`만 409 검증), view_count, like_count, comment_count, deleted_at NULL
@@ -250,7 +252,7 @@
 | `gb:{id}:nick` | Hash | 〃 | 참가자 → 닉네임 (`join` 시 저장, `board` 표시용) |
 | `gb:{id}:stats:{instance}` | Hash | 10초 (1초마다 갱신) | 서버별 `{online, answers_per_sec, p95_ms}`. 합산: `online`·`answers_per_sec` = 합, `p95_ms` = 최댓값 → `host_stats`·관제실 |
 | `gb:{id}:instances` | Sorted Set | 이벤트 종료 후 1일 | 해당 회차 ASGI 서버 목록, 점수 = 마지막 갱신 Redis `TIME` ms. 최근 10초 이내 서버만 합산(`KEYS`·`SCAN` 금지) |
-| *(종료 정리)* | — | — | `finalize_event` 확정 뒤 TTL 1일: `gb:{id}:` + `state`·`answer_key`·`alive`·`board`·`eliminated`·`nick`·`instances` 및 seq별 `answered`·`ans`·`correct`·`dist` |
+| *(종료 정리)* | — | — | `finalize_event`(실패 시 Beat `refinalize_stale` / 관리 명령 `gb_finalize`) 확정 뒤 TTL 1일: `gb:{id}:` + `state`·`answer_key`·`alive`·`board`·`eliminated`·`nick`·`instances` 및 seq별 `answered`·`ans`·`correct`·`dist` |
 | `rl:gb_join:u:{user_id}`, `rl:gb_join:g:{guest_id}`, `rl:library_search:{ip}` | Counter | 1분 | 골든벨 join 주체당 30회(IP 아님), 도서관 검색 IP당 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`(기본 30) |
 | `advisor:runs:{user}:{date}` | Counter | 2일 | 사용자별 하루 지도교수 과제 단계 실행 수(`ADVISOR_USER_DAILY_RUNS`, 기본 20, KST). 복습 갱신은 미포함 |
 | `advisor:reviewed:{attempt_id}` | String | 2일 | 해당 풀이의 복습 간격 반영 완료 표시 → 재시도에도 1회만 실행 |

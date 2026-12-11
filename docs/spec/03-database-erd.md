@@ -1,8 +1,9 @@
 # 03-ERD. 테이블 관계도 (v2)
 
 > [`03-database.md`](03-database.md)(v2, D46~D57 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
+> ERD의 테이블 이름은 **논리 이름**이며, 물리 이름은 Django 기본 `<app>_<model>`(예: `accounts_user`)을 따른다.
 > 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다.
-> **PK 원칙(D53)**: 복합 PK는 쓰지 않으며, `ta_conversations.id`(uuid)와 `interest_profiles.user_id`(OneToOne PK)를 제외한 모든 테이블은 `bigint id PK` 대리 키 + `UniqueConstraint`를 둔다.
+> **PK 원칙(D53)**: 복합 PK는 쓰지 않으며, 예외 3건(`ta_conversations.id` uuid, `interest_profiles.user_id` OneToOne PK, `experiment_types.key` 문자열 자연 키 PK)을 제외한 모든 테이블은 `bigint id PK` 대리 키 + `UniqueConstraint`를 둔다.
 > 제출용 README에는 `django-extensions graph_models`로 생성한 ERD 이미지도 함께 넣는다.
 
 ## 1. 전체 관계 (핵심 테이블 35개)
@@ -82,11 +83,11 @@ erDiagram
         varchar email "UNIQUE, 로그인 아이디"
         varchar password "Django 해시 (소셜 전용은 unusable)"
         timestamptz email_verified_at "NULL = 미인증 (AI 사용 불가)"
-        varchar nickname "UNIQUE, 2~12자 NFKC"
-        varchar role "researcher | admin"
+        varchar nickname "UNIQUE Lower(nickname), 2~12자 NFKC, Cc/Cf 거부"
+        varchar role "user | admin (is_staff 연동 CheckConstraint)"
         timestamptz last_login "NULL"
         bool is_active
-        timestamptz deleted_at "NULL = 활성"
+        timestamptz deleted_at "NULL = 활성 (F-AUTH에서 추가)"
     }
     socialaccount_socialaccount {
         bigint id PK

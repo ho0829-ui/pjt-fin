@@ -9,7 +9,7 @@
 | WebSocket (Django Channels) | `/ws/...` | **있음** (`/ws/campus/`, `/ws/golden-bell/{event_id}/`) | Channels 관례 유지 |
 | AI 프록시 (`ai-proxy/`, FastAPI) | **내부 전용 (외부 경로 없음)** | — | D47·D52. Django·Celery만 내부 주소 + `X-Internal-Token` 호출 |
 
-- **인증(v2)**: `dj-rest-auth` + `django-allauth` + `djangorestframework-simplejwt` 기반. `Authorization: Bearer <access>` 방식을 기본으로 하며, role과 이메일 인증 여부는 매 요청 DB에서 확인한다.
+- **인증(v2)**: `dj-rest-auth` + `django-allauth` + `djangorestframework-simplejwt` 기반. `Authorization: Bearer <access>` 방식을 기본으로 하며, role과 이메일 인증 여부는 매 요청 DB에서 확인한다. 인증이 필요한 경로에 비로그인 요청이 오면 `401 AUTH_REQUIRED`와 함께 응답 헤더 `WWW-Authenticate: Bearer`를 반환한다(F-BASE 확정).
 - **로그인 선택 API**: 헤더가 없으면 비로그인. 헤더가 있는데 만료면 401 `AUTH_TOKEN_EXPIRED`, 잘못되었으면 401 `AUTH_REQUIRED`(프론트는 토큰 갱신 후 재요청). **`/me/*` 경로는 모두 로그인 필수**로 통일한다(D54).
 - **게스트**: `guest_token` — 골든벨 `join`·`results`에만 `Authorization: Bearer <guest_token>`으로 보낸다. 값에 점(`.`)이 없으면 게스트 토큰으로 보고 Redis `guest:{token}`을 찾는다(없거나 만료면 401 `AUTH_REQUIRED`, D43·D44). WebSocket 접속은 `join`이 발급한 `ws_ticket`으로 한다.
   - 골든벨 밖 로그인 필수·선택 API에 게스트 토큰을 보내면 401 `AUTH_REQUIRED`(조교 API는 403 `GUEST_NOT_ALLOWED`, D43).
@@ -17,18 +17,19 @@
 - **표현·시간**: JSON `snake_case`, 시간 ISO 8601 UTC, ID 숫자, 콘텐츠는 slug.
 - **서비스 날짜(D34·D50)**: "오늘의 복습", 일일 AI 한도처럼 날짜로 끊는 값은 KST 기준(`apps.common.time.service_date()`). "오늘의 복습"은 `next_review_at < 내일 0시(KST)`(D36).
 - **성공 응답 및 상태 코드 (D54 · F-BASE)**:
-  - 형식: `{ "data": ..., "meta": {} }` — **`meta`는 항상 객체**다(단건·목록 외에는 `{}`, 커서 목록은 `{"next_cursor": "..."}`). `204`는 본문 없음.
+  - 형식: `{ "data": ..., "meta": {} }` — **`meta`는 항상 객체**다(목록이 아니면 `{}`, 커서 목록은 `{"next_cursor": "..."}`, 마지막 페이지는 `"next_cursor": null`). `204`는 본문 없음.
   - 상태 코드: `200` 조회·수정, `201` 생성(`Location` 선택), `202` 비동기 접수(`/auth/*/resend`, `/auth/password/reset`, `/admin/content/sync`), `204` 삭제·본문 없음.
   - 멱등 생성(좋아요·팔로우 재요청)은 `200`, 취소(`DELETE`)는 `204`.
 - **에러 응답 (D50 · F-BASE)**: DRF 공통 예외 처리기가 아래 형식으로 통일한다.
 ```json
 { "error": { "code": "AUTH_TOKEN_EXPIRED", "message": "로그인이 만료되었어요.", "details": {}, "trace_id": "tr_..." } }
 ```
-  - **검증 실패 `details`(v2 변경)**: DRF 필드 매핑 형식 `{"field": ["메시지"]}`를 사용한다(중첩은 dict, 필드 밖 오류는 `non_field_errors`). v1의 `details.errors[]`(`loc`/`msg`) 형식에서 바뀌었으므로 프론트(B)는 DRF 형식을 파싱한다.
+  - **검증 실패 `details`(v2 변경)**: DRF 필드 매핑 형식 `{"field": ["메시지"]}`를 사용한다(중첩은 dict, 필드 밖 오류는 `non_field_errors`). v1의 `details.errors[]`(`loc`/`msg`) 형식에서 바뀌었으므로 프론트(B)는 DRF 형식을 파싱한다. 요청 본문 크기 초과·의심 요청도 `400 VALIDATION_FAILED`로 반환한다(F-BASE 확정).
+
 | HTTP | code |
 |---|---|
-| 400 | `VALIDATION_FAILED` |
-| 401 | `AUTH_REQUIRED`, `AUTH_TOKEN_EXPIRED`, `AUTH_INVALID_CREDENTIALS` |
+| 400 | `VALIDATION_FAILED` (입력 검증 실패, 요청 본문 크기 초과·의심 요청 포함) |
+| 401 | `AUTH_REQUIRED` (비로그인 시 `WWW-Authenticate: Bearer` 헤더 포함), `AUTH_TOKEN_EXPIRED`, `AUTH_INVALID_CREDENTIALS` |
 | 403 | `FORBIDDEN`, `GUEST_NOT_ALLOWED`, `EMAIL_NOT_VERIFIED` |
 | 404 | `NOT_FOUND` |
 | 405 | `VALIDATION_FAILED` (허용하지 않은 Method — v1 코드 유지) |
@@ -42,14 +43,14 @@
   - 조회 `GET`, 생성 `POST`, 전체 교체 `PUT`, 부분 수정 `PATCH`, 삭제 `DELETE`. DRF `ViewSet`의 `http_method_names`로 허용 Method를 명시 제한한다.
   - **RESTful 예외 (상태 전이 컨트롤러 리소스)**: `/golden-bell/events/{id}/join`, `/admin/golden-bell/events/{id}/{start|next|reveal|end}`는 서버 상태 기계 전이이므로 리소스 생성·수정으로 표현하지 않는다. 잘못된 상태 전이는 `409 INVALID_STATE`를 반환한다.
 - **페이지네이션·커서 (F-BASE)**:
-  - 커서 (`?cursor=&limit=`, limit 기본 20·최대 100). `next_cursor`는 **URL-safe base64 불투명 토큰**이며, 형식이 틀리거나 조작된 커서는 `400 VALIDATION_FAILED`를 반환한다.
+  - 커서 (`?cursor=&limit=`, limit 기본 20·최대 100). `next_cursor`는 **URL-safe base64 불투명 토큰**이며(마지막 페이지는 `"next_cursor": null`), 형식이 틀리거나 조작된 커서는 `400 VALIDATION_FAILED`를 반환한다.
   - 예외(상한이 정해진 짧은 목록, 커서 없음): `/library/search`(기본 10·최대 20), `/golden-bell/events`(최대 20), `/advisor/reviews/today`(최대 100 + `total`), `/recommendations`(기본 6·최대 10).
   - 목록 응답은 도메인 키로 감싼다: `{ "data": { "attempts": [...] }, "meta": { "next_cursor": "..." } }`.
 - **요청 수 제한 헤더**: `X-RateLimit-Remaining`, `Retry-After`.
 - **추적 ID (F-BASE)**:
   - 응답 헤더는 **`X-Request-ID`** 다(v1 `X-Trace-Id` 대체).
   - `trace_id`는 항상 서버가 생성(`tr_<hex>`)하며, 응답 헤더 `X-Request-ID`와 에러 본문 `trace_id`는 같은 값이다.
-  - 클라이언트가 보낸 `X-Request-ID`는 서버가 덮어쓰지 않고 로그의 `client_request_id`로만 남긴다.
+  - 클라이언트가 보낸 `X-Request-ID`는 응답 헤더·`trace_id`에는 쓰지 않고 로그의 `client_request_id`로만 남긴다.
 - **비로그인 허용 API**:
   - **완전 공개·응답 캐시 allow-list 9개 (D36 · D54)**: `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos`, `/library/docs`, `/library/docs/{slug}`
   - 공개(캐시 없음/짧은 캐시): `/golden-bell/events`, `/golden-bell/events/{id}`, `/library/search`(IP당 분당 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`, 기본 30), `/control-room/metrics`(5초 캐시), `/researchers/{nickname}`, `/posts`(목록·상세·댓글 조회), `/submissions`(채택 목록·상세 조회)
@@ -64,7 +65,7 @@
 > - **라이브러리 기본값 허용**: refresh 회전·블랙리스트(`simplejwt`), 이메일 확인 토큰 형식(`allauth`).
 > - **입력·응답·프록시 규칙(v1 계승)**:
 >   - `AuthSession` = `{access_token, token_type:"Bearer", expires_in, user: Me}`, `Me` = `{id, email, nickname, role, email_verified, auth_provider("local"|"google"), created_at}`.
->   - 비밀번호: **8~128자, 영문·숫자 각 1자 이상**(Argon2id 권장). 닉네임: **NFKC 정규화·앞뒤 공백 제거 후 2~12자** 한글·영문·숫자·`_`(예약어·욕설 금지).
+>   - 비밀번호: **8~128자, 영문·숫자 각 1자 이상**(Argon2id 권장). 닉네임: **NFKC 정규화·앞뒤 공백 제거 후 2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, **제어·서식 문자(Unicode `Cc`·`Cf`) 거부**(예약어·욕설 금지). 회원가입(`POST /auth/signup`)과 프로필 수정(`PATCH /me`) 모두 동일 규칙으로 검증한다.
 >   - 클라이언트 IP: `TRUSTED_PROXY_HOPS`(운영 2 = CloudFront → ALB)만큼 `X-Forwarded-For` 오른쪽에서 읽는다.
 
 | 메서드 | 경로 | 설명 | 권한 |
@@ -84,7 +85,7 @@
 ### 내 정보 (`accounts`) · 내 연구실 (`quizzes`, `conference`)
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET / PATCH / DELETE | `/me` | 내 정보 조회(`Me`) · 닉네임 수정 · 소프트 삭제(`204`, refresh 전부 폐기) | 로그인 |
+| GET / PATCH / DELETE | `/me` | 내 정보 조회(`Me`) · 닉네임 수정(NFKC·2~12자·`Lower(nickname)` 유일·`Cc`/`Cf` 거부, D55) · 소프트 삭제(`204`, refresh 전부 폐기) | 로그인 |
 | GET | `/me/lab` | 내 연구실 요약: 진척도(`overall`, `buildings`), 최근 실험·약점 개념(각 최대 5), `due_reviews_count`(KST 오늘의 복습 수 — D36), 내 게시글·팔로우 수 | 로그인 |
 | GET | `/me/progress` | 실험별 진행 상태 목록(`last_state` 제외), `?building_slug=` | 로그인 |
 | GET | `/me/attempts` | 풀이 기록(커서), `?experiment_slug=&is_correct=` | 로그인 |
@@ -204,13 +205,13 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | POST | `/admin/golden-bell/events/{id}/start` | `scheduled` → `live`·`waiting`, `gb:{id}:answer_key` 준비. 동시 `live` 1개 DB 부분 UNIQUE 보장(위반 409 `another_live`) |
 | POST | `/admin/golden-bell/events/{id}/next` | `waiting`·`reveal` → `question`(seq+1, 출제·마감 = Redis `TIME`, Lua CAS) |
 | POST | `/admin/golden-bell/events/{id}/reveal` | **(D51)** 즉시 판정 Lua(`question` ∧ Redis `TIME` > 마감 + `GB_ANSWER_GRACE_MS` → `reveal` + 탈락 처리). 409 사유: `not_live`·`wrong_phase`·`not_closed` |
-| POST | `/admin/golden-bell/events/{id}/end` | **(D51)** `waiting`·`question`·`reveal` → `ended`(Lua CAS) → Django가 `goldenbell.finalize_event` Celery 작업 발행. `question`에서 종료 시(안전밸브) 공개·탈락 없이 이미 채점된 정답을 점수에 반영 |
+| POST | `/admin/golden-bell/events/{id}/end` | **(D51)** `waiting`·`question`·`reveal` → `ended`(Lua CAS) 직후 **같은 요청 안에서 DB `gb_events.status=ended`를 저장**(부분 UNIQUE 해제)하고 `goldenbell.finalize_event` Celery 작업을 발행한다. `question`에서 종료 시(안전밸브) 공개·탈락 없이 이미 채점된 정답을 점수에 반영 |
 | GET | `/admin/submissions` | **(D54)** 검수 목록 조회(커서, `?status=reviewing\|accepted\|rejected`, A2) |
 | PATCH | `/admin/submissions/{id}` | **(D54)** `{status: "accepted"\|"rejected", review_note}` — `reviewing` 상태가 아니면 `409 INVALID_STATE`. `accepted` 시 라운지 토론 글 1:1 자동 생성 |
 | GET / POST | `/admin/content/sync` | 동기화 상태 조회(A3: 대기 수·최근 실패·`content:sync:last`) / 수동 실행(`{only?, force?}` → `assistant.sync_and_embed_content` Celery 작업 → `202 {message_id}`) |
 | GET | `/admin/ai/check` | GMS 연결 점검(A4 — Django → `ai-proxy` `GET /internal/llm-check`: 설정·연결·채팅·스트리밍·임베딩 차원) |
 
-- 골든벨 진행 API(`start`·`next`·`reveal`·`end`)는 같은 요청을 다시 보내도 `409 INVALID_STATE`(멱등 아님).
+- 골든벨 진행 API(`start`·`next`·`reveal`·`end`)는 같은 요청을 다시 보내도 `409 INVALID_STATE`(멱등 아님). 미확정 회차의 확정 재시도는 Celery Beat `goldenbell.refinalize_stale`와 관리 명령 `gb_finalize <event_id>`가 보장한다(D51).
 
 ## 2. AI 프록시 내부 API (`ai-proxy/`, 외부 경로 없음 — D47·D52)
 `ai-proxy/`는 FastAPI로 구현하는 내부 전용 프록시다. DB에 접근하지 않으며 `user_id`를 알지 않는다. GMS(OpenAI 호환) 호출·목업·일일 토큰 예산(`ai:budget:{date}`) 예약·정산·모델 설정·타임아웃/재시도만 담당한다(사용자별 분당 제한은 Django — D52). 모든 엔드포인트는 `X-Internal-Token`(`INTERNAL_API_TOKEN`)을 검증한다(틀리면 403 `FORBIDDEN`).
@@ -267,7 +268,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | 답안 접수·즉시 채점 (D51) | Consumer가 **Lua 하나로 원자 실행**: `phase=question` → `seq` 일치 → `TIME ≤ 마감+유예` → 생존자 → `0 ≤ answer < choice_count` → `HSETNX answered:{seq}` → `gb:{id}:answer_key` 비교해 정답이면 **`SADD correct:{seq}` + `ZINCRBY board (10⁷ − latency_ms)`** → `HINCRBY dist:{seq}` → `HSET gb:{id}:ans:{seq}`(선택지·`is_correct`·`latency_ms`·`answer_id`·`received_at`) → `ack`. 같은 `answer_id` 재전송 시 `ack` 재응답 |
 | 정답 공개 (D51) | 별도 채점 대기 없이 **Lua 하나**로 `question` ∧ `TIME > 마감+유예` 판정 후 즉시 `phase=reveal` 전환 및 탈락(`alive − correct:{seq}`) 계산. 409 사유는 `not_live`·`wrong_phase`·`not_closed`만 존재 |
 | 점수·순위 | `board` 점수 `z = 맞힌 수 × 10⁷ − 누적 응답 ms`. 순위 = `1 + ZCOUNT (z +inf`. 역산: `final_score = (z + 10⁷ − 1) // 10⁷`, `total_latency_ms = final_score × 10⁷ − z`. 관전자도 0점으로 포함 |
-| 종료·확정 (D51) | `end` Lua가 `phase=ended`로 바꾸면 Django가 Celery `goldenbell.finalize_event`를 발행 → Redis `gb:{id}:ans:{seq}`에서 `gb_answers` 일괄 `INSERT ON CONFLICT DO NOTHING`, `gb_participants` 최종 점수·누적 시간·경쟁 순위·`eliminated_at_seq`와 `gb_events.status=ended`·`finalized_at = COALESCE(finalized_at, now())`를 멱등 저장 → `/results` 열림(참가자 0명도 확정) → 회차 키 TTL 1일 |
+| 종료·확정 (D51) | `end` 요청이 Lua로 `phase=ended` 전환 직후 **같은 요청 안에서 DB `gb_events.status=ended`를 저장**(부분 UNIQUE 해제)하고 Celery `goldenbell.finalize_event` 발행 → `finalize_event`가 Redis `gb:{id}:ans:{seq}`에서 `gb_answers` 일괄 `INSERT ON CONFLICT DO NOTHING`, `gb_participants` 최종 점수·누적 시간·경쟁 순위·`eliminated_at_seq`와 `gb_events.finalized_at = COALESCE(finalized_at, now())`를 멱등 저장 → `/results` 열림(참가자 0명도 확정) → 회차 키 TTL 1일. 발행·실행 실패 시 Celery Beat `goldenbell.refinalize_stale`(1분마다)가 `status=ended ∧ finalized_at IS NULL ∧ updated_at < now()−1분` 회차에 `finalize_event`를 재발행하며(관리 명령 `gb_finalize <event_id>` 병행), 확정 재시도는 Beat가 보장한다(D56 보완) |
 
 ### 캠퍼스 접속자 `wss://<domain>/ws/campus/`
 | 방향 | type | 필드 |
@@ -282,13 +283,14 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 > **Celery 신뢰성 공통 규칙 (D56)**:
 > - 모든 작업: `acks_late=True`, `task_reject_on_worker_lost=True`, 브로커 `visibility_timeout` ≥ 최장 작업 시간.
 > - 재시도·DLQ: 일시 장애(503·네트워크·DB 일시 오류)만 지수 백오프로 최대 3회 재시도하고, 최종 실패는 Redis `dlq:<task>` 목록(TTL 7일)에 기록한다.
-> - 발행: DB 변경 뒤 작업 발행은 **`transaction.on_commit`** 에서 수행한다. 발행 실패(Redis 오류)는 로그만 남기고 API 응답은 성공한다.
+> - 발행: DB 변경 뒤 작업 발행은 **`transaction.on_commit`** 에서 수행한다. 발행 실패(Redis 오류)는 로그만 남기고 API 응답은 성공한다 *(단, 골든벨 확정 재시도는 Beat `goldenbell.refinalize_stale`가 보장 — D51)*.
 > - 구조: 작업 본문은 **"서비스 함수 + 얇은 Celery 래퍼"**로 분리한다(미결 1에서 Django 관리 명령 소비자로 전환하기 쉽게).
 > - `content:sync:last.message_id` = Celery task id.
 
 | 작업 (Celery Task) | 앱 (담당) | 트리거 | 인자·규칙 |
 |---|---|---|---|
-| `goldenbell.finalize_event` | `goldenbell` (A) | `POST /admin/golden-bell/events/{id}/end` Lua 성공 후 | **(D51)** 인자: `event_id`. Redis `gb:{id}:ans:{seq}` → `gb_answers` 일괄 `INSERT ON CONFLICT DO NOTHING`, 최종 점수·누적 시간·경쟁 순위·`eliminated_at_seq`·`status=ended`·`finalized_at = COALESCE(finalized_at, now())` 멱등 저장 → 회차 키 TTL 1일 |
+| `goldenbell.finalize_event` | `goldenbell` (A) | `POST /admin/golden-bell/events/{id}/end` (DB `status=ended` 저장 후 `on_commit`) | **(D51)** 인자: `event_id`. Redis `gb:{id}:ans:{seq}` → `gb_answers` 일괄 `INSERT ON CONFLICT DO NOTHING`, 최종 점수·누적 시간·경쟁 순위·`eliminated_at_seq`·`finalized_at = COALESCE(finalized_at, now())` 멱등 저장 → 회차 키 TTL 1일. 수동 실행: `python manage.py gb_finalize <event_id>` |
+| `goldenbell.refinalize_stale` | `goldenbell` (A) | **Celery Beat (1분마다)** | **(D51)** `status=ended ∧ finalized_at IS NULL ∧ updated_at < now()−1분`인 회차에 `goldenbell.finalize_event` 재발행(멱등). 확정 재시도 보장(D56 발행 실패 규칙 보완) |
 | `advisor.run_for_attempt` | `advisor` (A) | `POST /questions/{id}/attempts` `on_commit` (이메일 인증 사용자만) | 인자: `attempt_id`, `user_id`, `question_id`, `is_correct`, `context`. 순서(D45): (1) 미인증·탈퇴 건너뜀 → (2) **SM-2 복습 간격 갱신 무조건 실행**(Redis `advisor:reviewed:{attempt_id}`로 1회 보장) → (3) 오답 시 `ADVISOR_USER_DAILY_RUNS`·`ai:budget`·중복(`assigned`) 검사 후 과제 배정. 일시 장애만 재시도, 영구 실패는 `agent_runs`에 `failed` 기록 후 종료 |
 | `assistant.sync_and_embed_content` | `assistant` (A) | CI / `POST /admin/content/sync` | **(D53)** 인자: `only`, `force`, `ref`, `requested_by`. 단일 트랜잭션 자연 키 갱신(`origin=content` 개념만 관리) → 커밋 후 RAG 청크 조정(실험 청크 + `collected` 개념 summary 청크, 세션 advisory lock, `ai-proxy` `/internal/embed` 호출). 결과 보고서 9필드를 Redis `content:sync:last`에 기록 |
 | `lounge.flush_view_counts` | `lounge` (A) | Celery Beat (주기) | Redis `views:dirty`에서 `SPOP`으로 `post_id`를 꺼내 `views:post:{id}`를 `posts.view_count`에 반영(`KEYS`·`SCAN` 금지 — L-7) |

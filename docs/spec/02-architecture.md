@@ -12,7 +12,7 @@ flowchart TB
     ALB["ALB (또는 Nginx)"]
     Django["Django 5.2 ASGI (Daphne, 13앱)<br/>DRF /api/v1/* · Channels /ws/*"]
     CeleryW["Celery Worker<br/>(골든벨 종료 확정·지도교수·콘텐츠·임베딩·추천 유사도)"]
-    CeleryB["Celery Beat<br/>(일일 복습·만료·유사도 갱신·조회수 반영)"]
+    CeleryB["Celery Beat<br/>(골든벨 미확정 재시도·일일 복습·만료·유사도 갱신·조회수 반영)"]
     AIProxy["AI 프록시 (FastAPI, 내부 전용)<br/>채팅 스트리밍·임베딩·목업·일일 예산"]
     GMS["외부: GMS (OpenAI 호환)"]
     EXT["외부 API: Google OAuth · YouTube Data API v3 · MediaWiki"]
@@ -38,7 +38,7 @@ flowchart TB
 
 - **단일 도메인 경로 분기**: `/`는 S3(Vue 3 정적 빌드·에셋), `/api/*`(끝 슬래시 없음, `APPEND_SLASH=False` — D54)와 `/ws/*`(끝 슬래시 있음)는 ALB(또는 Nginx)를 거쳐 Django ASGI(Daphne)로 간다.
 - **Django ASGI(Daphne)**: HTTP(DRF)와 WebSocket(Channels)을 하나의 ASGI 서버로 처리한다. 다중 태스크로 수평 확장하고, Channels Redis 레이어(그룹 `gb.{id}`)로 서버 간 WebSocket 이벤트를 전달한다. 골든벨 답안은 Consumer의 Redis Lua 안에서 즉시 채점한다(D51).
-- **Celery Worker + Beat**: Redis를 브로커로 비동기 작업(골든벨 종료 확정 저장 `finalize_event`, 지도교수 실행, 콘텐츠 동기화·청크 임베딩, 협업 필터링 유사도 갱신, 조회수 반영, 일일 복습·과제 만료)을 처리한다. 워커 수를 늘려 수평 확장한다. *(미결 1: 강사 확인에서 Celery 불가 시 Django 관리 명령 + Redis 소비자로 대체 — 작업은 서비스 함수 + 얇은 Celery 래퍼로 분리, D56)*
+- **Celery Worker + Beat**: Redis를 브로커로 비동기 작업(골든벨 종료 확정 저장 `finalize_event`·미확정 재시도 `refinalize_stale`, 지도교수 실행, 콘텐츠 동기화·청크 임베딩, 협업 필터링 유사도 갱신, 조회수 반영, 일일 복습·과제 만료)을 처리한다. 워커 수를 늘려 수평 확장한다. *(미결 1: 강사 확인에서 Celery 불가 시 Django 관리 명령 + Redis 소비자로 대체 — 작업은 서비스 함수 + 얇은 Celery 래퍼로 분리, D56)*
 - **AI 프록시(`ai-proxy/`, FastAPI — D47·D52)**: 외부에 노출하지 않는 내부 전용 프록시다. GMS(OpenAI 호환) 채팅 스트리밍·임베딩 호출, 목업 모드, 일일 토큰 예산(`ai:budget:{date}`) 예약·정산, 모델 이름 설정, 타임아웃·재시도만 담당한다(사용자 분당 제한은 Django, D52). **DB에 접근하지 않는다.** Google OAuth·YouTube·MediaWiki는 Django/Celery가 직접 호출하며 프록시를 거치지 않는다.
 
 ## 저장소 구조 (v2)

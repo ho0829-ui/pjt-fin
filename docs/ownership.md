@@ -33,15 +33,15 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 | `labs` | `/experiments/*`, `/concepts/*`, `/concepts/{slug}/videos`, 데이터 수집 명령(`collect_concepts`, `collect_videos`) | B |
 | `quizzes` | `/experiments/{slug}/questions`, `/questions/*`, `/me/progress`, `/me/attempts`, `/me/lab` | B |
 | `recommendations` | `GET /recommendations`, `/recommendations/{log_id}/clicks`, `PUT /me/interests`, `InterestProfile`·`ItemSimilarity`·`RecommendationLog` (D53) | B (F-REC) |
-| `assistant` | `/ta/chat`(SSE), `/ta/conversations/{id}`, `/me/ai-usage`, `/admin/ai/check`, RRF 검색·의미 캐시, **콘텐츠 동기화·임베딩 명령/작업**(`sync_content`, `embed_content`, `assistant.sync_and_embed_content` — D53) | A (F-TA) |
+| `assistant` | `/ta/chat`(SSE), `/ta/conversations/{id}`, `/me/ai-usage`, `/admin/ai/check`, `/admin/content/sync`, RRF 검색·의미 캐시, **콘텐츠 동기화·임베딩 명령/작업**(`sync_content`, `embed_content`, `assistant.sync_and_embed_content` — D53) | A (F-TA) |
 | `advisor` | `/advisor/*`, 지도교수 Celery 작업·SM-2 | A (F-ADV) |
-| `goldenbell` | `/golden-bell/*`, `/admin/golden-bell/*`, `/ws/golden-bell/{id}/` consumer(Redis Lua 즉시 채점), 종료 확정 Celery 작업 `finalize_event` (D51) | A (F-GB) |
+| `goldenbell` | `/golden-bell/*`, `/admin/golden-bell/*`, `/ws/golden-bell/{id}/` consumer(Redis Lua 즉시 채점), 종료 확정 Celery `finalize_event`·Beat `refinalize_stale`·`gb_finalize` (D51) | A (F-GB) |
 | `lounge` | `/posts/*`, `/comments/*`, 조회수 반영 Celery 작업 | A (F-LOUNGE) |
 | `conference` | `/submissions/*`, `/me/submissions`, `/admin/submissions`, `/admin/submissions/{id}`, **연구원 프로필·팔로우(`/researchers/*`, `/me/following`, `/me/followers`, `Follow`)** (D53·D54) | B (F-CONF) |
 | `library` | `/library/search`, `/library/docs`, `/library/docs/{slug}` | A (F-LIB) |
 | `control_room` | `/control-room/metrics`, `/control-room/cache` | A (F-CTRL) |
 
-- `backend/fixtures/` (`concepts.json`, `concept_links.json`, `videos.json`, `questions.json`, `community.json`): **B** (F-DATA, F-CONF)
+- `backend/fixtures/` (`concepts.json`, `concept_links.json`, `videos.json`, `questions.json` — `source=ai_generated`만·실험 예측 퀴즈는 `content/**/*.md`로만 추가 **B 확인 필요**, `community.json`): **B** (F-DATA, F-CONF)
 - 백엔드 공용 테스트 픽스처(`backend/tests/conftest.py` 등): **A·B 공용** (변경 시 상대 리뷰 — D38)
 
 ## 백엔드: AI 프록시 및 부하 테스트
