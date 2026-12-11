@@ -21,6 +21,7 @@ from app.content.loader import (
     ContentYAMLError,
     json_incompatible_path,
     load_yaml,
+    nul_path,
     split_front_matter,
 )
 from app.content.spec import (
@@ -51,6 +52,7 @@ BUILDING_STATUSES = ("open", "construction", "planned")
 EXPERIMENT_STATUSES = ("draft", "published")
 QUIZ_KINDS = ("predict", "choice", "ox")
 AI_QUESTION_KEY_PREFIX = "ai-"
+MAX_SORT_ORDER = 100000  # experiments and buildings (fits INTEGER with room to spare)
 
 _EXPERIMENT_REQUIRED = (
     "slug",
@@ -280,6 +282,10 @@ def load_types(
         if not isinstance(schema, dict):
             issues.error(disp, "", "JSON Schema 객체여야 합니다")
             continue
+        bad = nul_path(schema)
+        if bad is not None:
+            issues.error(disp, bad, "NUL 문자(\\u0000)는 쓸 수 없습니다")
+            continue
         cls = validator_for(schema, default=Draft202012Validator)
         try:
             cls.check_schema(schema)
@@ -348,7 +354,7 @@ def load_buildings(root: Path, bundle: ContentBundle, issues: Issues) -> set[str
             "module_key", nullable=True, max_len=64, pattern=_IDENT_RE, hint="snake_case"
         )
         color = r.str_("color", pattern=_COLOR_RE, hint="#RRGGBB 형식이어야 합니다")
-        sort_order = r.int_("sort_order", min_=0)
+        sort_order = r.int_("sort_order", min_=0, max_=MAX_SORT_ORDER)
         if kind == "lab" and item.get("module_key") is not None:
             r.err("module_key", "연구동(lab)은 module_key를 쓰지 않습니다")
         if kind == "facility" and item.get("theme") is not None:
@@ -670,9 +676,10 @@ def _parse_quizzes(
         elif is_flagship and kind == "predict" and "verify" not in item:
             qr.warn("verify", "대표 시뮬레이터의 predict 퀴즈에 verify 블록이 없습니다")
 
-        if len(r.issues.errors) == before:
+        # quiz_concepts is None without an error of this quiz when it inherits the
+        # experiment's invalid `concepts` (already reported): skip the quiz, don't crash.
+        if len(r.issues.errors) == before and quiz_concepts is not None:
             assert key and kind and body and explanation and hints is not None
-            assert quiz_concepts is not None
             quizzes.append(
                 QuizSpec(
                     key=key,
@@ -736,7 +743,7 @@ def parse_experiment(
     is_flagship = r.bool_("flagship")
     difficulty = r.int_("difficulty", min_=1, max_=3)
     status = r.enum_("status", EXPERIMENT_STATUSES)
-    sort_order = r.int_("sort_order", min_=0, max_=100000)
+    sort_order = r.int_("sort_order", min_=0, max_=MAX_SORT_ORDER)
 
     bspec = bundle.buildings.get(building)
     is_lab = bspec is not None and bspec.kind == "lab"

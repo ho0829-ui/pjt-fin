@@ -103,6 +103,10 @@ class TaMessage(BigIntPKMixin, TimestampMixin, Base):
     cache_hit: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    __table_args__ = (
+        Index("ix_ta_messages_conversation_created", "conversation_id", "created_at"),
+    )
+
 
 class AgentRun(BigIntPKMixin, TimestampMixin, Base):
     __tablename__ = "agent_runs"

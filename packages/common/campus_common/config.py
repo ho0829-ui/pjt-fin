@@ -80,6 +80,14 @@ class Settings(BaseSettings):
     # Realtime: concurrent WebSocket connections per client IP, per server (0 = unlimited).
     # A venue Wi-Fi shares one public IP; a single-machine k6 run needs 0.
     rt_max_connections_per_ip: int = Field(default=200, ge=0)
+    # GET /library/search per client IP per minute (D44(12), 0 = unlimited)
+    library_search_rate_limit_per_min: int = Field(default=30, ge=0)
+
+    # Golden bell: answers are accepted until deadline + grace (D44(6), 0 = no grace)
+    gb_answer_grace_ms: int = Field(default=500, ge=0, le=5000)
+
+    # Control room: cache toggle works only in the demo environment (D44(14))
+    control_room_demo: bool = False
 
     # Mail
     mail_backend: Literal["smtp", "ses"] = "smtp"
@@ -100,9 +108,11 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     embed_model: str | None = None
     embed_dim: int = 1536
-    ai_daily_budget_tokens: int | None = None
+    ai_daily_budget_tokens: int | None = Field(default=None, ge=0)
     ai_user_rpm: int | None = None
     ai_user_daily_limit: int = 30
+    # Advisor runs per user per service date (KST), D44(10)
+    advisor_user_daily_runs: int = Field(default=20, ge=1)
 
     @field_validator(
         "database_url",
