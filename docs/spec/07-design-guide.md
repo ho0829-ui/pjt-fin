@@ -1,22 +1,25 @@
-# 07. 디자인 가이드
+# 07. 디자인 가이드 (v2)
+
+> v2 프론트엔드 UI 기반은 **Bootstrap 5.3 + 디자인 토큰(CSS 변수)**이다(D46). 색상·대비·장면 톤·물리적 비유·3D 품질 규칙은 v1을 그대로 유지한다.
 
 시안: `docs/design/mockups/` (핵심 장면: `key/CampusMap` S10 지도, `key/Experiment` S13 실험, `key/GoldenBellHost` G7 골든벨)
-원본 캔버스: https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z (비공개, 최재호 소유. 최기영에게 공유 필요)
+원본 캔버스: https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z (비공개, 최재호 소유)
 
 ## 1. 시각 언어
 | 요소 | 규칙 |
 |---|---|
+| UI 프레임워크 (v2) | **Bootstrap 5.3** 그리드·컴포넌트 기반 위에 아래 디자인 토큰(CSS 변수, `frontend/src/styles/tokens.css`)을 덮어쓴다. 화면 컴포넌트에 임의 HEX 하드코딩 금지 |
 | 연구동 색 | OS `#F28C38` · 네트워크 `#3B8BEB` · DB `#2FB57A` · 자료구조 `#9B6BE8` — 핀, 연구실 조명, 노선도, 퀴즈 태그에 **같은 색 반복** |
 | 시설 색 | 관제실 `#22C7D6` · 대강당(골든벨) `#FFC24B` · 내 연구실 `#DDE6F0` · 도서관 `#D8BC8E` · 라운지 `#F07167` · 학회장 `#DF67AD` — 연구동 4색과 겹치지 않는 비충돌 팔레트 |
-| 공사·예정 부지 색 | 모의 면접장(공사 중) `#A69E92` · 컴퓨터구조 연구동(예정, `arch`) `#788DA4` — 저채도 점선 테두리(`border-dashed`) 핀으로 운영 건물보다 시각 위계 하향 |
-| 바탕·글자 중립색 | 아래 중립색 10종 토큰(`base`~`live`)만 사용 — 화면에서 임의 HEX 금지 |
+| 공사·예정 부지 색 | 모의 면접장(공사 중) `#A69E92` · 컴퓨터구조 연구동(예정, `arch`) `#788DA4` — 저채도 점선 테두리(`border-style: dashed`) 핀으로 운영 건물보다 시각 위계 하향 |
+| 바탕·글자 중립색 | 아래 중립색 10종 토큰(`--color-base`~`--color-live`)만 사용 |
 | 패널 | 실사 배경 위 반투명 어두운 패널 (`rgba(12,16,22,0.75~0.9)`), 1px 밝은 테두리(10~12% 흰색 또는 건물 대표 색), 모서리 10~16px |
 | 데이터 표현 | 데이터·패킷·프로세스·접속자는 **빛나는 입자/블록**으로 통일 |
 | 글꼴 | 제목 Space Grotesk(영문)·Noto Sans KR(한글), 수치·코드 JetBrains Mono |
 | 아이콘 | 선 아이콘 하나의 세트로 통일. 이모지 금지 |
-| 대비 | 본문 대비 4.5:1 이상(건물 12색 모두 `#0C1016` 패널 대비 5.1:1~15.1:1, 쌍별 ΔE ≥ 23.3), 터치 영역 44px 이상 |
+| 대비·접근성 | 본문 대비 4.5:1 이상(건물 12색 모두 `#0C1016` 패널 대비 5.1:1~15.1:1, 쌍별 ΔE ≥ 23.3), 터치 영역 44px 이상 |
 
-### 건물별 대표 색 (`buildings.color` · Tailwind 테마 기준)
+### 건물별 대표 색 (`buildings.color` · CSS 변수 토큰)
 | 구분 | slug | 이름 | HEX | 톤 / 핀 스타일 |
 |---|---|---|---|---|
 | 연구동 (`open`) | `os` | 운영체제 연구동 | `#F28C38` | 엔진룸 오렌지 · 실선 핀 |
@@ -32,10 +35,10 @@
 | 시설 (`construction`) | `interview-hall` | 모의 면접장 | `#A69E92` | 웜 콘크리트 (공사 부지) · 점선 핀 |
 | 연구동 (`planned`) | `arch` | 컴퓨터구조 연구동 | `#788DA4` | 블루프린트 슬레이트 (확장 예정 부지) · 점선 핀 |
 
-> 참고 시안 (경량 WebP 프리뷰): [`docs/design/references/campus-aerial-palette-v1.webp`](../design/references/campus-aerial-palette-v1.webp), [`docs/design/references/facility-buildings-study-v1.webp`](../design/references/facility-buildings-study-v1.webp). 최기영(B) 검토 후 미세 조정이 필요하면 `07-design-guide.md`·`01-scope.md`·`docs/openapi/core.yaml`을 함께 갱신한다.
+> 참고 시안 (경량 WebP 프리뷰): [`docs/design/references/campus-aerial-palette-v1.webp`](../design/references/campus-aerial-palette-v1.webp), [`docs/design/references/facility-buildings-study-v1.webp`](../design/references/facility-buildings-study-v1.webp). 색을 미세 조정할 때는 `07-design-guide.md`·`01-scope.md`·`content/_buildings.yaml`을 함께 갱신한다.
 
-### 바탕·글자 중립색 (Tailwind 테마 기준)
-핵심 시안(`docs/design/mockups/key/CampusMap.dc.html`)에서 추출한 다크 UI 중립·상태 토큰이다.
+### 바탕·글자 중립색 (CSS 변수 · Bootstrap 5.3 다크 테마 매핑)
+핵심 시안(`docs/design/mockups/key/CampusMap.dc.html`)에서 추출한 다크 UI 중립·상태 토큰이다. Bootstrap 5.3 CSS 변수(`--bs-body-bg`, `--bs-body-color`, `--bs-border-color`, `--bs-card-bg` 등)를 아래 토큰에 매핑한다.
 
 | 토큰 (`--color-*`) | HEX | 용도 |
 |---|---|---|
@@ -49,6 +52,11 @@
 | `ink-muted` | `#A3ADB9` | 설명문·플레이스홀더·비활성 탭 |
 | `ink-subtle` | `#8B96A3` | 섹션 라벨·캡션 |
 | `live` | `#4ADE80` | 실시간 접속·활성 상태 점 표시 |
+
+### 컴포넌트·상태 공통 규칙
+- 모든 화면은 로딩(스켈레톤/스피너), 비어 있음(Empty state + 다음 행동 버튼), 에러(원인 안내 + 재시도 버튼) 상태를 공통 Vue 컴포넌트로 제공한다.
+- AI 화면(T2·S13 조교 패널)은 `ai_mode=mock` 목업 배지, 이메일 미인증 안내(`EMAIL_NOT_VERIFIED`), 예산 초과 정적 힌트 대체(E02) 상태를 함께 제공한다.
+- 카드·모달·폼·내비게이션은 Bootstrap 5.3 기본 구조와 간격 체계(`--bs-spacer` 4/8/16/24px)를 따르되, 색·테두리·반투명 패널은 디자인 토큰 클래스를 사용한다.
 
 ## 2. 장면별 톤
 | 장면 | 톤 |
@@ -76,7 +84,7 @@
 - 생성 이미지의 사용 조건은 각 도구 약관을 확인
 
 ### 조감도 기준 프롬프트 (출발점)
-```
+```text
 Photorealistic architectural visualization render, high-angle bird's-eye view
 of a modern computer science research campus, natural daylight with soft shadows,
 grid layout of clean asphalt roads, landscaped lawns and trees,
@@ -92,7 +100,8 @@ no text, no labels, ultra detailed, 16:9
 ```
 
 ## 5. 3D·성능 규칙
-- glTF + Draco(메시)·KTX2(텍스처) 압축, 반복 소품은 인스턴싱
-- 모바일 품질 단계: 높음(데스크톱) / 중간(렌더 해상도 상한, 그림자 끔, 텍스처 절반) / 낮음(LOD, 캐릭터 수 축소, 30fps) / 대체(2D) — `detect-gpu`로 판별
-- 프레임 목표: 데스크톱 60fps, 모바일 30fps
-- 지도 접속자 캐릭터는 2D 오버레이(도로 경로 따라 이동), 최대 표시 수 제한 + "1명 = N명" 묶음 표시
+- 3D 엔진: **Three.js** (`TresJS` 사용 여부는 강사 확인 후 결정 — `00-overview.md` 미결 1).
+- glTF + Draco(메시)·KTX2(텍스처) 압축, 반복 소품은 인스턴싱.
+- 모바일 품질 단계: 높음(데스크톱) / 중간(렌더 해상도 상한, 그림자 끔, 텍스처 절반) / 낮음(LOD, 캐릭터 수 축소, 30fps) / 대체(2D) — `detect-gpu`로 판별.
+- 프레임 목표: 데스크톱 60fps, 모바일 30fps.
+- 지도 접속자 캐릭터는 2D 오버레이(도로 경로 따라 이동), 최대 표시 수 제한 + "1명 = N명" 묶음 표시.
