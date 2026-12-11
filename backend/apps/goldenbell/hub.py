@@ -4,9 +4,6 @@ import asyncio
 import contextlib
 import logging
 import math
-import os
-import secrets
-import socket
 import time
 from collections import deque
 from collections.abc import Iterable
@@ -16,6 +13,7 @@ from typing import Any
 from django.conf import settings
 
 from apps.common.redis import get_async_redis
+from apps.common.ws.runtime import ws_runtime
 from apps.goldenbell import messages as m
 from apps.goldenbell import redis_lua as gb
 
@@ -55,17 +53,28 @@ class EventView:
 class GoldenBellHub:
     """Process-local registry of Golden Bell WebSocket connections and 1s stats loops (D34, D59)."""
 
-    def __init__(self, instance_id: str | None = None) -> None:
-        self.instance_id = instance_id or (
-            f"{socket.gethostname()}-{os.getpid()}-{secrets.token_hex(4)}"
-        )
+    def __init__(
+        self,
+        instance_id: str | None = None,
+        *,
+        use_shared_runtime: bool = False,
+    ) -> None:
+        self._explicit_instance_id = instance_id
+        self._use_shared_runtime = use_shared_runtime
         self._events: dict[int, set[Any]] = {}
-        self._ip_counts: dict[str, int] = {}
+        self._ip_counts: dict[str, int] = ws_runtime._ip_counts if use_shared_runtime else {}
         self._counters: dict[int, _EventCounters] = {}
         self._totals: dict[int, tuple[dict[str, int], int]] = {}
         self._tick_tasks: dict[int, asyncio.Task[None]] = {}
+        self._published_events: set[int] = set()
+
+    @property
+    def instance_id(self) -> str:
+        return self._explicit_instance_id or ws_runtime.instance_id
 
     def try_acquire_ip_slot(self, client_ip: str) -> bool:
+        if self._use_shared_runtime:
+            return ws_runtime.try_acquire_ip_slot(client_ip)
         limit = int(getattr(settings, "RT_MAX_CONNECTIONS_PER_IP", 200))
         if limit <= 0:
             self._ip_counts[client_ip] = self._ip_counts.get(client_ip, 0) + 1
@@ -77,6 +86,9 @@ class GoldenBellHub:
         return True
 
     def release_ip_slot(self, client_ip: str) -> None:
+        if self._use_shared_runtime:
+            ws_runtime.release_ip_slot(client_ip)
+            return
         current = self._ip_counts.get(client_ip, 0)
         if current <= 1:
             self._ip_counts.pop(client_ip, None)
@@ -332,6 +344,7 @@ class GoldenBellHub:
             counters.latencies.popleft()
 
         local_online = sum(1 for c in active_conns if not c.is_host)
+        self._published_events.add(event_id)
         members = await scripts.stats(
             keys=[k.instances, k.stats(self.instance_id)],
             args=[
@@ -403,5 +416,26 @@ class GoldenBellHub:
                 await host.send_payload(stats_msg)
                 await host.send_payload(board_msg)
 
+    async def remove_self_all(self) -> None:
+        """Remove this instance's stats & ZSET member for every tracked event (D42, D60)."""
+        event_ids = list(self._published_events | set(self._events.keys()))
+        self._published_events.clear()
+        if not event_ids:
+            return
+        try:
+            client = get_async_redis()
+            async with client.pipeline(transaction=False) as pipe:
+                for event_id in event_ids:
+                    k = gb.GbKeys(event_id)
+                    pipe.zrem(k.instances, self.instance_id)
+                    pipe.delete(k.stats(self.instance_id))
+                await pipe.execute()
+        except Exception as exc:
+            logger.warning(
+                "golden bell remove_self_all failed (%s)",
+                type(exc).__name__,
+            )
 
-hub = GoldenBellHub()
+
+hub = GoldenBellHub(use_shared_runtime=True)
+ws_runtime.register_drain_hook(hub.remove_self_all)
