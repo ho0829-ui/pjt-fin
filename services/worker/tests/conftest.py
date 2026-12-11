@@ -4,6 +4,10 @@ DB tests run against throwaway `campus_test_*` databases on the configured Postg
 server: one migrated template per session, cloned per test (`CREATE DATABASE … TEMPLATE`).
 The global DATABASE_URL is swapped (then `get_settings.cache_clear()` → `dispose_engine()`)
 so code that calls `get_engine()` / `get_session_factory()` directly uses the test DB.
+
+Redis tests use a DB reserved for tests (`WORKER_TEST_REDIS_DB`, else 10 + WORKTREE_SLOT % 6,
+the same rule as core and realtime), never the dev DB: the worker writes fixed keys such as
+`content:sync:last` that the dev server reads.
 """
 
 import asyncio
@@ -13,6 +17,7 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 import asyncpg
@@ -27,6 +32,24 @@ REPO_ROOT = TESTS_DIR.parents[2]
 COMMON_DIR = REPO_ROOT / "packages" / "common"
 FIXTURE_CONTENT = TESTS_DIR / "fixtures" / "content"
 SCHEMA_DIR = REPO_ROOT / "docs" / "openapi" / "schemas" / "experiment-types"
+REDIS_TEST_DB_BASE = 10
+
+
+def worker_test_redis_url() -> str:
+    base = os.environ.get("REDIS_URL") or get_settings().redis_url.get_secret_value()
+    override = os.environ.get("WORKER_TEST_REDIS_DB")
+    db = int(override) if override else REDIS_TEST_DB_BASE + get_settings().worktree_slot % 6
+    parts = urlsplit(base)
+    current = parts.path.strip("/")
+    if current.isdigit() and int(current) == db:
+        raise RuntimeError(f"test Redis DB {db} would be the dev DB; set WORKER_TEST_REDIS_DB")
+    return urlunsplit((parts.scheme, parts.netloc, f"/{db}", "", ""))
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> str:
+    """The test Redis DB (see the module docstring)."""
+    return worker_test_redis_url()
 
 
 def _base_database_url() -> str:

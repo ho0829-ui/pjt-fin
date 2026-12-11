@@ -12,6 +12,7 @@ from tests.content_helpers import sync, table_counts
 from app.content import consumer
 from app.content.consumer import (
     CONTENT_GROUP,
+    LAST_RESULT_KEY,
     ContentEvent,
     InvalidContentEvent,
     consume_once,
@@ -20,7 +21,6 @@ from app.content.consumer import (
 )
 from app.content.spec import Issue
 from app.content.sync import STATUS_CONFLICT, STATUS_INVALID, STATUS_OK, SyncReport
-from campus_common.config import get_settings
 from campus_common.redis import dlq_stream
 
 
@@ -53,9 +53,10 @@ def test_parse_content_event() -> None:
 
 
 @pytest.fixture
-async def redis() -> AsyncIterator[Redis]:
-    client = Redis.from_url(get_settings().redis_url.get_secret_value(), decode_responses=True)
+async def redis(redis_url: str) -> AsyncIterator[Redis]:
+    client = Redis.from_url(redis_url, decode_responses=True)
     yield client
+    await client.delete(LAST_RESULT_KEY)  # tests without their own key write the default
     await client.aclose()
 
 
