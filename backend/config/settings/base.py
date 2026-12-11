@@ -16,8 +16,17 @@ REPO_ROOT = BASE_DIR.parent
 load_dotenv(REPO_ROOT / ".env", override=False)
 
 
-def _parse_int_range(name: str, default: str, *, min_value: int, max_value: int) -> int:
+def _parse_int_range(
+    name: str,
+    default: str,
+    *,
+    min_value: int,
+    max_value: int,
+    blank_as_default: bool = False,
+) -> int:
     raw = os.environ.get(name, default).strip()
+    if not raw and blank_as_default:
+        raw = default
     try:
         value = int(raw)
     except ValueError as exc:
@@ -25,6 +34,26 @@ def _parse_int_range(name: str, default: str, *, min_value: int, max_value: int)
     if not (min_value <= value <= max_value):
         raise ImproperlyConfigured(f"{name} must be between {min_value} and {max_value}.")
     return value
+
+
+def _parse_optional_positive_int(name: str) -> int | None:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"{name} must be an integer.") from exc
+    if value < 0:
+        raise ImproperlyConfigured(f"{name} must be >= 0.")
+    return None if value == 0 else value
+
+
+def _parse_choice(name: str, default: str, choices: tuple[str, ...]) -> str:
+    raw = os.environ.get(name, "").strip().lower() or default
+    if raw not in choices:
+        raise ImproperlyConfigured(f"{name} must be one of {', '.join(choices)}.")
+    return raw
 
 
 def _split_csv(value: str) -> list[str]:
@@ -264,6 +293,27 @@ GOLDEN_BELL_QUESTION_SOURCE = os.environ.get(
 
 AUTH_TEST_TOKEN_ENABLED = os.environ.get("AUTH_TEST_TOKEN_ENABLED", "0") == "1"
 INTERNAL_TOKEN = os.environ.get("INTERNAL_TOKEN", "").strip()
+
+# AI Proxy & Django AI guards (D47, D52, D61)
+AI_PROXY_URL = (
+    os.environ.get("AI_PROXY_URL", "http://localhost:8001").strip().rstrip("/")
+    or "http://localhost:8001"
+)
+INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "").strip()
+LLM_MODE = _parse_choice("LLM_MODE", "mock", ("mock", "live"))
+LLM_MOCK_SCENARIO = _parse_choice(
+    "LLM_MOCK_SCENARIO", "ok", ("ok", "slow", "error", "budget_exceeded")
+)
+AI_USER_RPM = _parse_int_range(
+    "AI_USER_RPM", "10", min_value=0, max_value=600, blank_as_default=True
+)
+AI_USER_DAILY_LIMIT = _parse_int_range(
+    "AI_USER_DAILY_LIMIT", "30", min_value=0, max_value=10000, blank_as_default=True
+)
+AI_DAILY_BUDGET_TOKENS = _parse_optional_positive_int("AI_DAILY_BUDGET_TOKENS")
+AI_PROXY_TIMEOUT_SEC = _parse_int_range(
+    "AI_PROXY_TIMEOUT_SEC", "35", min_value=1, max_value=120, blank_as_default=True
+)
 
 _MAIL_BACKENDS = {
     "smtp": "django.core.mail.backends.smtp.EmailBackend",
