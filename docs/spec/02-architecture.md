@@ -117,3 +117,18 @@ CloudFront·ALB는 서비스 단위 접두사(`/ai`)로 경로를 나누므로, 
 - 평소: 서비스당 1개 태스크, 최소 사양
 - 부하 테스트·발표: Terraform 변수로 확장 → 끝나면 즉시 축소
 - NAT Gateway 사용 안 함, 로그 보존 기간 설정, Budgets 알림
+
+## 배포 구성 (AWS, F-INFRA)
+절차·비용·문제 해결은 `infra/README.md`. Terraform = `infra/terraform/`(bootstrap = 상태 저장소, prod = 본 구성), 배포 = `.github/workflows/deploy.yml`(수동 실행).
+
+| 항목 | 구성 |
+|---|---|
+| 네트워크 | VPC 1개, AZ 2개(2a·2c). 퍼블릭 서브넷 = ALB·Fargate(퍼블릭 IP, NAT 없음), 프라이빗 서브넷 = RDS·ElastiCache(인터넷 경로 없음, 서비스 SG만) |
+| 데이터 | RDS PostgreSQL 16(`db.t4g.micro`, 단일 AZ, gp3 20GB, 백업 1일) + ElastiCache Redis 7(`cache.t4g.micro` 1개) |
+| ALB 보호 | 보안 그룹 = CloudFront 관리형 접두사 목록만. `/ai/v1/internal/*`는 CloudFront 함수(인코딩·중복 슬래시 정규화 후 검사)와 ALB 규칙 둘 다 403 |
+| 경로 | CloudFront: `/` → S3(OAC, SPA 라우팅은 기본 동작의 CloudFront 함수 — 배포 전체 403/404 오류 페이지는 API 오류까지 바꾸므로 쓰지 않는다), `/api/*` `/ai/*` `/rt/*` → ALB(캐시·압축 끔, Host 외 뷰어 헤더 전달) |
+| 타임아웃 | ALB 유휴 120초(WS 유휴 75초보다 길게), CloudFront 오리진 응답 60초(SSE 무응답 간격 상한), Service Connect 요청 300초 |
+| 서비스 간 | Service Connect: AI = 서버(`http://ai:8001` = `AI_SERVICE_URL`), Core·Worker = 클라이언트 |
+| 비밀값 | SSM Parameter Store SecureString `/campus/prod/<이름>`, 태스크 정의는 ARN만 참조(Terraform state에 값 없음). DB 비밀번호는 RDS 생성 직후 사람이 바꾸고 `DATABASE_URL`에 넣는다 |
+| 크기 | `scale_profile` = `off`(0개) / `min`(1개, 0.25 vCPU·0.5GB) / `demo`(Realtime 4 × 1 vCPU 등) + 서비스별 덮어쓰기. `demo_mode`로 발표장 IP 한도·`CONTROL_ROOM_DEMO` 전환 |
+| 배포 | GitHub OIDC 역할(main만) → 이미지 push(SHA 태그, 변경 불가) → 마이그레이션(Core 이미지 one-off `alembic -c /app/packages/common/alembic.ini upgrade head`) → 서비스 갱신·안정화 → 콘텐츠 반영(Worker 이미지 one-off `python -m app.content sync`, 실패 = 배포 실패·서비스는 유지) → 웹 S3·무효화 |

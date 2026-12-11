@@ -1,0 +1,41 @@
+# 복사: cp terraform.tfvars.example terraform.tfvars  (terraform.tfvars는 커밋하지 않는다)
+# 비밀값(비밀번호·키·토큰)은 여기에 적지 않는다 → SSM Parameter Store (README 4단계)
+# 적지 않은 변수는 variables.tf 기본값을 쓴다.
+
+# 첫 apply는 off(태스크 0개): 아직 ECR에 이미지가 없다. deploy 워크플로를 한 번 돌린 뒤 min으로 바꿔 apply
+scale_profile = "off"
+
+# 서비스별 덮어쓰기 (선택). 예: 부하 테스트 때 Realtime만 더 늘리기
+# services = {
+#   realtime = { count = 6, cpu = 1024, memory = 2048 }
+# }
+
+# 도메인 (선택). 비우면 https://<배포 ID>.cloudfront.net
+# domain_name       = "<campus.example.com>"
+# route53_zone_name = "<example.com>"
+
+# 메일 발신 주소: 도메인이 없으면 SES에서 인증한 주소를 적는다 (README 6단계)
+# mail_from = "<noreply@example.com>"
+
+# Google 로그인 (선택). 적으면 SSM GOOGLE_CLIENT_SECRET도 있어야 한다
+# google_client_id = "<클라이언트 ID>.apps.googleusercontent.com"
+
+# AI: GMS 키 수령 전 mock. live로 바꾸면 SSM LLM_API_KEY가 있어야 한다
+llm_mode = "mock"
+# llm_base_url           = "<GMS OpenAI 호환 주소>"
+# llm_model              = "<모델 이름>"
+# embed_model            = "<임베딩 모델 이름>"
+# ai_daily_budget_tokens = "<일일 토큰 예산>"
+
+# 발표·부하 테스트 때만 true (IP당 한도 완화, CONTROL_ROOM_DEMO=1)
+demo_mode = false
+
+# 비용 알림 받을 주소 (비우면 Budgets를 만들지 않는다)
+budget_emails      = ["<you@example.com>"]
+monthly_budget_usd = 150
+
+# 정말 지울 때만 false로 apply → destroy
+db_deletion_protection = true
+
+# 계정에 GitHub OIDC 공급자가 이미 있으면 false
+create_github_oidc_provider = true

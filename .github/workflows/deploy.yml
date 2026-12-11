@@ -1,0 +1,450 @@
+name: Deploy
+
+# 수동 실행만 (Actions → Deploy → Run workflow, 브랜치 main).
+# AWS 자격 증명은 GitHub OIDC로 배포 역할을 가정한다(장기 키 없음). 비밀값을 쓰지 않는다.
+# 설정은 저장소 Variables (값은 `terraform output github_variables`, infra/README.md 7단계).
+# 순서: 이미지 빌드·push → 태스크 정의 등록 → 마이그레이션(core one-off) → 서비스 갱신·안정화
+#       → 콘텐츠 반영(worker one-off) → 웹(S3·CloudFront) → 확인
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "배포 대상 (all = 서비스 4개 + 웹, services = 서비스 4개)"
+        type: choice
+        default: all
+        options:
+          - all
+          - services
+          - web
+          - core
+          - ai
+          - realtime
+          - worker
+      image_tag:
+        description: "이미지 태그. 비우면 커밋 SHA(ECR에 있으면 빌드 생략). current = 지금 도는 이미지로 설정만 반영"
+        type: string
+        default: ""
+      run_migrations:
+        description: "Core 배포 때 마이그레이션(alembic upgrade head)"
+        type: boolean
+        default: true
+      content_sync:
+        description: "Worker 배포 때 콘텐츠 반영(python -m app.content sync)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+  ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
+  ECR_REPOSITORY_PREFIX: ${{ vars.ECR_REPOSITORY_PREFIX }}
+  ECS_CLUSTER: ${{ vars.ECS_CLUSTER }}
+  ECS_SERVICE_PREFIX: ${{ vars.ECS_SERVICE_PREFIX }}
+  WEB_BUCKET: ${{ vars.WEB_BUCKET }}
+  CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+  SITE_URL: ${{ vars.SITE_URL }}
+  MIGRATION_COMMAND: '["alembic","-c","/app/packages/common/alembic.ini","upgrade","head"]'
+  CONTENT_SYNC_COMMAND: '["python","-m","app.content","sync"]'
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.plan.outputs.services }}
+      has_services: ${{ steps.plan.outputs.has_services }}
+      web: ${{ steps.plan.outputs.web }}
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - name: Plan deployment
+        id: plan
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::배포는 main 브랜치에서만 실행한다 (현재: ${GITHUB_REF}). 배포 역할도 main만 신뢰한다."
+            exit 1
+          fi
+
+          missing=0
+          for name in AWS_REGION AWS_DEPLOY_ROLE_ARN ECR_REGISTRY ECR_REPOSITORY_PREFIX ECS_CLUSTER \
+                      ECS_SERVICE_PREFIX WEB_BUCKET CLOUDFRONT_DISTRIBUTION_ID SITE_URL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::저장소 Variables에 ${name}이 없다 (infra/README.md 7단계)"
+              missing=1
+            fi
+          done
+          [[ "${missing}" == "0" ]] || exit 1
+
+          case "${TARGET}" in
+            all)      services='["core","ai","realtime","worker"]'; web=true ;;
+            services) services='["core","ai","realtime","worker"]'; web=false ;;
+            web)      services='[]'; web=true ;;
+            core|ai|realtime|worker) services="[\"${TARGET}\"]"; web=false ;;
+            *) echo "::error::알 수 없는 대상: ${TARGET}"; exit 1 ;;
+          esac
+
+          tag="${IMAGE_TAG:-${GITHUB_SHA}}"
+          if [[ ! "${tag}" =~ ^[A-Za-z0-9_.-]{1,128}$ ]]; then
+            echo "::error::이미지 태그는 영문·숫자·_.- 1~128자"
+            exit 1
+          fi
+          if [[ "${tag}" == "current" ]]; then build=false; else build=true; fi
+          if [[ "${services}" == "[]" ]]; then has_services=false; else has_services=true; fi
+
+          {
+            echo "services=${services}"
+            echo "has_services=${has_services}"
+            echo "web=${web}"
+            echo "tag=${tag}"
+            echo "build=${build}"
+          } >> "${GITHUB_OUTPUT}"
+
+          {
+            echo "### 배포 계획"
+            echo "- 대상: \`${TARGET}\` → 서비스 \`${services}\`, 웹 \`${web}\`"
+            echo "- 이미지 태그: \`${tag}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  build:
+    name: Build & push (${{ matrix.service }})
+    needs: prepare
+    if: ${{ needs.prepare.outputs.has_services == 'true' && needs.prepare.outputs.build == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        service: ${{ fromJSON(needs.prepare.outputs.services) }}
+    env:
+      SERVICE: ${{ matrix.service }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-build-${{ github.run_id }}
+
+      - name: Check existing image
+        id: existing
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${ECR_REPOSITORY_PREFIX}/${SERVICE}"
+          if aws ecr describe-images --repository-name "${repo}" --image-ids "imageTag=${TAG}" >/dev/null 2>&1; then
+            echo "exists=true" >> "${GITHUB_OUTPUT}"
+            echo "${repo}:${TAG} 이 이미 있다 → 빌드 생략 (태그는 변경 불가)"
+          else
+            echo "exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Log in to Amazon ECR
+        if: ${{ steps.existing.outputs.exists == 'false' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws ecr get-login-password --region "${AWS_REGION}" \
+            | docker login --username AWS --password-stdin "${ECR_REGISTRY}"
+
+      - name: Set up Docker Buildx
+        if: ${{ steps.existing.outputs.exists == 'false' }}
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push ${{ matrix.service }} image
+        if: ${{ steps.existing.outputs.exists == 'false' }}
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/${{ matrix.service }}/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ vars.ECR_REGISTRY }}/${{ vars.ECR_REPOSITORY_PREFIX }}/${{ matrix.service }}:${{ needs.prepare.outputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  services:
+    name: Migrate & update services
+    needs:
+      - prepare
+      - build
+    if: >-
+      ${{ !cancelled() && needs.prepare.outputs.has_services == 'true' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SERVICES_JSON: ${{ needs.prepare.outputs.services }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-services-${{ github.run_id }}
+          role-duration-seconds: 3600
+
+      - name: Write deploy helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "${RUNNER_TEMP}/deploy-lib.sh" <<'LIB'
+          # shellcheck shell=bash
+          service_name() { echo "${ECS_SERVICE_PREFIX}-$1"; }
+          td_arn_file() { echo "${RUNNER_TEMP}/td-$1.arn"; }
+
+          # 서비스의 네트워크 설정(서브넷·보안 그룹·퍼블릭 IP)을 one-off 태스크에 그대로 쓴다
+          network_config() {
+            aws ecs describe-services --cluster "${ECS_CLUSTER}" --services "$(service_name "$1")" \
+              --query 'services[0].networkConfiguration' --output json
+          }
+
+          # one-off 태스크 실행 → 종료까지 대기 → 로그 출력 → 컨테이너 종료 코드로 성공 판단
+          # $1 = 서비스(컨테이너 이름), $2 = 태스크 정의 ARN, $3 = 명령(JSON 배열), $4 = 이름표
+          run_one_off() {
+            local svc="$1" td="$2" cmd="$3" label="$4"
+            local overrides out task_arn task_id exit_code reason
+            overrides="$(jq -nc --arg name "${svc}" --argjson cmd "${cmd}" '{containerOverrides: [{name: $name, command: $cmd}]}')"
+            out="$(aws ecs run-task --cluster "${ECS_CLUSTER}" --task-definition "${td}" --launch-type FARGATE \
+              --network-configuration "$(network_config "${svc}")" --overrides "${overrides}" \
+              --started-by "deploy-${label}" --output json)"
+            task_arn="$(jq -r '.tasks[0].taskArn // empty' <<<"${out}")"
+            if [[ -z "${task_arn}" ]]; then
+              echo "::error::${label} 태스크를 시작하지 못했다: $(jq -c '.failures' <<<"${out}")"
+              return 1
+            fi
+            task_id="${task_arn##*/}"
+            echo "${label}: 태스크 ${task_id} 시작 → 종료 대기"
+            aws ecs wait tasks-stopped --cluster "${ECS_CLUSTER}" --tasks "${task_arn}"
+            exit_code="$(aws ecs describe-tasks --cluster "${ECS_CLUSTER}" --tasks "${task_arn}" \
+              --query "tasks[0].containers[?name=='${svc}'] | [0].exitCode" --output text)"
+            reason="$(aws ecs describe-tasks --cluster "${ECS_CLUSTER}" --tasks "${task_arn}" \
+              --query 'tasks[0].stoppedReason' --output text)"
+            echo "::group::${label} 로그 (/ecs/$(service_name "${svc}") ${svc}/${svc}/${task_id})"
+            aws logs get-log-events --log-group-name "/ecs/$(service_name "${svc}")" \
+              --log-stream-name "${svc}/${svc}/${task_id}" --start-from-head --limit 200 \
+              --query 'events[].message' --output text || echo "(로그를 읽지 못했다)"
+            echo "::endgroup::"
+            if [[ "${exit_code}" != "0" ]]; then
+              echo "::error::${label} 실패: 종료 코드 ${exit_code}, 사유: ${reason}"
+              return 1
+            fi
+            echo "${label}: 성공"
+          }
+          LIB
+
+      - name: Register task definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/deploy-lib.sh"
+          for svc in $(jq -r '.[]' <<<"${SERVICES_JSON}"); do
+            family="$(service_name "${svc}")"
+            if [[ "${TAG}" == "current" ]]; then
+              running_td="$(aws ecs describe-services --cluster "${ECS_CLUSTER}" --services "${family}" \
+                --query 'services[0].taskDefinition' --output text)"
+              image="$(aws ecs describe-task-definition --task-definition "${running_td}" \
+                --query "taskDefinition.containerDefinitions[?name=='${svc}'] | [0].image" --output text)"
+              if [[ "${image}" == *":initial" ]]; then
+                echo "::error::${svc}: 아직 배포된 이미지가 없다. image_tag를 비우고 실행한다"
+                exit 1
+              fi
+            else
+              image="${ECR_REGISTRY}/${ECR_REPOSITORY_PREFIX}/${svc}:${TAG}"
+            fi
+            # 패밀리의 최신 ACTIVE 리비전 = Terraform이 마지막으로 정한 환경 변수·비밀 참조·크기
+            aws ecs describe-task-definition --task-definition "${family}" --query taskDefinition --output json \
+              | jq --arg name "${svc}" --arg image "${image}" '
+                  .containerDefinitions |= map(if .name == $name then .image = $image else . end)
+                  | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities,
+                        .registeredAt, .registeredBy, .deregisteredAt)' \
+              > "${RUNNER_TEMP}/td-${svc}.json"
+            arn="$(aws ecs register-task-definition --cli-input-json "file://${RUNNER_TEMP}/td-${svc}.json" \
+              --query 'taskDefinition.taskDefinitionArn' --output text)"
+            echo "${arn}" > "$(td_arn_file "${svc}")"
+            echo "${svc}: ${image} → ${arn}"
+            echo "- ${svc}: \`${image}\` → \`${arn##*/}\`" >> "${GITHUB_STEP_SUMMARY}"
+          done
+
+      - name: Run database migrations
+        if: ${{ inputs.run_migrations && contains(fromJSON(needs.prepare.outputs.services), 'core') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/deploy-lib.sh"
+          run_one_off core "$(cat "$(td_arn_file core)")" "${MIGRATION_COMMAND}" migrate
+
+      - name: Update services and wait until stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/deploy-lib.sh"
+          names=()
+          for svc in $(jq -r '.[]' <<<"${SERVICES_JSON}"); do
+            aws ecs update-service --cluster "${ECS_CLUSTER}" --service "$(service_name "${svc}")" \
+              --task-definition "$(cat "$(td_arn_file "${svc}")")" --query 'service.serviceName' --output text
+            names+=("$(service_name "${svc}")")
+          done
+          echo "안정화 대기: ${names[*]}"
+          aws ecs wait services-stable --cluster "${ECS_CLUSTER}" --services "${names[@]}"
+          # 회로 차단기가 롤백해도 services-stable은 통과한다 → 새 리비전이 PRIMARY로 완료됐는지 확인
+          failed=0
+          for svc in $(jq -r '.[]' <<<"${SERVICES_JSON}"); do
+            want="$(cat "$(td_arn_file "${svc}")")"
+            read -r got state <<<"$(aws ecs describe-services --cluster "${ECS_CLUSTER}" --services "$(service_name "${svc}")" \
+              --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" --output text)"
+            if [[ "${got}" != "${want}" || "${state}" != "COMPLETED" ]]; then
+              echo "::error::${svc}: 새 리비전이 자리 잡지 못했다 (PRIMARY=${got##*/}, ${state}). 롤백됐을 수 있다 — ECS 서비스 이벤트를 본다"
+              failed=1
+            else
+              echo "${svc}: ${got##*/} COMPLETED"
+            fi
+          done
+          exit "${failed}"
+
+      - name: Sync content (Worker image)
+        if: ${{ inputs.content_sync && contains(fromJSON(needs.prepare.outputs.services), 'worker') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source "${RUNNER_TEMP}/deploy-lib.sh"
+          # 실패하면 배포 실패로 표시한다. 이미 갱신한 서비스는 되돌리지 않는다 (infra/README.md)
+          run_one_off worker "$(cat "$(td_arn_file worker)")" "${CONTENT_SYNC_COMMAND}" content-sync
+          # 임베딩 조정(reconcile)은 Worker가 시작할 때 돈다 → sync 뒤에 한 번 더 시작해 새 콘텐츠를 바로 임베딩
+          desired="$(aws ecs describe-services --cluster "${ECS_CLUSTER}" --services "$(service_name worker)" \
+            --query 'services[0].desiredCount' --output text)"
+          if [[ "${desired}" != "0" ]]; then
+            aws ecs update-service --cluster "${ECS_CLUSTER}" --service "$(service_name worker)" \
+              --force-new-deployment --query 'service.serviceName' --output text
+            aws ecs wait services-stable --cluster "${ECS_CLUSTER}" --services "$(service_name worker)"
+          fi
+
+  web:
+    name: Deploy web
+    needs:
+      - prepare
+      - services
+    if: >-
+      ${{ !cancelled() && needs.prepare.outputs.web == 'true' &&
+      (needs.services.result == 'success' || needs.services.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install Node dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web app
+        run: pnpm -C apps/web build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-web-${{ github.run_id }}
+
+      - name: Upload to S3
+        shell: bash
+        run: |
+          set -euo pipefail
+          dist=apps/web/dist
+          [[ -f "${dist}/index.html" ]] || { echo "::error::${dist}/index.html이 없다"; exit 1; }
+          # 해시된 자산 먼저(긴 캐시) → 나머지 정적 파일 → index.html 마지막(no-cache).
+          # 이전 자산은 지우지 않는다: 열려 있는 옛 index.html이 아직 그 파일을 부른다
+          if [[ -d "${dist}/assets" ]]; then
+            aws s3 sync "${dist}/assets" "s3://${WEB_BUCKET}/assets" \
+              --cache-control "public, max-age=31536000, immutable" --only-show-errors
+          fi
+          aws s3 sync "${dist}" "s3://${WEB_BUCKET}" --exclude "assets/*" --exclude "index.html" \
+            --cache-control "public, max-age=300" --only-show-errors
+          aws s3 cp "${dist}/index.html" "s3://${WEB_BUCKET}/index.html" \
+            --cache-control "no-cache" --content-type "text/html; charset=utf-8" --only-show-errors
+
+      - name: Invalidate CloudFront
+        shell: bash
+        run: |
+          set -euo pipefail
+          id="$(aws cloudfront create-invalidation --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" \
+            --paths "/*" --query 'Invalidation.Id' --output text)"
+          echo "무효화 ${id} 대기"
+          aws cloudfront wait invalidation-completed --distribution-id "${CLOUDFRONT_DISTRIBUTION_ID}" --id "${id}"
+
+  verify:
+    name: Verify
+    needs:
+      - prepare
+      - services
+      - web
+    if: ${{ !cancelled() && (needs.services.result == 'success' || needs.web.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Smoke checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          code() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$@" || echo "000"; }
+          failed=0
+
+          # 내부 API는 CloudFront에서 막혀야 한다 (D30). 서비스가 0개여도 확인된다
+          for path in /ai/v1/internal/search "/ai/v1/internal%2Fsearch" /ai//v1/internal/search; do
+            got="$(code -X POST "${SITE_URL}${path}")"
+            if [[ "${got}" == "403" ]]; then
+              echo "ok   ${path} → 403"
+            else
+              echo "::error::${path} → ${got} (403이어야 한다)"
+              failed=1
+            fi
+          done
+
+          # 헬스 체크: 서비스가 0개(scale_profile=off)면 실패하므로 경고만
+          for path in /api/v1/health /ai/v1/health /rt/v1/health; do
+            got="$(code "${SITE_URL}${path}")"
+            if [[ "${got}" == "200" ]]; then
+              echo "ok   ${path} → 200"
+            else
+              echo "::warning::${path} → ${got} (scale_profile=off면 정상)"
+            fi
+          done
+
+          got="$(code "${SITE_URL}/")"
+          if [[ "${got}" == "200" ]]; then echo "ok   / → 200"; else echo "::warning::/ → ${got}"; fi
+
+          echo "- 확인 주소: ${SITE_URL}" >> "${GITHUB_STEP_SUMMARY}"
+          exit "${failed}"

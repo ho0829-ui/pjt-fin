@@ -36,6 +36,10 @@ WORKDIR /app/services/core
 
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --chown=app:app services/core/app /app/services/core/app
+# Alembic migrations for the one-off deploy task (F-INFRA):
+#   alembic -c /app/packages/common/alembic.ini upgrade head
+COPY --chown=app:app packages/common/alembic.ini /app/packages/common/alembic.ini
+COPY --chown=app:app packages/common/migrations /app/packages/common/migrations
 
 USER app
 

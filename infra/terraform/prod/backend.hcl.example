@@ -1,0 +1,7 @@
+# 복사: cp backend.hcl.example backend.hcl  (backend.hcl은 커밋하지 않는다)
+# 값은 bootstrap 출력(`terraform -chdir=../bootstrap output -raw backend_hcl`)을 그대로 붙여 넣어도 된다.
+bucket         = "campus-tfstate-<AWS 계정 ID>"
+key            = "prod/terraform.tfstate"
+region         = "ap-northeast-2"
+dynamodb_table = "campus-tfstate-lock"
+encrypt        = true
