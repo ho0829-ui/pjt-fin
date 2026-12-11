@@ -897,7 +897,7 @@ async def test_l10_ws_lost_signal_self_heal_spectator_eliminated_and_dead_server
         elim_rej = json.loads((await _drain(c2))[0]["text"])
         assert elim_rej["type"] == "rejected" and elim_rej["reason"] == "eliminated"
 
-        # End event + connect after ended -> ['state', 'ended', 'close:1000']
+        # End event (seq=2) + connect after ended -> ['state', 'board', 'ended', 'close:1000'] (R3)
         await sync_to_async(services.end_event)(ev.id)
         for comm in (c1, c2, cs):
             await _drain(comm)
@@ -913,7 +913,7 @@ async def test_l10_ws_lost_signal_self_heal_spectator_eliminated_and_dead_server
             application, f"/ws/golden-bell/{ev.id}/?ticket={tk}", headers=_ws_headers()
         )
         assert (await ce.connect())[0]
-        assert _frame_types(await _drain(ce)) == ["state", "ended", "close:1000"]
+        assert _frame_types(await _drain(ce)) == ["state", "board", "ended", "close:1000"]
         await ce.disconnect()
 
         # Two servers aggregate in host_stats; dead server drops after INSTANCE_WINDOW_MS
