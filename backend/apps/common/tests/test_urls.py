@@ -6,7 +6,7 @@ from django.core.exceptions import SuspiciousOperation
 from django.db import IntegrityError
 from django.http import Http404, HttpRequest, HttpResponse
 from django.urls import path
-from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from rest_framework import exceptions as drf_exceptions
 from rest_framework import serializers, status
 from rest_framework.generics import ListAPIView
@@ -151,6 +151,12 @@ def sample_csrf_protected_view(request: HttpRequest) -> HttpResponse:
     return HttpResponse("ok")
 
 
+@csrf_exempt
+def sample_plain_body_view(request: HttpRequest) -> HttpResponse:
+    _ = request.POST
+    return HttpResponse("ok")
+
+
 def sample_raw_500_view(request: HttpRequest) -> HttpResponse:
     raise RuntimeError("raw-django-500-secret")
 
@@ -216,6 +222,7 @@ urlpatterns = [
     path("api/v1/_test/forbidden", SampleForbiddenView.as_view()),
     path("api/v1/_test/auth-required", SampleIsAuthenticatedView.as_view()),
     path("api/v1/_test/csrf-protected", sample_csrf_protected_view),
+    path("api/v1/_test/plain-body", sample_plain_body_view),
     path("api/v1/_test/raw-500", sample_raw_500_view),
     path("api/v1/_test/async", sample_async_view),
     path("api/v1/_test/users", SamplePaginatedUsersView.as_view()),

@@ -174,7 +174,7 @@ CELERY_ENABLE_UTC = True
 CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {}
 CELERY_BEAT_SCHEDULE_FILENAME = os.environ.get(
     "CELERY_BEAT_SCHEDULE_FILENAME",
-    "/tmp/celerybeat-schedule",
+    f"/tmp/celerybeat-schedule-{WORKTREE_SLOT}",
 )
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
@@ -244,9 +244,18 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "security_warning": {
+            "()": "apps.common.logging.SecurityWarningFilter",
+        },
+    },
     "formatters": {
         "json": {
             "()": "apps.common.logging.JsonLogFormatter",
+        },
+        "json_no_traceback": {
+            "()": "apps.common.logging.JsonLogFormatter",
+            "include_exc_info": False,
         },
     },
     "handlers": {
@@ -254,6 +263,12 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stdout",
             "formatter": "json",
+        },
+        "stdout_no_traceback": {
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stdout",
+            "formatter": "json_no_traceback",
+            "filters": ["security_warning"],
         },
     },
     "root": {
@@ -268,6 +283,11 @@ LOGGING = {
         },
         "django.request": {
             "handlers": ["stdout"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "django.security": {
+            "handlers": ["stdout_no_traceback"],
             "level": "WARNING",
             "propagate": False,
         },

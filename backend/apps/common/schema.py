@@ -3,11 +3,26 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.plumbing import ResolvedComponent
 from rest_framework import serializers
 
 from apps.common.pagination import DomainCursorPagination
+
+
+class PlaceholderBearerAuthenticationScheme(OpenApiAuthenticationExtension):
+    """Register BearerAuth OpenAPI security scheme for PlaceholderBearerAuthentication."""
+
+    target_class = "apps.common.authentication.PlaceholderBearerAuthentication"
+    name = "BearerAuth"
+
+    def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
+        return {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+        }
 
 
 class ErrorDetailSchemaSerializer(serializers.Serializer):

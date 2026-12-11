@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import secrets
+from pathlib import Path
 
 import pytest
+import yaml
 from django.conf import settings
+from django.core.management import call_command
 from django.test import AsyncClient, Client, override_settings
 from drf_spectacular.generators import SchemaGenerator
 
 from apps.accounts.models import User
-from apps.common.logging import JsonLogFormatter
+from apps.common.logging import JsonLogFormatter, redact_emails
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
@@ -245,6 +249,60 @@ def test_request_data_too_big_and_suspicious_operation_return_400_without_error_
     assert error_records == []
 
 
+@override_settings(
+    ROOT_URLCONF="apps.common.tests.test_urls",
+    DATA_UPLOAD_MAX_MEMORY_SIZE=512,
+)
+def test_plain_django_view_oversized_body_returns_400_without_error_or_traceback(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sec_logger = logging.getLogger("django.security")
+    assert sec_logger.handlers
+    buf = io.StringIO()
+    monkeypatch.setattr(sec_logger.handlers[0], "stream", buf)
+
+    with caplog.at_level(logging.WARNING):
+        response = client.post(
+            "/api/v1/_test/plain-body",
+            data={"blob": "x" * 2048},
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+    error_records = [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
+    assert error_records == []
+
+    sec_lines = [
+        json.loads(line) for line in buf.getvalue().splitlines() if line.strip().startswith("{")
+    ]
+    assert sec_lines
+    for row in sec_lines:
+        assert row["logger"].startswith("django.security")
+        assert row["level"] == "WARNING"
+        assert "exc_info" not in row
+        assert row["trace_id"] == response["X-Request-ID"]
+
+
+def test_redact_emails_masks_real_emails_but_preserves_node_names_and_masked_urls() -> None:
+    assert redact_emails("send failed for user@example.com") == "send failed for ***@***"
+    assert (
+        redact_emails("Key (email)=(dup.person+1@sub.campus.ac.kr) already exists.")
+        == "Key (email)=(***@***) already exists."
+    )
+    assert redact_emails("celery@worker1 ready.") == "celery@worker1 ready."
+    assert redact_emails("probe-wt8@host.local ready.") == "probe-wt8@host.local ready."
+    assert (
+        redact_emails("Cannot connect to redis://:**@localhost:6379/0")
+        == "Cannot connect to redis://:**@localhost:6379/0"
+    )
+    assert (
+        redact_emails("Cannot connect to redis://:**@redis.example.com:6379/0")
+        == "Cannot connect to redis://:**@redis.example.com:6379/0"
+    )
+
+
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
 def test_conflict_exception_returns_409(client: Client) -> None:
     response = client.post("/api/v1/_test/conflict")
@@ -392,6 +450,27 @@ def test_openapi_schema_reflects_envelope_domain_key_and_errors() -> None:
     comp = schema["components"]["schemas"][comp_name]
     assert "users" in comp["properties"]["data"]["properties"]
     assert "items" not in comp["properties"]["data"]["properties"]
+
+
+def test_spectacular_fail_on_warn_passes_with_default_bearer_auth_view(tmp_path: Path) -> None:
+    schema_file = tmp_path / "schema.yml"
+    call_command(
+        "spectacular",
+        urlconf="apps.common.tests.test_schema_urls",
+        validate=True,
+        fail_on_warn=True,
+        file=str(schema_file),
+    )
+
+    schema = yaml.safe_load(schema_file.read_text(encoding="utf-8"))
+    schemes = schema["components"]["securitySchemes"]
+    assert schemes["BearerAuth"] == {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+    }
+    users_op = schema["paths"]["/api/v1/_schema/users"]["get"]
+    assert {"BearerAuth": []} in users_op["security"]
 
 
 @pytest.mark.asyncio

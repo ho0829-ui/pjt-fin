@@ -36,7 +36,9 @@ def test_celery_reliability_settings() -> None:
     assert settings.CELERY_ACCEPT_CONTENT == ["json"]
     assert settings.CELERY_TASK_SERIALIZER == "json"
     assert settings.CELERY_RESULT_SERIALIZER == "json"
-    assert settings.CELERY_BEAT_SCHEDULE_FILENAME == "/tmp/celerybeat-schedule"
+    assert settings.CELERY_BEAT_SCHEDULE_FILENAME == (
+        f"/tmp/celerybeat-schedule-{settings.WORKTREE_SLOT}"
+    )
 
 
 def test_celery_setup_logging_preserves_json_formatter_and_redacts_email(
