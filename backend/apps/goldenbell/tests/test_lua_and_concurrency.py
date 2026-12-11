@@ -94,7 +94,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -119,7 +118,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -135,7 +133,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(2),
             k.correct(2),
-            k.board,
             k.dist(2),
             k.ans(2),
             k.answer_key,
@@ -152,7 +149,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
                 k.alive,
                 k.answered(1),
                 k.correct(1),
-                k.board,
                 k.dist(1),
                 k.ans(1),
                 k.answer_key,
@@ -161,7 +157,7 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
         )
         assert r_bad == ["rejected", "invalid_answer"]
 
-    # Correct answer from p1 -> ack (new=1), board + correct + dist + ans updated
+    # Correct answer from p1 -> ack (new=1), correct+dist+ans updated; board stays 0 until reveal
     aid1 = str(uuid.uuid4())
     r_ok = scripts.answer(
         keys=[
@@ -169,7 +165,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -178,9 +173,7 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
     )
     assert r_ok[0] == "ack" and int(r_ok[1]) == 1 and int(r_ok[3]) == 1
     assert client.sismember(k.correct(1), "11")
-    z11 = client.zscore(k.board, "11")
-    score11, lat11 = gb.decode_board_score(z11)
-    assert score11 == 1 and lat11 == int(r_ok[2])
+    assert client.zscore(k.board, "11") == 0.0
     rec11 = json.loads(client.hget(k.ans(1), "11"))
     assert rec11["is_correct"] is True and rec11["answer"] == 1 and rec11["answer_id"] == aid1
 
@@ -191,7 +184,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -207,7 +199,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -226,7 +217,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -247,7 +237,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -261,7 +250,6 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -269,6 +257,25 @@ def test_lua_answer_rules_resend_grace_boundary_and_scoring() -> None:
         args=["11", "1", "1", aid1],
     )
     assert r_resend_past[0] == "ack" and int(r_resend_past[1]) == 0
+
+    # After reveal, p1's score & latency are committed to board (M1)
+    rev = scripts.reveal(
+        keys=[
+            k.state,
+            k.alive,
+            k.eliminated,
+            k.answered(1),
+            k.correct(1),
+            k.dist(1),
+            k.board,
+            k.ans(1),
+        ],
+        args=["1", "1", "해설"],
+    )
+    assert rev[0] == "ok"
+    score11, lat11 = gb.decode_board_score(client.zscore(k.board, "11"))
+    assert score11 == 1 and lat11 == int(r_ok[2])
+    assert client.zscore(k.board, "12") == 0.0
 
 
 def test_lua_reveal_and_end_from_all_phases() -> None:
@@ -285,7 +292,16 @@ def test_lua_reveal_and_end_from_all_phases() -> None:
     # Reveal in waiting -> wrong_phase
     assert (
         scripts.reveal(
-            keys=[k.state, k.alive, k.eliminated, k.answered(1), k.correct(1), k.dist(1)],
+            keys=[
+                k.state,
+                k.alive,
+                k.eliminated,
+                k.answered(1),
+                k.correct(1),
+                k.dist(1),
+                k.board,
+                k.ans(1),
+            ],
             args=["1", "1", "해설"],
         )[0]
         == "wrong_phase"
@@ -301,7 +317,6 @@ def test_lua_reveal_and_end_from_all_phases() -> None:
             k.alive,
             k.answered(1),
             k.correct(1),
-            k.board,
             k.dist(1),
             k.ans(1),
             k.answer_key,
@@ -312,17 +327,35 @@ def test_lua_reveal_and_end_from_all_phases() -> None:
     # Before deadline + grace -> not_closed
     assert (
         scripts.reveal(
-            keys=[k.state, k.alive, k.eliminated, k.answered(1), k.correct(1), k.dist(1)],
+            keys=[
+                k.state,
+                k.alive,
+                k.eliminated,
+                k.answered(1),
+                k.correct(1),
+                k.dist(1),
+                k.board,
+                k.ans(1),
+            ],
             args=["1", "1", "해설"],
         )[0]
         == "not_closed"
     )
 
-    # Move deadline past grace -> reveal eliminates pid 2 and 3
+    # Move deadline past grace -> reveal commits score & eliminates pid 2 and 3
     now = gb.redis_time_ms(client)
     client.hset(k.state, "deadline_ts", str(now - 600))
     rev = scripts.reveal(
-        keys=[k.state, k.alive, k.eliminated, k.answered(1), k.correct(1), k.dist(1)],
+        keys=[
+            k.state,
+            k.alive,
+            k.eliminated,
+            k.answered(1),
+            k.correct(1),
+            k.dist(1),
+            k.board,
+            k.ans(1),
+        ],
         args=["1", "1", "해설"],
     )
     assert rev[0] == "ok"
@@ -333,21 +366,42 @@ def test_lua_reveal_and_end_from_all_phases() -> None:
     assert client.hget(k.eliminated, "2") == "1"
     assert client.hget(k.eliminated, "3") == "1"
     assert client.hget(k.eliminated, "1") is None
+    assert gb.decode_board_score(client.zscore(k.board, "1"))[0] == 1
 
-    # End from reveal
-    end_r = scripts.end(keys=[k.state])
+    # End from reveal (does not double-score seq 1 thanks to scored_seq)
+    end_r = gb.run_end_lua(client, 9003)
     assert end_r == ["ok", 1, "reveal"]
+    assert gb.decode_board_score(client.zscore(k.board, "1"))[0] == 1
     # Second end -> wrong_phase
-    assert scripts.end(keys=[k.state])[0] == "wrong_phase"
+    assert gb.run_end_lua(client, 9003)[0] == "wrong_phase"
 
     # End from waiting
-    k_wait = _start_lua_event(9004)
-    assert scripts.end(keys=[k_wait.state]) == ["ok", 0, "waiting"]
+    _start_lua_event(9004)
+    assert gb.run_end_lua(client, 9004) == ["ok", 0, "waiting"]
 
-    # End from question (safety valve)
+    # End from question (safety valve: scores already-graded correct answer once)
     k_q = _start_lua_event(9005)
+    scripts.join(
+        keys=[k_q.state, k_q.alive, k_q.board, k_q.nick, gb.ticket_key("qend-1")],
+        args=["1", "u1", "{}", "30"],
+    )
     scripts.next(keys=[k_q.state], args=["0", q1, "2"])
-    assert scripts.end(keys=[k_q.state]) == ["ok", 1, "question"]
+    scripts.answer(
+        keys=[
+            k_q.state,
+            k_q.alive,
+            k_q.answered(1),
+            k_q.correct(1),
+            k_q.dist(1),
+            k_q.ans(1),
+            k_q.answer_key,
+        ],
+        args=["1", "1", "1", str(uuid.uuid4())],
+    )
+    assert client.zscore(k_q.board, "1") == 0.0
+    assert gb.run_end_lua(client, 9005) == ["ok", 1, "question"]
+    assert gb.decode_board_score(client.zscore(k_q.board, "1"))[0] == 1
+    assert client.hget(k_q.state, "scored_seq") == "1"
 
 
 def test_board_score_decoding_and_competition_ranks() -> None:
@@ -380,7 +434,6 @@ def test_concurrent_same_participant_different_answer_ids_accepts_only_one() -> 
                 k.alive,
                 k.answered(1),
                 k.correct(1),
-                k.board,
                 k.dist(1),
                 k.ans(1),
                 k.answer_key,
@@ -395,6 +448,26 @@ def test_concurrent_same_participant_different_answer_ids_accepts_only_one() -> 
     assert outcomes.count("ack") == 1
     assert outcomes.count("rejected") == 19
     assert client.hlen(k.answered(1)) == 1
+    assert client.scard(k.correct(1)) == 1
+    assert client.zscore(k.board, "50") == 0.0
+    now = gb.redis_time_ms(client)
+    client.hset(k.state, "deadline_ts", str(now - 600))
+    assert (
+        scripts.reveal(
+            keys=[
+                k.state,
+                k.alive,
+                k.eliminated,
+                k.answered(1),
+                k.correct(1),
+                k.dist(1),
+                k.board,
+                k.ans(1),
+            ],
+            args=["1", "1", "해설"],
+        )[0]
+        == "ok"
+    )
     assert gb.decode_board_score(client.zscore(k.board, "50"))[0] == 1
 
 
@@ -438,7 +511,6 @@ async def test_concurrent_200_participants_async_answers_match_totals() -> None:
                     k.alive,
                     k.answered(1),
                     k.correct(1),
-                    k.board,
                     k.dist(1),
                     k.ans(1),
                     k.answer_key,
@@ -520,5 +592,7 @@ def test_concurrent_next_reveal_end_only_one_transition_wins() -> None:
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         race_outcomes = list(pool.map(_race, ["reveal", "reveal", "end", "end"]))
-    wins = [x for x in race_outcomes if x != "conflict"]
-    assert len(wins) == 1
+    # At most 1 reveal can win, and exactly 1 end wins (from question or after reveal).
+    assert race_outcomes.count("reveal") <= 1
+    assert race_outcomes.count("end") == 1
+    assert gb.read_state(client, ev.id).phase == gb.Phase.ENDED

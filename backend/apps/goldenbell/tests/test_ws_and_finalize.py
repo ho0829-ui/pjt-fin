@@ -263,7 +263,6 @@ def test_finalize_idempotent_competition_ranks_ttl_beat_and_cli(
                 k.alive,
                 k.answered(1),
                 k.correct(1),
-                k.board,
                 k.dist(1),
                 k.ans(1),
                 k.answer_key,
@@ -271,12 +270,12 @@ def test_finalize_idempotent_competition_ranks_ttl_beat_and_cli(
             args=[str(pid), "1", str(choice), str(uuid.uuid4())],
         )
 
-    # Make p1 and p2 tie exactly in board score to test competition ranks (1, 1, 3, 3)
-    tied_z = gb.board_points(500)
-    client.zadd(k.board, {str(p1): tied_z, str(p2): tied_z})
     now = gb.redis_time_ms(client)
     client.hset(k.state, "deadline_ts", str(now - 600))
     services.reveal_question(ev.id)
+    # Make p1 and p2 tie exactly in board score to test competition ranks (1, 1, 3, 3)
+    tied_z = gb.board_points(500)
+    client.zadd(k.board, {str(p1): tied_z, str(p2): tied_z})
 
     # Simulate publish_on_commit failure during end_event -> Beat refinalize_stale rescues it!
     monkeypatch.setattr("apps.goldenbell.services.publish_on_commit", lambda *_a, **_kw: None)
