@@ -155,8 +155,18 @@ async def require_internal_token(
     """Protect /internal/* endpoints with X-Internal-Token (D30).
 
     Always returns 403 FORBIDDEN when INTERNAL_API_TOKEN is empty/unset or mismatches.
+    Compared as bytes: `compare_digest(str, str)` raises TypeError for non-ASCII text, and
+    ASGI decodes header bytes as latin-1, so a header like b"abc\xff" would become a 500.
+    `surrogatepass` makes the encoding total (any str), so it can never raise either.
     """
     configured = get_settings().internal_api_token
     expected = configured.get_secret_value() if configured is not None else ""
-    if not expected or not x_internal_token or not hmac.compare_digest(x_internal_token, expected):
+    if (
+        not expected
+        or not x_internal_token
+        or not hmac.compare_digest(
+            x_internal_token.encode("utf-8", "surrogatepass"),
+            expected.encode("utf-8", "surrogatepass"),
+        )
+    ):
         raise AppError(ErrorCode.FORBIDDEN, 403, "접근 권한이 없어요.")

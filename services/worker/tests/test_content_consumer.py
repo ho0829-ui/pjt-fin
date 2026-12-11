@@ -13,6 +13,7 @@ from app.content.consumer import (
     ContentEvent,
     InvalidContentEvent,
     consume_once,
+    ensure_group,
     parse_content_event,
 )
 from app.content.spec import Issue
@@ -29,12 +30,21 @@ def test_parse_content_event() -> None:
         type="sync", only="os", force=True, ref="abc123", requested_by="ci"
     )
     assert parse_content_event({"type": "sync"}) == ContentEvent(type="sync")
+    assert parse_content_event({"type": "sync", "requested_by": ""}).requested_by is None
+    for who in ("admin:42", "deploy-bot@ci.example", "a" * 64):
+        assert parse_content_event({"type": "sync", "requested_by": who}).requested_by == who
     for bad in (
         {},
         {"type": "embed"},
         {"type": "sync", "only": "../os"},
         {"type": "sync", "force": "maybe"},
         {"type": "sync", "ref": "a b"},
+        {"type": "sync", "requested_by": "ci\n2026-12-11 INFO fake"},
+        {"type": "sync", "requested_by": "ci\r"},
+        {"type": "sync", "requested_by": "ci\x1b[31m"},
+        {"type": "sync", "requested_by": "관리자"},
+        {"type": "sync", "requested_by": "a b"},
+        {"type": "sync", "requested_by": "a" * 65},
     ):
         with pytest.raises(InvalidContentEvent):
             parse_content_event(bad)
@@ -117,8 +127,63 @@ async def test_transient_failure_is_retried_then_dead_lettered(redis: Redis, str
             redis, "w1", handler=flaky, stream=stream, reclaim_idle_ms=0, max_retries=2
         )
         statuses.extend(o.status for o in outcomes)
-    assert statuses == ["retry", "retry", "retry", "dlq"]
+    # 1 delivery + 2 retries; the 3rd failure goes to the DLQ in the same pass
+    assert statuses == ["retry", "retry", "dlq"]
     assert calls == 3
     assert await _pending(redis, stream) == 0
     [dead] = await redis.xrange(dlq_stream(stream))
-    assert dead[1]["reason"].startswith("max_retries")
+    assert dead[1]["reason"] == "max_retries(2): ConnectionError"
+
+
+async def test_last_retry_failure_goes_to_dlq_immediately_with_exception_type(
+    redis: Redis, stream: str
+) -> None:
+    class OperationalError(Exception):
+        pass
+
+    calls = 0
+
+    async def failing(event: ContentEvent) -> SyncReport:
+        nonlocal calls
+        calls += 1
+        raise OperationalError("password=hunter2 value='secret answer'")
+
+    await redis.xadd(stream, {"type": "sync", "ref": "r1"})
+    passes = []
+    for _ in range(5):
+        outcomes = await consume_once(
+            redis, "w1", handler=failing, stream=stream, reclaim_idle_ms=0, max_retries=3
+        )
+        passes.append([(o.status, o.reason) for o in outcomes])
+    assert passes == [
+        [("retry", "OperationalError")],
+        [("retry", "OperationalError")],
+        [("retry", "OperationalError")],
+        [("dlq", "max_retries(3): OperationalError")],  # 4th processing, no extra idle wait
+        [],
+    ]
+    assert calls == 4
+    assert await _pending(redis, stream) == 0
+    [dead] = await redis.xrange(dlq_stream(stream))
+    assert dead[1]["reason"] == "max_retries(3): OperationalError"
+    assert dead[1]["ref"] == "r1"
+    assert "secret" not in str(dead[1]) and "hunter2" not in str(dead[1])
+
+
+async def test_message_of_a_killed_worker_is_dead_lettered_by_the_safety_net(
+    redis: Redis, stream: str
+) -> None:
+    async def never(event: ContentEvent) -> SyncReport:
+        raise AssertionError("must not be called")
+
+    await ensure_group(redis, stream, CONTENT_GROUP)
+    await redis.xadd(stream, {"type": "sync"})
+    # 4 deliveries that never finished (worker killed while processing each one)
+    await redis.xreadgroup(CONTENT_GROUP, "w0", {stream: ">"}, count=1)
+    for _ in range(3):
+        await redis.xautoclaim(stream, CONTENT_GROUP, "w0", min_idle_time=0, start_id="0-0")
+    [outcome] = await consume_once(
+        redis, "w1", handler=never, stream=stream, reclaim_idle_ms=0, max_retries=3
+    )
+    assert (outcome.status, outcome.reason) == ("dlq", "max_retries(3): 4회 전달 후 실패")
+    assert await _pending(redis, stream) == 0

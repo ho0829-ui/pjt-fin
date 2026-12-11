@@ -72,6 +72,9 @@ def install_sigterm_drain(
             signal.raise_signal(signal.SIGTERM)
 
     async def drain_then_exit(signum: int) -> None:
+        # Logged here, on the loop — never in the signal handler: logging/stdout are not
+        # reentrant (a SIGTERM during a write → "reentrant call inside BufferedWriter").
+        logger.info("SIGTERM received: draining before shutdown")
         try:
             await drain()
         except Exception:
@@ -80,12 +83,12 @@ def install_sigterm_drain(
             call_previous(signum, None)
 
     def handler(signum: int, frame: FrameType | None) -> None:
+        # Signal context: only set the flag and hand over to the loop (no logging, no I/O).
         nonlocal started
         if started:
             call_previous(signum, frame)
             return
         started = True
-        logger.info("SIGTERM received: draining before shutdown")
 
         def start() -> None:
             task = loop.create_task(drain_then_exit(signum))

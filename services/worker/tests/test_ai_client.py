@@ -1,6 +1,8 @@
 """Worker → AI Service client: token header, batching, retry/backoff, error mapping."""
 
+import asyncio
 import json
+import time
 from collections.abc import Callable
 
 import httpx
@@ -14,6 +16,7 @@ from app.ai_client import (
     AiClient,
     AiServiceConfigError,
     AiServiceError,
+    AiServiceStopped,
     batches,
 )
 from campus_common.config import Settings
@@ -165,3 +168,94 @@ async def test_from_settings_uses_ai_service_url() -> None:
     )
     async with AiClient.from_settings(settings) as client:
         assert str(client._http.base_url) == "http://ai.svc:9000"
+
+
+@pytest.mark.parametrize("body", [b"<html>502 proxy page</html>", b"", b"\xff\xfe"])
+async def test_non_json_200_is_an_ai_service_error(body: bytes) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=body, headers={"Content-Type": "text/html"})
+
+    async with _client(handler, []) as client:
+        with pytest.raises(AiServiceError) as exc_info:
+            await client.embed_model()
+    assert exc_info.value.status == 200
+    assert "JSON" in str(exc_info.value)
+
+
+# -- stop (SIGTERM) ------------------------------------------------------------
+
+
+async def _wait_until(predicate: Callable[[], bool], timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert time.monotonic() < deadline, "condition not reached"
+        await asyncio.sleep(0.01)
+
+
+async def test_stop_wakes_a_retry_wait_immediately() -> None:
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(503, headers={"Retry-After": "30"}, json={})
+
+    stop = asyncio.Event()
+    # real asyncio.sleep: without stop this would wait 30 s before the next attempt
+    client = AiClient(
+        "http://ai.internal", TOKEN, transport=httpx.MockTransport(handler), stop=stop
+    )
+    async with client:
+        task = asyncio.create_task(client.embed(["a"]))
+        await _wait_until(lambda: calls["n"] == 1)
+        await asyncio.sleep(0.05)  # now in the 30 s Retry-After wait
+        started = time.monotonic()
+        stop.set()
+        with pytest.raises(AiServiceStopped):
+            await asyncio.wait_for(task, timeout=2)
+    assert time.monotonic() - started < 1.0
+    assert calls["n"] == 1  # no further attempt after stop
+
+
+async def test_stop_cancels_an_in_flight_request() -> None:
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        started.set()
+        try:
+            await asyncio.sleep(60)  # e.g. AI Service stuck until the 60 s read timeout
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return _ok_embed(request)
+
+    stop = asyncio.Event()
+    client = AiClient("http://ai.internal", TOKEN, transport=httpx.MockTransport(slow), stop=stop)
+    async with client:
+        task = asyncio.create_task(client.embed(["a"]))
+        await asyncio.wait_for(started.wait(), timeout=2)
+        began = time.monotonic()
+        stop.set()
+        with pytest.raises(AiServiceStopped):
+            await asyncio.wait_for(task, timeout=2)
+    assert time.monotonic() - began < 1.0
+    assert cancelled.is_set()
+
+
+async def test_stop_already_set_sends_nothing_and_unset_stop_changes_nothing() -> None:
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return _ok_embed(request)
+
+    stop = asyncio.Event()
+    client = AiClient(
+        "http://ai.internal", TOKEN, transport=httpx.MockTransport(handler), stop=stop
+    )
+    async with client:
+        assert len((await client.embed(["a", "b"])).vectors) == 2
+        stop.set()
+        with pytest.raises(AiServiceStopped):
+            await client.embed(["c"])
+    assert calls["n"] == 1

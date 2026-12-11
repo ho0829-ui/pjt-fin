@@ -16,9 +16,15 @@ export interface paths {
         /**
          * AI 조교 질문 (SSE 스트리밍)
          * @description 로그인 및 이메일 인증이 필수다(비로그인 401 `AUTH_REQUIRED`, 게스트 403 `GUEST_NOT_ALLOWED`, 이메일 미인증 403 `EMAIL_NOT_VERIFIED`).
-         *     힌트 3단계(1: 되묻기, 2: 개념 힌트 + 관련 실험 안내, 3: 정답 + 설명 + 출처)에 따라 하이브리드 RAG 기반 답변을 SSE(`text/event-stream`)로 스트리밍한다.
+         *     게스트는 `Authorization: Bearer <guest_token>`으로 판별한다(Redis `guest:{token}`이 있을 때 403, 만료된 게스트 토큰은 401 `AUTH_REQUIRED`).
+         *     힌트 3단계(1: 되묻기, 2: 개념 힌트 + 관련 실험 안내, 3: 정답 + 설명 + 출처)에 따라 하이브리드 RAG 기반 답변을 SSE(`text/event-stream`)로 스트리밍한다. 3단계는 요청의 `hint_level`이 3일 때만 답한다.
          *     - 목업 모드(`LLM_MODE=mock`)에서도 동일한 이벤트 순서(`meta` → `token`… → `sources` → `done`)로 정적 힌트와 검색 청크 소제목을 조립해 스트리밍한다.
-         *     - `simulator_state`가 실험 기본 설정과 다르면 의미 기반 캐시(`ta_semcache`)를 조회하거나 저장하지 않는다.
+         *     - 오류 전달
+         *       - 스트림 시작 전 HTTP 오류: 400 `VALIDATION_FAILED`, 401·403(위), 404 `NOT_FOUND`(없거나 draft인 실험, 없거나 남의 대화), 429는 분당 요청 수 제한 `RATE_LIMITED`(`Retry-After`)만, 503 `AI_UNAVAILABLE`(실제 모드 LLM 설정 누락).
+         *       - 하루 질문 한도(`AI_USER_DAILY_LIMIT`)나 전역 일일 예산을 다 쓰면 200 SSE로 `error` 이벤트 하나만 보낸다(`meta` 없음): `{"code": "AI_BUDGET_EXCEEDED", "fallback_hint": ...}`. 이 질문은 사용량에 세지 않는다.
+         *       - 스트림이 시작된 뒤 LLM 장애는 `meta` 뒤 `error` `AI_UNAVAILABLE`(+ `fallback_hint`)로 끝나고, 그 질문은 사용량에서 환불된다.
+         *       - `fallback_hint`는 그 실험 퀴즈 정적 힌트(`questions.hints`) 중 요청 단계의 것이다. 실험이나 퀴즈가 없으면 null.
+         *     - 의미 기반 캐시(`ta_semcache`)는 실험 질문이고 대화의 첫 질문이며, `simulator_state`가 null이거나 `config`가 실험 기본 config(`experiments.config`)와 같고(JSON 값 비교, 키 순서 무관) `t`·`step`이 없거나 0일 때만 조회·저장한다. 캐시 적중도 하루 사용량 1회로 센다.
          */
         post: operations["chatWithTa"];
         delete?: never;
@@ -125,6 +131,19 @@ export interface paths {
          *     - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다.
          *     - 외부(CloudFront)에서는 `/ai/v1/internal/*` 경로 자체가 403으로 차단된다.
          *     - `events:attempt`, 골든벨 종료, 매일 복습 스케줄 트리거로 실행되어 오개념 재현 과제(`advisor_assignments`)와 복습 일정(`review_schedules`)을 생성·갱신한다.
+         *     - **경계**: 과제·복습 일정을 쓰는 곳은 이 API뿐이다(Core `/advisor/*`는 읽기만, 완료 처리만 예외). Worker는 메시지를 전달만 하고 판단은 여기서 한다
+         *       - `trigger=attempt`: Worker가 `events:attempt` 메시지마다 `{user_id, trigger, attempt_id}`로 부른다(04-api.md §4). `attempt_id`가 없으면 `400`. 처리 순서:
+         *         1. 이메일 미인증·탈퇴 사용자면 `skipped`(`not_verified`) — 여기서 끝(복습도 갱신하지 않음)
+         *         2. **복습 간격 갱신**: 맞든 틀리든 그 문제 개념의 `review_schedules`를 갱신한다. LLM을 쓰지 않으므로 사용자 일일 상한·전체 예산과 무관하게 **항상** 한다. 같은 `attempt_id`로 다시 와도 한 번만 반영한다(커밋 뒤 Redis `advisor:reviewed:{attempt_id}`, 2일)
+         *         3. **오개념 분석·과제 배정**(오답일 때만): 이 단계에만 사용자 일일 상한 `ADVISOR_USER_DAILY_RUNS`(기본 20, KST, `advisor:runs:{user}:{date}` — 이 단계를 시작할 때만 +1), 전체 일일 AI 예산 `ai:budget:{date}`(지도교수 LLM 토큰도 이 예산), 중복 검사를 적용한다
+         *       - `trigger=golden_bell`: 값만 정해 둔다(이번 범위에서 Worker가 보내지 않음). `trigger=schedule`: Worker 일일 작업(KST)
+         *     - **과제 설정**: `simulator_config`는 저장 전에 그 실험 타입의 `experiment_types.config_schema`(`docs/openapi/schemas/experiment-types/<key>.json`)로 검증한 **전체 설정**(기본 `config`에 병합한 결과, `misconceptions[].config`와 같은 규칙)이다. 검증에 실패한 설정은 저장하지 않는다. 과제는 `cache_toggle`을 뺀 5개 타입 실험에만 만든다(`cache_toggle`은 퀴즈가 없다)
+         *     - **중복 방지**: 같은 (사용자, 실험, `misconception_id`)에 `assigned` 과제가 있으면 새로 만들지 않는다(`reason = duplicate`) → 메시지가 다시 와도 무해하다
+         *     - **결과**
+         *       - `completed`: 과제 단계(3)까지 실행했다(`agent_runs`에 기록)
+         *       - `skipped` + `reason`: 과제 단계를 실행하지 않았다. 오류가 아니다(Worker는 ACK). `not_verified`, `daily_limit`, `budget_exceeded`, `duplicate`, `nothing_to_do`(맞힌 풀이·오개념으로 이어질 것이 없음). `reviews_updated`는 2단계에서 실제로 갱신한 수
+         *       - `failed`: **영구 실패**에만 쓴다 — 만든 설정이 스키마 검증에 실패하고 콘텐츠 설정 폴백도 실패, 5단계 루프 소진. `agent_runs`에 `failed`로 기록하고 Worker는 ACK(DLQ 아님, 다시 해도 같은 결과)
+         *     - **오류**: `400`(형식 오류, `trigger=attempt`인데 `attempt_id` 없음, 없는 `attempt_id`) → Worker가 바로 DLQ. 일시 장애(LLM·DB 연결·시간 초과)는 `503 AI_UNAVAILABLE` → Worker가 재시도(3회 후 DLQ). `403`도 재시도(설정 문제)
          */
         post: operations["runAdvisorAgent"];
         delete?: never;
@@ -191,6 +210,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/v1/internal/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 하이브리드 청크 검색 (내부 전용, 도서관)
+         * @description 내부 전용 API(Core → AI Service, ECS Service Connect 내부 주소 호출). Core `GET /api/v1/library/search`가 부른다(F-LIB).
+         *     - `X-Internal-Token` 헤더 검증이 필수이며 없거나 틀리면 403 `FORBIDDEN`을 반환한다. 외부(CloudFront)에서는 경로 자체가 차단된다.
+         *     - 조교와 같은 검색 모듈(`services/ai/app/rag/search.py`, D43): 범위 = published 실험(`building_slug`가 있으면 그 건물만, 없는 slug는 빈 결과) → 벡터 top 20(현재 `embed_model`) + trigram top 20 → RRF k=60 → 상위 `limit`.
+         *     - `text`를 임베딩해 벡터 검색을 하면 `mode = hybrid`. 목업 모드, 질문 임베딩 실패(연결·시간 초과·5xx), 전체 일일 AI 예산(`ai:budget:{date}`) 초과면 trigram만 쓰고 `mode = keyword`(오류 아님). 질문 임베딩 토큰은 전체 예산에 넣는다.
+         *     - DB 오류는 503 `AI_UNAVAILABLE`.
+         */
+        post: operations["searchChunks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -207,7 +250,10 @@ export interface components {
          * @enum {string}
          */
         AdvisorTrigger: "attempt" | "golden_bell" | "schedule";
-        /** @enum {string} */
+        /**
+         * @description `completed` = 과제 단계까지 실행, `skipped` = 과제 단계를 실행하지 않음(`reason`), `failed` = 영구 실패(`agent_runs`에 기록, Worker는 ACK). 일시 장애는 이 값이 아니라 HTTP 503
+         * @enum {string}
+         */
         AdvisorRunStatus: "completed" | "skipped" | "failed";
         /**
          * @description AI 1차 검수 결과 (`reviewing`은 검수 전 상태이므로 결과값이 아니다)
@@ -310,7 +356,7 @@ export interface components {
             trigger: components["schemas"]["AdvisorTrigger"];
             /**
              * Format: int64
-             * @description `trigger=attempt`일 때 대상 풀이 기록 ID (`quiz_attempts.id`)
+             * @description `trigger=attempt`일 때 대상 풀이 기록 ID (`quiz_attempts.id`). `trigger=attempt`인데 없으면 400
              */
             attempt_id?: number | null;
             /**
@@ -319,13 +365,23 @@ export interface components {
              */
             event_id?: number | null;
         };
+        /**
+         * @description 지도교수를 실행하지 않은 이유 (`status=skipped`)
+         * @enum {string}
+         */
+        AdvisorSkipReason: "not_verified" | "daily_limit" | "budget_exceeded" | "duplicate" | "nothing_to_do";
         AdvisorRunResult: {
-            /** Format: int64 */
-            agent_run_id: number;
+            /**
+             * Format: int64
+             * @description `agent_runs.id` (과제 단계를 실행하지 않았으면 null)
+             */
+            agent_run_id: number | null;
             status: components["schemas"]["AdvisorRunStatus"];
+            /** @description `status=skipped`일 때 이유, 그 밖에는 null */
+            reason: components["schemas"]["AdvisorSkipReason"] | null;
             /** @description 이번 실행으로 새로 배정된 `advisor_assignments.id` 목록 */
             assignment_ids: number[];
-            /** @description 갱신된 `review_schedules` 레코드 수 */
+            /** @description 갱신된 `review_schedules` 레코드 수 (과제 단계를 건너뛰어도 실제 갱신 수) */
             reviews_updated: number;
             /** @description 에이전트 루프에서 사용한 총 토큰 수 */
             tokens: number;
@@ -364,6 +420,43 @@ export interface components {
             model: string;
             dim: number;
             ai_mode: components["schemas"]["AiMode"];
+        };
+        ChunkSearchRequest: {
+            /** @description 검색어 (공백을 정리해 앞 500자까지 사용) */
+            text: string;
+            /** @description 건물 slug로 범위 제한 (null = published 실험 전체) */
+            building_slug?: string | null;
+            /** @default 10 */
+            limit: number;
+        };
+        ChunkSearchHit: {
+            /**
+             * Format: int64
+             * @description `rag_chunks.id`
+             */
+            chunk_id: number;
+            experiment_slug: string;
+            experiment_title: string;
+            building_slug: string;
+            /** @description 절 제목 */
+            heading: string;
+            /** @description 절 본문 (청크 전체) */
+            content: string;
+            /** @description RRF 점수 */
+            score: number;
+        };
+        ChunkSearchResult: {
+            /**
+             * @description `hybrid` = 벡터 + trigram, `keyword` = trigram만
+             * @enum {string}
+             */
+            mode: "hybrid" | "keyword";
+            /** @description 벡터 검색에 쓴(쓰려던) 현재 임베딩 모델 (목업 `mock`) */
+            embed_model: string;
+            hits: components["schemas"]["ChunkSearchHit"][];
+        };
+        ChunkSearchResponse: {
+            data: components["schemas"]["ChunkSearchResult"];
         };
         EmbedResponse: {
             data: components["schemas"]["EmbedResult"];
@@ -640,7 +733,9 @@ export interface operations {
              *     - `event: token` — `{"text": "<토큰 청크>"}` (반복)
              *     - `event: sources` — `[{"experiment_slug": "<slug>", "heading": "<소제목>"}]`
              *     - `event: done` — `{"tokens_in": integer, "tokens_out": integer}`
-             *     - `event: error` — 스트림 도중 오류 발생 시 `{"code": "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE" | "INTERNAL_ERROR", "fallback_hint": "<정적 힌트 또는 null>"}`
+             *     - `event: error` — `{"code": "AI_BUDGET_EXCEEDED" | "AI_UNAVAILABLE" | "INTERNAL_ERROR", "fallback_hint": "<정적 힌트 또는 null>"}`. 스트림을 끝낸다(뒤에 `sources`·`done` 없음)
+             *       - 전체 일일 예산·사용자 일일 한도 초과: `meta` 없이 `error` 하나 (`AI_BUDGET_EXCEEDED`)
+             *       - 스트림 시작 뒤 LLM 장애·예상하지 못한 오류: `meta` 다음 `error` (`AI_UNAVAILABLE`·`INTERNAL_ERROR`). 받은 `token`은 버리고 `fallback_hint`를 보여 준다
              */
             200: {
                 headers: {
@@ -826,31 +921,17 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 지도교수 에이전트 실행 결과 */
+            /** @description 지도교수 에이전트 실행 결과 (실행하지 않았으면 `status=skipped` + `reason`) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "data": {
-                     *         "agent_run_id": 701,
-                     *         "status": "completed",
-                     *         "assignment_ids": [
-                     *           301
-                     *         ],
-                     *         "reviews_updated": 2,
-                     *         "tokens": 1420
-                     *       }
-                     *     }
-                     */
                     "application/json": components["schemas"]["AdvisorRunResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
-            429: components["responses"]["AiRateOrBudgetExceeded"];
             503: components["responses"]["AiUnavailable"];
         };
     };
@@ -961,6 +1042,40 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["EmbedResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["AiUnavailable"];
+        };
+    };
+    searchChunks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "text": "라운드 로빈 퀀텀",
+                 *       "building_slug": "os",
+                 *       "limit": 10
+                 *     }
+                 */
+                "application/json": components["schemas"]["ChunkSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description RRF 순서의 검색 결과 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChunkSearchResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -28,7 +28,13 @@ from typing import Any, Protocol
 from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.ai_client import RETRYABLE_STATUS, AiServiceError, EmbedBatch, EmbedModelInfo
+from app.ai_client import (
+    RETRYABLE_STATUS,
+    AiServiceError,
+    AiServiceStopped,
+    EmbedBatch,
+    EmbedModelInfo,
+)
 from app.content.chunk import Chunk, chunk_experiment
 from campus_common.db import get_engine
 from campus_common.models import Building, Experiment, RagChunk
@@ -47,6 +53,8 @@ PUBLISHED = "published"
 STATUS_OK = "ok"
 STATUS_PARTIAL = "partial"  # some experiments failed or changed meanwhile — run again
 STATUS_BUSY = "busy"  # another reconcile holds the lock — nothing done
+
+STOP_REASON = "중지 요청 — 다음 조정에서 다시"
 
 T_CHUNKS = RagChunk.__table__
 T_EXPERIMENTS = Experiment.__table__
@@ -197,9 +205,13 @@ class _Reconciler:
             stopping = self.stop is not None and self.stop.is_set()
             # After an abort or a stop request, experiments that need no embedding
             # (unchanged, or rows to delete only) are still reconciled.
-            blocked = aborted or ("중지 요청 — 다음 조정에서 다시" if stopping else None)
+            blocked = aborted or (STOP_REASON if stopping else None)
             try:
                 await self._reconcile(target, rows.get(target.id, []), blocked=blocked)
+            except AiServiceStopped:
+                # SIGTERM while embedding: same as stopping at the experiment boundary — the
+                # next reconcile redoes it; not an AI outage (no abort message).
+                self._fail(target, STOP_REASON)
             except AiServiceError as exc:
                 self._fail(target, str(exc))
                 if _abort_on(exc):
@@ -410,11 +422,27 @@ class _Reconciler:
         self.report.experiments.append(result)
 
 
+async def _discard(conn: AsyncConnection) -> None:
+    """Close `conn` instead of returning it to the pool: the session (and with it any
+    session-level advisory lock) ends. Called while another exception is propagating, so a
+    failure here is logged and must not replace that exception."""
+    try:
+        await conn.invalidate()
+    except Exception as exc:
+        logger.warning(
+            "could not invalidate the reconcile lock connection (%s)", type(exc).__name__
+        )
+
+
 async def _try_lock(conn: AsyncConnection) -> bool:
-    got = (
-        await conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": RECONCILE_LOCK_KEY})
-    ).scalar_one()
-    await conn.commit()  # session-level lock survives; do not sit idle in a transaction
+    try:
+        got = (
+            await conn.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": RECONCILE_LOCK_KEY})
+        ).scalar_one()
+        await conn.commit()  # session-level lock survives; do not sit idle in a transaction
+    except BaseException:  # incl. CancelledError: the lock may already be held
+        await _discard(conn)
+        raise
     return bool(got)
 
 
@@ -422,9 +450,10 @@ async def _unlock(conn: AsyncConnection) -> None:
     try:
         await conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": RECONCILE_LOCK_KEY})
         await conn.commit()
-    except Exception:
-        # Never hand a connection that may still hold the lock back to the pool.
-        await conn.invalidate()
+    except BaseException:
+        # Any exception — CancelledError (task cancelled, timeout) included: never hand a
+        # connection that may still hold the lock back to the pool.
+        await _discard(conn)
         raise
 
 

@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from tests.conftest import expect_close, fast_config, send_json, wait_presence, ws_connect
 from websockets.exceptions import InvalidStatus
 
+from app.ws import lifecycle
 from app.ws.codes import CloseCode
 from app.ws.lifecycle import install_sigterm_drain
 from campus_common.redis import PRESENCE_INSTANCES_KEY, presence_inst_key
@@ -73,5 +74,36 @@ async def test_sigterm_hook_drains_then_hands_over() -> None:
         finally:
             uninstall()
         assert signal.getsignal(signal.SIGTERM) is previous
+    finally:
+        signal.signal(signal.SIGTERM, original)
+
+
+async def test_sigterm_handler_only_hands_over_and_logs_on_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Logging (stdout) is not reentrant: nothing may be logged in signal context."""
+    logged: list[str] = []
+    monkeypatch.setattr(lifecycle.logger, "info", lambda msg, *a, **k: logged.append(msg))
+    handed_over = asyncio.Event()
+
+    def previous(signum, frame) -> None:
+        handed_over.set()
+
+    async def drain() -> None:
+        logged.append("drain")
+
+    original = signal.signal(signal.SIGTERM, previous)
+    try:
+        uninstall = install_sigterm_drain(asyncio.get_running_loop(), drain)
+        try:
+            handler = signal.getsignal(signal.SIGTERM)
+            assert callable(handler) and handler is not previous
+            handler(signal.SIGTERM, None)  # what the interpreter runs on SIGTERM
+            assert logged == []  # the handler itself neither logged nor drained
+            async with asyncio.timeout(3):
+                await handed_over.wait()
+            assert logged == ["SIGTERM received: draining before shutdown", "drain"]
+        finally:
+            uninstall()
     finally:
         signal.signal(signal.SIGTERM, original)

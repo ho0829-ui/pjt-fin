@@ -9,11 +9,16 @@ Each tick, every server:
 
 No Pub/Sub and no leader: a dead server stops refreshing and drops out of the sum within
 the window, and its hash expires on its own.
+
+When Redis fails, the last summed message is resent (it doubles as the heartbeat that keeps
+clients from reconnecting after 5 s of silence). If Redis was down from the start and there
+is no last message yet, this server's own counts are sent instead.
 """
 
 import logging
 import time
 from collections import Counter
+from collections.abc import Iterable, Mapping
 
 from redis.asyncio import Redis
 
@@ -96,19 +101,13 @@ class CampusPresence:
             for member in members:
                 pipe.hgetall(presence_inst_key(member))
             hashes = await pipe.execute()
-        counts: Counter[str] = Counter()
-        total = 0
-        for values in hashes:
-            for field, raw in values.items():
-                try:
-                    value = int(raw)
-                except ValueError:
-                    continue
-                if field == TOTAL_FIELD:
-                    total += value
-                elif value > 0 and is_valid_slug(field):
-                    counts[field] += value
-        return dict(sorted(counts.items())), total, len(members)
+        counts, total = _sum_fields(hashes)
+        return counts, total, len(members)
+
+    def local_message(self) -> str:
+        """A ``presence`` message from this server's connections only (Redis unavailable)."""
+        counts, total = _sum_fields([self.local_fields()])
+        return encode_message("presence", counts=counts, total=total)
 
     async def tick(self) -> None:
         try:
@@ -116,9 +115,15 @@ class CampusPresence:
         except Exception as exc:  # Redis down or slow: keep sending the last counts
             if not self._failing:
                 logger.warning(
-                    "presence update failed (%s); resending last counts", type(exc).__name__
+                    "presence update failed (%s); %s",
+                    type(exc).__name__,
+                    "resending last counts" if self.snapshot else "sending this server's counts",
                 )
             self._failing = True
+            if self.snapshot is None:
+                # Down since start-up: still a heartbeat, or every client reconnects each 5 s
+                self._manager.broadcast(ROUTE, self.local_message())
+                return
         else:
             if self._failing:
                 logger.info("presence update recovered")
@@ -154,3 +159,20 @@ class CampusPresence:
             pipe.zrem(PRESENCE_INSTANCES_KEY, self.instance_id)
             pipe.delete(presence_inst_key(self.instance_id))
             await pipe.execute()
+
+
+def _sum_fields(hashes: Iterable[Mapping[str, str | int]]) -> tuple[dict[str, int], int]:
+    """Sum per-server hashes -> (building counts sorted by slug, total)."""
+    counts: Counter[str] = Counter()
+    total = 0
+    for values in hashes:
+        for field, raw in values.items():
+            try:
+                value = int(raw)
+            except ValueError:
+                continue
+            if field == TOTAL_FIELD:
+                total += value
+            elif value > 0 and is_valid_slug(field):
+                counts[field] += value
+    return dict(sorted(counts.items())), total
