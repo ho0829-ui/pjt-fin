@@ -236,12 +236,12 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 ### 공통 (F-RT · D42 · D60)
 - 메시지는 JSON 텍스트 프레임 하나에 평평하게: `{"type": "...", ...필드}` (캠퍼스·골든벨 동일).
 - 수신 제한: 1KiB(UTF-8 1024바이트) 이하 텍스트, JSON 객체(`NaN`/`Infinity` 거부), 허용된 `type`만.
-- 핸드셰이크: 브라우저 `Origin`이 `DOMAIN` + `CORS_ALLOWED_ORIGINS` 목록과 일치해야 함(아니면 HTTP 403). 드레이닝 중인 서버는 `/api/v1/health`·`/api/v1/health/ready` 모두 503 `SERVICE_UNAVAILABLE`, 새 WS 핸드셰이크는 `config.daphne_server` 실행기에서 HTTP 503(`ConnectionDeny(503)`)으로 거절(일반 `daphne` 단독 기동 시 수락 직후 `1012 server_restart` 폴백).
-- 종료 드레이닝: SIGTERM 시 최대 `RT_DRAIN_TIMEOUT_SEC`(기본 10초, 0~60) 동안 캠퍼스·골든벨 기존 연결을 앞쪽 절반 창에 분산해 `1012 server_restart`로 닫고, 서버별 Redis 인스턴스 키(`presence:*`, `gb:*:stats`/`instances`)를 즉시 정리한다.
+- 핸드셰이크: 브라우저 `Origin`이 `DOMAIN` + `CORS_ALLOWED_ORIGINS` 목록과 일치해야 함(아니면 HTTP 403). 알 수 없는 WS 경로는 핸드셰이크 403으로 거절한다. 드레이닝 중인 서버는 `/api/v1/health`·`/api/v1/health/ready` 모두 503 `SERVICE_UNAVAILABLE`, 새 WS 핸드셰이크는 `config.daphne_server` 실행기에서 HTTP 503(`ConnectionDeny(503)`)으로 거절한다(드레이닝은 실행기 전용이며 일반 `daphne`·`runserver`에서는 수행되지 않는다).
+- 종료 드레이닝: `config.daphne_server`에서 SIGTERM 시 최대 `RT_DRAIN_TIMEOUT_SEC`(기본 10초, 0~60) 동안 캠퍼스·골든벨 기존 연결을 앞쪽 절반 창에 분산해 `1012 server_restart`로 닫고, 연결이 모두 닫힌 뒤 또는 제한 시간 만료 뒤 서버별 Redis 인스턴스 키(`presence:*`, `gb:*:stats`/`instances`)를 정리한다(정리 훅 예산 최대 2초 포함 최악 `RT_DRAIN_TIMEOUT_SEC + 2초`이므로 컨테이너 정지 유예 `stop_grace_period`·ECS `stopTimeout`은 `RT_DRAIN_TIMEOUT_SEC + 3초` 이상으로 설정).
 - 연결 상한: 서버(ASGI 인스턴스)마다 클라이언트 IP당 `RT_MAX_CONNECTIONS_PER_IP`개(기본 200, `0` = 무제한, **캠퍼스·골든벨 합산**, `TRUSTED_PROXY_HOPS` 반영) → 초과 시 `4429 too_many_connections`.
 - 수신 빈도: 연결당 버스트 10개, 이후 초당 2개 → 초과 시 `4429 rate_limited`. 유휴 타임아웃: 75초 무수신 → `4408 idle_timeout`(클라이언트는 25초마다 `ping`).
-- slow consumer: `config.daphne_server`가 Twisted `IPushProducer` + `transport.bufferSize`로 전송 버퍼가 `RT_SEND_BUFFER_LIMIT_BYTES`(기본 65536, 4096~4194304)를 **5초 연속 초과**하면 `4503 slow_consumer` 닫기를 시도하고 짧은 유예 뒤 소켓을 중단해 앱 자원(IP 슬롯·레지스트리·그룹)을 정리한다.
-- 닫기 코드: `1000`(`event_ended`), `1009`(`message_too_big`), `1011`(`internal_error`), `1012`(`server_restart`), `4400`(`bad_message`), `4401`(`invalid_ticket`), `4403`(`forbidden`), `4408`(`idle_timeout`), `4429`(`rate_limited`/`too_many_connections`), `4503`(`slow_consumer`).
+- slow consumer: `config.daphne_server`가 Twisted `IPushProducer` + `transport.bufferSize`로 전송 버퍼가 `RT_SEND_BUFFER_LIMIT_BYTES`(기본 65536, 4096~4194304)를 **5초 연속 초과**하면 `4503 slow_consumer` 닫기를 시도하고 짧은 유예 뒤 소켓을 중단해 앱 자원(IP 슬롯·레지스트리·그룹)을 정리한다(`4503`은 쌓인 전송 데이터 뒤에 붙어 대개 클라이언트에 `1006`으로 보이므로 클라이언트는 `1006` 백오프 규칙을 따른다).
+- 닫기 코드: `1000`(`event_ended`), `1009`(`message_too_big`), `1011`(`internal_error`), `1012`(`server_restart`), `4400`(`bad_message`), `4401`(`invalid_ticket`), `4403`(`forbidden`), `4408`(`idle_timeout`), `4429`(`rate_limited`/`too_many_connections`), `4503`(`slow_consumer`). `1009`·`1011`·`1012`는 `config.daphne_server` 실행기에서만 그대로 전달되고, 일반 `daphne`·`runserver`에서는 `1000`으로 닫힌다.
 
 ### 골든벨 `wss://<domain>/ws/golden-bell/{event_id}/?ticket=<ws_ticket>`
 - 접속: `POST /api/v1/golden-bell/events/{id}/join`이 반환한 `ws_path`. 티켓은 `GETDEL gb:ticket:{ticket}` 1회 소비(30초).
@@ -286,7 +286,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | S→C | `presence` | `counts: {os: 34, ...}`, `total` — 접속 직후 1회 + 1초마다 전송 |
 - **인증 없음(공개)**: 비로그인도 지도를 본다(D13). 접속 직후 마지막 집계(없으면 현재 서버 로컬 집계)를 1회 즉시 전송하고, 이후 1초마다 전송한다. 5초 무수신 시 재접속.
 - `building_slug`: `move` 메시지에 필수(`null` 허용). 정규식 `[a-z0-9][a-z0-9-]{0,63}`에 맞지 않거나 문자열/`null`이 아니면 `4400 bad_message`. 형식은 맞지만 건물 목록에 없으면 건물 밖(`null`)으로 세고 연결 유지. 목록은 `campus.Building` 모델(미존재 시 `CAMPUS_BUILDINGS_YAML`, 기본 `content/_buildings.yaml` — D60)에서 60초마다 갱신한다.
-- 집계: 각 ASGI 서버가 연결이 있는 동안 1초마다 Lua로 `presence:inst:{instance}`(`{slug: n, _total: N}`, TTL 10초)를 교체하고 `presence:instances`(점수 = Redis `TIME` ms)를 갱신·오래된 항목 정리 후 최근 10초 내 서버 값을 파이프라인 합산한다(인원 0인 건물 제외, `KEYS`·`SCAN` 금지, 모든 키 `rkey()`). 연결이 0이 되거나 드레이닝 종료 시 자기 키를 즉시 삭제하고 루프를 멈춘다. Redis 장애 시 연결을 유지하고 마지막 스냅샷(없으면 로컬 집계)을 전송한다(D42).
+- 집계: 각 ASGI 서버가 연결이 있는 동안 1초마다 Lua로 `presence:inst:{instance}`(`{slug: n, _total: N}`, TTL 10초)를 교체하고 `presence:instances`(점수 = Redis `TIME` ms)를 갱신·오래된 항목 정리 후 최근 10초 내 서버 값을 파이프라인 합산한다(인원 0인 건물 제외, `KEYS`·`SCAN` 금지, 모든 키 `rkey()`). 서버 비정상 종료 뒤 다른 서버 집계에서 사라지기까지 최대 약 11초, 이동 반영 약 2초. 연결이 0이 되거나 드레이닝 종료(연결이 모두 닫힌 뒤 또는 제한 시간 만료 뒤) 시 자기 키를 삭제하고 루프를 멈춘다. Redis 장애·지연 시에도 연결을 유지하고 1초마다 마지막 스냅샷(없으면 로컬 집계)을 전송한다(D42).
 
 ## 4. 비동기 작업 (v2: Celery + Beat — D51·D56)
 > **Celery 신뢰성 공통 규칙 (D56)**:

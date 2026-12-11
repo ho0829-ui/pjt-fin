@@ -29,7 +29,9 @@ uv run daphne --access-log /dev/null -b 127.0.0.1 -p ${BACKEND_PORT:-8000} confi
 uv run python manage.py runserver 127.0.0.1:${BACKEND_PORT:-8000}
 ```
 
-- `config.daphne_server`는 Daphne `CommandLineInterface.server_class`를 확장해 SIGTERM 시 `/api/v1/health`·`/health/ready` 503, 새 WS 핸드셰이크 HTTP 503, 기존 WS 연결 분산 `1012 server_restart`, Redis 인스턴스 키 즉시 정리(`RT_DRAIN_TIMEOUT_SEC`, 기본 10초)를 수행하며, Twisted `IPushProducer`로 전송 버퍼가 `RT_SEND_BUFFER_LIMIT_BYTES`(기본 65536B)를 5초 연속 초과한 slow consumer를 `4503`으로 정리합니다.
+- `config.daphne_server`는 Daphne `CommandLineInterface.server_class`를 확장해 SIGTERM 시 `/api/v1/health`·`/health/ready` 503, 새 WS 핸드셰이크 HTTP 503, 기존 WS 연결 분산 `1012 server_restart`, 연결이 모두 닫힌 뒤(또는 제한 시간 만료 뒤) Redis 인스턴스 키 정리(`RT_DRAIN_TIMEOUT_SEC`, 기본 10초)를 수행하며, Twisted `IPushProducer`로 전송 버퍼가 `RT_SEND_BUFFER_LIMIT_BYTES`(기본 65536B)를 5초 연속 초과한 slow consumer를 `4503`으로 정리합니다.
+- 닫기 코드 `1009`·`1011`·`1012`는 `config.daphne_server` 실행기에서만 그대로 전달되고, 일반 `daphne`·`runserver`에서는 `1000`으로 닫힙니다. 드레이닝과 slow consumer `4503`은 실행기 전용입니다.
+- 드레이닝 최악 소요 시간은 `RT_DRAIN_TIMEOUT_SEC` + 정리 훅 예산(최대 2초)이므로 컨테이너 정지 유예(`stop_grace_period` / ECS `stopTimeout`)는 `RT_DRAIN_TIMEOUT_SEC + 3초` 이상(기본 `15s`)으로 설정합니다. 드레이닝 중 두 번째 SIGTERM·Ctrl-C는 무시되고 드레이닝 창이 끝날 때까지 기다립니다.
 
 정적 파일은 `whitenoise`가 서빙합니다(개발은 `WHITENOISE_USE_FINDERS=True`, Docker 이미지는 빌드 시 `collectstatic` 수행).
 
