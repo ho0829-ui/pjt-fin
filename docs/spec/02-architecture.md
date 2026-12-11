@@ -11,12 +11,13 @@ flowchart TB
     S3["S3 (Vue 3 SPA 빌드·조감도·3D·전환 영상)"]
     ALB["ALB (또는 Nginx)"]
     Django["Django 5.2 ASGI (Daphne, 13앱)<br/>DRF /api/v1/* · Channels /ws/*"]
-    CeleryW["Celery Worker<br/>(답안 채점·지도교수·콘텐츠·임베딩·추천 유사도)"]
-    CeleryB["Celery Beat<br/>(일일 복습·만료·유사도 갱신)"]
-    AIProxy["AI 프록시 (FastAPI, 내부 전용)<br/>채팅 스트리밍·임베딩·목업·예산·RPM"]
-    GMS["외부: GMS (OpenAI 호환)<br/>Google OAuth · YouTube · MediaWiki"]
+    CeleryW["Celery Worker<br/>(골든벨 종료 확정·지도교수·콘텐츠·임베딩·추천 유사도)"]
+    CeleryB["Celery Beat<br/>(일일 복습·만료·유사도 갱신·조회수 반영)"]
+    AIProxy["AI 프록시 (FastAPI, 내부 전용)<br/>채팅 스트리밍·임베딩·목업·일일 예산"]
+    GMS["외부: GMS (OpenAI 호환)"]
+    EXT["외부 API: Google OAuth · YouTube Data API v3 · MediaWiki"]
     PG[("PostgreSQL 16<br/>pgvector · pg_trgm")]
-    Redis[("Redis<br/>캐시 · Channels · Celery 브로커<br/>요청 제한 · 골든벨 상태")]
+    Redis[("Redis<br/>캐시 · Channels · Celery 브로커<br/>요청 제한 · 골든벨 즉시 채점/상태")]
 
     Browser --> CF
     CF -->|"/"| S3
@@ -25,18 +26,20 @@ flowchart TB
     Django --> PG
     Django --> Redis
     Django -->|"내부 주소 + X-Internal-Token"| AIProxy
+    Django --> EXT
     CeleryW --> PG
     CeleryW --> Redis
     CeleryW -->|"내부 주소 + X-Internal-Token"| AIProxy
+    CeleryW --> EXT
     CeleryB --> Redis
     AIProxy --> Redis
     AIProxy --> GMS
 ```
 
-- **단일 도메인 경로 분기**: `/`는 S3(Vue 3 정적 빌드·에셋), `/api/*`와 `/ws/*`는 ALB(또는 Nginx)를 거쳐 Django ASGI(Daphne)로 간다.
-- **Django ASGI(Daphne)**: HTTP(DRF)와 WebSocket(Channels)을 하나의 ASGI 서버로 처리한다. 다중 태스크로 수평 확장하고, Channels Redis 레이어로 서버 간 WebSocket 이벤트를 전달한다.
-- **Celery Worker + Beat**: Redis를 브로커로 비동기 작업(골든벨 채점·확정 저장, 지도교수 실행, 콘텐츠 동기화·청크 임베딩, 협업 필터링 유사도 갱신, 조회수 반영, 일일 복습·과제 만료)을 처리한다. 워커 수를 늘려 수평 확장한다. *(미결 1: 강사 확인에서 Celery 불가 시 Django 관리 명령 + Redis 소비자로 대체)*
-- **AI 프록시(`ai-proxy/`, FastAPI — D47)**: 외부에 노출하지 않는 내부 전용 프록시다. GMS(OpenAI 호환) 채팅 스트리밍·임베딩 호출, 목업 모드, 일일 토큰 예산(`ai:budget:{date}`)과 사용자별 분당 요청 수 제한(Redis), 모델 이름 설정, 타임아웃·재시도만 담당한다. **DB에 접근하지 않는다.**
+- **단일 도메인 경로 분기**: `/`는 S3(Vue 3 정적 빌드·에셋), `/api/*`(끝 슬래시 없음, `APPEND_SLASH=False` — D54)와 `/ws/*`(끝 슬래시 있음)는 ALB(또는 Nginx)를 거쳐 Django ASGI(Daphne)로 간다.
+- **Django ASGI(Daphne)**: HTTP(DRF)와 WebSocket(Channels)을 하나의 ASGI 서버로 처리한다. 다중 태스크로 수평 확장하고, Channels Redis 레이어(그룹 `gb.{id}`)로 서버 간 WebSocket 이벤트를 전달한다. 골든벨 답안은 Consumer의 Redis Lua 안에서 즉시 채점한다(D51).
+- **Celery Worker + Beat**: Redis를 브로커로 비동기 작업(골든벨 종료 확정 저장 `finalize_event`, 지도교수 실행, 콘텐츠 동기화·청크 임베딩, 협업 필터링 유사도 갱신, 조회수 반영, 일일 복습·과제 만료)을 처리한다. 워커 수를 늘려 수평 확장한다. *(미결 1: 강사 확인에서 Celery 불가 시 Django 관리 명령 + Redis 소비자로 대체 — 작업은 서비스 함수 + 얇은 Celery 래퍼로 분리, D56)*
+- **AI 프록시(`ai-proxy/`, FastAPI — D47·D52)**: 외부에 노출하지 않는 내부 전용 프록시다. GMS(OpenAI 호환) 채팅 스트리밍·임베딩 호출, 목업 모드, 일일 토큰 예산(`ai:budget:{date}`) 예약·정산, 모델 이름 설정, 타임아웃·재시도만 담당한다(사용자 분당 제한은 Django, D52). **DB에 접근하지 않는다.** Google OAuth·YouTube·MediaWiki는 Django/Celery가 직접 호출하며 프록시를 거치지 않는다.
 
 ## 저장소 구조 (v2)
 ```text
@@ -56,18 +59,18 @@ cs-campus/
 │   ├── config/              # settings(base·dev·prod), urls, asgi, celery
 │   ├── apps/
 │   │   ├── common/          # 공용: 예외 처리기, 페이지네이션, time.service_date(), 권한, 캐시
-│   │   ├── accounts/        # 사용자·인증·프로필·팔로우·관심사
-│   │   ├── campus/          # 연구동·시설·지도·캠퍼스 접속자 WS
-│   │   ├── labs/            # 실험·실험 타입·개념·출처·영상
-│   │   ├── quizzes/         # 퀴즈·풀이·진행도
-│   │   ├── recommendations/ # 다음 실험 추천 (F1301)
-│   │   ├── assistant/       # 조교 RAG·SSE·의미 캐시·대화
-│   │   ├── advisor/         # 지도교수·과제·복습
-│   │   ├── goldenbell/      # 골든벨 REST + Channels consumer
-│   │   ├── lounge/          # 라운지 게시판 (F1303)
-│   │   ├── conference/      # 학회장 실험 공유 (F1303)
-│   │   ├── library/         # 도서관 하이브리드 검색·문서·영상
-│   │   └── control_room/    # 관제실 지표·캐시 끄기
+│   │   ├── accounts/        # 사용자·인증·/me (A)
+│   │   ├── campus/          # 연구동·시설·지도 (B, consumers.py는 A)
+│   │   ├── labs/            # 실험·실험 타입·개념·출처·영상·데이터 수집 (B)
+│   │   ├── quizzes/         # 퀴즈·풀이·진행도 (B)
+│   │   ├── recommendations/ # 다음 실험 추천·관심사 문답 (F1301, B)
+│   │   ├── assistant/       # 조교 RAG·SSE·의미 캐시·대화·콘텐츠 동기화/임베딩 (A)
+│   │   ├── advisor/         # 지도교수·과제·복습 (A)
+│   │   ├── goldenbell/      # 골든벨 REST + Channels consumer (A)
+│   │   ├── lounge/          # 라운지 게시판 (F1303, A)
+│   │   ├── conference/      # 학회장 실험 공유·연구원 프로필·팔로우 (F1303, B)
+│   │   ├── library/         # 도서관 하이브리드 검색·문서·영상 (A)
+│   │   └── control_room/    # 관제실 지표·캐시 끄기 (A)
 │   ├── fixtures/            # 500개 이상 실데이터 + 커뮤니티 샘플 (NF1303)
 │   ├── pyproject.toml       # uv 관리
 │   └── requirements.txt     # uv export (제출·배포용, CI 일치 검사)
@@ -85,7 +88,7 @@ cs-campus/
 `ai-proxy/`는 브라우저에서 직접 호출할 수 없다.
 1. **내부 네트워크 전용**: ALB·CloudFront 라우팅 대상에 `ai-proxy/`를 등록하지 않는다. Django·Celery만 내부 주소(`AI_PROXY_URL`)로 호출한다.
 2. **내부 토큰 검증**: `ai-proxy/`의 모든 호출 엔드포인트는 `X-Internal-Token` 헤더(`INTERNAL_API_TOKEN`)가 없거나 틀리면 403 `FORBIDDEN`을 반환한다(상수 시간 바이트 비교).
-3. **DB 무접근 경계**: `ai-proxy/`는 Postgres에 연결하지 않으며, Redis의 예산·요청 제한 키만 사용한다. 권한·이메일 인증·RAG 검색·의미 캐시·대화 저장은 모두 Django가 처리한다.
+3. **DB 무접근 경계**: `ai-proxy/`는 Postgres에 연결하지 않으며, Redis의 일일 예산 키(`ai:budget:{date}`)만 사용한다. 권한·이메일 인증·분당 제한·사용자 일일 한도·RAG 검색·의미 캐시·대화 저장은 모두 Django가 처리한다(D52).
 
 | 호출 | 경로·수단 |
 |---|---|
@@ -112,7 +115,7 @@ cs-campus/
 | 자원 | 메인 (슬롯 0) | worktree (슬롯 N = 1~9) |
 |---|---|---|
 | Postgres | DB `campus_v2` *(v1 메인 `campus`와 분리)* | 같은 컨테이너, DB `campus_<worktree 이름>` (테스트 DB는 `campus_test_*`만 생성 후 자기 것만 삭제) |
-| Redis | DB 0 | DB N (`FLUSHDB`·`FLUSHALL` 금지, 자기 접두사·테스트 키만 삭제). ⚠️ Pub/Sub·Channels 채널은 DB 번호와 무관하게 공유되므로 실시간 기능은 한 worktree에서만 동시 실행 |
+| Redis | DB 0 | DB N (`FLUSHDB`·`FLUSHALL` 금지, 자기 접두사·테스트 키만 삭제). Channels 레이어는 worktree별 `prefix`(`CHANNEL_LAYERS.CONFIG.prefix = "campus_<슬롯>"`)를 사용한다. 단, 원시 Pub/Sub(`gb:*:broadcast`)은 DB 번호와 무관하게 공유되므로 골든벨 실시간 기능은 한 worktree에서만 동시 실행 |
 | 앱 포트 | 기본값 | 기본값 + N×10 (이미 사용 중이면 프로세스를 죽이지 말고 다른 포트 사용 후 보고) |
 | Google 로그인 | ✅ | ❌ (리디렉션 URI 포트 일치 필요) |
 | 메일 | Mailpit 공유 (`http://localhost:8025`) | 〃 |
@@ -127,9 +130,9 @@ cs-campus/
 앞의 3개(Vue·Django·AI 프록시)는 worktree마다 `+슬롯×10`, 뒤의 인프라 포트는 머신당 1벌이라 고정한다.
 
 ## 수평 확장 (v2)
-- **HTTP·WebSocket**: Django ASGI(Daphne) 태스크를 여러 대로 늘리고 ALB 뒤에 배치한다. Channels `channels-redis` 레이어가 서버 간 WebSocket 그룹 방송과 골든벨 신호(`gb:{id}:broadcast`)를 중계한다.
-- **비동기 작업**: Celery 워커 프로세스·태스크 수를 늘려 골든벨 답안 채점·지도교수·임베딩 처리량을 확보한다.
-- **AI 프록시**: 상태를 메모리 대신 Redis(`ai:budget:{date}`, 요청 제한)에 두므로 독립 확장이 가능하다.
+- **HTTP·WebSocket**: Django ASGI(Daphne) 태스크를 여러 대로 늘리고 ALB 뒤에 배치한다. Channels `channels-redis` 레이어(그룹 이름 `gb.{id}`, Redis 키 이름과 별개) 또는 Redis 신호(`gb:{id}:broadcast`)로 서버 간 WebSocket 이벤트를 전달한다.
+- **비동기 작업**: Celery 워커 프로세스·태스크 수를 늘려 골든벨 종료 확정 저장·지도교수·임베딩·추천 유사도 처리량을 확보한다.
+- **AI 프록시**: 상태를 메모리 대신 Redis(`ai:budget:{date}`)에 두므로 독립 확장이 가능하다.
 
 ## 기술 선택 기록 (ADR 요약, v2)
 | ID | 결정 | 이유 | 대안 → 안 쓴 이유 |

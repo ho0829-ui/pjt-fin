@@ -1,7 +1,8 @@
 # 03-ERD. 테이블 관계도 (v2)
 
-> [`03-database.md`](03-database.md)(v2, D46~D50 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
-> 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다. Redis 키는 `03-database.md` 끝의 표를 본다.
+> [`03-database.md`](03-database.md)(v2, D46~D57 반영) 기준 ERD. 명세가 바뀌면 같은 PR에서 이 그림도 갱신한다.
+> 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다.
+> **PK 원칙(D53)**: 복합 PK는 쓰지 않으며, `ta_conversations.id`(uuid)와 `interest_profiles.user_id`(OneToOne PK)를 제외한 모든 테이블은 `bigint id PK` 대리 키 + `UniqueConstraint`를 둔다.
 > 제출용 README에는 `django-extensions graph_models`로 생성한 ERD 이미지도 함께 넣는다.
 
 ## 1. 전체 관계 (핵심 테이블 35개)
@@ -12,7 +13,7 @@ erDiagram
     users ||--o| interest_profiles : ""
     buildings ||--o{ experiments : ""
     experiment_types ||--o{ experiments : ""
-    buildings ||--o{ concepts : ""
+    buildings |o--o{ concepts : ""
     concepts ||--o{ concept_prerequisites : ""
     concepts ||--o{ concept_sources : ""
     concepts ||--o{ videos : ""
@@ -49,6 +50,7 @@ erDiagram
     posts ||--o{ comments : ""
     users ||--o{ comments : ""
     comments |o--o{ comments : ""
+    comments |o--o| posts : "채택 답변"
     posts ||--o{ post_likes : ""
     users ||--o{ post_likes : ""
     posts ||--o{ post_tags : ""
@@ -61,16 +63,13 @@ erDiagram
     users ||--o{ submission_likes : ""
 ```
 
-## 2. 사용자·팔로우·관심사 (`accounts`) + 캠퍼스·개념·출처·영상 (`campus`, `labs`)
+## 2. 사용자 (`accounts`) + 캠퍼스·개념·출처·영상 (`campus`, `labs`)
 ```mermaid
 erDiagram
     users ||--o{ socialaccount_socialaccount : "Google 로그인 (allauth)"
-    users ||--o{ follows : "follower_id"
-    users ||--o{ follows : "following_id"
-    users ||--o| interest_profiles : "T7 관심사"
     buildings ||--o{ experiments : "연구동의 실험"
     experiment_types ||--o{ experiments : "설정 형식"
-    buildings ||--o{ concepts : "소속"
+    buildings |o--o{ concepts : "NULL = 연구동 외 개념"
     concepts ||--o{ concept_prerequisites : "concept_id"
     concepts ||--o{ concept_prerequisites : "prerequisite_id"
     concepts ||--o{ concept_sources : "출처·라이선스"
@@ -83,7 +82,7 @@ erDiagram
         varchar email "UNIQUE, 로그인 아이디"
         varchar password "Django 해시 (소셜 전용은 unusable)"
         timestamptz email_verified_at "NULL = 미인증 (AI 사용 불가)"
-        varchar nickname "UNIQUE, 20자"
+        varchar nickname "UNIQUE, 2~12자 NFKC"
         varchar role "researcher | admin"
         timestamptz last_login "NULL"
         bool is_active
@@ -95,18 +94,6 @@ erDiagram
         varchar provider "google (django-allauth)"
         varchar uid "UNIQUE(provider, uid)"
         jsonb extra_data
-    }
-    follows {
-        bigint id PK
-        bigint follower_id FK "UNIQUE(follower_id, following_id)"
-        bigint following_id FK
-    }
-    interest_profiles {
-        bigint user_id PK, FK
-        jsonb preferred_buildings "관심 연구동 slug 목록"
-        varchar goal "interview | fundamentals | project"
-        varchar level "beginner | intermediate | advanced"
-        jsonb weights "초기 추천 가중치"
     }
     buildings {
         bigint id PK
@@ -145,18 +132,21 @@ erDiagram
     }
     concepts {
         bigint id PK
-        varchar slug "UNIQUE"
+        varchar slug "UNIQUE, natural_key"
         varchar name
         text summary "개념 요약 (실데이터 500+)"
-        bigint building_id FK
+        bigint building_id FK "NULL 허용"
+        varchar origin "content | collected"
     }
     concept_prerequisites {
-        bigint concept_id PK, FK
-        bigint prerequisite_id PK, FK
+        bigint id PK
+        bigint concept_id FK "UNIQUE(concept_id, prerequisite_id)"
+        bigint prerequisite_id FK
     }
     experiment_concepts {
-        bigint experiment_id PK, FK
-        bigint concept_id PK, FK
+        bigint id PK
+        bigint experiment_id FK "UNIQUE(experiment_id, concept_id)"
+        bigint concept_id FK
     }
     concept_sources {
         bigint id PK
@@ -176,9 +166,10 @@ erDiagram
     }
 ```
 
-## 3. 퀴즈·학습 기록 (`quizzes`) + 추천 (`recommendations`)
+## 3. 퀴즈·학습 기록 (`quizzes`) + 추천·관심사 (`recommendations`)
 ```mermaid
 erDiagram
+    users ||--o| interest_profiles : "T7 관심사"
     experiments ||--o{ questions : "퀴즈"
     questions ||--o{ question_concepts : ""
     concepts ||--o{ question_concepts : ""
@@ -191,6 +182,13 @@ erDiagram
     users |o--o{ recommendation_logs : "NULL = 비로그인"
     experiments ||--o{ recommendation_logs : "추천 실험"
 
+    interest_profiles {
+        bigint user_id PK, FK "OneToOne PK"
+        jsonb preferred_buildings "관심 연구동 slug 목록"
+        varchar goal "interview | fundamentals | project"
+        varchar level "beginner | intermediate | advanced"
+        jsonb weights "초기 추천 가중치 보정"
+    }
     questions {
         bigint id PK
         bigint experiment_id FK
@@ -207,12 +205,14 @@ erDiagram
         bool golden_bell_ok
     }
     question_concepts {
-        bigint question_id PK, FK
-        bigint concept_id PK, FK
+        bigint id PK
+        bigint question_id FK "UNIQUE(question_id, concept_id)"
+        bigint concept_id FK
     }
     experiment_progress {
-        bigint user_id PK, FK
-        bigint experiment_id PK, FK
+        bigint id PK
+        bigint user_id FK "UNIQUE(user_id, experiment_id)"
+        bigint experiment_id FK
         varchar status "not_started | in_progress | completed"
         int best_score "NULL, 0~100"
         int attempts
@@ -231,7 +231,7 @@ erDiagram
     }
     item_similarities {
         bigint id PK
-        bigint source_experiment_id FK "UNIQUE(source, target)"
+        bigint source_experiment_id FK "UNIQUE(source, target), 상위 K개"
         bigint target_experiment_id FK
         float score "코사인 유사도 0~1"
         timestamptz computed_at
@@ -242,6 +242,7 @@ erDiagram
         bigint experiment_id FK
         varchar context "result | home | post"
         bigint source_experiment_id FK "NULL"
+        smallint rank "노출 순위 1~"
         float score
         text reason
         jsonb signals "prereq, misconception, cf, follow"
@@ -252,7 +253,7 @@ erDiagram
 ## 4. AI·지도교수 (`assistant`, `advisor`)
 ```mermaid
 erDiagram
-    experiments |o--o{ rag_chunks : "NULL = 외부 자료"
+    experiments |o--o{ rag_chunks : "NULL = 개념 summary 청크"
     experiments ||--o{ ta_semcache : ""
     users ||--o{ ta_conversations : ""
     experiments |o--o{ ta_conversations : "NULL = 단말기 질문"
@@ -267,7 +268,7 @@ erDiagram
 
     rag_chunks {
         bigint id PK
-        bigint experiment_id FK "NULL"
+        bigint experiment_id FK "NULL = 도서관 개념 청크"
         varchar heading
         text content "GIN gin_trgm_ops"
         vector embedding "1536차원, HNSW cosine"
@@ -289,7 +290,7 @@ erDiagram
         timestamptz expires_at "7일"
     }
     ta_conversations {
-        uuid id PK
+        uuid id PK "외부 노출 식별자"
         bigint user_id FK
         bigint experiment_id FK "NULL"
     }
@@ -328,8 +329,9 @@ erDiagram
         bigint agent_run_id FK "NULL"
     }
     review_schedules {
-        bigint user_id PK, FK
-        bigint concept_id PK, FK
+        bigint id PK
+        bigint user_id FK "UNIQUE(user_id, concept_id)"
+        bigint concept_id FK
         timestamptz next_review_at "오늘 = KST 기준"
         int interval_days
         float ease
@@ -337,7 +339,7 @@ erDiagram
     }
 ```
 
-## 5. 골든벨·라운지·학회장 (`goldenbell`, `lounge`, `conference`)
+## 5. 골든벨·라운지·학회장·팔로우 (`goldenbell`, `lounge`, `conference`)
 ```mermaid
 erDiagram
     gb_events ||--o{ gb_questions : "문제 순서"
@@ -349,6 +351,7 @@ erDiagram
     posts ||--o{ comments : ""
     users ||--o{ comments : ""
     comments |o--o{ comments : "대댓글 parent_id"
+    comments |o--o| posts : "채택 답변"
     posts ||--o{ post_likes : ""
     users ||--o{ post_likes : ""
     posts ||--o{ post_tags : ""
@@ -359,6 +362,8 @@ erDiagram
     posts |o--o| conference_submissions : "채택 시 토론 글"
     conference_submissions ||--o{ submission_likes : ""
     users ||--o{ submission_likes : ""
+    users ||--o{ follows : "follower_id"
+    users ||--o{ follows : "following_id"
 
     gb_events {
         bigint id PK
@@ -369,8 +374,9 @@ erDiagram
         timestamptz finalized_at "NULL, 최종 순위 확정 시각"
     }
     gb_questions {
-        bigint event_id PK, FK
-        int seq PK
+        bigint id PK
+        bigint event_id FK "UNIQUE(event_id, seq)"
+        int seq
         bigint question_id FK "golden_bell_ok = true"
     }
     gb_participants {
@@ -385,8 +391,9 @@ erDiagram
         int eliminated_at_seq "NULL = 생존"
     }
     gb_answers {
-        bigint participant_id PK, FK
-        int seq PK
+        bigint id PK
+        bigint participant_id FK "UNIQUE(participant_id, seq)"
+        int seq
         uuid answer_id
         jsonb answer
         bool is_correct
@@ -415,8 +422,9 @@ erDiagram
         timestamptz deleted_at "NULL"
     }
     post_likes {
-        bigint post_id PK, FK
-        bigint user_id PK, FK
+        bigint id PK
+        bigint post_id FK "UNIQUE(post_id, user_id)"
+        bigint user_id FK
     }
     post_tags {
         bigint id PK
@@ -437,8 +445,14 @@ erDiagram
         int like_count
     }
     submission_likes {
-        bigint submission_id PK, FK
-        bigint user_id PK, FK
+        bigint id PK
+        bigint submission_id FK "UNIQUE(submission_id, user_id)"
+        bigint user_id FK
+    }
+    follows {
+        bigint id PK
+        bigint follower_id FK "UNIQUE(follower_id, following_id)"
+        bigint following_id FK
     }
 ```
 
@@ -448,4 +462,4 @@ erDiagram
 | `\|\|--o{` | 1 : 0..N (FK 필수) |
 | `\|o--o{` | 0..1 : 0..N (FK가 NULL일 수 있음) |
 | `\|o--o\|` | 0..1 : 0..1 |
-| `PK, FK` | 복합 PK의 일부이면서 FK |
+| `PK, FK` | OneToOne 기본키이면서 FK (`interest_profiles.user_id`) |
