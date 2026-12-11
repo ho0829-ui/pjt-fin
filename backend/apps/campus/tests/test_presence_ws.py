@@ -1,0 +1,369 @@
+"""F-RT Campus Presence WebSocket tests (`/ws/campus/`, D42, D60)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import pytest
+from channels.testing import WebsocketCommunicator
+from django.conf import settings
+from django.test import override_settings
+
+from apps.campus import consumers as campus_consumers
+from apps.campus.presence import (
+    BuildingSlugs,
+    CampusPresence,
+    campus_presence,
+    presence_inst_key,
+    presence_instances_key,
+)
+from apps.common.redis import close_async_redis, delete_by_prefix, get_redis
+from apps.common.ws.runtime import ws_runtime
+from config.asgi import application
+
+
+@pytest.fixture(autouse=True)
+def _clean_campus_ws() -> Iterator[None]:
+    prefix = settings.REDIS_KEY_PREFIX
+    assert prefix.startswith("test:")
+    delete_by_prefix(prefix)
+    ws_runtime.reset_for_tests()
+    campus_presence.reset_for_tests()
+    yield
+    campus_presence.reset_for_tests()
+    ws_runtime.reset_for_tests()
+    delete_by_prefix(prefix)
+
+
+def _headers(origin: bytes | None = None, xff: bytes | None = None) -> list[tuple[bytes, bytes]]:
+    hdrs: list[tuple[bytes, bytes]] = [
+        (b"origin", origin if origin is not None else settings.DOMAIN.encode("ascii"))
+    ]
+    if xff is not None:
+        hdrs.append((b"x-forwarded-for", xff))
+    return hdrs
+
+
+async def _drain(comm: WebsocketCommunicator, timeout: float = 0.25) -> list[dict[str, Any]]:
+    frames: list[dict[str, Any]] = []
+    while True:
+        if await comm.receive_nothing(timeout=timeout):
+            return frames
+        frame = await comm.receive_output()
+        frames.append(frame)
+        if frame["type"] == "websocket.close":
+            return frames
+
+
+def _close_codes(frames: list[dict[str, Any]]) -> list[int]:
+    return [int(f["code"]) for f in frames if f["type"] == "websocket.close"]
+
+
+# --- Campus presence connect, move, ping, and cleanup ---------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_campus_presence_connect_move_unknown_slug_and_cleanup() -> None:
+    try:
+        c1 = WebsocketCommunicator(application, "/ws/campus/", headers=_headers())
+        ok, _ = await c1.connect()
+        assert ok is True
+
+        # Immediate presence on connect
+        first = await c1.receive_json_from()
+        assert first == {"type": "presence", "counts": {}, "total": 1}
+
+        # Valid move -> counted on next tick (0-count buildings omitted)
+        await c1.send_json_to({"type": "move", "building_slug": "os"})
+        await asyncio.sleep(0.02)
+        await campus_presence.tick()
+        msg1 = await c1.receive_json_from()
+        assert msg1 == {"type": "presence", "counts": {"os": 1}, "total": 1}
+
+        # Second client connects, moves to network, then unknown well-formed slug -> outside (null)
+        c2 = WebsocketCommunicator(application, "/ws/campus/", headers=_headers())
+        assert (await c2.connect())[0] is True
+        init2 = await c2.receive_json_from()
+        assert init2["type"] == "presence"
+
+        await c2.send_json_to({"type": "move", "building_slug": "network"})
+        await asyncio.sleep(0.02)
+        await campus_presence.tick()
+        m1 = await c1.receive_json_from()
+        m2 = await c2.receive_json_from()
+        assert m1 == {"type": "presence", "counts": {"os": 1, "network": 1}, "total": 2}
+        assert m2 == m1
+
+        # Unknown well-formed slug -> counted outside, connection stays open
+        await c2.send_json_to({"type": "move", "building_slug": "future-building-99"})
+        await asyncio.sleep(0.02)
+        await campus_presence.tick()
+        m1b = await c1.receive_json_from()
+        assert m1b == {"type": "presence", "counts": {"os": 1}, "total": 2}
+        await c2.receive_json_from()
+
+        # Explicit null -> outside
+        await c1.send_json_to({"type": "move", "building_slug": None})
+        await asyncio.sleep(0.02)
+        await campus_presence.tick()
+        m1c = await c1.receive_json_from()
+        assert m1c == {"type": "presence", "counts": {}, "total": 2}
+        await c2.receive_json_from()
+
+        # ping sends no reply and keeps connection open
+        await c1.send_json_to({"type": "ping"})
+        assert await c1.receive_nothing(timeout=0.15) is True
+
+        # Redis TTL <= 10s while connected
+        r = get_redis()
+        inst_key = presence_inst_key(campus_presence.instance_id)
+        assert 0 < r.pttl(inst_key) <= 10_000
+        assert r.zscore(presence_instances_key(), campus_presence.instance_id) is not None
+
+        # Disconnect c1 -> total drops to 1
+        await c1.disconnect()
+        await campus_presence.tick()
+        m2_after = await c2.receive_json_from()
+        assert m2_after == {"type": "presence", "counts": {}, "total": 1}
+
+        # Last connection disconnects -> own Redis keys removed and loops stopped
+        await c2.disconnect()
+        await asyncio.sleep(0.05)
+        assert campus_presence.count() == 0
+        assert campus_presence._tick_task is None
+        assert campus_presence._refresh_task is None
+        assert r.exists(inst_key) == 0
+        assert r.zscore(presence_instances_key(), campus_presence.instance_id) is None
+        assert ws_runtime.active_count() == 0
+        assert dict(ws_runtime._ip_counts) == {}
+    finally:
+        await close_async_redis()
+
+
+# --- Campus guards: Origin, 1KiB boundary, malformed move/frames, burst 4429, idle 4408 -----
+
+
+@pytest.mark.asyncio
+async def test_campus_origin_rejection_and_protocol_guards() -> None:
+    try:
+        # Disallowed origin -> rejected before accept
+        bad_origin = WebsocketCommunicator(
+            application, "/ws/campus/", headers=_headers(origin=b"https://evil.example")
+        )
+        assert (await bad_origin.connect())[0] is False
+        await bad_origin.disconnect()
+
+        # 1024 bytes passes, 1025 bytes -> 1009
+        c_size = WebsocketCommunicator(application, "/ws/campus/", headers=_headers())
+        assert (await c_size.connect())[0] is True
+        await c_size.receive_json_from()
+
+        prefix = '{"type":"ping","p":"'
+        suffix = '"}'
+        exact_1024 = prefix + ("x" * (1024 - len(prefix) - len(suffix))) + suffix
+        assert len(exact_1024.encode("utf-8")) == 1024
+        await c_size.send_to(text_data=exact_1024)
+        assert await c_size.receive_nothing(timeout=0.1) is True
+
+        over_1025 = prefix + ("x" * (1025 - len(prefix) - len(suffix))) + suffix
+        assert len(over_1025.encode("utf-8")) == 1025
+        await c_size.send_to(text_data=over_1025)
+        assert _close_codes(await _drain(c_size)) == [1009]
+        await c_size.disconnect()
+
+        # Malformed frames & invalid move slugs -> 4400
+        bad_cases: list[tuple[str, Any]] = [
+            ("bytes", b"\x01\x02"),
+            ("text", "{not-json"),
+            ("text", "[1,2,3]"),
+            ("text", json.dumps({"type": "answer"})),
+            ("text", json.dumps({"type": "move"})),  # missing building_slug
+            ("text", json.dumps({"type": "move", "building_slug": "UPPER"})),
+            ("text", json.dumps({"type": "move", "building_slug": "-leading-dash"})),
+            ("text", json.dumps({"type": "move", "building_slug": "a" * 65})),
+            ("text", json.dumps({"type": "move", "building_slug": 123})),
+        ]
+        for kind, payload in bad_cases:
+            comm = WebsocketCommunicator(application, "/ws/campus/", headers=_headers())
+            assert (await comm.connect())[0] is True
+            await comm.receive_json_from()
+            if kind == "bytes":
+                await comm.send_to(bytes_data=payload)
+            else:
+                await comm.send_to(text_data=payload)
+            assert _close_codes(await _drain(comm)) == [4400]
+            await comm.disconnect()
+
+        # Burst 10 pass, 11th -> 4429
+        c_rate = WebsocketCommunicator(application, "/ws/campus/", headers=_headers())
+        assert (await c_rate.connect())[0] is True
+        await c_rate.receive_json_from()
+        for _ in range(10):
+            await c_rate.send_json_to({"type": "ping"})
+        assert await c_rate.receive_nothing(timeout=0.1) is True
+        await c_rate.send_json_to({"type": "ping"})
+        assert _close_codes(await _drain(c_rate)) == [4429]
+        await c_rate.disconnect()
+
+        # Idle timeout 4408 and ping extension
+        with mock.patch.object(campus_consumers, "IDLE_TIMEOUT_SEC", 0.08):
+            c_ext = WebsocketCommunicator(application, "/ws/campus/", headers=_headers())
+            assert (await c_ext.connect())[0] is True
+            await c_ext.receive_json_from()
+            # Keep alive with pings every 0.04s past the 0.08s window
+            for _ in range(3):
+                await asyncio.sleep(0.04)
+                await c_ext.send_json_to({"type": "ping"})
+            assert await c_ext.receive_nothing(timeout=0.03) is True
+            # Now stay idle -> closes 4408
+            assert _close_codes(await _drain(c_ext, timeout=0.25)) == [4408]
+            await c_ext.disconnect()
+    finally:
+        await close_async_redis()
+
+
+@pytest.mark.asyncio
+async def test_campus_ip_limit_respects_trusted_proxy_hops() -> None:
+    try:
+        with override_settings(RT_MAX_CONNECTIONS_PER_IP=1, TRUSTED_PROXY_HOPS=1):
+            c1 = WebsocketCommunicator(
+                application, "/ws/campus/", headers=_headers(xff=b"198.51.100.10")
+            )
+            assert (await c1.connect())[0] is True
+            await c1.receive_json_from()
+
+            # Same resolved IP -> 4429
+            c1_dup = WebsocketCommunicator(
+                application, "/ws/campus/", headers=_headers(xff=b"198.51.100.10")
+            )
+            assert (await c1_dup.connect())[0] is True
+            assert _close_codes(await _drain(c1_dup)) == [4429]
+            await c1_dup.disconnect()
+
+            # Different resolved IP -> succeeds
+            c2 = WebsocketCommunicator(
+                application, "/ws/campus/", headers=_headers(xff=b"198.51.100.11")
+            )
+            assert (await c2.connect())[0] is True
+            await c2.receive_json_from()
+
+            await c1.disconnect()
+            await c2.disconnect()
+            await asyncio.sleep(0.05)
+            assert dict(ws_runtime._ip_counts) == {}
+    finally:
+        await close_async_redis()
+
+
+# --- Multi-instance aggregation, stale pruning, Redis outage resilience, and slug loader ----
+
+
+@pytest.mark.asyncio
+async def test_campus_two_instances_sum_prune_stale_and_survive_redis_outage(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    try:
+        slugs = BuildingSlugs(loader=lambda: asyncio.sleep(0, result=["os", "network"]))
+        await slugs.refresh()
+
+        p_a = CampusPresence(instance_id="srvA-1-aaaaaaaa", slugs=slugs, window_ms=500)
+        p_b = CampusPresence(instance_id="srvB-2-bbbbbbbb", slugs=slugs, window_ms=500)
+
+        class _StubConsumer:
+            def __init__(self, building: str | None) -> None:
+                self.building = building
+                self.closed = False
+                self.sent: list[dict[str, Any]] = []
+
+            async def send_encoded(self, text: str) -> None:
+                self.sent.append(json.loads(text))
+
+        a1, a2 = _StubConsumer("os"), _StubConsumer(None)
+        b1, b2 = _StubConsumer("os"), _StubConsumer("network")
+        p_a._consumers.update({a1, a2})
+        p_b._consumers.update({b1, b2})
+
+        res_a = await p_a.tick()
+        assert res_a == ({"os": 1}, 2, 1)
+        res_b = await p_b.tick()
+        assert res_b == ({"os": 2, "network": 1}, 4, 2)
+        assert b1.sent[-1] == {"type": "presence", "counts": {"os": 2, "network": 1}, "total": 4}
+
+        # Let srvA expire past window_ms=500 -> srvB drops srvA and prunes ZSET
+        await asyncio.sleep(0.65)
+        res_b2 = await p_b.tick()
+        assert res_b2 == ({"os": 1, "network": 1}, 2, 1)
+        r = get_redis()
+        assert r.zrange(presence_instances_key(), 0, -1) == ["srvB-2-bbbbbbbb"]
+
+        # Redis failure keeps connections alive, logs warning once, resends last snapshot
+        with (
+            caplog.at_level("WARNING", logger="apps.campus.presence"),
+            mock.patch.object(p_b, "publish_and_sum", side_effect=OSError("redis down")),
+        ):
+            assert await p_b.tick() is None
+            assert await p_b.tick() is None
+        warn_msgs = [rec for rec in caplog.records if "campus presence tick failed" in rec.message]
+        assert len(warn_msgs) == 1
+        assert b1.sent[-1] == {"type": "presence", "counts": {"os": 1, "network": 1}, "total": 2}
+
+        # Recovery resumes normal aggregation
+        res_rec = await p_b.tick()
+        assert res_rec == ({"os": 1, "network": 1}, 2, 1)
+
+        await p_b.remove_self()
+        assert r.exists(presence_inst_key("srvB-2-bbbbbbbb")) == 0
+    finally:
+        await close_async_redis()
+
+
+@pytest.mark.asyncio
+async def test_building_slugs_yaml_fallback_failure_retention_and_missing_warning(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # 1. Default loader falls back to content/_buildings.yaml when campus.Building is absent
+    bs_default = BuildingSlugs()
+    assert bs_default.resolve("os") is None  # before first load -> all outside
+    assert await bs_default.refresh() is True
+    assert bs_default.resolve("os") == "os"
+    assert bs_default.resolve("control-room") == "control-room"
+    assert bs_default.resolve("nonexistent") is None
+
+    # 2. Refresh failure keeps previous list and logs warning only once
+    state = {"fail": False}
+
+    async def _flaky() -> list[str]:
+        if state["fail"]:
+            raise RuntimeError("db timeout")
+        return ["os", "db"]
+
+    bs = BuildingSlugs(loader=_flaky)
+    assert await bs.refresh() is True
+    assert bs.resolve("db") == "db"
+
+    state["fail"] = True
+    with caplog.at_level("WARNING", logger="apps.campus.presence"):
+        assert await bs.refresh() is False
+        assert await bs.refresh() is False
+    assert bs.resolve("db") == "db"  # previous list retained
+    warns = [r for r in caplog.records if "building slugs refresh failed" in r.message]
+    assert len(warns) == 1
+
+    # 3. Missing YAML path -> warns once, all slugs resolve to None
+    caplog.clear()
+    with (
+        override_settings(CAMPUS_BUILDINGS_YAML=str(tmp_path / "does_not_exist.yaml")),
+        caplog.at_level("WARNING", logger="apps.campus.presence"),
+    ):
+        bs_missing = BuildingSlugs()
+        assert await bs_missing.refresh() is False
+        assert await bs_missing.refresh() is False
+        assert bs_missing.resolve("os") is None
+    warns2 = [r for r in caplog.records if "building slugs refresh failed" in r.message]
+    assert len(warns2) == 1
