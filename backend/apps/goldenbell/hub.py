@@ -248,6 +248,10 @@ class GoldenBellHub:
                             me=view.me,
                         )
                     )
+                    if state.seq >= 1:
+                        await consumer.send_payload(
+                            m.board_payload(view.top, view.participants, view.me)
+                        )
                 await consumer.send_payload(m.ended_payload(view.participants, view.me))
                 consumer.seen = target
                 consumer.closed = True

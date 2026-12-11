@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import time
 import weakref
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -30,6 +31,7 @@ TICK_INTERVAL_SEC = 1.0
 REDIS_TICK_TIMEOUT_SEC = 0.8
 BROADCAST_WAIT_BUDGET_SEC = 0.2
 BUILDING_REFRESH_INTERVAL_SEC = 60.0
+SLUG_RETRY_SEC = 5.0
 SLUG_LOAD_TIMEOUT_SEC = 5.0
 
 # KEYS[1] = presence:instances, KEYS[2] = presence:inst:{me}
@@ -136,31 +138,43 @@ async def default_slug_loader() -> list[str]:
 
 
 class BuildingSlugs:
-    """Cached set of valid building slugs refreshed every 60s (D42, D60)."""
+    """Cached set of valid building slugs refreshed every 60s (5s retry while unloaded)."""
 
     def __init__(
         self,
         loader: SlugLoader | None = None,
         *,
         load_timeout_sec: float = SLUG_LOAD_TIMEOUT_SEC,
+        retry_interval_sec: float = SLUG_RETRY_SEC,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.loader: SlugLoader = loader or default_slug_loader
         self._load_timeout_sec = load_timeout_sec
+        self.retry_interval_sec = float(retry_interval_sec)
+        self._clock = clock
         self._failing = False
-        self._initial_started = False
+        self._loading = False
+        self._last_attempt_at: float | None = None
         self._initial_task: asyncio.Task[bool] | None = None
         self.slugs: frozenset[str] | None = None
 
     async def ensure_loaded(self) -> bool:
-        """Start the first slug load once in the background without blocking connects.
+        """Start or retry background slug load without blocking connects.
 
         Per 04-api.md §3, before the first load succeeds all slugs resolve to ``None``
-        (outside). Failed initial loads are left to the periodic refresh loop.
+        (outside). At most one load task runs at a time; after a failed attempt, a new
+        background load is started only after ``retry_interval_sec`` has elapsed.
         """
         if self.slugs is not None:
             return True
-        if not self._initial_started:
-            self._initial_started = True
+        if self._loading or (self._initial_task is not None and not self._initial_task.done()):
+            return False
+        now = self._clock()
+        if (
+            self._last_attempt_at is None
+            or (now - self._last_attempt_at) >= self.retry_interval_sec
+        ):
+            self._last_attempt_at = now
             self._initial_task = asyncio.create_task(
                 self.refresh(),
                 name="campus-buildings-initial-load",
@@ -173,10 +187,19 @@ class BuildingSlugs:
         return slug if slug in self.slugs else None
 
     async def refresh(self) -> bool:
+        if self._loading or (
+            self._initial_task is not None
+            and not self._initial_task.done()
+            and self._initial_task is not asyncio.current_task()
+        ):
+            return False
+        self._loading = True
+        self._last_attempt_at = self._clock()
         try:
             loaded_raw = await asyncio.wait_for(self.loader(), timeout=self._load_timeout_sec)
             loaded = frozenset(slug for slug in loaded_raw if is_valid_slug(slug))
         except Exception as exc:
+            self._last_attempt_at = self._clock()
             if not self._failing:
                 logger.warning(
                     "campus building slugs refresh failed (%s); keeping %s",
@@ -185,6 +208,8 @@ class BuildingSlugs:
                 )
             self._failing = True
             return False
+        finally:
+            self._loading = False
 
         if self._failing or self.slugs != loaded:
             logger.info("campus building slugs loaded: count=%d", len(loaded))
@@ -196,7 +221,8 @@ class BuildingSlugs:
         if self._initial_task is not None and not self._initial_task.done():
             self._initial_task.cancel()
         self._initial_task = None
-        self._initial_started = False
+        self._last_attempt_at = None
+        self._loading = False
         self._failing = False
         self.slugs = None
 
@@ -302,7 +328,12 @@ class CampusPresence:
     async def _refresh_loop(self) -> None:
         try:
             while self._consumers:
-                await asyncio.sleep(self.building_refresh_sec)
+                interval = (
+                    self.slugs.retry_interval_sec
+                    if self.slugs.slugs is None
+                    else self.building_refresh_sec
+                )
+                await asyncio.sleep(interval)
                 if not self._consumers:
                     return
                 await self.slugs.refresh()

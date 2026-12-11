@@ -15,7 +15,7 @@ from uuid import UUID
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Case, Count, F, IntegerField, OuterRef, Q, Subquery, Value, When
 from django.db.models.functions import Coalesce
 
@@ -246,6 +246,17 @@ def get_event_detail(event_id: int) -> dict[str, Any]:
     return serialize_event(_get_event_or_404(event_id))
 
 
+def _lock_event_for_share(event_id: int) -> GbEvent | None:
+    """Lock a GbEvent row with PostgreSQL FOR SHARE inside an active transaction (R1).
+
+    Concurrent joins on the same event do not block each other, while end_event / finalize_event
+    (FOR UPDATE) still serialize against active joins (L2).
+    """
+    table = connection.ops.quote_name(GbEvent._meta.db_table)
+    rows = list(GbEvent.objects.raw(f"SELECT * FROM {table} WHERE id = %s FOR SHARE", [event_id]))
+    return rows[0] if rows else None
+
+
 def join_event(
     *,
     event_id: int,
@@ -268,7 +279,7 @@ def join_event(
     participant: GbParticipant | None = None
     nickname = ""
     with transaction.atomic():
-        event = GbEvent.objects.select_for_update().filter(pk=event_id).first()
+        event = _lock_event_for_share(event_id)
         if event is None:
             raise NotFound(message="골든벨 회차를 찾을 수 없어요.")
         if event.status != GbEventStatus.LIVE:
@@ -766,17 +777,25 @@ def end_event(event_id: int) -> dict[str, Any]:
         current = gb.read_state(client, event.id)
         raise _wrong_phase(current, gb.redis_time_ms(client))
 
+    already_ended = False
     with transaction.atomic():
         locked = GbEvent.objects.select_for_update().filter(pk=event.id).first()
         if locked is None:
             raise NotFound(message="골든벨 회차를 찾을 수 없어요.")
         if locked.status != GbEventStatus.LIVE:
-            raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
-        GbEvent.objects.filter(pk=event.id).update(
-            status=GbEventStatus.ENDED,
-            updated_at=utc_now(),
-        )
-        publish_on_commit(finalize_event_task, event_id=event.id)
+            already_ended = True
+        else:
+            GbEvent.objects.filter(pk=event.id).update(
+                status=GbEventStatus.ENDED,
+                updated_at=utc_now(),
+            )
+            publish_on_commit(finalize_event_task, event_id=event.id)
+
+    if already_ended:
+        if outcome == "ok":
+            # Redis was already transitioned to ended by this call before Beat updated DB (R5).
+            _broadcast_signal(event_id, gb.BroadcastKind.ENDED, seq)
+        raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
 
     logger.info(
         "golden bell event=%s ended seq=%s prev_phase=%s recovered=%s",
@@ -844,12 +863,33 @@ def finalize_event(event_id: int, *, repair: bool = False) -> FinalizeResult:
     """Idempotent finalization: persist gb_answers (ON CONFLICT DO NOTHING), ranks, TTL 1 day.
 
     Refuses active `live` events unless Redis phase is already `ended` or `repair=True` (L1).
-    When `repair=True`, executes END_LUA first and broadcasts `ended` before persisting.
+    When `repair=True`, verifies DB status is `live` or `ended` BEFORE executing END_LUA (R4),
+    rejecting `scheduled` (or other non-started) events with 409 `not_started` without touching
+    Redis or PostgreSQL.
     """
     client = get_redis()
     keys = gb.GbKeys(event_id)
 
     if repair:
+        precheck = GbEvent.objects.filter(pk=event_id).only("id", "status").first()
+        if precheck is None:
+            return FinalizeResult(
+                found=False,
+                recomputed=False,
+                participants=0,
+                answers_saved=0,
+                question_count=0,
+            )
+        if precheck.status not in {GbEventStatus.LIVE, GbEventStatus.ENDED}:
+            logger.warning(
+                "Refusing finalize_event(repair=True) on non-started event=%s db_status=%s",
+                event_id,
+                precheck.status,
+            )
+            raise _invalid_state(
+                "시작하지 않은 회차는 복구할 수 없어요.",
+                reason="not_started",
+            )
         res = gb.run_end_lua(client, event_id)
         if res and res[0] == "ok":
             _broadcast_signal(event_id, gb.BroadcastKind.ENDED, int(res[1]))
@@ -863,6 +903,12 @@ def finalize_event(event_id: int, *, repair: bool = False) -> FinalizeResult:
                 participants=0,
                 answers_saved=0,
                 question_count=0,
+            )
+
+        if repair and event.status not in {GbEventStatus.LIVE, GbEventStatus.ENDED}:
+            raise _invalid_state(
+                "시작하지 않은 회차는 복구할 수 없어요.",
+                reason="not_started",
             )
 
         if not repair and event.status != GbEventStatus.ENDED:
@@ -1024,6 +1070,7 @@ def refinalize_stale_events(*, stale_after_sec: int = STALE_FINALIZE_AGE_SEC) ->
             continue
         state = gb.read_state(client, ev.id)
         if state is None or state.phase == gb.Phase.ENDED:
+            seq = 0 if state is None else int(state.seq)
             with transaction.atomic():
                 updated = GbEvent.objects.filter(pk=ev.id, status=GbEventStatus.LIVE).update(
                     status=GbEventStatus.ENDED,
@@ -1032,6 +1079,8 @@ def refinalize_stale_events(*, stale_after_sec: int = STALE_FINALIZE_AGE_SEC) ->
                 if updated:
                     publish_on_commit(finalize_event_task, event_id=int(ev.id))
                     enqueued_ids.append(int(ev.id))
+            if updated:
+                _broadcast_signal(int(ev.id), gb.BroadcastKind.ENDED, seq)
 
     if enqueued_ids:
         logger.info("golden bell refinalize_stale enqueued event_ids=%s", enqueued_ids)

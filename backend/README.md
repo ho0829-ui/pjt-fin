@@ -67,7 +67,7 @@ uv run python manage.py gb_finalize <event_id>
 uv run python manage.py gb_finalize <event_id> --repair
 ```
 
-- `gb_finalize`는 종료된 회차(`status=ended` 또는 Redis `phase=ended`)만 확정합니다. `live` 회차에는 `--repair`만 사용하세요.
+- `gb_finalize`는 종료된 회차(`status=ended` 또는 Redis `phase=ended`)만 확정합니다. `live` 회차에는 `--repair`만 사용하세요(`scheduled` 등 시작 전 회차는 `--repair`도 거부됩니다).
 
 - 서버 간 방송은 Channels Redis 그룹 `gb.{id}`를 사용하며, 미확정 종료 회차는 Celery Beat `goldenbell.refinalize_stale`(1분 주기)가 재발행합니다.
 - `quizzes.Question` 모델(B 담당)이 준비되기 전까지 관리자 문제 풀·`question_ids` 생성은 `503 SERVICE_UNAVAILABLE`를 반환하며, 시연·E2E는 `gb_create_demo`를 사용합니다.
