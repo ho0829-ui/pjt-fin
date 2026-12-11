@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+import base64
 import json
+import logging
+import secrets
 
 import pytest
-from django.test import Client, override_settings
+from django.conf import settings
+from django.test import AsyncClient, Client, override_settings
+from drf_spectacular.generators import SchemaGenerator
+
+from apps.accounts.models import User
+from apps.common.logging import JsonLogFormatter
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
@@ -13,6 +21,25 @@ def test_success_response_is_wrapped_in_envelope(client: Client) -> None:
     assert response.status_code == 200
     assert response.json() == {"data": {"hello": "world"}, "meta": {}}
     assert response["X-Request-ID"].startswith("tr_")
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_resource_with_data_and_meta_keys_is_still_wrapped(client: Client) -> None:
+    response = client.get("/api/v1/_test/data-meta")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "data": {"data": [1, 2], "meta": "user-meta"},
+        "meta": {},
+    }
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_explicit_envelope_helper_passes_through_without_double_wrapping(client: Client) -> None:
+    response = client.get("/api/v1/_test/explicit-envelope")
+
+    assert response.status_code == 200
+    assert response.json() == {"data": {"ok": True}, "meta": {"extra": "value"}}
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
@@ -33,6 +60,43 @@ def test_missing_api_route_returns_404_not_found(client: Client) -> None:
     assert body["error"]["message"]
     assert body["error"]["details"] == {}
     assert body["error"]["trace_id"] == response["X-Request-ID"]
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_csrf_enforced_post_to_missing_api_route_returns_404_json() -> None:
+    csrf_client = Client(enforce_csrf_checks=True)
+    response = csrf_client.post(
+        "/api/v1/does-not-exist",
+        data=json.dumps({"hello": "world"}),
+        content_type="application/json",
+    )
+
+    assert response.status_code == 404
+    assert response["Content-Type"].startswith("application/json")
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_csrf_failure_on_api_path_returns_403_json() -> None:
+    csrf_client = Client(enforce_csrf_checks=True)
+    response = csrf_client.post("/api/v1/_test/csrf-protected")
+
+    assert response.status_code == 403
+    assert response["Content-Type"].startswith("application/json")
+    body = response.json()
+    assert body["error"]["code"] == "FORBIDDEN"
+    assert body["error"]["trace_id"] == response["X-Request-ID"]
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls", ALLOWED_HOSTS=["testserver"])
+def test_disallowed_host_on_api_path_returns_400_json(client: Client) -> None:
+    response = client.get("/api/v1/_test/sample", HTTP_HOST="evil.example.com")
+
+    assert response.status_code == 400
+    assert response["Content-Type"].startswith("application/json")
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert body["error"]["trace_id"]
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
@@ -62,6 +126,81 @@ def test_validation_error_returns_400_with_field_details(client: Client) -> None
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_malformed_json_body_returns_400_validation_failed(client: Client) -> None:
+    response = client.post(
+        "/api/v1/_test/sample",
+        data="{invalid-json",
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_unsupported_media_type_returns_415_validation_failed(client: Client) -> None:
+    response = client.post(
+        "/api/v1/_test/sample",
+        data="<xml/>",
+        content_type="application/xml",
+    )
+
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_http404_inside_drf_view_returns_404_not_found(client: Client) -> None:
+    response = client.get("/api/v1/_test/http404")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_401_not_authenticated_and_custom_expired_token_code(client: Client) -> None:
+    r1 = client.get("/api/v1/_test/not-auth")
+    assert r1.status_code == 401
+    assert r1["WWW-Authenticate"] == "Bearer"
+    assert r1.json()["error"]["code"] == "AUTH_REQUIRED"
+
+    r2 = client.get("/api/v1/_test/expired-token")
+    assert r2.status_code == 401
+    assert r2["WWW-Authenticate"] == "Bearer"
+    assert r2.json()["error"]["code"] == "AUTH_TOKEN_EXPIRED"
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_403_permission_denied_returns_forbidden(client: Client) -> None:
+    response = client.get("/api/v1/_test/forbidden")
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+@pytest.mark.django_db
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_basic_auth_header_is_ignored_by_default(client: Client) -> None:
+    raw_password = secrets.token_urlsafe(16)
+    User.objects.create_user(
+        email="basic@example.com",
+        password=raw_password,
+        nickname="basicuser",
+    )
+    token = base64.b64encode(f"basic@example.com:{raw_password}".encode()).decode()
+
+    response = client.get(
+        "/api/v1/_test/auth-required",
+        HTTP_AUTHORIZATION=f"Basic {token}",
+    )
+
+    # With DEFAULT_AUTHENTICATION_CLASSES=[], DRF ignores Basic credentials and
+    # denies unauthenticated access via PermissionDenied (403 FORBIDDEN).
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "FORBIDDEN"
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
 def test_conflict_exception_returns_409(client: Client) -> None:
     response = client.post("/api/v1/_test/conflict")
 
@@ -73,14 +212,16 @@ def test_conflict_exception_returns_409(client: Client) -> None:
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
-def test_rate_limited_exception_returns_429_with_retry_after(client: Client) -> None:
-    response = client.get("/api/v1/_test/rate-limit")
+def test_rate_limited_and_drf_throttled_return_429_with_retry_after(client: Client) -> None:
+    r1 = client.get("/api/v1/_test/rate-limit")
+    assert r1.status_code == 429
+    assert r1["Retry-After"] == "45"
+    assert r1.json()["error"]["code"] == "RATE_LIMITED"
 
-    assert response.status_code == 429
-    assert response["Retry-After"] == "45"
-    body = response.json()
-    assert body["error"]["code"] == "RATE_LIMITED"
-    assert body["error"]["trace_id"] == response["X-Request-ID"]
+    r2 = client.get("/api/v1/_test/drf-throttled")
+    assert r2.status_code == 429
+    assert r2["Retry-After"] == "13"
+    assert r2.json()["error"]["code"] == "RATE_LIMITED"
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
@@ -97,27 +238,123 @@ def test_unhandled_exception_returns_500_without_leaking_details(client: Client)
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_non_drf_handler500_returns_json_on_api_path() -> None:
+    no_raise_client = Client(raise_request_exception=False)
+    response = no_raise_client.get("/api/v1/_test/raw-500")
+
+    assert response.status_code == 500
+    assert response["Content-Type"].startswith("application/json")
+    body = response.json()
+    assert body["error"]["code"] == "INTERNAL_ERROR"
+    assert "raw-django-500-secret" not in response.content.decode()
+    assert body["error"]["trace_id"] == response["X-Request-ID"]
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_log_formatter_redacts_raw_email_and_preserves_request_trace_id(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    formatter = JsonLogFormatter()
+    with caplog.at_level(logging.ERROR):
+        response = client.get("/api/v1/_test/email-boom")
+
+    assert response.status_code == 500
+    formatted_lines = [formatter.format(rec) for rec in caplog.records]
+    assert formatted_lines
+    for line in formatted_lines:
+        assert "dup.person@example.com" not in line
+        parsed = json.loads(line)
+        assert parsed["trace_id"] == response["X-Request-ID"]
+    assert any("***@***" in line for line in formatted_lines)
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
 @pytest.mark.parametrize(
-    ("incoming", "expected_preserved"),
+    ("incoming", "expected_in_log"),
     [
-        ("req-123_abc.456", True),
-        ("unsafe header\r\ninjection", False),
-        ("has spaces", False),
-        ("x" * 200, False),
+        ("req-123_abc.456", "req-123_abc.456"),
+        ("unsafe header\r\ninjection", None),
+        ("has spaces", None),
+        ("x" * 200, None),
     ],
 )
-def test_request_id_propagation_and_sanitization(
+def test_trace_id_is_always_server_generated_and_client_id_logged_separately(
     client: Client,
+    caplog: pytest.LogCaptureFixture,
     incoming: str,
-    expected_preserved: bool,
+    expected_in_log: str | None,
 ) -> None:
-    response = client.get("/api/v1/does-not-exist", HTTP_X_REQUEST_ID=incoming)
+    formatter = JsonLogFormatter()
+    with caplog.at_level(logging.INFO, logger="apps.common.access"):
+        response = client.get("/api/v1/does-not-exist", HTTP_X_REQUEST_ID=incoming)
 
     assert response.status_code == 404
-    returned_id = response["X-Request-ID"]
-    assert response.json()["error"]["trace_id"] == returned_id
-    if expected_preserved:
-        assert returned_id == incoming
-    else:
-        assert returned_id != incoming
-        assert returned_id.startswith("tr_")
+    server_trace_id = response["X-Request-ID"]
+    assert server_trace_id.startswith("tr_")
+    assert server_trace_id != incoming
+    assert response.json()["error"]["trace_id"] == server_trace_id
+
+    access_records = [rec for rec in caplog.records if rec.name == "apps.common.access"]
+    assert access_records
+    parsed = json.loads(formatter.format(access_records[-1]))
+    assert parsed["trace_id"] == server_trace_id
+    assert parsed.get("client_request_id") == expected_in_log
+
+
+def test_cors_allows_x_request_id_and_exposes_required_headers(client: Client) -> None:
+    origin = settings.DOMAIN
+    preflight = client.options(
+        "/api/v1/health",
+        HTTP_ORIGIN=origin,
+        HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+        HTTP_ACCESS_CONTROL_REQUEST_HEADERS="x-request-id",
+    )
+    assert preflight.status_code == 200
+    allow_headers = preflight["Access-Control-Allow-Headers"].lower()
+    assert "x-request-id" in allow_headers
+
+    get_resp = client.get("/api/v1/health", HTTP_ORIGIN=origin)
+    assert get_resp.status_code == 200
+    expose_headers = {h.strip() for h in get_resp["Access-Control-Expose-Headers"].split(",")}
+    assert {"X-Request-ID", "Retry-After", "X-RateLimit-Remaining"}.issubset(expose_headers)
+
+
+def test_schema_endpoint_is_not_wrapped_in_envelope(client: Client) -> None:
+    response = client.get("/api/schema/")
+
+    assert response.status_code == 200
+    text = response.content.decode()
+    assert "openapi:" in text
+    assert not text.lstrip().startswith('{"data":')
+
+
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_openapi_schema_reflects_envelope_domain_key_and_errors() -> None:
+    generator = SchemaGenerator(urlconf="apps.common.tests.test_urls")
+    schema = generator.get_schema(request=None, public=True)
+    assert schema is not None
+
+    health_op = schema["paths"]["/api/v1/health"]["get"]
+    health_200 = health_op["responses"]["200"]["content"]["application/json"]["schema"]
+    assert set(health_200["required"]) == {"data", "meta"}
+    assert "4XX" in health_op["responses"]
+    assert "5XX" in health_op["responses"]
+
+    users_op = schema["paths"]["/api/v1/_test/users"]["get"]
+    users_200_ref = users_op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    comp_name = users_200_ref.rsplit("/", 1)[-1]
+    comp = schema["components"]["schemas"][comp_name]
+    assert "users" in comp["properties"]["data"]["properties"]
+    assert "items" not in comp["properties"]["data"]["properties"]
+
+
+@pytest.mark.asyncio
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+async def test_async_view_works_with_async_capable_middleware() -> None:
+    async_client = AsyncClient()
+    response = await async_client.get("/api/v1/_test/async")
+
+    assert response.status_code == 200
+    assert response.content == b"async-ok"
+    assert response["X-Request-ID"].startswith("tr_")

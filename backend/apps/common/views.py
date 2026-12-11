@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views import defaults as django_defaults
+from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import serializers
 from rest_framework.request import Request
@@ -14,43 +14,11 @@ from rest_framework.views import APIView
 from apps.common import health as health_checks
 from apps.common.exceptions import ErrorCode, ServiceUnavailable, build_error_payload
 from apps.common.logging import REQUEST_ID_HEADER, resolve_trace_id
-
-logger = logging.getLogger(__name__)
+from apps.common.schema import ErrorEnvelopeSchemaSerializer
 
 
 class HealthStatusSerializer(serializers.Serializer):
     status = serializers.CharField()
-
-
-class HealthEnvelopeSerializer(serializers.Serializer):
-    data = HealthStatusSerializer()
-    meta = serializers.DictField()
-
-
-class ReadyChecksSerializer(serializers.Serializer):
-    database = serializers.CharField()
-    redis = serializers.CharField()
-
-
-class ReadyStatusSerializer(serializers.Serializer):
-    status = serializers.CharField()
-    checks = ReadyChecksSerializer()
-
-
-class ReadyEnvelopeSerializer(serializers.Serializer):
-    data = ReadyStatusSerializer()
-    meta = serializers.DictField()
-
-
-class ErrorDetailSerializer(serializers.Serializer):
-    code = serializers.CharField()
-    message = serializers.CharField()
-    details = serializers.DictField()
-    trace_id = serializers.CharField()
-
-
-class ErrorEnvelopeSerializer(serializers.Serializer):
-    error = ErrorDetailSerializer()
 
 
 class HealthView(APIView):
@@ -62,14 +30,14 @@ class HealthView(APIView):
 
     @extend_schema(
         summary="Liveness check",
-        responses={200: HealthEnvelopeSerializer},
+        responses={200: HealthStatusSerializer},
     )
     def get(self, request: Request) -> Response:
         return Response({"status": "ok"})
 
 
 class ReadyView(APIView):
-    """Readiness check verifying PostgreSQL SELECT 1 and Redis PING."""
+    """Readiness check verifying PostgreSQL SELECT 1 and Redis PING (cached 2s)."""
 
     authentication_classes: list[Any] = []
     permission_classes: list[Any] = []
@@ -78,34 +46,27 @@ class ReadyView(APIView):
     @extend_schema(
         summary="Readiness check",
         responses={
-            200: ReadyEnvelopeSerializer,
-            503: OpenApiResponse(response=ErrorEnvelopeSerializer, description="Dependency failed"),
+            200: HealthStatusSerializer,
+            503: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Dependency failed",
+            ),
         },
     )
     def get(self, request: Request) -> Response:
-        checks: dict[str, str] = {}
-        failed: list[str] = []
-
-        for name, probe in (
-            ("database", health_checks.check_database),
-            ("redis", health_checks.check_redis),
-        ):
-            try:
-                probe()
-                checks[name] = "ok"
-            except Exception:
-                logger.exception("Readiness check failed for %s", name)
-                checks[name] = "unavailable"
-                failed.append(name)
-
+        failed = health_checks.get_readiness_failures()
         if failed:
             raise ServiceUnavailable(
                 code=ErrorCode.SERVICE_UNAVAILABLE,
                 message="필수 의존성 연결을 확인할 수 없어요.",
-                details={"failed": failed, "checks": checks},
+                details={"failed": failed},
             )
 
-        return Response({"status": "ok", "checks": checks})
+        return Response({"status": "ok"})
+
+
+def _is_api_path(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
 
 
 def _json_error_response(
@@ -130,6 +91,7 @@ def _json_error_response(
     return response
 
 
+@csrf_exempt
 def api_not_found_view(request: HttpRequest) -> JsonResponse:
     """Catch-all 404 JSON response for unmatched /api/* routes (including DEBUG=True)."""
     return _json_error_response(
@@ -140,14 +102,49 @@ def api_not_found_view(request: HttpRequest) -> JsonResponse:
     )
 
 
+def csrf_failure_view(request: HttpRequest, reason: str = "") -> HttpResponse:
+    if _is_api_path(request.path):
+        return _json_error_response(
+            request,
+            status_code=403,
+            code=ErrorCode.FORBIDDEN,
+            message="접근 권한이 없어요.",
+        )
+    from django.views.csrf import csrf_failure
+
+    return csrf_failure(request, reason=reason)
+
+
+def handler400(request: HttpRequest, exception: Exception) -> HttpResponse:
+    if _is_api_path(request.path):
+        return _json_error_response(
+            request,
+            status_code=400,
+            code=ErrorCode.VALIDATION_FAILED,
+            message="요청을 처리할 수 없어요.",
+        )
+    return django_defaults.bad_request(request, exception)
+
+
+def handler403(request: HttpRequest, exception: Exception) -> HttpResponse:
+    if _is_api_path(request.path):
+        return _json_error_response(
+            request,
+            status_code=403,
+            code=ErrorCode.FORBIDDEN,
+            message="접근 권한이 없어요.",
+        )
+    return django_defaults.permission_denied(request, exception)
+
+
 def handler404(request: HttpRequest, exception: Exception) -> HttpResponse:
-    if request.path.startswith("/api/"):
+    if _is_api_path(request.path):
         return api_not_found_view(request)
     return django_defaults.page_not_found(request, exception)
 
 
 def handler500(request: HttpRequest) -> HttpResponse:
-    if request.path.startswith("/api/"):
+    if _is_api_path(request.path):
         return _json_error_response(
             request,
             status_code=500,

@@ -39,8 +39,12 @@ class ErrorCode(StrEnum):
     SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
 
 
-class ApiError(Exception):
-    """Base application error serialized into the standard error envelope."""
+class ApiError(drf_exceptions.APIException):
+    """Base application error serialized into the standard error envelope.
+
+    Subclasses DRF APIException so DRF authentication/permission/throttle internals
+    that catch APIException handle ApiError consistently.
+    """
 
     def __init__(
         self,
@@ -50,12 +54,14 @@ class ApiError(Exception):
         details: dict[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> None:
-        super().__init__(message)
+        resolved_code = ErrorCode(code) if not isinstance(code, ErrorCode) else code
         self.status_code = status_code
-        self.code = ErrorCode(code) if not isinstance(code, ErrorCode) else code
+        self.code = resolved_code
+        self.error_code = resolved_code
         self.message = message
         self.details: dict[str, Any] = {} if details is None else dict(details)
         self.headers: dict[str, str] = {} if headers is None else dict(headers)
+        super().__init__(detail=message, code=resolved_code.value)
 
 
 class ValidationFailed(ApiError):
@@ -73,8 +79,15 @@ class AuthRequired(ApiError):
         code: ErrorCode = ErrorCode.AUTH_REQUIRED,
         message: str = "로그인이 필요해요.",
         details: dict[str, Any] | None = None,
+        auth_header: str = "Bearer",
     ) -> None:
-        super().__init__(401, code, message, details=details)
+        super().__init__(
+            401,
+            code,
+            message,
+            details=details,
+            headers={"WWW-Authenticate": auth_header},
+        )
 
 
 class Forbidden(ApiError):
@@ -174,6 +187,7 @@ def _map_status(status_code: int) -> tuple[ErrorCode, str]:
         404: (ErrorCode.NOT_FOUND, "요청한 리소스를 찾을 수 없어요."),
         405: (ErrorCode.VALIDATION_FAILED, "허용되지 않은 요청 방식이에요."),
         409: (ErrorCode.INVALID_STATE, "현재 상태에서는 요청을 처리할 수 없어요."),
+        415: (ErrorCode.VALIDATION_FAILED, "지원하지 않는 요청 형식이에요."),
         423: (ErrorCode.ACCOUNT_LOCKED, "계정이 일시적으로 잠겼어요."),
         429: (ErrorCode.RATE_LIMITED, "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."),
         503: (ErrorCode.SERVICE_UNAVAILABLE, "서비스를 일시적으로 이용할 수 없어요."),
@@ -183,6 +197,26 @@ def _map_status(status_code: int) -> tuple[ErrorCode, str]:
     if 400 <= status_code < 500:
         return (ErrorCode.VALIDATION_FAILED, "요청을 처리할 수 없어요.")
     return (ErrorCode.INTERNAL_ERROR, "서버 내부 오류가 발생했어요.")
+
+
+def _extract_error_code(exc: Exception, default_code: ErrorCode) -> ErrorCode:
+    explicit = getattr(exc, "error_code", None)
+    if isinstance(explicit, ErrorCode):
+        return explicit
+    if isinstance(explicit, str):
+        try:
+            return ErrorCode(explicit)
+        except ValueError:
+            return default_code
+    return default_code
+
+
+def _auth_headers(exc: Exception, extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    headers = dict(extra) if extra else {}
+    has_www_auth = any(key.lower() == "www-authenticate" for key in headers)
+    if not has_www_auth:
+        headers["WWW-Authenticate"] = str(getattr(exc, "auth_header", None) or "Bearer")
+    return headers
 
 
 def _make_response(
@@ -219,13 +253,14 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
 
     if isinstance(exc, ApiError):
         set_rollback()
+        headers = _auth_headers(exc, exc.headers) if exc.status_code == 401 else exc.headers
         return _make_response(
             status_code=exc.status_code,
             code=exc.code,
             message=exc.message,
             details=exc.details,
             trace_id=trace_id,
-            headers=exc.headers,
+            headers=headers,
         )
 
     if isinstance(exc, drf_exceptions.ValidationError):
@@ -260,19 +295,27 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
 
     if isinstance(exc, (drf_exceptions.NotAuthenticated, drf_exceptions.AuthenticationFailed)):
         set_rollback()
+        code = _extract_error_code(exc, ErrorCode.AUTH_REQUIRED)
+        message = (
+            "로그인이 만료되었어요."
+            if code == ErrorCode.AUTH_TOKEN_EXPIRED
+            else "로그인이 필요해요."
+        )
         return _make_response(
             status_code=401,
-            code=ErrorCode.AUTH_REQUIRED,
-            message="로그인이 필요해요.",
+            code=code,
+            message=message,
             details={},
             trace_id=trace_id,
+            headers=_auth_headers(exc),
         )
 
     if isinstance(exc, (DjangoPermissionDenied, drf_exceptions.PermissionDenied)):
         set_rollback()
+        code = _extract_error_code(exc, ErrorCode.FORBIDDEN)
         return _make_response(
             status_code=403,
-            code=ErrorCode.FORBIDDEN,
+            code=code,
             message="접근 권한이 없어요.",
             details={},
             trace_id=trace_id,
@@ -304,13 +347,16 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
 
     if isinstance(exc, drf_exceptions.APIException):
         set_rollback()
-        code, message = _map_status(exc.status_code)
+        default_code, message = _map_status(exc.status_code)
+        code = _extract_error_code(exc, default_code)
+        headers = _auth_headers(exc) if exc.status_code == 401 else None
         return _make_response(
             status_code=exc.status_code,
             code=code,
             message=message,
             details={},
             trace_id=trace_id,
+            headers=headers,
         )
 
     set_rollback()

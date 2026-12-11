@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from django.test import Client
+from django.test import Client, override_settings
 
 from apps.common import health as health_checks
 
@@ -17,7 +17,25 @@ def test_health_returns_ok_envelope(client: Client, monkeypatch: pytest.MonkeyPa
 
     assert response.status_code == 200
     assert response.json() == {"data": {"status": "ok"}, "meta": {}}
-    assert response["X-Request-ID"]
+    assert response["X-Request-ID"].startswith("tr_")
+
+
+def test_health_trailing_slash_returns_404_json(client: Client) -> None:
+    response = client.get("/api/v1/health/")
+
+    assert response.status_code == 404
+    body = response.json()
+    assert body["error"]["code"] == "NOT_FOUND"
+    assert body["error"]["trace_id"] == response["X-Request-ID"]
+
+
+@override_settings(ALLOWED_HOSTS=["api.campus.example"], SECURE_SSL_REDIRECT=True)
+def test_health_short_circuits_allowed_hosts_and_ssl_redirect(client: Client) -> None:
+    response = client.get("/api/v1/health", HTTP_HOST="127.0.0.1")
+
+    assert response.status_code == 200
+    assert response.json() == {"data": {"status": "ok"}, "meta": {}}
+    assert response["X-Request-ID"].startswith("tr_")
 
 
 @pytest.mark.django_db
@@ -25,14 +43,11 @@ def test_health_ready_returns_ok_when_dependencies_healthy(client: Client) -> No
     response = client.get("/api/v1/health/ready")
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["data"]["status"] == "ok"
-    assert body["data"]["checks"] == {"database": "ok", "redis": "ok"}
-    assert body["meta"] == {}
+    assert response.json() == {"data": {"status": "ok"}, "meta": {}}
 
 
 @pytest.mark.django_db
-def test_health_ready_returns_503_when_redis_fails(
+def test_health_ready_returns_503_with_minimal_failed_details_when_redis_fails(
     client: Client,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -45,13 +60,10 @@ def test_health_ready_returns_503_when_redis_fails(
 
     assert response.status_code == 503
     body = response.json()
-    assert "error" in body
     err = body["error"]
     assert err["code"] == "SERVICE_UNAVAILABLE"
     assert err["message"]
-    assert "redis" in err["details"]["failed"]
-    assert err["details"]["checks"]["redis"] == "unavailable"
-    assert err["details"]["checks"]["database"] == "ok"
+    assert err["details"] == {"failed": ["redis"]}
     assert err["trace_id"] == response["X-Request-ID"]
 
 
@@ -70,5 +82,29 @@ def test_health_ready_returns_503_when_database_fails(
     assert response.status_code == 503
     body = response.json()
     assert body["error"]["code"] == "SERVICE_UNAVAILABLE"
-    assert "database" in body["error"]["details"]["failed"]
+    assert body["error"]["details"] == {"failed": ["database"]}
     assert body["error"]["trace_id"]
+
+
+@pytest.mark.django_db
+def test_health_ready_caches_result_for_two_seconds(
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"db": 0, "redis": 0}
+
+    def _ok_db() -> None:
+        calls["db"] += 1
+
+    def _ok_redis() -> None:
+        calls["redis"] += 1
+
+    monkeypatch.setattr(health_checks, "check_database", _ok_db)
+    monkeypatch.setattr(health_checks, "check_redis", _ok_redis)
+
+    r1 = client.get("/api/v1/health/ready")
+    r2 = client.get("/api/v1/health/ready")
+
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert calls == {"db": 1, "redis": 1}

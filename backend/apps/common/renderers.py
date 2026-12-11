@@ -7,6 +7,10 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 
+class Envelope(dict[str, Any]):
+    """Explicit marker indicating a response payload is already wrapped in {data, meta}."""
+
+
 class EnvelopeJSONRenderer(JSONRenderer):
     """Wrap all non-empty successful DRF responses in {"data": ..., "meta": {...}}."""
 
@@ -25,8 +29,8 @@ class EnvelopeJSONRenderer(JSONRenderer):
         if status_code >= 400:
             return super().render(data, accepted_media_type, renderer_context)
 
-        if isinstance(data, Mapping) and set(data.keys()) == {"data", "meta"}:
-            envelope = data
+        if isinstance(data, Envelope):
+            envelope: dict[str, Any] = dict(data)
         else:
             envelope = {"data": data, "meta": {}}
 
@@ -42,7 +46,7 @@ def envelope_response(
 ) -> Response:
     """Explicit helper when a view needs custom metadata in the success envelope."""
     return Response(
-        {"data": data, "meta": {} if meta is None else meta},
+        Envelope({"data": data, "meta": {} if meta is None else meta}),
         status=status,
         headers=dict(headers) if headers else None,
     )
