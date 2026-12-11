@@ -3,7 +3,7 @@
 - 담당: B 최기영 · 기능 ID: F-DATA · 요구사항: **NF1303**(실데이터 500개 이상 fixture), F1302(외부 API — MediaWiki, YouTube Data API v3)
 - 브랜치: `feat/F-DATA-concepts-collect` (최신 `main`에서 분기)
 - push: 이 브랜치에 일반 push만 허용. PR 생성·병합은 조정자가 한다.
-- 먼저 읽기: 루트 `AGENTS.md`(전부), `docs/spec/01-scope.md` "학습 데이터 500개 이상", `docs/spec/03-database.md` §3(개념 그래프·실데이터 출처)·`Building`, `docs/spec/00-overview.md` D53·D57, `docs/ownership.md` 백엔드 절
+- 먼저 읽기: 루트 `AGENTS.md`(전부), `backend/CLAUDE.md`(전부), `docs/spec/01-scope.md` "학습 데이터 500개 이상", `docs/spec/03-database.md` §3(개념 그래프·실데이터 출처)·`Building`, `docs/spec/00-overview.md` D53·D57, `docs/ownership.md` 백엔드 절
 - 참고 구현 패턴: `backend/apps/accounts/google_oauth.py`(httpx 클라이언트 생성 함수), `backend/apps/accounts/tests/test_google_oauth.py`(`httpx.MockTransport`로 외부 호출 모킹)
 
 ## 1. 목표
@@ -36,9 +36,11 @@
 | `backend/apps/labs/data/concept_overrides.yaml` | 사람 검수 결과(제외 문서, 연구동 지정, 선행 관계 추가·삭제) |
 | `backend/apps/labs/tests/`, `backend/apps/campus/tests/` | 테스트 |
 | `backend/fixtures/concepts.json`, `concept_links.json`, `videos.json` | 수집 결과 (B 소유) |
-| `backend/pyproject.toml`, `backend/uv.lock` | `pyyaml` 추가만 (이유: `content/*/_concepts.yaml`·`_buildings.yaml`·시드 파일 읽기). 이미 있으면 추가하지 않는다 |
 
-범위 밖(고치지 말고 완료 보고 "변경 요청"에): `backend/config/`(설정 추가 포함), `backend/apps/common/`, `content/`, `.env.example`, `docs/`, `.github/`, 다른 앱.
+범위 밖(고치지 말고 완료 보고 "변경 요청"에): 🔒 `backend/config/`(설정 추가 포함), `backend/apps/common/`, `backend/pyproject.toml`·`backend/uv.lock`·`backend/conftest.py`(의존성 추가 포함), `content/`, `.env.example`, `docs/`, `.github/`, 다른 앱.
+
+### YAML 읽기
+- `pyyaml`은 `backend/uv.lock`에 이미 들어 있다(다른 패키지의 의존성). `import yaml` + `yaml.safe_load`만 쓴다. `pyproject.toml`은 공용 영역이므로 **직접 의존성으로 올리지 말고** 변경 요청에 적는다. 실행 환경에서 `import yaml`이 실패하면 멈추고 보고한다.
 
 ## 4. 모델 (`03-database.md` 그대로)
 모든 모델에 자연 키를 둔다(`natural_key()` + 매니저 `get_by_natural_key`) — fixture는 PK 대신 slug로 참조한다(`dumpdata --natural-foreign --natural-primary`).
@@ -145,6 +147,7 @@ uv sync
 uv run ruff check .
 uv run ruff format --check .
 uv run python manage.py makemigrations --check --dry-run   # 마이그레이션 누락 없음
+uv run python manage.py spectacular --file /dev/null --validate --fail-on-warn
 uv run pytest apps/labs apps/campus
 uv run pytest                                              # 전체 (기존 테스트 깨지지 않음)
 ```
@@ -171,5 +174,5 @@ uv run pytest                                              # 전체 (기존 테�
    - `backend/config/settings`에 `YOUTUBE_API_KEY` 설정 항목 추가 여부(지금은 명령이 `os.environ`에서 직접 읽음)
    - `sync_content` 구현 시 `Building`·`origin=content` 개념을 이 모델로 채우고, 운영 적재 순서를 `sync_content` → `loaddata concepts concept_links videos`로 문서화(`handoff-checklist`)
    - 미결 3(CC BY-SA 표기 방식): 화면(도서관·노선도)에 "출처: 위키백과, CC BY-SA 4.0 + 문서 링크" 표기 제안
-   - `pyyaml` 의존성 추가(A의 `sync_content`도 필요)
+   - 🔒 `pyyaml`을 `backend/pyproject.toml` 직접 의존성으로 올리기(지금은 간접 의존성 — A의 `sync_content`도 필요)
 6. 남은 일: 사람 검수(`concept_overrides.yaml`) 목록, 영상 미수집 개념, Celery 주기 갱신 작업, F-LAB(실험·퀴즈 모델과 `questions.json`)

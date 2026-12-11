@@ -4,7 +4,7 @@
 - 브랜치: `feat/F-LAB-api`
   - **선행 조건**: F-DATA(`feat/F-DATA-concepts-collect` — `Building`·`Concept` 등 모델과 `campus`·`labs` `0001` 마이그레이션)가 `main`에 머지된 뒤 최신 `main`에서 분기한다. 머지 전이면 시작하지 말고 멈춘다.
 - push: 이 브랜치에 일반 push만 허용. PR 생성·병합은 조정자가 한다.
-- 먼저 읽기: 루트 `AGENTS.md`(전부), `docs/spec/04-api.md` §0 전체·§1 "캠퍼스·실험·퀴즈"·"내 정보" 표, `docs/spec/03-database.md` §2·§4·§5, `docs/spec/11-experiment-types.md`, `docs/spec/00-overview.md` D36·D37·D38·D40·D54·D59
+- 먼저 읽기: 루트 `AGENTS.md`(전부), `backend/CLAUDE.md`(전부 — 공용 도구 사용 규칙), `docs/spec/04-api.md` §0 전체·§1 "캠퍼스·실험·퀴즈"·"내 정보" 표, `docs/spec/03-database.md` §2·§4·§5, `docs/spec/11-experiment-types.md`, `docs/spec/00-overview.md` D36·D37·D38·D40·D54·D59
 - 참고(이식 참고용, 계약 원천 아님): v1 `docs/openapi/core.yaml`의 `BuildingDetail`, `ExperimentDetail`(+타입별 6종), `ExperimentProgress`, `QuestionAttemptResult`, `QuestionHintResponse`, `ConceptDetail` 스키마와 v1 PR #10(F-LAB, `archive` 태그 `v1-fastapi`)의 동작
 
 ## 1. 목표
@@ -22,7 +22,7 @@
 | `backend/apps/{campus,labs,quizzes}/tests/` | 테스트 |
 
 - 루트 `urls.py`는 F-BASE에서 앱 `urls.py`를 이미 연결해 두었다(D50). 연결이 없으면 고치지 말고 멈춰서 보고한다.
-- 범위 밖(변경 요청으로): `backend/config/`, `backend/apps/common/`, 다른 앱(`advisor`·`goldenbell`·`assistant` 등), `docs/`, `content/`, `frontend/`.
+- 범위 밖(변경 요청으로): 🔒 `backend/config/`, `backend/apps/common/`, `backend/pyproject.toml`·`uv.lock`·`conftest.py`, 다른 앱(`advisor`·`goldenbell`·`assistant` 등), `docs/`, `content/`, `frontend/`.
 - **하지 않는 것**: `/campus/map`(F-MAP), `/me/lab`(F-MYLAB), 추천(F-REC), 콘텐츠 동기화 `sync_content`(A — `Experiment`·`Question(source=content)`을 채우는 쪽), `GbQuestion.question_id` FK 전환(A 후속, D59), 지도교수 작업 본체(A).
 
 ## 3. 모델 (`03-database.md` 그대로 — 필드를 더하거나 빼지 않는다)
@@ -56,29 +56,29 @@
 - 허용 Method는 뷰마다 `http_method_names`로 제한(그 외 405). 요청 본문은 JSON만(415).
 - 없는 slug·id는 404 `NOT_FOUND`. `/me/*`는 비로그인 401 `AUTH_REQUIRED`(D54). 게스트 토큰은 401.
 - 에러·응답 형식은 `apps.common`의 렌더러·예외(`ValidationFailed`, `NotFound` 등)를 그대로 쓴다. 직접 형식을 만들지 않는다.
-- drf-spectacular: 모든 뷰에 요청·응답 serializer를 연결해 `/api/schema/`에 정확히 나오게 한다(`manage.py spectacular --validate` 경고 없음).
+- drf-spectacular: 모든 뷰에 요청·응답 serializer를 연결해 `/api/schema/`에 정확히 나오게 한다(`manage.py spectacular --validate --fail-on-warn` 통과).
 
 ## 5. 퀴즈 채점 `POST /questions/{id}/attempts`
 - 본문 `{answer, context, hint_level, elapsed_ms?}`. `context`는 `experiment`/`review`/`advisor`, `hint_level` 0~3, `elapsed_ms` 0 이상 정수.
 - 채점: `predict`·`choice`는 문자열 일치(선택지에 없는 값은 400), `ox`는 bool. 응답 `{is_correct, answer, explanation, misconception}`.
 - 대상 퀴즈: `verified=true`이고 실험이 published인 것만. 그 외 404.
 - **로그인**: 한 트랜잭션에서 `QuizAttempt` 저장 → `context=experiment`면 `ExperimentProgress` 갱신(`attempts` +1, `best_score` 재계산 = `round(100 × 맞힌 적 있는 서로 다른 퀴즈 수 ÷ 그 실험의 퀴즈 수)`, 분자는 `context=experiment`만, 상태가 `not_started`면 `in_progress`) → `transaction.on_commit`으로 지도교수 작업 발행.
-  - 발행: **이메일 인증 사용자만**, `celery_app.send_task("advisor.run_for_attempt", args=[attempt_id])` — 이름으로 보낸다(`advisor` 코드를 import하지 않음). 브로커 오류는 로그만 남기고 채점 응답은 성공.
+  - 발행: **이메일 인증 사용자만**, 공용 `apps.common.tasks.publish_on_commit(celery_app.signature("advisor.run_for_attempt"), attempt_id)` — 커밋 후 발행·trace_id 전파·브로커 오류 로그 처리를 공용 함수가 한다(`transaction.on_commit`을 직접 쓰지 않음). 작업은 **이름으로** 지정한다(`advisor` 코드를 import하지 않음).
 - **비로그인**: 저장·발행 없이 채점만. `enforce_ip_rate_limit(request, "quiz_anon", settings.QUIZ_ANON_RATE_LIMIT_PER_MIN)` → 초과 429 `RATE_LIMITED` + `Retry-After`, 응답에 `X-RateLimit-Remaining`.
 
 ## 6. 공개 GET 응답 캐시 (D36·D54 — 9개 중 이 PR에 해당하는 7개)
 대상: `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos` (+ `/campus/map`은 F-MAP, `/library/docs*`는 A).
 - 공용 캐시 도구가 `apps.common`에 **이미 있으면 그것을 쓴다.** 없으면 `backend/apps/labs/cache.py`에 작은 데코레이터를 만들어 campus·labs·quizzes가 함께 쓴다:
-  - Django 캐시(Redis), 키 `cache:<경로>?<정렬된 쿼리>`, TTL 300초, 200 응답만 저장.
-  - Redis 키 `control:cache_off`가 있고 `settings.CONTROL_ROOM_DEMO`가 참이면 캐시를 건너뛴다(관제실 시연 — `CONTROL_ROOM_DEMO` 설정이 없으면 `getattr(..., False)`).
-  - 무효화는 `apps.common.redis.delete_by_prefix("cache:")`로 한다(콘텐츠 동기화 후 A가 호출 — 변경 요청).
+  - Django 캐시(Redis), 키는 **`apps.common.redis.rkey("cache", <경로>, <정렬된 쿼리>)`로만** 만든다(직접 문자열 금지 — `backend/CLAUDE.md`), TTL 300초, 200 응답만 저장.
+  - Redis 키 `rkey("control", "cache_off")`가 있고 `settings.CONTROL_ROOM_DEMO`가 참이면 캐시를 건너뛴다(관제실 시연 — `CONTROL_ROOM_DEMO` 설정이 없으면 `getattr(..., False)`).
+  - 무효화는 `apps.common.redis.delete_by_prefix(rkey("cache"))`로 한다(콘텐츠 동기화 후 A가 호출 — 변경 요청).
 - 로그인 여부와 관계없이 같은 응답인 경로만 캐시한다(개인 데이터 섞지 않음).
 
 ## 7. 테스트 (pytest-django) — 엔드포인트마다 정상 + 401/403/400/404/409 해당 항목
 1. 모델 제약: Unique·자연 키, 기록 있는 `Question` 삭제 → `ProtectedError`.
 2. 공개 조회: published만 노출(draft 404), 퀴즈 목록에 `answer`·`hints`·`explanation`이 **없음**, `ai_generated` 퀴즈 제외, 개념 그래프 `prerequisite_slugs`·`?building_slug=`.
 3. 진행 상태: 없음 → `not_started`, PUT 후 조회, `completed → in_progress` 후퇴 금지, `last_state` 4097바이트 400, `type` 불일치 400, 비로그인 401, `best_score` 본문 무시.
-4. 채점: 정답·오답, 선택지 밖 400, `hint_level` 4 → 400, 로그인 시 저장·`best_score` 계산(3문제 중 2개 맞힘 → 67, 같은 문제 두 번 맞혀도 분자 1), `context=review`는 `best_score`에 영향 없음, 이메일 인증 사용자만 `send_task` 호출(`django_capture_on_commit_callbacks`로 확인 + `send_task` 모킹), 비로그인은 저장 없음, 비로그인 31번째 요청 429 + `Retry-After`.
+4. 채점: 정답·오답, 선택지 밖 400, `hint_level` 4 → 400, 로그인 시 저장·`best_score` 계산(3문제 중 2개 맞힘 → 67, 같은 문제 두 번 맞혀도 분자 1), `context=review`는 `best_score`에 영향 없음, 이메일 인증 사용자만 `send_task` 호출(`django_capture_on_commit_callbacks`로 확인 + 발행 대상 모킹), 비로그인은 저장 없음, 비로그인 31번째 요청 429 + `Retry-After`.
 5. 힌트: 1~3 정상, `has_next`, 0·4 → 400, 비로그인 제한.
 6. `/me/attempts`: 커서 2페이지, 잘못된 커서 400, 필터, 남의 기록 안 보임.
 7. 캐시: 두 번째 요청이 DB를 치지 않음(`django_assert_num_queries(0)`), `control:cache_off`+`CONTROL_ROOM_DEMO`면 우회, 무효화 후 새 값.
@@ -90,7 +90,7 @@ cd backend
 uv run ruff check .
 uv run ruff format --check .
 uv run python manage.py makemigrations --check --dry-run
-uv run python manage.py spectacular --file /dev/null --validate
+uv run python manage.py spectacular --file /dev/null --validate --fail-on-warn
 uv run pytest apps/campus apps/labs apps/quizzes
 uv run pytest
 ```

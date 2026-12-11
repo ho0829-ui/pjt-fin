@@ -4,7 +4,7 @@
 - 브랜치: `feat/F-REC-api`
   - **선행 조건**: F-LAB 백엔드(`feat/F-LAB-api` — `Experiment`·`Question`·`QuestionConcept`·`ExperimentProgress`·`QuizAttempt`)가 `main`에 머지된 뒤 최신 `main`에서 분기한다. 머지 전이면 시작하지 말고 멈춘다.
 - push: 이 브랜치에 일반 push만 허용. PR 생성·병합은 조정자가 한다.
-- 먼저 읽기: 루트 `AGENTS.md`(전부), `docs/spec/01-scope.md` "실험 추천 (F1301 / F-REC)", `docs/spec/03-database.md` §6(추천·관심사), `docs/spec/04-api.md` §0·"실험 추천·관심사"·Celery 작업 표(`recommendations.recompute_similarities`), `docs/spec/00-overview.md` D53·D54·D56, `docs/planning/work-orders/S14-experiment-result.md` §5(프론트가 기대하는 응답 형식)
+- 먼저 읽기: 루트 `AGENTS.md`(전부), `backend/CLAUDE.md`(전부 — Redis 키·Celery·요청 제한 공용 도구 규칙), `docs/spec/01-scope.md` "실험 추천 (F1301 / F-REC)", `docs/spec/03-database.md` §6(추천·관심사), `docs/spec/04-api.md` §0·"실험 추천·관심사"·Celery 작업 표(`recommendations.recompute_similarities`), `docs/spec/00-overview.md` D53·D54·D56, `docs/planning/work-orders/S14-experiment-result.md` §5(프론트가 기대하는 응답 형식)
 
 ## 1. 목표
 S14(실험 결과)·T1(단말기 홈)·S26(라운지 글)에 "다음 실험"을 추천하는 API를 만든다. 추천마다 **4신호 가중합 점수**와 **이유 문구**를 내고, 노출·클릭을 기록한다. T7(관심사 문답)이 저장할 API도 만든다. 화면(T7 등)은 이번 범위가 아니다.
@@ -27,7 +27,7 @@ S14(실험 결과)·T1(단말기 홈)·S26(라운지 글)에 "다음 실험"을 
 | `backend/apps/recommendations/tasks.py` | `recommendations.recompute_similarities` |
 | `backend/apps/recommendations/tests/` | 테스트 |
 
-- 범위 밖(변경 요청으로): `backend/config/`(Celery Beat 등록 포함), `backend/apps/common/`, 다른 앱(`labs`·`quizzes`는 **읽기만**, `lounge`·`conference`), `docs/`, `frontend/`.
+- 범위 밖(변경 요청으로): 🔒 `backend/config/`(Celery Beat 등록 포함), `backend/apps/common/`, `backend/pyproject.toml`·`uv.lock`·`conftest.py`, 다른 앱(`labs`·`quizzes`는 **읽기만**, `lounge`·`conference`), `docs/`, `frontend/`.
 
 ## 3. 모델 (`03-database.md` §6 그대로)
 | 모델 | 요점 |
@@ -56,7 +56,7 @@ S14(실험 결과)·T1(단말기 홈)·S26(라운지 글)에 "다음 실험"을 
   ```
   `score`·`signals`는 응답에 넣지 않는다(로그에만).
 - 반환한 항목마다 `RecommendationLog`를 `bulk_create`로 남긴다(비로그인은 `user=NULL`). 후보가 0개면 빈 배열 + 로그 없음.
-- 비로그인 요청은 IP당 분당 30회 제한(`enforce_ip_rate_limit(request, "recommend_anon", 30)` — 로그 남용 방지, **D 후보**). 초과 429 + `Retry-After`.
+- 비로그인 요청은 IP당 분당 30회 제한(공용 `enforce_ip_rate_limit(request, "recommend_anon", 30)` — 키는 공용 함수가 `rkey`로 만든다. 로그 남용 방지, **D 후보**). 초과 429 + `Retry-After`.
 - 캐시하지 않는다(개인화 + 로그 생성).
 
 ### 4-3. `POST /recommendations/{log_id}/clicks` (조건부)
@@ -102,7 +102,7 @@ S14(실험 결과)·T1(단말기 홈)·S26(라운지 글)에 "다음 실험"을 
 ## 6. Celery 작업 `recommendations.recompute_similarities`
 - 사용자 × 실험 이진 행렬(1 = completed 또는 `context=experiment` 풀이 기록 있음)로 실험 간 코사인 유사도 계산. 공통 사용자 2명 미만인 쌍은 버린다.
 - 기준 실험마다 상위 20개만 남겨 **기준 실험 단위로 한 트랜잭션에서 교체**(지우고 넣기), `computed_at` 갱신.
-- `@shared_task(name="recommendations.recompute_similarities", acks_late=True, reject_on_worker_lost=True)`(D56), 일시 장애만 재시도 최대 3회.
+- `@shared_task(name="recommendations.recompute_similarities", acks_late=True, reject_on_worker_lost=True)`(D56), 일시 장애만 재시도 최대 3회, 최종 실패는 공용 `apps.common.tasks.record_dlq()`로 기록. 태스크는 얇은 래퍼, 본문은 서비스 함수(`backend/CLAUDE.md`).
 - 순수 계산 함수(`compute_similarities(pairs) -> dict`)를 분리해 DB 없이 테스트한다. 의존성 추가 금지(numpy 등 없이 파이썬으로 — 실험 수십 개 규모).
 - **Beat 등록(1시간마다)은 `backend/config`(A) 영역** → 변경 요청.
 
@@ -127,7 +127,7 @@ cd backend
 uv run ruff check .
 uv run ruff format --check .
 uv run python manage.py makemigrations --check --dry-run
-uv run python manage.py spectacular --file /dev/null --validate
+uv run python manage.py spectacular --file /dev/null --validate --fail-on-warn
 uv run pytest apps/recommendations
 uv run pytest
 ```
