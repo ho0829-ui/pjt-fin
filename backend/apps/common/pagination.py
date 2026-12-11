@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import DataError as DjangoDataError
 from rest_framework.pagination import Cursor, CursorPagination
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -102,6 +103,8 @@ class DomainCursorPagination(CursorPagination):
                 raw_position = tokens["p"][0]
                 if not raw_position:
                     raise ValueError("empty cursor position")
+                if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_position):
+                    raise ValueError("control character in cursor position")
                 position = raw_position
         except (TypeError, ValueError) as exc:
             raise ValidationFailed(details={"cursor": ["유효하지 않은 커서예요."]}) from exc
@@ -114,7 +117,7 @@ class DomainCursorPagination(CursorPagination):
         self._domain_key = getattr(view, "pagination_domain_key", None) or self.domain_key
         try:
             return super().paginate_queryset(queryset, request, view=view)
-        except (ValueError, TypeError, DjangoValidationError) as exc:
+        except (ValueError, TypeError, DjangoValidationError, DjangoDataError) as exc:
             if request.query_params.get(self.cursor_query_param):
                 raise ValidationFailed(details={"cursor": ["유효하지 않은 커서예요."]}) from exc
             raise

@@ -23,13 +23,17 @@ if not DOMAIN.startswith("https://"):
     raise ImproperlyConfigured("DOMAIN must be an https origin in production.")
 
 CORS_ALLOWED_ORIGINS = _build_origins(DOMAIN, os.environ.get("CORS_ALLOWED_ORIGINS", ""))
+for _origin in CORS_ALLOWED_ORIGINS:
+    if not _origin.startswith("https://"):
+        raise ImproperlyConfigured("All CORS_ALLOWED_ORIGINS entries must use https in production.")
 CSRF_TRUSTED_ORIGINS = list(CORS_ALLOWED_ORIGINS)
 
 API_DOCS_ENABLED = os.environ.get("API_DOCS_ENABLED", "0") == "1"
 
 SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "3600"))
-SECURE_HSTS_INCLUDE_SUBDOMAINS = os.environ.get("SECURE_HSTS_INCLUDE_SUBDOMAINS", "1") == "1"
-SECURE_HSTS_PRELOAD = os.environ.get("SECURE_HSTS_PRELOAD", "1") == "1"
+# Subdomains / preload stay off until final domain topology is fixed in F-INFRA.
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.environ.get("SECURE_HSTS_INCLUDE_SUBDOMAINS", "0") == "1"
+SECURE_HSTS_PRELOAD = os.environ.get("SECURE_HSTS_PRELOAD", "0") == "1"
 SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "1") == "1"
 SECURE_REDIRECT_EXEMPT = [r"^api/v1/health$"]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -37,3 +41,10 @@ SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+
+# Silence W005/W021 only while those HSTS sub-options are intentionally off (F-INFRA enables them).
+SILENCED_SYSTEM_CHECKS: list[str] = []
+if not SECURE_HSTS_INCLUDE_SUBDOMAINS:
+    SILENCED_SYSTEM_CHECKS.append("security.W005")
+if not SECURE_HSTS_PRELOAD:
+    SILENCED_SYSTEM_CHECKS.append("security.W021")

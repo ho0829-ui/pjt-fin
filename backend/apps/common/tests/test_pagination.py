@@ -139,3 +139,25 @@ def test_cursor_pagination_tampered_datetime_cursor_returns_400(client: Client) 
     body = response.json()
     assert body["error"]["code"] == "VALIDATION_FAILED"
     assert "cursor" in body["error"]["details"]
+
+
+@pytest.mark.django_db
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+@pytest.mark.parametrize(
+    "bad_cursor",
+    [
+        _urlsafe_token("p=%00"),
+        _urlsafe_token("p=abc%00def"),
+        _urlsafe_token("p=abc%07def"),
+    ],
+)
+def test_cursor_pagination_text_ordering_rejects_nul_and_control_chars(
+    client: Client,
+    bad_cursor: str,
+) -> None:
+    response = client.get("/api/v1/_test/users-by-nickname", {"cursor": bad_cursor})
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert "cursor" in body["error"]["details"]

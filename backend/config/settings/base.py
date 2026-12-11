@@ -172,6 +172,10 @@ CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TIMEZONE = "Asia/Seoul"
 CELERY_ENABLE_UTC = True
 CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {}
+CELERY_BEAT_SCHEDULE_FILENAME = os.environ.get(
+    "CELERY_BEAT_SCHEDULE_FILENAME",
+    "/tmp/celerybeat-schedule",
+)
 CELERY_TASK_ACKS_LATE = True
 CELERY_TASK_REJECT_ON_WORKER_LOST = True
 CELERY_BROKER_TRANSPORT_OPTIONS = {"visibility_timeout": 3600}
@@ -213,7 +217,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 API_DOCS_ENABLED = os.environ.get("API_DOCS_ENABLED", "0") == "1"
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": [],  # F-AUTH에서 JWT 인증 클래스를 추가한다
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "apps.common.authentication.PlaceholderBearerAuthentication",
+    ],  # F-AUTH에서 JWT 인증 클래스로 교체한다
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.AllowAny",
     ],
@@ -263,6 +269,11 @@ LOGGING = {
         "django.request": {
             "handlers": ["stdout"],
             "level": "WARNING",
+            "propagate": False,
+        },
+        "django.channels.server": {
+            "handlers": ["stdout"],
+            "level": "ERROR",
             "propagate": False,
         },
         "apps.common.access": {

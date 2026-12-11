@@ -14,7 +14,7 @@ def test_vector_or_trgm_migrations_depend_on_common_extensions() -> None:
     for key, migration in loader.disk_migrations.items():
         ops_repr = repr(migration.operations)
         if (
-            "VectorField" in ops_repr or "gin_trgm_ops" in ops_repr or "Trigram" in ops_repr
+            "VectorField" in ops_repr or "trgm_ops" in ops_repr or "Trigram" in ops_repr
         ) and key != ext:
             assert ext in loader.graph.forwards_plan(key), (
                 f"Migration {key} uses pgvector/pg_trgm without depending on {ext}"

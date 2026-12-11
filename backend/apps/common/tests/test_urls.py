@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.core.exceptions import SuspiciousOperation
 from django.db import IntegrityError
 from django.http import Http404, HttpRequest, HttpResponse
 from django.urls import path
@@ -182,6 +183,23 @@ class SamplePaginatedUsersByCreatedAtView(ListAPIView):
     cursor_ordering = ("-created_at",)
 
 
+class SampleSuspiciousView(APIView):
+    authentication_classes: list[Any] = []
+    permission_classes: list[Any] = []
+
+    def get(self, request: Request) -> Response:
+        raise SuspiciousOperation("bad header value")
+
+
+class SamplePaginatedUsersByNicknameView(ListAPIView):
+    authentication_classes: list[Any] = []
+    permission_classes: list[Any] = []
+    queryset = User.objects.all()
+    serializer_class = UserItemSerializer
+    pagination_domain_key = "users"
+    cursor_ordering = ("nickname", "id")
+
+
 urlpatterns = [
     path("api/v1/_test/sample", SampleSuccessView.as_view()),
     path("api/v1/_test/data-meta", SampleDataMetaCollisionView.as_view()),
@@ -191,6 +209,7 @@ urlpatterns = [
     path("api/v1/_test/drf-throttled", SampleDrfThrottledView.as_view()),
     path("api/v1/_test/boom", SampleBoomView.as_view()),
     path("api/v1/_test/email-boom", SampleEmailLeakBoomView.as_view()),
+    path("api/v1/_test/suspicious", SampleSuspiciousView.as_view()),
     path("api/v1/_test/http404", SampleHttp404View.as_view()),
     path("api/v1/_test/not-auth", SampleNotAuthenticatedView.as_view()),
     path("api/v1/_test/expired-token", SampleExpiredTokenView.as_view()),
@@ -201,6 +220,7 @@ urlpatterns = [
     path("api/v1/_test/async", sample_async_view),
     path("api/v1/_test/users", SamplePaginatedUsersView.as_view()),
     path("api/v1/_test/users-by-date", SamplePaginatedUsersByCreatedAtView.as_view()),
+    path("api/v1/_test/users-by-nickname", SamplePaginatedUsersByNicknameView.as_view()),
     *base_urlpatterns,
 ]
 

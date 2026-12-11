@@ -6,7 +6,13 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any
 
-from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
+from django.core.exceptions import (
+    PermissionDenied as DjangoPermissionDenied,
+)
+from django.core.exceptions import (
+    RequestDataTooBig,
+    SuspiciousOperation,
+)
 from django.http import Http404
 from rest_framework import exceptions as drf_exceptions
 from rest_framework.response import Response
@@ -341,6 +347,26 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
             status_code=400,
             code=ErrorCode.VALIDATION_FAILED,
             message="요청 본문 형식이 올바르지 않아요.",
+            details={},
+            trace_id=trace_id,
+        )
+
+    if isinstance(exc, SuspiciousOperation):
+        set_rollback()
+        logger.warning(
+            "Rejected suspicious request (%s)",
+            type(exc).__name__,
+            extra={"trace_id": trace_id},
+        )
+        message = (
+            "요청 본문이 허용된 크기를 초과했어요."
+            if isinstance(exc, RequestDataTooBig)
+            else "요청을 처리할 수 없어요."
+        )
+        return _make_response(
+            status_code=400,
+            code=ErrorCode.VALIDATION_FAILED,
+            message=message,
             details={},
             trace_id=trace_id,
         )

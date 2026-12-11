@@ -194,10 +194,55 @@ def test_basic_auth_header_is_ignored_by_default(client: Client) -> None:
         HTTP_AUTHORIZATION=f"Basic {token}",
     )
 
-    # With DEFAULT_AUTHENTICATION_CLASSES=[], DRF ignores Basic credentials and
-    # denies unauthenticated access via PermissionDenied (403 FORBIDDEN).
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "FORBIDDEN"
+    assert response.status_code == 401
+    assert response["WWW-Authenticate"] == "Bearer"
+    assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+
+
+@pytest.mark.django_db
+@override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
+def test_unauthenticated_and_session_login_both_return_401_auth_required(client: Client) -> None:
+    anon_resp = client.get("/api/v1/_test/auth-required")
+    assert anon_resp.status_code == 401
+    assert anon_resp["WWW-Authenticate"] == "Bearer"
+    assert anon_resp.json()["error"]["code"] == "AUTH_REQUIRED"
+
+    user = User.objects.create_user(
+        email="session@example.com",
+        password=secrets.token_urlsafe(16),
+        nickname="sessuser",
+    )
+    client.force_login(user)
+
+    sess_resp = client.get("/api/v1/_test/auth-required")
+    assert sess_resp.status_code == 401
+    assert sess_resp["WWW-Authenticate"] == "Bearer"
+    assert sess_resp.json()["error"]["code"] == "AUTH_REQUIRED"
+
+
+@override_settings(
+    ROOT_URLCONF="apps.common.tests.test_urls",
+    DATA_UPLOAD_MAX_MEMORY_SIZE=512,
+)
+def test_request_data_too_big_and_suspicious_operation_return_400_without_error_log(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    oversized_body = json.dumps({"title": "a" * 1024, "count": 1})
+    with caplog.at_level(logging.WARNING):
+        big_resp = client.post(
+            "/api/v1/_test/sample",
+            data=oversized_body,
+            content_type="application/json",
+        )
+        suspicious_resp = client.get("/api/v1/_test/suspicious")
+
+    assert big_resp.status_code == 400
+    assert big_resp.json()["error"]["code"] == "VALIDATION_FAILED"
+    assert suspicious_resp.status_code == 400
+    assert suspicious_resp.json()["error"]["code"] == "VALIDATION_FAILED"
+    error_records = [rec for rec in caplog.records if rec.levelno >= logging.ERROR]
+    assert error_records == []
 
 
 @override_settings(ROOT_URLCONF="apps.common.tests.test_urls")
