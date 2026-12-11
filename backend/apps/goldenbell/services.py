@@ -16,7 +16,8 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.db.models import Case, Count, F, IntegerField, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Coalesce
 
 from apps.accounts.models import User, UserRole
 from apps.common.authentication import GuestPrincipal
@@ -40,6 +41,7 @@ logger = logging.getLogger(__name__)
 
 OPEN_EVENTS_LIMIT = 20
 STALE_FINALIZE_AGE_SEC = 60
+MAX_FINALIZE_FAILURES = 3
 DEMO_QUESTIONS_PATH = Path(__file__).resolve().parent / "demo_questions.json"
 
 _SINGLE_LIVE_CONSTRAINT = "gb_events_single_live_uniq"
@@ -94,9 +96,23 @@ def _broadcast_signal(event_id: int, kind: str, seq: int) -> None:
 
 
 def _annotated_events():
+    q_count_sq = (
+        GbQuestion.objects.filter(event_id=OuterRef("pk"))
+        .order_by()
+        .values("event_id")
+        .annotate(c=Count("id"))
+        .values("c")
+    )
+    p_count_sq = (
+        GbParticipant.objects.filter(event_id=OuterRef("pk"))
+        .order_by()
+        .values("event_id")
+        .annotate(c=Count("id"))
+        .values("c")
+    )
     return GbEvent.objects.annotate(
-        question_count=Count("questions", distinct=True),
-        participant_count=Count("participants", distinct=True),
+        question_count=Coalesce(Subquery(q_count_sq, output_field=IntegerField()), Value(0)),
+        participant_count=Coalesce(Subquery(p_count_sq, output_field=IntegerField()), Value(0)),
     )
 
 
@@ -249,46 +265,52 @@ def join_event(
         if is_guest or not isinstance(principal, User) or principal.role != UserRole.ADMIN:
             raise Forbidden(code=ErrorCode.FORBIDDEN, message="호스트 권한이 없어요.")
 
-    event = _get_event_or_404(event_id)
-    if event.status != GbEventStatus.LIVE:
-        raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
-
     participant: GbParticipant | None = None
     nickname = ""
-    if mode == gb.Role.PLAYER:
-        if is_guest:
-            guest_uuid = UUID(str(principal.guest_id))
-            nickname = str(principal.nickname)
-            try:
-                participant, _ = GbParticipant.objects.get_or_create(
-                    event=event,
-                    guest_id=guest_uuid,
-                    defaults={"guest_nickname": nickname},
-                )
-            except IntegrityError as exc:
-                cname = _constraint_name(exc)
-                if cname == _PARTICIPANT_GUEST_CONSTRAINT or _PARTICIPANT_GUEST_CONSTRAINT in str(
-                    exc
-                ):
-                    participant = GbParticipant.objects.get(event=event, guest_id=guest_uuid)
-                else:
-                    raise
-        else:
-            assert isinstance(principal, User)
-            nickname = principal.nickname
-            try:
-                participant, _ = GbParticipant.objects.get_or_create(
-                    event=event,
-                    user=principal,
-                )
-            except IntegrityError as exc:
-                cname = _constraint_name(exc)
-                if cname == _PARTICIPANT_USER_CONSTRAINT or _PARTICIPANT_USER_CONSTRAINT in str(
-                    exc
-                ):
-                    participant = GbParticipant.objects.get(event=event, user=principal)
-                else:
-                    raise
+    with transaction.atomic():
+        event = GbEvent.objects.select_for_update().filter(pk=event_id).first()
+        if event is None:
+            raise NotFound(message="골든벨 회차를 찾을 수 없어요.")
+        if event.status != GbEventStatus.LIVE:
+            raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
+
+        if mode == gb.Role.PLAYER:
+            if is_guest:
+                guest_uuid = UUID(str(principal.guest_id))
+                nickname = str(principal.nickname)
+                try:
+                    with transaction.atomic():
+                        participant, _ = GbParticipant.objects.get_or_create(
+                            event=event,
+                            guest_id=guest_uuid,
+                            defaults={"guest_nickname": nickname},
+                        )
+                except IntegrityError as exc:
+                    cname = _constraint_name(exc)
+                    if (
+                        cname == _PARTICIPANT_GUEST_CONSTRAINT
+                        or _PARTICIPANT_GUEST_CONSTRAINT in str(exc)
+                    ):
+                        participant = GbParticipant.objects.get(event=event, guest_id=guest_uuid)
+                    else:
+                        raise
+            else:
+                assert isinstance(principal, User)
+                nickname = principal.nickname
+                try:
+                    with transaction.atomic():
+                        participant, _ = GbParticipant.objects.get_or_create(
+                            event=event,
+                            user=principal,
+                        )
+                except IntegrityError as exc:
+                    cname = _constraint_name(exc)
+                    if cname == _PARTICIPANT_USER_CONSTRAINT or _PARTICIPANT_USER_CONSTRAINT in str(
+                        exc
+                    ):
+                        participant = GbParticipant.objects.get(event=event, user=principal)
+                    else:
+                        raise
 
     ticket_ttl = int(getattr(settings, "GB_TICKET_TTL_SEC", 30))
     ticket = secrets.token_urlsafe(32)
@@ -314,7 +336,8 @@ def join_event(
         raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
 
     alive_flag = bool(int(res[1]))
-    refreshed_event = _get_event_or_404(event.id)
+    event.question_count = GbQuestion.objects.filter(event_id=event.id).count()
+    event.participant_count = GbParticipant.objects.filter(event_id=event.id).count()
     expires_at = utc_now() + timedelta(seconds=ticket_ttl)
     payload = {
         "ticket": ticket,
@@ -329,7 +352,7 @@ def join_event(
             "alive": alive_flag,
             "is_guest": participant.is_guest,
         },
-        "event": serialize_event(refreshed_event),
+        "event": serialize_event(event),
     }
     return payload, rl
 
@@ -337,12 +360,12 @@ def join_event(
 # --- Results cursor pagination --------------------------------------------------------------
 
 
-def _encode_rank_cursor(rank: int, latency_ms: int, pid: int) -> str:
+def _encode_rank_cursor(rank: int | None, latency_ms: int, pid: int) -> str:
     raw = json.dumps([rank, latency_ms, pid], separators=(",", ":")).encode("ascii")
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
-def _decode_rank_cursor(cursor: str | None) -> tuple[int, int, int] | None:
+def _decode_rank_cursor(cursor: str | None) -> tuple[int | None, int, int] | None:
     if cursor is None:
         return None
     if not cursor or not all(c.isalnum() or c in "-_" for c in cursor):
@@ -352,16 +375,23 @@ def _decode_rank_cursor(cursor: str | None) -> tuple[int, int, int] | None:
         values = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("ascii"))
     except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
         raise ValidationFailed(details={"cursor": ["유효하지 않은 커서예요."]}) from exc
+    if not isinstance(values, list) or len(values) != 3:
+        raise ValidationFailed(details={"cursor": ["유효하지 않은 커서예요."]})
+    rank_val, lat_val, pid_val = values
+    valid_rank = rank_val is None or (
+        isinstance(rank_val, int) and not isinstance(rank_val, bool) and rank_val >= 1
+    )
     if (
-        not isinstance(values, list)
-        or len(values) != 3
-        or any(not isinstance(v, int) or isinstance(v, bool) for v in values)
-        or values[0] < 1
-        or values[1] < 0
-        or values[2] < 1
+        not valid_rank
+        or not isinstance(lat_val, int)
+        or isinstance(lat_val, bool)
+        or lat_val < 0
+        or not isinstance(pid_val, int)
+        or isinstance(pid_val, bool)
+        or pid_val < 1
     ):
         raise ValidationFailed(details={"cursor": ["유효하지 않은 커서예요."]})
-    return int(values[0]), int(values[1]), int(values[2])
+    return (None if rank_val is None else int(rank_val)), int(lat_val), int(pid_val)
 
 
 def _parse_limit(raw_limit: str | None, *, default: int = 20, max_limit: int = 100) -> int:
@@ -395,40 +425,26 @@ def get_event_results(
     qs = (
         GbParticipant.objects.select_related("user")
         .filter(event=event)
-        .order_by("final_rank", "total_latency_ms", "id")
+        .order_by(F("final_rank").asc(nulls_last=True), "total_latency_ms", "id")
     )
     if pos is not None:
         c_rank, c_lat, c_id = pos
-        qs = qs.filter(
-            Q(final_rank__gt=c_rank)
-            | Q(final_rank=c_rank, total_latency_ms__gt=c_lat)
-            | Q(final_rank=c_rank, total_latency_ms=c_lat, id__gt=c_id)
-        )
+        if c_rank is None:
+            qs = qs.filter(
+                Q(final_rank__isnull=True, total_latency_ms__gt=c_lat)
+                | Q(final_rank__isnull=True, total_latency_ms=c_lat, id__gt=c_id)
+            )
+        else:
+            qs = qs.filter(
+                Q(final_rank__gt=c_rank)
+                | Q(final_rank__isnull=True)
+                | Q(final_rank=c_rank, total_latency_ms__gt=c_lat)
+                | Q(final_rank=c_rank, total_latency_ms=c_lat, id__gt=c_id)
+            )
 
     rows = list(qs[: limit + 1])
     has_more = len(rows) > limit
     page = rows[:limit]
-
-    rankings = [
-        {
-            "rank": int(p.final_rank or 1),
-            "participant_id": p.id,
-            "nickname": p.display_nickname,
-            "score": int(p.final_score),
-            "total_latency_ms": int(p.total_latency_ms),
-            "is_guest": p.is_guest,
-        }
-        for p in page
-    ]
-    next_cursor = (
-        _encode_rank_cursor(
-            int(page[-1].final_rank or 1),
-            int(page[-1].total_latency_ms),
-            int(page[-1].id),
-        )
-        if has_more and page
-        else None
-    )
 
     me_row: GbParticipant | None = None
     if isinstance(principal, GuestPrincipal) or bool(getattr(principal, "is_guest", False)):
@@ -441,12 +457,42 @@ def get_event_results(
     elif isinstance(principal, User) and principal.is_authenticated:
         me_row = GbParticipant.objects.filter(event=event, user=principal).first()
 
+    needs_null_rank = any(p.final_rank is None for p in page) or (
+        me_row is not None and me_row.final_rank is None
+    )
+    fallback_rank = (
+        GbParticipant.objects.filter(event=event, final_rank__isnull=False).count() + 1
+        if needs_null_rank
+        else 1
+    )
+
+    rankings = [
+        {
+            "rank": int(p.final_rank) if p.final_rank is not None else fallback_rank,
+            "participant_id": p.id,
+            "nickname": p.display_nickname,
+            "score": int(p.final_score),
+            "total_latency_ms": int(p.total_latency_ms),
+            "is_guest": p.is_guest,
+        }
+        for p in page
+    ]
+    next_cursor = (
+        _encode_rank_cursor(
+            None if page[-1].final_rank is None else int(page[-1].final_rank),
+            int(page[-1].total_latency_ms),
+            int(page[-1].id),
+        )
+        if has_more and page
+        else None
+    )
+
     me = (
         None
         if me_row is None
         else {
             "participant_id": me_row.id,
-            "rank": int(me_row.final_rank or 1),
+            "rank": int(me_row.final_rank) if me_row.final_rank is not None else fallback_rank,
             "score": int(me_row.final_score),
             "total_latency_ms": int(me_row.total_latency_ms),
             "eliminated_at_seq": me_row.eliminated_at_seq,
@@ -661,6 +707,8 @@ def reveal_question(event_id: int) -> dict[str, Any]:
             keys.answered(seq),
             keys.correct(seq),
             keys.dist(seq),
+            keys.board,
+            keys.ans(seq),
         ],
         args=[str(seq), str(question.answer), question.explanation],
     )
@@ -690,33 +738,53 @@ def reveal_question(event_id: int) -> dict[str, Any]:
 
 
 def end_event(event_id: int) -> dict[str, Any]:
-    """D51: Lua CAS -> ended, save DB status=ended in same request, publish finalize_event."""
+    """D51/M2: Lua CAS -> ended, save DB status=ended in same request, publish finalize_event.
+
+    Recovery path (M2): if DB is still `live` while Redis is already `ended` or missing,
+    completes the DB `ended` transition and schedules finalization idempotently.
+    """
     event = _get_event_or_404(event_id)
     if event.status != GbEventStatus.LIVE:
         raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
 
     client = get_redis()
-    keys = gb.GbKeys(event.id)
-    scripts = gb.GbScripts.register(client)
-    res = scripts.end(keys=[keys.state])
+    res = gb.run_end_lua(client, event.id)
     outcome = res[0]
-    if outcome == "missing":
-        raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
-    if outcome != "ok":
+    recovered = False
+    if outcome == "ok":
+        seq = int(res[1])
+        prev_phase = str(res[2])
+    elif outcome == "missing":
+        recovered = True
+        seq = 0
+        prev_phase = "missing"
+    elif outcome == "wrong_phase" and len(res) >= 2 and str(res[1]) == gb.Phase.ENDED:
+        recovered = True
+        seq = int(res[2]) if len(res) >= 3 else 0
+        prev_phase = gb.Phase.ENDED
+    else:
         current = gb.read_state(client, event.id)
         raise _wrong_phase(current, gb.redis_time_ms(client))
 
-    seq = int(res[1])
-    prev_phase = str(res[2])
-
     with transaction.atomic():
+        locked = GbEvent.objects.select_for_update().filter(pk=event.id).first()
+        if locked is None:
+            raise NotFound(message="골든벨 회차를 찾을 수 없어요.")
+        if locked.status != GbEventStatus.LIVE:
+            raise _invalid_state("아직 열리지 않았거나 끝난 회차예요.", reason="not_live")
         GbEvent.objects.filter(pk=event.id).update(
             status=GbEventStatus.ENDED,
             updated_at=utc_now(),
         )
         publish_on_commit(finalize_event_task, event_id=event.id)
 
-    logger.info("golden bell event=%s ended seq=%s prev_phase=%s", event_id, seq, prev_phase)
+    logger.info(
+        "golden bell event=%s ended seq=%s prev_phase=%s recovered=%s",
+        event_id,
+        seq,
+        prev_phase,
+        recovered,
+    )
     _broadcast_signal(event_id, gb.BroadcastKind.ENDED, seq)
     return build_live_state(_get_event_or_404(event_id))
 
@@ -739,10 +807,52 @@ def _parse_elim_seq(raw: str | None) -> int | None:
     return int(raw)
 
 
-def finalize_event(event_id: int) -> FinalizeResult:
-    """Idempotent finalization: persist gb_answers (ON CONFLICT DO NOTHING), ranks, TTL 1 day."""
+def record_finalize_failure(event_id: int) -> int:
+    """Increment `GbEvent.settings.finalize_failures`; log ERROR once when exceeding cap (L9)."""
+    with transaction.atomic():
+        event = GbEvent.objects.select_for_update().filter(pk=event_id).first()
+        if event is None:
+            return 0
+        new_settings = dict(event.settings or {})
+        failures = int(new_settings.get("finalize_failures", 0)) + 1
+        new_settings["finalize_failures"] = failures
+        event.settings = new_settings
+        event.save(update_fields=["settings", "updated_at"])
+    if failures == MAX_FINALIZE_FAILURES + 1:
+        logger.error(
+            "Golden bell event=%s exceeded %s finalize failures; excluded from beat refinalize",
+            event_id,
+            MAX_FINALIZE_FAILURES,
+        )
+    return failures
+
+
+def reset_finalize_failures(event_id: int) -> None:
+    """Reset `GbEvent.settings.finalize_failures` for manual CLI recovery (L9)."""
+    with transaction.atomic():
+        event = GbEvent.objects.select_for_update().filter(pk=event_id).first()
+        if event is None:
+            return
+        new_settings = dict(event.settings or {})
+        if new_settings.get("finalize_failures"):
+            new_settings["finalize_failures"] = 0
+            event.settings = new_settings
+            event.save(update_fields=["settings", "updated_at"])
+
+
+def finalize_event(event_id: int, *, repair: bool = False) -> FinalizeResult:
+    """Idempotent finalization: persist gb_answers (ON CONFLICT DO NOTHING), ranks, TTL 1 day.
+
+    Refuses active `live` events unless Redis phase is already `ended` or `repair=True` (L1).
+    When `repair=True`, executes END_LUA first and broadcasts `ended` before persisting.
+    """
     client = get_redis()
     keys = gb.GbKeys(event_id)
+
+    if repair:
+        res = gb.run_end_lua(client, event_id)
+        if res and res[0] == "ok":
+            _broadcast_signal(event_id, gb.BroadcastKind.ENDED, int(res[1]))
 
     with transaction.atomic():
         event = GbEvent.objects.select_for_update().filter(pk=event_id).first()
@@ -754,6 +864,20 @@ def finalize_event(event_id: int) -> FinalizeResult:
                 answers_saved=0,
                 question_count=0,
             )
+
+        if not repair and event.status != GbEventStatus.ENDED:
+            state = gb.read_state(client, event_id)
+            if state is None or state.phase != gb.Phase.ENDED:
+                logger.warning(
+                    "Refusing finalize_event on non-ended event=%s db_status=%s redis_phase=%s",
+                    event_id,
+                    event.status,
+                    None if state is None else state.phase,
+                )
+                raise _invalid_state(
+                    "진행 중이거나 시작 전인 회차는 확정할 수 없어요.",
+                    reason="not_ended",
+                )
 
         question_count = event.questions.count()
         participants = list(GbParticipant.objects.filter(event=event).order_by("id"))
@@ -832,10 +956,16 @@ def finalize_event(event_id: int) -> FinalizeResult:
                 ],
             )
 
+        update_fields = ["status", "finalized_at", "updated_at"]
         event.status = GbEventStatus.ENDED
         if event.finalized_at is None:
             event.finalized_at = now
-        event.save(update_fields=["status", "finalized_at", "updated_at"])
+        if event.settings and event.settings.get("finalize_failures"):
+            new_settings = dict(event.settings)
+            new_settings["finalize_failures"] = 0
+            event.settings = new_settings
+            update_fields.append("settings")
+        event.save(update_fields=update_fields)
 
     # Set 1-day TTL on every Redis key belonging to this event after DB commit.
     expiring = keys.expiring_keys(question_count)
@@ -862,22 +992,50 @@ def finalize_event(event_id: int) -> FinalizeResult:
 
 
 def refinalize_stale_events(*, stale_after_sec: int = STALE_FINALIZE_AGE_SEC) -> int:
-    """Re-enqueue finalize_event for ended events whose finalized_at is still NULL (D51)."""
+    """Re-enqueue finalize_event for ended unfinalized and stuck-live events (D51, M2, L9)."""
     cutoff = utc_now() - timedelta(seconds=stale_after_sec)
-    stale_ids = list(
+    client = get_redis()
+    enqueued_ids: list[int] = []
+
+    ended_candidates = list(
         GbEvent.objects.filter(
             status=GbEventStatus.ENDED,
             finalized_at__isnull=True,
             updated_at__lt=cutoff,
-        )
-        .order_by("id")
-        .values_list("id", flat=True)
+        ).order_by("id")
     )
-    for eid in stale_ids:
-        finalize_event_task.delay(event_id=int(eid))
-    if stale_ids:
-        logger.info("golden bell refinalize_stale enqueued event_ids=%s", stale_ids)
-    return len(stale_ids)
+    for ev in ended_candidates:
+        failures = int((ev.settings or {}).get("finalize_failures", 0))
+        if failures > MAX_FINALIZE_FAILURES:
+            continue
+        finalize_event_task.delay(event_id=int(ev.id))
+        enqueued_ids.append(int(ev.id))
+
+    # M2 safety net: DB is `live` for > stale_after_sec while Redis phase is `ended` or missing.
+    live_candidates = list(
+        GbEvent.objects.filter(
+            status=GbEventStatus.LIVE,
+            updated_at__lt=cutoff,
+        ).order_by("id")
+    )
+    for ev in live_candidates:
+        failures = int((ev.settings or {}).get("finalize_failures", 0))
+        if failures > MAX_FINALIZE_FAILURES:
+            continue
+        state = gb.read_state(client, ev.id)
+        if state is None or state.phase == gb.Phase.ENDED:
+            with transaction.atomic():
+                updated = GbEvent.objects.filter(pk=ev.id, status=GbEventStatus.LIVE).update(
+                    status=GbEventStatus.ENDED,
+                    updated_at=utc_now(),
+                )
+                if updated:
+                    publish_on_commit(finalize_event_task, event_id=int(ev.id))
+                    enqueued_ids.append(int(ev.id))
+
+    if enqueued_ids:
+        logger.info("golden bell refinalize_stale enqueued event_ids=%s", enqueued_ids)
+    return len(enqueued_ids)
 
 
 # --- Demo event creation (D59) --------------------------------------------------------------

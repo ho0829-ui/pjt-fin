@@ -157,7 +157,7 @@ _db_name = str(DATABASES["default"].get("NAME") or "campus_v2")
 DATABASES["default"]["TEST"] = {"NAME": _test_database_name(_db_name)}
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0").strip()
-REDIS_KEY_PREFIX = ""
+REDIS_KEY_PREFIX = os.environ.get("REDIS_KEY_PREFIX", "")
 
 CACHES = {
     "default": {

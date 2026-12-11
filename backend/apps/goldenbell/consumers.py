@@ -94,82 +94,11 @@ class GoldenBellConsumer(AsyncWebsocketConsumer):
         except asyncio.CancelledError:
             return
 
-    async def connect(self) -> None:
-        await self.accept()
-
-        client_ip = _client_ip_from_scope(self.scope)
-        if not hub.try_acquire_ip_slot(client_ip):
-            self.closed = True
-            await self.close(code=m.CLOSE_RATE_LIMITED)
-            return
-        self._client_ip = client_ip
-
-        raw_event_id = self.scope.get("url_route", {}).get("kwargs", {}).get("event_id")
-        event_id = m.parse_event_id(raw_event_id)
-        if event_id is None:
-            self.closed = True
-            await self.close(code=m.CLOSE_FORBIDDEN)
-            return
-
-        query_bytes = self.scope.get("query_string", b"")
-        query = parse_qs(query_bytes.decode("latin1"))
-        tickets = query.get("ticket", [])
-        raw_ticket = tickets[0] if len(tickets) == 1 else ""
-        if not raw_ticket or len(raw_ticket) > m.MAX_TICKET_LEN:
-            self.closed = True
-            await self.close(code=m.CLOSE_INVALID_TICKET)
-            return
-
-        try:
-            client = get_async_redis()
-            stored = await client.getdel(gb.ticket_key(raw_ticket))
-        except (RedisError, OSError) as exc:
-            logger.warning("golden bell ticket lookup failed (%s)", type(exc).__name__)
-            self.closed = True
-            await self.close(code=m.CLOSE_INTERNAL_ERROR)
-            return
-
-        if not stored:
-            self.closed = True
-            await self.close(code=m.CLOSE_INVALID_TICKET)
-            return
-
-        try:
-            ticket = gb.GbTicket.decode(stored)
-        except ValueError:
-            self.closed = True
-            await self.close(code=m.CLOSE_INVALID_TICKET)
-            return
-
-        if ticket.event_id != event_id:
-            self.closed = True
-            await self.close(code=m.CLOSE_FORBIDDEN)
-            return
-
-        self.event_id = event_id
-        self.participant_id = ticket.participant_id
-        self.role = ticket.role
-
-        # Subscribe to Channels group BEFORE initial state read so no transition is missed.
-        if self.channel_layer is not None:
-            await self.channel_layer.group_add(gb.group_name(self.event_id), self.channel_name)
-            self._group_joined = True
-
-        hub.register(self.event_id, self)
-        self._registered = True
-        self._reset_idle_timer()
-
-        try:
-            await hub.sync_connection(self)
-        except (RedisError, OSError) as exc:
-            logger.warning("golden bell initial sync failed (%s)", type(exc).__name__)
-            self.closed = True
-            await self.close(code=m.CLOSE_INTERNAL_ERROR)
-
-    async def disconnect(self, close_code: int) -> None:
+    async def _cleanup_resources(self) -> None:
         self.closed = True
         if self._idle_task is not None and not self._idle_task.done():
             self._idle_task.cancel()
+            self._idle_task = None
         if self._registered:
             hub.unregister(self.event_id, self)
             self._registered = False
@@ -183,6 +112,78 @@ class GoldenBellConsumer(AsyncWebsocketConsumer):
         if self._client_ip is not None:
             hub.release_ip_slot(self._client_ip)
             self._client_ip = None
+
+    async def connect(self) -> None:
+        await self.accept()
+
+        client_ip = _client_ip_from_scope(self.scope)
+        if not hub.try_acquire_ip_slot(client_ip):
+            self.closed = True
+            await self.close(code=m.CLOSE_RATE_LIMITED)
+            return
+        self._client_ip = client_ip
+
+        ok = False
+        try:
+            raw_event_id = self.scope.get("url_route", {}).get("kwargs", {}).get("event_id")
+            event_id = m.parse_event_id(raw_event_id)
+            if event_id is None:
+                await self.close(code=m.CLOSE_FORBIDDEN)
+                return
+
+            query_bytes = self.scope.get("query_string", b"")
+            query = parse_qs(query_bytes.decode("latin1"))
+            tickets = query.get("ticket", [])
+            raw_ticket = tickets[0] if len(tickets) == 1 else ""
+            if not raw_ticket or len(raw_ticket) > m.MAX_TICKET_LEN:
+                await self.close(code=m.CLOSE_INVALID_TICKET)
+                return
+
+            client = get_async_redis()
+            stored = await client.getdel(gb.ticket_key(raw_ticket))
+            if not stored:
+                await self.close(code=m.CLOSE_INVALID_TICKET)
+                return
+
+            try:
+                ticket = gb.GbTicket.decode(stored)
+            except ValueError:
+                await self.close(code=m.CLOSE_INVALID_TICKET)
+                return
+
+            if ticket.event_id != event_id:
+                await self.close(code=m.CLOSE_FORBIDDEN)
+                return
+
+            self.event_id = event_id
+            self.participant_id = ticket.participant_id
+            self.role = ticket.role
+
+            # Subscribe to Channels group BEFORE initial state read so no transition is missed.
+            if self.channel_layer is not None:
+                await self.channel_layer.group_add(gb.group_name(self.event_id), self.channel_name)
+                self._group_joined = True
+
+            hub.register(self.event_id, self)
+            self._registered = True
+            self._reset_idle_timer()
+
+            await hub.sync_connection(self)
+            ok = not self.closed
+        except Exception as exc:
+            logger.warning(
+                "golden bell connect failed event=%s (%s)",
+                self.event_id,
+                type(exc).__name__,
+            )
+            with contextlib.suppress(Exception):
+                await self.close(code=m.CLOSE_INTERNAL_ERROR)
+        finally:
+            if not ok:
+                await self._cleanup_resources()
+
+    async def disconnect(self, close_code: int) -> None:
+        await self._cleanup_resources()
 
     async def gb_signal(self, event: dict[str, Any]) -> None:
         """Channels group handler woken by start/next/reveal/end (D59)."""
@@ -265,7 +266,6 @@ class GoldenBellConsumer(AsyncWebsocketConsumer):
                     k.alive,
                     k.answered(answer.seq),
                     k.correct(answer.seq),
-                    k.board,
                     k.dist(answer.seq),
                     k.ans(answer.seq),
                     k.answer_key,

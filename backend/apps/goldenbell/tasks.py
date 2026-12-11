@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import Any
 
@@ -27,10 +28,11 @@ _TRANSIENT_ERRORS = (
     max_retries=3,
     acks_late=True,
     reject_on_worker_lost=True,
+    ignore_result=True,
 )
 def finalize_event_task(self: Any, *, event_id: int) -> dict[str, Any]:
     """Thin Celery wrapper around services.finalize_event with transient retry + DLQ (D51, D56)."""
-    from apps.goldenbell.services import finalize_event
+    from apps.goldenbell.services import finalize_event, record_finalize_failure
 
     try:
         result = finalize_event(event_id)
@@ -59,6 +61,8 @@ def finalize_event_task(self: Any, *, event_id: int) -> dict[str, Any]:
             type(exc).__name__,
         )
         record_dlq("goldenbell.finalize_event", {"event_id": event_id}, exc)
+        with contextlib.suppress(Exception):
+            record_finalize_failure(event_id)
         raise
     except Exception as exc:
         logger.error(
@@ -67,6 +71,8 @@ def finalize_event_task(self: Any, *, event_id: int) -> dict[str, Any]:
             type(exc).__name__,
         )
         record_dlq("goldenbell.finalize_event", {"event_id": event_id}, exc)
+        with contextlib.suppress(Exception):
+            record_finalize_failure(event_id)
         raise
 
 
@@ -76,6 +82,7 @@ def finalize_event_task(self: Any, *, event_id: int) -> dict[str, Any]:
     max_retries=1,
     acks_late=True,
     reject_on_worker_lost=True,
+    ignore_result=True,
 )
 def refinalize_stale_task(self: Any) -> int:
     """Periodic Beat safety net: re-enqueue finalize_event for ended, unfinalized events (D51)."""

@@ -177,11 +177,10 @@ class Migration(migrations.Migration):
             model_name="gbparticipant",
             constraint=models.CheckConstraint(
                 condition=models.Q(
-                    models.Q(("user__isnull", False), ("guest_id__isnull", True)),
-                    models.Q(("user__isnull", True), ("guest_id__isnull", False)),
-                    _connector="OR",
+                    ("guest_id__isnull", False), ("user__isnull", False), _negated=True
                 ),
-                name="gb_participants_user_xor_guest",
+                name="gb_participants_not_both_user_and_guest",
+                violation_error_message="참가자는 회원과 게스트를 동시에 가질 수 없어요.",
             ),
         ),
         migrations.AddConstraint(

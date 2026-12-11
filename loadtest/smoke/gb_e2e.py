@@ -47,7 +47,7 @@ django.setup()
 from django.conf import settings  # noqa: E402
 
 from apps.accounts.models import User, UserRole  # noqa: E402
-from apps.common.redis import get_redis, rkey  # noqa: E402
+from apps.common.redis import delete_by_prefix, get_redis, rkey  # noqa: E402
 from apps.goldenbell import redis_lua as gb  # noqa: E402
 from apps.goldenbell.models import GbAnswer, GbEvent, GbParticipant  # noqa: E402
 
@@ -298,6 +298,8 @@ async def run(args: argparse.Namespace) -> int:
     created_user_ids: list[int] = []
     event_id: int | None = None
     guest_tokens: list[str] = []
+    guest_ids: list[str] = []
+    e2e_prefix: str | None = None
     host_ws: SimpleWebSocket | None = None
     players: list[PlayerClient] = []
     host_stats_samples: list[dict[str, Any]] = []
@@ -352,9 +354,12 @@ async def run(args: argparse.Namespace) -> int:
 
         # 3. Spawn 2 Daphne servers + Celery worker + Celery beat
         if not args.no_spawn:
+            e2e_prefix = f"e2e:{run_tag}:"
+            settings.REDIS_KEY_PREFIX = e2e_prefix
             env = dict(os.environ)
             env["DJANGO_SETTINGS_MODULE"] = "config.settings.dev"
             env["GB_ANSWER_GRACE_MS"] = str(args.grace_ms)
+            env["REDIS_KEY_PREFIX"] = e2e_prefix
             procs.spawn(
                 "daphne1",
                 [
@@ -498,8 +503,11 @@ async def run(args: argparse.Namespace) -> int:
             for idx in range(args.guests):
                 r_g = await http.post("/auth/guest", json={"nickname": f"손님{idx:02d}"})
                 r_g.raise_for_status()
-                g_tok = r_g.json()["data"]["guest_token"]
+                g_data = r_g.json()["data"]
+                g_tok = g_data["guest_token"]
                 guest_tokens.append(g_tok)
+                if g_data.get("guest_id"):
+                    guest_ids.append(str(g_data["guest_id"]))
                 r_j = await http.post(
                     f"/golden-bell/events/{event_id}/join",
                     json={"mode": "player"},
@@ -709,29 +717,38 @@ async def run(args: argparse.Namespace) -> int:
                 await p.ws.close()
         procs.stop()
 
-        # Clean up DB rows, Redis keys, and temp beat file
+        # Clean up DB rows, Redis keys created by this run, and temp beat file (L8)
         def _cleanup_db_and_redis() -> None:
-            if event_id is not None:
-                rclient = get_redis()
+            rclient = get_redis()
+            if e2e_prefix is not None:
+                delete_by_prefix(e2e_prefix)
+            elif event_id is not None:
                 keys = gb.GbKeys(event_id).expiring_keys(args.questions)
-                for pattern in (
-                    rkey("gb", event_id, "stats", "*"),
-                    rkey("rl", "gb_join", "*"),
-                    rkey("rl", "guest", "*"),
-                    rkey("rl", "login", "*"),
-                    "celery-task-meta-*",
-                ):
-                    keys.extend(list(rclient.scan_iter(match=pattern)))
+                keys.extend(list(rclient.scan_iter(match=rkey("gb", event_id, "stats", "*"))))
                 for tok in guest_tokens:
                     keys.append(rkey("guest", tok))
+                for uid in created_user_ids:
+                    keys.append(rkey("rl", gb.JOIN_RATE_SCOPE, f"u:{uid}"))
+                for gid in guest_ids:
+                    keys.append(rkey("rl", gb.JOIN_RATE_SCOPE, f"g:{gid}"))
                 if keys:
                     rclient.delete(*set(keys))
+
+            if args.cleanup_kombu:
+                rclient.delete(
+                    "_kombu.binding.celery",
+                    "_kombu.binding_deadlines",
+                    "_kombu.binding_permanent.celery",
+                )
+
+            if event_id is not None:
                 GbEvent.objects.filter(pk=event_id).delete()
             if created_user_ids:
-                from apps.accounts import sessions as auth_sessions
+                if e2e_prefix is None:
+                    from apps.accounts import sessions as auth_sessions
 
-                for uid in created_user_ids:
-                    auth_sessions.revoke_all_sessions(uid)
+                    for uid in created_user_ids:
+                        auth_sessions.revoke_all_sessions(uid)
                 User.objects.filter(pk__in=created_user_ids).delete()
 
         await sync_to_async(_cleanup_db_and_redis)()
@@ -749,6 +766,11 @@ def main() -> int:
     parser.add_argument("--grace-ms", type=int, default=300)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--no-spawn", action="store_true")
+    parser.add_argument(
+        "--cleanup-kombu",
+        action="store_true",
+        help="Remove Celery kombu binding keys (only when no other worker shares this Redis DB).",
+    )
     return asyncio.run(run(parser.parse_args()))
 
 

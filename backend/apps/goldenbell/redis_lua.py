@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import uuid
+import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -382,6 +384,7 @@ redis.call('DEL', KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[7])
 redis.call('HSET', KEYS[1],
   'phase', 'waiting',
   'seq', 0,
+  'scored_seq', 0,
   'question_count', ARGV[1],
   'time_limit_ms', ARGV[2],
   'grace_ms', ARGV[3],
@@ -447,8 +450,10 @@ return {'ok', seq + 1, now, deadline}
 """
 )
 
-# 4. ANSWER_LUA (D51): atomic intake + instant grading + board/dist/ans recording.
-# KEYS: state, alive, answered:s, correct:s, board, dist:s, ans:s, answer_key
+# 4. ANSWER_LUA (D51/D59): atomic intake + instant grading (correct/dist/ans only).
+# Board scoring (ZINCRBY board) is deferred to REVEAL_LUA / END_LUA so pre-reveal board/rank
+# never leaks correctness before reveal.
+# KEYS: state, alive, answered:s, correct:s, dist:s, ans:s, answer_key
 # ARGV: participant_id, seq, answer_idx, canonical_answer_id
 # -> {'ack', 1(new)|0(resend), latency_ms, is_correct 0|1} | {'rejected', reason}
 ANSWER_LUA = (
@@ -476,14 +481,13 @@ if redis.call('HSETNX', KEYS[3], pid, ARGV[4]) == 0 then
   return {{'rejected', 'already_answered'}}
 end
 local latency = math.min(math.max(0, now - tonumber(st[5])), {MAX_LATENCY_MS})
-local key = redis.call('HGET', KEYS[8], tostring(seq))
+local key = redis.call('HGET', KEYS[7], tostring(seq))
 local is_correct = false
 if key and tonumber(key) == answer then
   is_correct = true
   redis.call('SADD', KEYS[4], pid)
-  redis.call('ZINCRBY', KEYS[5], {SCORE_UNIT} - latency, pid)
 end
-redis.call('HINCRBY', KEYS[6], tostring(answer), 1)
+redis.call('HINCRBY', KEYS[5], tostring(answer), 1)
 local record = cjson.encode({{
   answer = answer,
   is_correct = is_correct,
@@ -491,17 +495,40 @@ local record = cjson.encode({{
   answer_id = ARGV[4],
   received_at = now
 }})
-redis.call('HSET', KEYS[7], pid, record)
+redis.call('HSET', KEYS[6], pid, record)
 return {{'ack', 1, latency, is_correct and 1 or 0}}
 """
 )
 
-# 5. REVEAL_LUA (D51): atomic deadline+grace check, elimination (alive - correct), reveal JSON.
-# KEYS: state, alive, eliminated, answered:s, correct:s, dist:s
+_APPLY_BOARD_SCORES = f"""
+local function apply_scores(state_key, board_key, correct_key, ans_key, seq)
+  local scored_seq = tonumber(redis.call('HGET', state_key, 'scored_seq') or '0')
+  if scored_seq >= seq then
+    return
+  end
+  local winners = redis.call('SMEMBERS', correct_key)
+  for i = 1, #winners do
+    local pid = winners[i]
+    local raw_rec = redis.call('HGET', ans_key, pid)
+    if raw_rec then
+      local rec = cjson.decode(raw_rec)
+      local lat = tonumber(rec.latency_ms) or 0
+      if lat < 0 then lat = 0 end
+      if lat > {MAX_LATENCY_MS} then lat = {MAX_LATENCY_MS} end
+      redis.call('ZINCRBY', board_key, {SCORE_UNIT} - lat, pid)
+    end
+  end
+  redis.call('HSET', state_key, 'scored_seq', seq)
+end
+"""
+
+# 5. REVEAL_LUA (D51/D59): deadline+grace check, board score commit, elimination, reveal JSON.
+# KEYS: state, alive, eliminated, answered:s, correct:s, dist:s, board, ans:s
 # ARGV: expected_seq, answer_index, explanation
 # -> {'ok', reveal_json} | {'missing'} | {'wrong_phase', phase, seq} | {'not_closed', phase, seq}
 REVEAL_LUA = (
     _NOW_MS
+    + _APPLY_BOARD_SCORES
     + """
 local st = redis.call('HMGET', KEYS[1], 'phase', 'seq', 'deadline_ts', 'grace_ms', 'choice_count')
 if not st[1] then return {'missing'} end
@@ -512,6 +539,7 @@ end
 if now_ms() <= tonumber(st[3]) + tonumber(st[4]) then
   return {'not_closed', st[1], seq}
 end
+apply_scores(KEYS[1], KEYS[7], KEYS[5], KEYS[8], seq)
 local out = redis.call('SDIFF', KEYS[2], KEYS[5])
 for i = 1, #out, 1000 do
   local last = math.min(i + 999, #out)
@@ -549,19 +577,32 @@ return {'ok', reveal}
 """
 )
 
-# 6. END_LUA (D51): CAS waiting|question|reveal -> ended.
-# KEYS: state
-# -> {'ok', seq, previous_phase} | {'missing'} | {'wrong_phase', phase, seq}
-END_LUA = """
-local st = redis.call('HMGET', KEYS[1], 'phase', 'seq')
+# 6. END_LUA (D51/D59): CAS waiting|question|reveal -> ended.
+# When ending during `question`, commits already-graded scores for current seq once (scored_seq).
+# KEYS: state, board, correct:s, ans:s
+# ARGV: expected_seq
+# -> {'ok', seq, prev_phase} | {'retry_seq', phase, seq} | {'missing'} | {'wrong_phase', phase, seq}
+END_LUA = (
+    _APPLY_BOARD_SCORES
+    + """
+local st = redis.call('HMGET', KEYS[1], 'phase', 'seq', 'scored_seq')
 if not st[1] then return {'missing'} end
-local seq = tonumber(st[2])
-if st[1] ~= 'waiting' and st[1] ~= 'question' and st[1] ~= 'reveal' then
-  return {'wrong_phase', st[1], seq}
+local phase = st[1]
+local seq = tonumber(st[2]) or 0
+local scored_seq = tonumber(st[3]) or 0
+if phase ~= 'waiting' and phase ~= 'question' and phase ~= 'reveal' then
+  return {'wrong_phase', phase, seq}
+end
+if phase == 'question' and seq > 0 and scored_seq < seq then
+  if seq ~= tonumber(ARGV[1]) then
+    return {'retry_seq', phase, seq}
+  end
+  apply_scores(KEYS[1], KEYS[2], KEYS[3], KEYS[4], seq)
 end
 redis.call('HSET', KEYS[1], 'phase', 'ended', 'deadline_ts', '')
-return {'ok', seq, st[1]}
+return {'ok', seq, phase}
 """
+)
 
 # 7. STATS_LUA (D34, D59): per-instance 1-second stats refresh + active instance pruning.
 # KEYS: instances, stats:{instance_id}
@@ -581,9 +622,12 @@ return redis.call('ZRANGEBYSCORE', KEYS[1], cutoff, '+inf')
 )
 
 
+_SCRIPT_CACHE: weakref.WeakKeyDictionary[Any, GbScripts] = weakref.WeakKeyDictionary()
+
+
 @dataclass(frozen=True)
 class GbScripts:
-    """Registered Lua scripts bound to a sync or async redis-py client (EVALSHA + EVAL fallback)."""
+    """Registered Lua scripts cached per sync/async redis-py client (EVALSHA + EVAL fallback)."""
 
     start: Any
     join: Any
@@ -595,7 +639,10 @@ class GbScripts:
 
     @classmethod
     def register(cls, client: Any) -> GbScripts:
-        return cls(
+        cached = _SCRIPT_CACHE.get(client)
+        if cached is not None:
+            return cached
+        scripts = cls(
             start=client.register_script(START_LUA),
             join=client.register_script(JOIN_LUA),
             next=client.register_script(NEXT_LUA),
@@ -604,3 +651,24 @@ class GbScripts:
             end=client.register_script(END_LUA),
             stats=client.register_script(STATS_LUA),
         )
+        with contextlib.suppress(TypeError):
+            _SCRIPT_CACHE[client] = scripts
+        return scripts
+
+
+def run_end_lua(client: Any, event_id: int) -> list[Any]:
+    """Execute END_LUA with automatic seq retry if `next` raced with `end`."""
+    keys = GbKeys(event_id)
+    scripts = GbScripts.register(client)
+    raw_seq = client.hget(keys.state, "seq")
+    seq = int(raw_seq) if raw_seq and str(raw_seq).isdigit() else 0
+    for _ in range(4):
+        res = scripts.end(
+            keys=[keys.state, keys.board, keys.correct(seq), keys.ans(seq)],
+            args=[str(seq)],
+        )
+        if res and res[0] == "retry_seq":
+            seq = int(res[2])
+            continue
+        return list(res)
+    return list(res)

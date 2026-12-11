@@ -275,6 +275,10 @@ class GoldenBellHub:
                 q_msg = m.question_payload(state)
                 if q_msg is not None:
                     await consumer.send_payload(q_msg)
+                if state.seq >= 1:
+                    await consumer.send_payload(
+                        m.board_payload(view.top, view.participants, view.me)
+                    )
             elif state.phase == gb.Phase.REVEAL:
                 r_msg = m.reveal_payload(state)
                 if r_msg is not None:

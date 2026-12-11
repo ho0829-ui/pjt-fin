@@ -114,11 +114,9 @@ class GbParticipant(models.Model):
         ordering = ["id"]
         constraints = [
             models.CheckConstraint(
-                condition=(
-                    (Q(user__isnull=False) & Q(guest_id__isnull=True))
-                    | (Q(user__isnull=True) & Q(guest_id__isnull=False))
-                ),
-                name="gb_participants_user_xor_guest",
+                condition=~Q(user__isnull=False, guest_id__isnull=False),
+                name="gb_participants_not_both_user_and_guest",
+                violation_error_message="참가자는 회원과 게스트를 동시에 가질 수 없어요.",
             ),
             models.UniqueConstraint(
                 fields=["event", "user"],
