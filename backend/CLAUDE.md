@@ -1,0 +1,31 @@
+저장소 루트 AGENTS.md를 먼저 읽는다.
+
+# backend/ 에이전트 규칙
+
+## 앱 경계
+- 작업 지시서의 `[범위]`에 적힌 자기 담당 앱(`backend/apps/<앱>/`)만 수정한다.
+- 모든 앱은 `config/settings/base.py`의 `PROJECT_APPS`에 등록돼 `config/urls.py`·`config/asgi.py`에 연결되어 있으므로 각 앱 파일만 채운다. 각 앱 `urls.py`의 `app_name`을 유지한다.
+- v1 디렉토리(`services/`, `packages/`, `apps/web/`)를 참고하더라도 import하거나 경로에 의존하지 않는다.
+
+## 공용 영역 · 마이그레이션 🔒
+- `backend/config/`, `backend/apps/common/`, `backend/conftest.py`, `backend/pyproject.toml`, `backend/uv.lock`, `backend/requirements.txt`, `backend/Dockerfile`은 공용 영역이다.
+- 공용 영역과 모든 Django 마이그레이션(`*/migrations/*.py`)은 **조장(A)의 작업 지시서가 `[범위]`로 명시할 때만** 수정·생성한다.
+- `VectorField`, `trgm_ops`(`gin_trgm_ops`·`gist_trgm_ops`), `Trigram*`을 사용하는 마이그레이션은 반드시 `dependencies`에 `("common", "0001_enable_pg_extensions")`를 넣는다(`test_structure.py`가 강제한다). 운영/RDS에서는 마스터 계정이 `vector` 확장을 사전 생성한다.
+- 범위 밖 수정이 필요하면 직접 고치지 말고 완료 보고의 "변경 요청"에 남긴다.
+
+## API · 권한 · 공용 기반 규칙
+- **끝 슬래시 없음 (D54)**: `APPEND_SLASH=False`다. 모든 REST 경로는 끝 슬래시 없이 작성하고 DRF 라우터는 `DefaultRouter(trailing_slash=False)`를 쓴다. WebSocket 경로(`/ws/health/` 등)는 끝 슬래시를 유지한다.
+- **권한·인증**: F-AUTH는 `DEFAULT_AUTHENTICATION_CLASSES`의 `PlaceholderBearerAuthentication`을 JWT 인증 클래스로 교체하고 `apps/common/schema.py`의 `PlaceholderBearerAuthenticationScheme.target_class`도 같이 바꾼다. API 권한 판정은 `user.role`만 쓴다(`is_staff`를 직접 보지 않는다). 역할 변경은 `User.objects.set_role(user, role)`을 사용한다. `User.save()`와 DB `CheckConstraint`가 `is_staff = (role == "admin")` 및 `is_superuser → role == "admin"`을 강제한다. `accounts.User`는 `bulk_create()`를 금지한다(시드·이관도 매니저 경유).
+- **정적·미디어 파일**: 정적 파일은 `whitenoise`로 서빙하며, 컨테이너 `/app/backend`는 root 소유 읽기 전용이므로 `MEDIA_ROOT`는 운영(F-INFRA)에서 S3로 전환한다.
+- **성공 응답**: `EnvelopeJSONRenderer`가 모든 비어 있지 않은 2xx 응답을 `{"data": ..., "meta": {...}}`로 감싼다(204는 빈 본문). 커스텀 `meta`가 필요할 때만 `envelope_response()`를 사용한다.
+- **에러 처리**: `apps.common.exceptions`의 공용 예외(`ApiError`, `ValidationFailed`, `AuthRequired`, `Forbidden`, `NotFound`, `Conflict`, `RateLimited`, `ServiceUnavailable`)와 `ErrorCode` 대문자 코드만 쓴다.
+- **페이지네이션**: 목록 API는 기본 `DomainCursorPagination`을 사용하고 뷰에 `pagination_domain_key`를 지정한다.
+- **Redis 키 규칙**: 모든 앱 코드는 `apps.common.redis.get_redis()`로 연결을 재사용하고, **모든 Redis 키(Lua 스크립트의 `KEYS` 포함)를 반드시 `apps.common.redis.rkey(*parts)`로만 만든다.** `FLUSHDB`·`FLUSHALL` 금지.
+- **Celery (D56)**: 작업 본문은 순수 서비스 함수로 작성하고 Celery 태스크는 얇은 래퍼로 둔다. DB 커밋 이후 발행은 `apps.common.tasks.publish_on_commit()`, 영구 실패 기록은 `apps.common.tasks.record_dlq()`를 사용한다. Celery 로그 레벨은 `-l`이 아니라 `LOG_LEVEL` 환경 변수로 조절한다.
+- **시간·로그**: KST 날짜 경계는 `apps.common.time.service_date()` / `kst_now()`로만 계산한다. 로그에 비밀값·토큰·비밀번호·이메일 원문·쿼리 문자열을 남기지 않는다.
+
+## 테스트 규칙
+- 새 기능마다 `apps/<앱>/tests/`에 정상 경로뿐 아니라 권한(401·403)·검증 실패(400)·충돌(409) 테스트를 추가한다.
+- 테스트 코드에 비밀처럼 보이는 리터럴을 쓰지 않는다(gitleaks 통과를 위해 `secrets.token_urlsafe()` 사용).
+- 테스트 DB(`campus_test_*`)와 실행별 Redis 키 접두사(`settings.REDIS_KEY_PREFIX`)만 사용하며 메인 DB `campus`와 `FLUSHDB`/`FLUSHALL`은 절대 금지한다.
+- 완료 전 최소 검증: `ruff check .`, `ruff format --check .`, `makemigrations --check --dry-run`, `pytest`, `spectacular --validate --fail-on-warn`.

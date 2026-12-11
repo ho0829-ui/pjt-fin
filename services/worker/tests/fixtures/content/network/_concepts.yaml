@@ -1,9 +1,0 @@
-# tcp → process: 다른 연구동 개념을 선행으로 참조
-- slug: tcp
-  name: TCP
-  prerequisites: [process]
-- slug: dns
-  name: DNS
-- slug: http
-  name: HTTP
-  prerequisites: [tcp, dns]

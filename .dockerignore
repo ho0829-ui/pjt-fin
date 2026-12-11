@@ -13,36 +13,42 @@
 *.tfstate.*
 *.tfvars
 
-# Python environments & caches
+# Python / Django environments & caches
 .venv
+**/.venv
 **/__pycache__
 **/*.py[cod]
 .pytest_cache
+**/.pytest_cache
 .ruff_cache
+**/.ruff_cache
 .mypy_cache
+**/.mypy_cache
 coverage
 htmlcov
 .coverage
+staticfiles
+media
+celerybeat-schedule*
 
-# Node & frontend (not needed for Python service images)
+# Node & frontend (not needed for Python backend image)
 node_modules
 **/node_modules
 dist
 .vite
 apps
+frontend
 
-# Non-runtime directories
+# Non-runtime directories & files
 docs
 infra
 loadtest
 scripts
-services/*/tests
-packages/*/tests
-
-# Content sync (Worker) reads content/ and the experiment-type schemas at runtime
-!docs/openapi/schemas/experiment-types
-content/**/CLAUDE.md
-content/**/AGENTS.md
+content
+backend/apps/*/tests
+backend/conftest.py
+backend/README.md
+backend/CLAUDE.md
 
 # Large assets, logs & editor files
 *.blend
