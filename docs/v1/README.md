@@ -3,6 +3,7 @@
 이 디렉토리는 SSAFY 13회차 관통 프로젝트 v2 전환(Django REST Framework + Vue 3 SPA, 결정 D46) 이전의 **v1 문서 보관본**이다.
 
 - `spec/`: v2 전환 직전 `docs/spec/` 전체 복사본(수정 없이 보관)
+- [`ownership.md`](ownership.md): v1 경로별 담당표(원본 `docs/ownership.md` 복사본)
 - `first-session-prompts.md`: v1 전용 첫 세션 프롬프트(원본 `docs/first-session-prompts.md`에서 이동)
 - v1 OpenAPI 계약(`docs/openapi/`)은 v2 이식 참고용으로 기존 경로에 그대로 둔다.
 
