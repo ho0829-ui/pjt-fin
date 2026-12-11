@@ -8,6 +8,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
+import anyio
 import jsonschema
 import pytest
 import yaml
@@ -190,6 +191,39 @@ async def test_live_embedding_failure_is_keyword_and_refunded(
     assert await _budget(ta_env) == "0"  # reservation refunded
 
 
+class SlowCloseStub(LiveStub):
+    """``aclose`` awaits once, so an unshielded close would be cut off by the cancellation."""
+
+    async def aclose(self) -> None:
+        await asyncio.sleep(0)
+        self.closed = True
+
+
+async def test_cancelled_embedding_refunds_and_closes(
+    ta_env: TaEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Core gave up mid-embedding: the reservation is still refunded and the client closed."""
+    embedding = asyncio.Event()
+
+    async def hang() -> None:
+        embedding.set()
+        await asyncio.Event().wait()
+
+    client = SlowCloseStub(target=ROUND_ROBIN, on_embed=hang)
+    _use(monkeypatch, client)
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(internal_search._embed_query, get_settings(), QUERY)
+        await embedding.wait()
+        assert int(await _budget(ta_env) or 0) > 0  # reserved while embedding
+        # anyio re-delivers the cancellation at every await until the scope exits, so only
+        # shielded cleanup gets to finish.
+        tg.cancel_scope.cancel()
+
+    assert client.embeds == 1
+    assert client.closed
+    assert await _budget(ta_env) == "0"
+
+
 async def test_missing_live_settings_is_keyword(
     ta_env: TaEnv, token: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -212,6 +246,7 @@ async def test_building_scope_and_unknown_building(
     response = await _search(ta_env, token, building_slug="no-such-lab")
     assert response.status_code == 200
     assert response.json()["data"]["hits"] == []
+    assert response.json()["data"]["mode"] == "keyword"  # no vector list was used
     assert client.embeds == 0  # nothing to search, nothing spent
 
 

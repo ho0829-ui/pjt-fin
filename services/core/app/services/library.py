@@ -36,8 +36,11 @@ AI_UNAVAILABLE_MESSAGE = "지금 검색을 할 수 없어요. 잠시 후 다시 
 
 _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 _LINE_MARKER_RE = re.compile(r"^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,3}[.)]\s+)")
-_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
-_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+# Link destination: may hold one level of balanced parentheses, as CommonMark allows
+# (``https://en.wikipedia.org/wiki/Scheduling_(computing)``).
+_DESTINATION = r"\((?:[^()]|\([^()]*\))*\)"
+_IMAGE_RE = re.compile(r"!\[([^\]]*)\]" + _DESTINATION)
+_LINK_RE = re.compile(r"\[([^\]]+)\]" + _DESTINATION)
 _EMPHASIS_RE = re.compile(r"(\*\*|__|`)")
 
 

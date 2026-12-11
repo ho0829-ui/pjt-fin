@@ -11,7 +11,10 @@ Mode (D45 M6):
   :func:`app.guard.quota.reserve_budget`) and settled to the real count afterwards.
 - ``keyword`` (trigram only, not an error) in mock mode, when the budget is used up, or when
   the embedding fails (connection, timeout, 5xx, wrong dimension, missing live settings,
-  Redis unavailable for the budget). A failed embedding refunds its reservation.
+  Redis unavailable for the budget). A failed embedding refunds its reservation, and so
+  does a cancelled request (Core gave up): settling the budget and closing the client run
+  shielded from cancellation, bounded by :data:`CLEANUP_TIMEOUT_SEC`.
+- An unknown ``building_slug`` is an empty ``keyword`` result without an embedding.
 
 DB errors are 503 ``AI_UNAVAILABLE``. The query text is never logged (lengths only).
 """
@@ -24,6 +27,7 @@ import time
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
+import anyio
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from redis.exceptions import RedisError
@@ -48,6 +52,8 @@ SEARCH_DEFAULT_LIMIT = 10
 # Core waits ~5 s for the whole call; the live client's own timeout is 30 s (+1 retry), so
 # the query embedding gets a tighter bound here and falls back to trigram when it is slow.
 EMBED_TIMEOUT_SEC = 2.5
+# Shielded cleanup (budget settlement, client close) still ends within this bound.
+CLEANUP_TIMEOUT_SEC = 5.0
 SLUG_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
 UNAVAILABLE_MESSAGE = "지금 검색을 할 수 없어요. 잠시 후 다시 시도해 주세요."
 
@@ -151,13 +157,16 @@ async def _embed_query(
             reason = "embed_timeout" if isinstance(exc, TimeoutError) else "embed_failed"
             logger.warning("library search: query embedding failed (%s); keyword only", reason)
         finally:
-            try:
-                await quota.settle_budget(get_redis(), reservation, tokens)
-            except RedisError:
-                logger.warning("library search: budget settlement failed (redis)")
+            # Also when the request is cancelled mid-embedding: give the reservation back.
+            with anyio.move_on_after(CLEANUP_TIMEOUT_SEC, shield=True):
+                try:
+                    await quota.settle_budget(get_redis(), reservation, tokens)
+                except (RedisError, OSError):
+                    logger.warning("library search: budget settlement failed (redis)")
         return vector, client.embed_model, tokens, reason
     finally:
-        await client.aclose()
+        with anyio.move_on_after(CLEANUP_TIMEOUT_SEC, shield=True):
+            await client.aclose()
 
 
 def _hits(found: Sequence[SearchHit], buildings: dict[int, str]) -> list[ChunkSearchHit]:
@@ -206,11 +215,10 @@ async def search(
         raise _unavailable() from None
 
     if body.building_slug is not None and building_id is None:
-        # Unknown building: empty result, no embedding spent.
-        mode: SearchMode = "keyword" if settings.llm_mode == "mock" else "hybrid"
+        # Unknown building: empty result, no embedding spent (so no vector list: keyword).
         embed_model = "mock" if settings.llm_mode == "mock" else settings.embed_model or "unknown"
         return ChunkSearchResponse(
-            data=ChunkSearchResult(mode=mode, embed_model=embed_model, hits=[])
+            data=ChunkSearchResult(mode="keyword", embed_model=embed_model, hits=[])
         )
 
     vector, embed_model, tokens, reason = await _embed_query(settings, text)

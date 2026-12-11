@@ -394,6 +394,10 @@ def test_snippet_rules() -> None:
         "x = 1 코드 굵게 그림"
     )
     assert make_snippet("a\n\n\tb   c") == "a b c"
+    # Parentheses inside a link destination (Wikipedia style) leave nothing behind.
+    wiki = "https://en.wikipedia.org/wiki/Scheduling_(computing)"
+    assert make_snippet(f"자료: [Scheduling]({wiki}) 참고") == "자료: Scheduling 참고"
+    assert make_snippet("![도식](https://x.test/a_(b).png) 끝") == "도식 끝"
     cut = make_snippet("가나다 " * 100)
     assert len(cut) == 200 and cut.endswith("…")
     assert make_snippet("짧다") == "짧다"
