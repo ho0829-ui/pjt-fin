@@ -53,6 +53,20 @@ class GuestTokenAuthenticationScheme(OpenApiAuthenticationExtension):
         }
 
 
+class OptionalGuestTokenAuthenticationScheme(OpenApiAuthenticationExtension):
+    """Register GuestBearerAuth OpenAPI scheme for OptionalGuestTokenAuthentication."""
+
+    target_class = "apps.common.authentication.OptionalGuestTokenAuthentication"
+    name = "GuestBearerAuth"
+
+    def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
+        return {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "GuestToken",
+        }
+
+
 class ErrorDetailSchemaSerializer(serializers.Serializer):
     code = serializers.CharField()
     message = serializers.CharField()

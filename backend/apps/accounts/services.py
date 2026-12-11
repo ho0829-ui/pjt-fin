@@ -15,9 +15,9 @@ from django.db import IntegrityError, transaction
 from django.db.models.functions import Lower
 
 from apps.accounts import google_oauth, sessions
-from apps.accounts.mail import build_password_reset_mail, build_verification_mail
+from apps.accounts.mail import MailMessage, build_password_reset_mail, build_verification_mail
 from apps.accounts.models import SocialAccount, User
-from apps.accounts.tasks import send_email_task
+from apps.accounts.tasks import dispatch_auth_email_task, send_email_task
 from apps.accounts.tokens import (
     email_verification_token_generator,
     issue_access_token,
@@ -32,6 +32,7 @@ from apps.common.exceptions import (
     AuthRequired,
     Conflict,
     ErrorCode,
+    Forbidden,
     ServiceUnavailable,
     ValidationFailed,
 )
@@ -55,6 +56,46 @@ LOGIN_LOCK_TTL_SEC = 15 * 60
 GUEST_TTL_SEC = 3 * 60 * 60
 OAUTH_STATE_MAX_LEN = 256
 NICKNAME_RETRY_LIMIT = 30
+
+# Atomic INCR-first login lockout reservation (M2):
+# Rejects when already at/above max_fail WITHOUT incrementing or evaluating passwords.
+_RESERVE_LOGIN_ATTEMPT_SCRIPT = """
+local key = KEYS[1]
+local max_fail = tonumber(ARGV[1])
+local ttl = tonumber(ARGV[2])
+local cur = tonumber(redis.call('GET', key) or '0')
+if cur >= max_fail then
+  local rem = redis.call('TTL', key)
+  if rem < 1 then
+    redis.call('EXPIRE', key, ttl)
+    rem = ttl
+  end
+  return {0, cur, rem}
+end
+local next_val = redis.call('INCR', key)
+if next_val == 1 or next_val >= max_fail then
+  redis.call('EXPIRE', key, ttl)
+end
+local rem = redis.call('TTL', key)
+if rem < 1 then
+  rem = ttl
+end
+return {1, next_val, rem}
+"""
+
+_NICKNAME_CONSTRAINTS = frozenset(
+    {
+        "accounts_user_nickname_ci_uniq",
+        "accounts_user_nickname_key",
+    }
+)
+_EMAIL_CONSTRAINTS = frozenset(
+    {
+        "accounts_user_email_ci_uniq",
+        "accounts_user_email_key",
+    }
+)
+_SOCIAL_UID_CONSTRAINT = "accounts_socialaccount_provider_uid_uniq"
 
 LOAD_TEST_EMAIL_TEMPLATE = "k6-{index:04d}@loadtest.invalid"
 LOAD_TEST_NICKNAME_TEMPLATE = "k6_{index:04d}"
@@ -109,6 +150,13 @@ def _nickname_exists(nickname: str, *, exclude_user_id: int | None = None) -> bo
     return qs.exists()
 
 
+def _constraint_name(exc: IntegrityError) -> str:
+    cause = getattr(exc, "__cause__", None)
+    diag = getattr(cause, "diag", None)
+    name = getattr(diag, "constraint_name", None)
+    return name.lower() if isinstance(name, str) else ""
+
+
 def _map_user_integrity_error(
     exc: IntegrityError,
     *,
@@ -116,10 +164,17 @@ def _map_user_integrity_error(
     nickname: str | None = None,
     exclude_user_id: int | None = None,
 ) -> Conflict:
-    err_text = str(exc).lower()
-    if "nickname" in err_text:
+    cname = _constraint_name(exc)
+    if cname in _NICKNAME_CONSTRAINTS:
         return Conflict(code=ErrorCode.NICKNAME_TAKEN, message="이미 사용 중인 닉네임이에요.")
-    if "email" in err_text:
+    if cname in _EMAIL_CONSTRAINTS:
+        return Conflict(code=ErrorCode.EMAIL_TAKEN, message="이미 가입된 이메일이에요.")
+
+    # Fallback for unit tests/mocks without psycopg diag: check exact constraint names, then DB.
+    err_text = str(exc).lower()
+    if any(name in err_text for name in _NICKNAME_CONSTRAINTS):
+        return Conflict(code=ErrorCode.NICKNAME_TAKEN, message="이미 사용 중인 닉네임이에요.")
+    if any(name in err_text for name in _EMAIL_CONSTRAINTS):
         return Conflict(code=ErrorCode.EMAIL_TAKEN, message="이미 가입된 이메일이에요.")
     if nickname and _nickname_exists(nickname, exclude_user_id=exclude_user_id):
         return Conflict(code=ErrorCode.NICKNAME_TAKEN, message="이미 사용 중인 닉네임이에요.")
@@ -237,6 +292,25 @@ def verify_email(*, token: str) -> User:
     return user
 
 
+def prepare_auth_email(*, kind: str, email: str) -> MailMessage | None:
+    """Resolve user eligibility inside the async task so HTTP responses leak no timing (L11)."""
+    normalized_email = User.objects.normalize_email(email)
+    user = _active_user_by_email(normalized_email)
+    if user is None or not user.has_usable_password() or not user.email:
+        return None
+    if kind == "verify_resend":
+        if user.email_verified_at is not None:
+            return None
+        token = make_verify_email_token(user)
+        logger.info("verification mail prepared user_id=%s", user.id)
+        return build_verification_mail(user.email, user.nickname, token)
+    if kind == "password_reset":
+        token = make_password_reset_token(user)
+        logger.info("password reset mail prepared user_id=%s", user.id)
+        return build_password_reset_mail(user.email, user.nickname, token)
+    return None
+
+
 def resend_verification_email(*, email: str) -> None:
     normalized_email = User.objects.normalize_email(email)
     enforce_rate_limit(
@@ -244,22 +318,11 @@ def resend_verification_email(*, email: str) -> None:
         email_rate_limit_id(normalized_email),
         MAIL_RATE_PER_EMAIL_PER_MIN,
     )
-    user = _active_user_by_email(normalized_email)
-    if user is None or not user.has_usable_password() or user.email_verified_at is not None:
-        return
-    if not user.email:
-        return
-    token = make_verify_email_token(user)
-    mail = build_verification_mail(user.email, user.nickname, token)
     publish_on_commit(
-        send_email_task,
-        to=mail.to,
-        subject=mail.subject,
-        text=mail.text,
-        html=mail.html,
+        dispatch_auth_email_task,
         kind="verify_resend",
+        email=normalized_email,
     )
-    logger.info("verification mail queued user_id=%s", user.id)
 
 
 # --- password reset -------------------------------------------------------------------------
@@ -272,20 +335,11 @@ def request_password_reset(*, email: str) -> None:
         email_rate_limit_id(normalized_email),
         MAIL_RATE_PER_EMAIL_PER_MIN,
     )
-    user = _active_user_by_email(normalized_email)
-    if user is None or not user.has_usable_password() or not user.email:
-        return
-    token = make_password_reset_token(user)
-    mail = build_password_reset_mail(user.email, user.nickname, token)
     publish_on_commit(
-        send_email_task,
-        to=mail.to,
-        subject=mail.subject,
-        text=mail.text,
-        html=mail.html,
+        dispatch_auth_email_task,
         kind="password_reset",
+        email=normalized_email,
     )
-    logger.info("password reset mail queued user_id=%s", user.id)
 
 
 def confirm_password_reset(*, token: str, new_password: str) -> None:
@@ -323,10 +377,17 @@ def login(
     normalized_email = User.objects.normalize_email(email)
     client = get_redis()
     fail_key = _auth_fail_key(normalized_email)
-    failures = int(client.get(fail_key) or 0)
-    if failures >= LOGIN_MAX_FAILURES:
-        ttl = max(1, int(client.ttl(fail_key)))
-        raise AccountLocked(retry_after=ttl)
+
+    # M2: Atomically reserve an attempt BEFORE password verification.
+    allowed, attempt_count, retry_after = client.eval(
+        _RESERVE_LOGIN_ATTEMPT_SCRIPT,
+        1,
+        fail_key,
+        str(LOGIN_MAX_FAILURES),
+        str(LOGIN_LOCK_TTL_SEC),
+    )
+    if int(allowed) == 0:
+        raise AccountLocked(retry_after=max(1, int(retry_after)))
 
     user = _active_user_by_email(normalized_email)
     is_local = user is not None and user.has_usable_password()
@@ -337,12 +398,9 @@ def login(
         password_ok = False
 
     if not is_local or not password_ok or user is None:
-        failures = int(client.incr(fail_key))
-        client.expire(fail_key, LOGIN_LOCK_TTL_SEC, nx=True)
-        if failures >= LOGIN_MAX_FAILURES:
-            client.expire(fail_key, LOGIN_LOCK_TTL_SEC)
-            logger.info("login locked failures=%s", failures)
-            raise AccountLocked(retry_after=LOGIN_LOCK_TTL_SEC)
+        if int(attempt_count) >= LOGIN_MAX_FAILURES:
+            logger.info("login locked failures=%s", attempt_count)
+            raise AccountLocked(retry_after=max(1, int(retry_after)))
         raise AuthRequired(
             code=ErrorCode.AUTH_INVALID_CREDENTIALS,
             message="이메일 또는 비밀번호가 맞지 않아요.",
@@ -403,7 +461,7 @@ def start_google_login() -> tuple[str, str]:
     return authorize_url, state
 
 
-def _create_google_user(profile: google_oauth.GoogleProfile) -> User:
+def _create_google_user(profile: google_oauth.GoogleProfile) -> tuple[User, bool]:
     base = google_oauth.base_nickname_from_profile(profile.name)
     now = utc_now()
     for attempt in range(NICKNAME_RETRY_LIMIT):
@@ -422,7 +480,7 @@ def _create_google_user(profile: google_oauth.GoogleProfile) -> User:
                 user = User(
                     email=profile.email,
                     nickname=candidate,
-                    email_verified_at=now if profile.email_verified else None,
+                    email_verified_at=now,
                     last_login=now,
                 )
                 user.set_unusable_password()
@@ -433,15 +491,32 @@ def _create_google_user(profile: google_oauth.GoogleProfile) -> User:
                     user=user,
                     email=profile.email,
                 )
-                return user
+                return user, True
         except IntegrityError as exc:
+            cname = _constraint_name(exc)
             err_text = str(exc).lower()
-            if "nickname" in err_text:
+            # L5: Concurrent Google signups for the same (provider, uid) resolve to login.
+            if cname == _SOCIAL_UID_CONSTRAINT or _SOCIAL_UID_CONSTRAINT in err_text:
+                existing = (
+                    SocialAccount.objects.select_related("user")
+                    .filter(provider=google_oauth.GOOGLE_PROVIDER, uid=profile.sub)
+                    .first()
+                )
+                if existing is not None and existing.user.deleted_at is None:
+                    if not existing.user.is_active:
+                        raise Forbidden(
+                            code=ErrorCode.FORBIDDEN,
+                            message="이용이 정지된 계정이에요.",
+                        ) from exc
+                    return existing.user, False
+            if cname in _NICKNAME_CONSTRAINTS or any(
+                name in err_text for name in _NICKNAME_CONSTRAINTS
+            ):
                 continue
-            if "email" in err_text:
+            if cname in _EMAIL_CONSTRAINTS or any(name in err_text for name in _EMAIL_CONSTRAINTS):
                 raise Conflict(
                     code=ErrorCode.EMAIL_TAKEN,
-                    message="이미 가입된 이메일이에요.",
+                    message="이미 가입된 이메일이에요. 이메일 로그인을 이용해 주세요.",
                 ) from exc
             raise
 
@@ -482,6 +557,13 @@ def complete_google_login(
         )
 
     profile = google_oauth.exchange_code(code, verifier)
+    # M4: Reject unverified Google emails before creating or logging into any account.
+    if not profile.email_verified:
+        raise Forbidden(
+            code=ErrorCode.FORBIDDEN,
+            message="이메일 인증이 된 Google 계정만 사용할 수 있어요.",
+        )
+
     now = utc_now()
     created = False
 
@@ -492,10 +574,16 @@ def complete_google_login(
     )
     user: User | None = None
     if social is not None:
-        if social.user.is_active and social.user.deleted_at is None:
-            user = social.user
-        else:
+        # L4: Only delete SocialAccount when soft-deleted; suspended accounts receive 403.
+        if social.user.deleted_at is not None:
             social.delete()
+        elif not social.user.is_active:
+            raise Forbidden(
+                code=ErrorCode.FORBIDDEN,
+                message="이용이 정지된 계정이에요.",
+            )
+        else:
+            user = social.user
 
     if user is None:
         # D55: Never auto-link to an existing local account with the same email -> 409 EMAIL_TAKEN.
@@ -504,13 +592,15 @@ def complete_google_login(
                 code=ErrorCode.EMAIL_TAKEN,
                 message="이미 가입된 이메일이에요. 이메일 로그인을 이용해 주세요.",
             )
-        user = _create_google_user(profile)
-        created = True
-        logger.info("google signup user_id=%s email_verified=%s", user.id, profile.email_verified)
+        user, created = _create_google_user(profile)
+        if created:
+            logger.info("google signup user_id=%s", user.id)
+        else:
+            logger.info("google login user_id=%s", user.id)
     else:
         update_fields = ["last_login", "updated_at"]
         user.last_login = now
-        if profile.email_verified and user.email_verified_at is None:
+        if user.email_verified_at is None:
             user.email_verified_at = now
             update_fields.append("email_verified_at")
         user.save(update_fields=update_fields)
@@ -611,8 +701,12 @@ def update_me_nickname(*, user: User, nickname: str) -> User:
 
 
 def delete_me(*, user: User) -> None:
-    """Soft delete user: clear email & unusable password, drop social links, revoke all sessions."""
+    """Revoke Redis sessions first (M3), then soft-delete user keeping nickname reserved (L12)."""
     previous_email = user.email
+    revoked = sessions.revoke_all_sessions(user.id)
+    if previous_email:
+        get_redis().delete(_auth_fail_key(previous_email))
+
     now = utc_now()
     with transaction.atomic():
         user.deleted_at = now
@@ -622,7 +716,4 @@ def delete_me(*, user: User) -> None:
         user.save(update_fields=["deleted_at", "is_active", "email", "password", "updated_at"])
         user.social_accounts.all().delete()
 
-    revoked = sessions.revoke_all_sessions(user.id)
-    if previous_email:
-        get_redis().delete(_auth_fail_key(previous_email))
     logger.info("account deleted user_id=%s revoked_sessions=%s", user.id, revoked)

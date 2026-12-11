@@ -16,13 +16,22 @@ from apps.common.redis import get_redis, rkey
 
 @dataclass(frozen=True)
 class GuestPrincipal:
-    """Principal attached to request.user when authenticated via GuestTokenAuthentication."""
+    """Principal attached to request.user when authenticated via GuestTokenAuthentication.
+
+    Exposes is_authenticated=True, is_anonymous=False, and pk=guest_id so DRF throttles
+    and helpers that inspect request.user work without AttributeError (L8).
+    """
 
     guest_id: str
     nickname: str
     token: str
-    is_authenticated: bool = False
+    is_authenticated: bool = True
+    is_anonymous: bool = False
     is_guest: bool = True
+
+    @property
+    def pk(self) -> str:
+        return self.guest_id
 
 
 def _extract_bearer_token(request: Request) -> str | None:
@@ -30,7 +39,7 @@ def _extract_bearer_token(request: Request) -> str | None:
     if not isinstance(auth_header, str) or not auth_header:
         return None
     parts = auth_header.split()
-    if len(parts) != 2 or parts[0] != "Bearer":
+    if len(parts) != 2 or parts[0].lower() != "bearer":
         return None
     return parts[1]
 
@@ -52,6 +61,8 @@ class BearerAuthentication(JWTAuthentication):
         raise AuthRequired(code=ErrorCode.AUTH_REQUIRED, message="로그인이 필요해요.")
 
     def authenticate(self, request: Request) -> tuple[Any, Any] | None:
+        if getattr(request, "_optional_guest_anonymous", False):
+            return None
         raw_token = _extract_bearer_token(request)
         if raw_token is None:
             return None
@@ -109,9 +120,16 @@ class AssistantBearerAuthentication(BearerAuthentication):
 class GuestTokenAuthentication(BaseAuthentication):
     """Guest token authentication (Redis guest:{token}) for Golden Bell endpoints only.
 
-    Pair with BearerAuthentication on Golden Bell views so dot-free Bearer tokens
-    resolve to GuestPrincipal while dotted JWTs fall through to BearerAuthentication.
+    Authentication class ordering rule (L8):
+      Always list GuestTokenAuthentication BEFORE BearerAuthentication, e.g.
+      `authentication_classes = [GuestTokenAuthentication, BearerAuthentication]`.
+      BearerAuthentication rejects dot-free tokens with 401 before later authenticators run.
+
+    Missing or expired guest tokens raise 401 AUTH_REQUIRED. For optional-auth Golden Bell
+    endpoints (such as results, 04-api.md §0), use OptionalGuestTokenAuthentication instead.
     """
+
+    allow_expired_as_anonymous: bool = False
 
     def authenticate_header(self, request: Request) -> str:
         return "Bearer"
@@ -123,10 +141,44 @@ class GuestTokenAuthentication(BaseAuthentication):
 
         data = get_redis().hgetall(rkey("guest", raw_token))
         if not data or not data.get("guest_id") or not data.get("nickname"):
+            if self.allow_expired_as_anonymous:
+                return None
             raise AuthRequired(
                 code=ErrorCode.AUTH_REQUIRED,
                 message="로그인이 필요해요.",
             )
+        return (
+            GuestPrincipal(
+                guest_id=data["guest_id"],
+                nickname=data["nickname"],
+                token=raw_token,
+            ),
+            raw_token,
+        )
+
+
+class OptionalGuestTokenAuthentication(GuestTokenAuthentication):
+    """Optional guest token auth for Golden Bell results (04-api.md §0, L8).
+
+    Always place BEFORE BearerAuthentication:
+      `authentication_classes = [OptionalGuestTokenAuthentication, BearerAuthentication]`.
+    When a dot-free guest token is missing or expired, returns None (anonymous, 200 me=null)
+    without falling through to BearerAuthentication's 401 rejection, while dotted JWTs still
+    delegate to BearerAuthentication (so expired/invalid JWTs return 401).
+    """
+
+    allow_expired_as_anonymous = True
+
+    def authenticate(self, request: Request) -> tuple[GuestPrincipal, str] | None:
+        raw_token = _extract_bearer_token(request)
+        if raw_token is None or "." in raw_token:
+            return None
+
+        data = get_redis().hgetall(rkey("guest", raw_token))
+        if not data or not data.get("guest_id") or not data.get("nickname"):
+            # Mark request so a trailing BearerAuthentication skips rejecting this expired guest.
+            request._optional_guest_anonymous = True  # type: ignore[attr-defined]
+            return None
         return (
             GuestPrincipal(
                 guest_id=data["guest_id"],

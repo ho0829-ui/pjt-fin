@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-import time
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -11,35 +10,88 @@ from django.conf import settings
 from apps.common.redis import get_redis, rkey
 
 REUSE_GRACE_SEC = 10.0
+MAX_PREV_HASHES = 3
 
-# Atomic refresh rotation:
-# - presented hash == current secret_hash -> rotate and slide TTL
-# - presented hash == prev_secret_hash within REUSE_GRACE_SEC -> grace (issue access only)
-# - anything else -> reuse detected, delete session key (caller revokes all user sessions)
+# Atomic refresh rotation using Redis server TIME (L2, L10):
+# - presented == secret_hash -> rotate, slide TTL, keep up to N=3 recent superseded hashes
+# - presented == prev_secret_hash within REUSE_GRACE_SEC -> grace (issue access only)
+# - presented matches any superseded hash in prev_hashes -> reuse detected, delete session key
+# - anything else (unrelated/forged secret) -> missing (401, victim's sessions stay intact)
 _ROTATE_SCRIPT = """
 local key = KEYS[1]
 if redis.call('EXISTS', key) == 0 then
   return {'missing', ''}
 end
+local t = redis.call('TIME')
+local now = tonumber(t[1]) + tonumber(t[2]) / 1000000.0
 local uid = redis.call('HGET', key, 'user_id')
 local cur = redis.call('HGET', key, 'secret_hash')
-local prev = redis.call('HGET', key, 'prev_secret_hash')
+local prev = redis.call('HGET', key, 'prev_secret_hash') or ''
+local prev_hashes = redis.call('HGET', key, 'prev_hashes') or ''
 local rotated = tonumber(redis.call('HGET', key, 'rotated_at') or '0')
 local presented = ARGV[1]
-local now = tonumber(ARGV[2])
-local new_hash = ARGV[3]
-local grace = tonumber(ARGV[4])
-local ttl = tonumber(ARGV[5])
+local new_hash = ARGV[2]
+local grace = tonumber(ARGV[3])
+local ttl = tonumber(ARGV[4])
+local max_prev = tonumber(ARGV[5])
+
 if cur == presented then
-  redis.call('HSET', key, 'secret_hash', new_hash, 'prev_secret_hash', cur, 'rotated_at', ARGV[2])
+  local list = {cur}
+  for h in string.gmatch(prev_hashes, '[^,]+') do
+    if #list >= max_prev then
+      break
+    end
+    if h ~= cur then
+      table.insert(list, h)
+    end
+  end
+  local updated_prev = table.concat(list, ',')
+  redis.call(
+    'HSET', key,
+    'secret_hash', new_hash,
+    'prev_secret_hash', cur,
+    'prev_hashes', updated_prev,
+    'rotated_at', string.format('%.6f', now)
+  )
   redis.call('EXPIRE', key, ttl)
   return {'rotated', uid}
 end
-if prev and prev ~= '' and prev == presented and (now - rotated) <= grace then
+
+if prev ~= '' and prev == presented and (now - rotated) <= grace then
   return {'grace', uid}
 end
-redis.call('DEL', key)
-return {'reused', uid}
+
+for h in string.gmatch(prev_hashes, '[^,]+') do
+  if h == presented then
+    redis.call('DEL', key)
+    return {'reused', uid}
+  end
+end
+
+return {'missing', ''}
+"""
+
+# Atomic secret-verified revocation for logout/re-login (L2):
+# Only revokes when presented secret matches current hash (or previous hash within grace).
+_REVOKE_IF_MATCH_SCRIPT = """
+local key = KEYS[1]
+if redis.call('EXISTS', key) == 0 then
+  return ''
+end
+local t = redis.call('TIME')
+local now = tonumber(t[1]) + tonumber(t[2]) / 1000000.0
+local uid = redis.call('HGET', key, 'user_id') or ''
+local cur = redis.call('HGET', key, 'secret_hash') or ''
+local prev = redis.call('HGET', key, 'prev_secret_hash') or ''
+local rotated = tonumber(redis.call('HGET', key, 'rotated_at') or '0')
+local presented = ARGV[1]
+local grace = tonumber(ARGV[2])
+
+if cur == presented or (prev ~= '' and prev == presented and (now - rotated) <= grace) then
+  redis.call('DEL', key)
+  return uid
+end
+return ''
 """
 
 
@@ -82,6 +134,23 @@ def parse_refresh_token(raw: str | None) -> tuple[str, str] | None:
     return sid, _secret_digest(secret)
 
 
+def _prune_expired_sessions(user_id: int) -> int:
+    """Remove expired sid entries from auth:sessions:{user_id} (L9)."""
+    client = get_redis()
+    sessions_key = rkey("auth", "sessions", user_id)
+    sids = list(client.smembers(sessions_key))
+    if not sids:
+        return 0
+    pipe = client.pipeline(transaction=False)
+    for sid in sids:
+        pipe.exists(rkey("auth", "refresh", sid))
+    exists_flags = pipe.execute()
+    stale = [sid for sid, alive in zip(sids, exists_flags, strict=True) if not alive]
+    if stale:
+        client.srem(sessions_key, *stale)
+    return len(stale)
+
+
 def create_session(user_id: int) -> str:
     """Create a Redis refresh session and return opaque '{sid}.{secret}'."""
     sid = secrets.token_hex(16)
@@ -90,6 +159,7 @@ def create_session(user_id: int) -> str:
     ttl = refresh_ttl_sec()
 
     client = get_redis()
+    _prune_expired_sessions(user_id)
     refresh_key = rkey("auth", "refresh", sid)
     sessions_key = rkey("auth", "sessions", user_id)
     pipe = client.pipeline(transaction=True)
@@ -99,6 +169,7 @@ def create_session(user_id: int) -> str:
             "user_id": str(user_id),
             "secret_hash": secret_hash,
             "prev_secret_hash": "",
+            "prev_hashes": "",
             "rotated_at": "0",
         },
     )
@@ -109,8 +180,8 @@ def create_session(user_id: int) -> str:
     return f"{sid}.{secret}"
 
 
-def rotate_session(raw_token: str | None, *, now_ts: float | None = None) -> RotateResult:
-    """Atomically rotate a refresh session; revoke all user sessions on reuse outside grace."""
+def rotate_session(raw_token: str | None) -> RotateResult:
+    """Atomically rotate a refresh session using Redis TIME; revoke all on true reuse."""
     parsed = parse_refresh_token(raw_token)
     if parsed is None:
         return RotateResult(outcome=RotateOutcome.MISSING, user_id=None, new_refresh_token=None)
@@ -119,7 +190,6 @@ def rotate_session(raw_token: str | None, *, now_ts: float | None = None) -> Rot
     new_secret = secrets.token_urlsafe(32)
     new_hash = _secret_digest(new_secret)
     ttl = refresh_ttl_sec()
-    current_ts = time.time() if now_ts is None else now_ts
 
     client = get_redis()
     outcome_raw, uid_raw = client.eval(
@@ -127,15 +197,16 @@ def rotate_session(raw_token: str | None, *, now_ts: float | None = None) -> Rot
         1,
         rkey("auth", "refresh", sid),
         presented_hash,
-        repr(current_ts),
         new_hash,
         repr(REUSE_GRACE_SEC),
         str(ttl),
+        str(MAX_PREV_HASHES),
     )
     outcome = RotateOutcome(outcome_raw)
     user_id = _to_user_id(uid_raw)
 
     if outcome is RotateOutcome.ROTATED and user_id is not None:
+        _prune_expired_sessions(user_id)
         client.expire(rkey("auth", "sessions", user_id), ttl)
         return RotateResult(
             outcome=outcome,
@@ -154,20 +225,23 @@ def rotate_session(raw_token: str | None, *, now_ts: float | None = None) -> Rot
 
 
 def revoke_session_by_token(raw_token: str | None) -> bool:
-    """Revoke the session referenced by an opaque refresh token (if it exists)."""
+    """Revoke the session referenced by an opaque refresh token only if its secret matches (L2)."""
     parsed = parse_refresh_token(raw_token)
     if parsed is None:
         return False
-    sid, _ = parsed
+    sid, presented_hash = parsed
     client = get_redis()
-    refresh_key = rkey("auth", "refresh", sid)
-    stored_uid = _to_user_id(client.hget(refresh_key, "user_id"))
+    uid_raw = client.eval(
+        _REVOKE_IF_MATCH_SCRIPT,
+        1,
+        rkey("auth", "refresh", sid),
+        presented_hash,
+        repr(REUSE_GRACE_SEC),
+    )
+    stored_uid = _to_user_id(uid_raw)
     if stored_uid is None:
         return False
-    pipe = client.pipeline(transaction=True)
-    pipe.delete(refresh_key)
-    pipe.srem(rkey("auth", "sessions", stored_uid), sid)
-    pipe.execute()
+    client.srem(rkey("auth", "sessions", stored_uid), sid)
     return True
 
 

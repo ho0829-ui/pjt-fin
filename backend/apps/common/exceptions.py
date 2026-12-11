@@ -14,6 +14,15 @@ from django.core.exceptions import (
     SuspiciousOperation,
 )
 from django.http import Http404
+from redis.exceptions import (
+    BusyLoadingError as RedisBusyLoadingError,
+)
+from redis.exceptions import (
+    ConnectionError as RedisConnectionError,
+)
+from redis.exceptions import (
+    TimeoutError as RedisTimeoutError,
+)
 from rest_framework import exceptions as drf_exceptions
 from rest_framework.response import Response
 
@@ -411,6 +420,21 @@ def api_exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
             details={},
             trace_id=trace_id,
             headers=headers,
+        )
+
+    if isinstance(exc, (RedisConnectionError, RedisTimeoutError, RedisBusyLoadingError)):
+        set_rollback()
+        logger.warning(
+            "Redis dependency unavailable (%s)",
+            type(exc).__name__,
+            extra={"trace_id": trace_id},
+        )
+        return _make_response(
+            status_code=503,
+            code=ErrorCode.SERVICE_UNAVAILABLE,
+            message="서비스를 일시적으로 이용할 수 없어요.",
+            details={},
+            trace_id=trace_id,
         )
 
     set_rollback()

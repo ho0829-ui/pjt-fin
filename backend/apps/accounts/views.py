@@ -18,6 +18,7 @@ from apps.accounts.web import (
     REFRESH_COOKIE,
     clear_oauth_state_cookie,
     clear_refresh_cookie,
+    reject_disallowed_origin_if_present,
     require_allowed_origin,
     set_oauth_state_cookie,
     set_refresh_cookie,
@@ -52,6 +53,7 @@ class SignupView(APIView):
         responses={201: auth_serializers.AuthSessionSerializer},
     )
     def post(self, request: Request) -> Response:
+        reject_disallowed_origin_if_present(request)
         rl = enforce_ip_rate_limit(request, "signup", auth_services.SIGNUP_RATE_PER_MIN)
         serializer = auth_serializers.SignupRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -78,6 +80,7 @@ class LoginView(APIView):
         responses={200: auth_serializers.AuthSessionSerializer},
     )
     def post(self, request: Request) -> Response:
+        reject_disallowed_origin_if_present(request)
         rl = enforce_ip_rate_limit(request, "login", auth_services.LOGIN_RATE_PER_MIN)
         serializer = auth_serializers.LoginRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -235,6 +238,7 @@ class GoogleStartView(APIView):
         responses={200: auth_serializers.GoogleStartResponseSerializer},
     )
     def get(self, request: Request) -> Response:
+        reject_disallowed_origin_if_present(request)
         rl = enforce_ip_rate_limit(request, "google_start", auth_services.GOOGLE_RATE_PER_MIN)
         authorize_url, state = auth_services.start_google_login()
         response = Response({"authorize_url": authorize_url}, status=status.HTTP_200_OK)
@@ -257,6 +261,7 @@ class GoogleExchangeView(APIView):
         },
     )
     def post(self, request: Request) -> Response:
+        reject_disallowed_origin_if_present(request)
         rl = enforce_ip_rate_limit(request, "google_callback", auth_services.GOOGLE_RATE_PER_MIN)
         serializer = auth_serializers.GoogleExchangeRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

@@ -74,6 +74,18 @@ def validate_nickname(raw: Any) -> str:
     return nickname
 
 
+def validate_ascii_email(raw: Any) -> str:
+    """Reject non-ASCII email addresses (IDN/fullwidth/soft-hyphen homoglyphs, L3)."""
+    if not isinstance(raw, str):
+        raise ValueError("올바른 이메일 주소를 입력해 주세요.")
+    cleaned = raw.strip()
+    if not cleaned or not cleaned.isascii():
+        raise ValueError("올바른 이메일 주소를 입력해 주세요.")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        raise ValueError("올바른 이메일 주소를 입력해 주세요.")
+    return cleaned
+
+
 def validate_password_strength(password: Any) -> str:
     """Validate password strength (8~128 chars, >=1 ASCII letter and >=1 ASCII digit)."""
     if not isinstance(password, str):

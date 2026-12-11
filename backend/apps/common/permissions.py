@@ -17,6 +17,11 @@ class IsEmailVerified(BasePermission):
         user = request.user
         if not user or not getattr(user, "is_authenticated", False):
             return False
+        if isinstance(user, GuestPrincipal):
+            raise Forbidden(
+                code=ErrorCode.GUEST_NOT_ALLOWED,
+                message="게스트는 이 기능을 사용할 수 없어요.",
+            )
         if getattr(user, "email_verified_at", None) is None:
             raise Forbidden(
                 code=ErrorCode.EMAIL_NOT_VERIFIED,

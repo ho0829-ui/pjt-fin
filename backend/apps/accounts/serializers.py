@@ -2,7 +2,22 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from apps.accounts.validators import validate_nickname, validate_password_strength
+from apps.accounts.validators import (
+    validate_ascii_email,
+    validate_nickname,
+    validate_password_strength,
+)
+
+
+class AsciiEmailField(serializers.EmailField):
+    """EmailField that rejects non-ASCII local/domain characters before Django IDNA checks (L3)."""
+
+    def to_internal_value(self, data: object) -> str:
+        try:
+            ascii_value = validate_ascii_email(data)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+        return str(super().to_internal_value(ascii_value))
 
 
 def _drf_nickname(value: str) -> str:
@@ -23,7 +38,7 @@ def _drf_password(value: str) -> str:
 
 
 class SignupRequestSerializer(serializers.Serializer):
-    email = serializers.EmailField(max_length=254)
+    email = AsciiEmailField(max_length=254)
     password = serializers.CharField(
         write_only=True,
         trim_whitespace=False,
@@ -33,12 +48,12 @@ class SignupRequestSerializer(serializers.Serializer):
 
 
 class LoginRequestSerializer(serializers.Serializer):
-    email = serializers.EmailField(max_length=254)
+    email = AsciiEmailField(max_length=254)
     password = serializers.CharField(write_only=True, trim_whitespace=False, min_length=1)
 
 
 class EmailRequestSerializer(serializers.Serializer):
-    email = serializers.EmailField(max_length=254)
+    email = AsciiEmailField(max_length=254)
 
 
 class VerifyEmailRequestSerializer(serializers.Serializer):

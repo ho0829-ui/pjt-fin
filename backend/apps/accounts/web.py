@@ -13,6 +13,7 @@ AUTH_COOKIE_PATH = "/api/v1/auth"
 OAUTH_STATE_COOKIE = "oauth_state"
 OAUTH_STATE_COOKIE_PATH = "/api/v1/auth/google"
 OAUTH_STATE_TTL_SEC = 10 * 60
+_EXPIRED_COOKIE_DATE = "Thu, 01 Jan 1970 00:00:00 GMT"
 
 
 def _origin_of(url: str) -> str | None:
@@ -55,9 +56,14 @@ def set_refresh_cookie(response: Any, token: str) -> None:
 
 
 def clear_refresh_cookie(response: Any) -> None:
-    response.delete_cookie(
+    response.set_cookie(
         REFRESH_COOKIE,
+        "",
+        max_age=0,
+        expires=_EXPIRED_COOKIE_DATE,
         path=AUTH_COOKIE_PATH,
+        secure=cookie_secure(),
+        httponly=True,
         samesite="Lax",
     )
 
@@ -75,25 +81,38 @@ def set_oauth_state_cookie(response: Any, state: str) -> None:
 
 
 def clear_oauth_state_cookie(response: Any) -> None:
-    response.delete_cookie(
+    response.set_cookie(
         OAUTH_STATE_COOKIE,
+        "",
+        max_age=0,
+        expires=_EXPIRED_COOKIE_DATE,
         path=OAUTH_STATE_COOKIE_PATH,
+        secure=cookie_secure(),
+        httponly=True,
         samesite="Lax",
     )
 
 
 def require_allowed_origin(request: Any) -> None:
-    """CSRF guard for cookie-authenticated endpoints (Origin or fallback Referer)."""
+    """Strict Origin guard for cookie-authenticated endpoints (no Referer fallback, L1)."""
     meta = getattr(request, "META", {}) or {}
     raw_origin = meta.get("HTTP_ORIGIN")
-    if raw_origin is None:
-        raw_referer = meta.get("HTTP_REFERER")
-        candidate = (
-            _origin_of(raw_referer) if isinstance(raw_referer, str) and raw_referer else None
-        )
-    else:
-        candidate = _origin_of(raw_origin) if isinstance(raw_origin, str) else None
+    candidate = _origin_of(raw_origin) if isinstance(raw_origin, str) else None
 
+    if candidate is None or candidate not in allowed_origins():
+        raise Forbidden(
+            code=ErrorCode.FORBIDDEN,
+            message="허용되지 않은 출처의 요청이에요.",
+        )
+
+
+def reject_disallowed_origin_if_present(request: Any) -> None:
+    """Defense-in-depth Origin check: if Origin header is present, it must be allowed (M1)."""
+    meta = getattr(request, "META", {}) or {}
+    if "HTTP_ORIGIN" not in meta:
+        return
+    raw_origin = meta.get("HTTP_ORIGIN")
+    candidate = _origin_of(raw_origin) if isinstance(raw_origin, str) else None
     if candidate is None or candidate not in allowed_origins():
         raise Forbidden(
             code=ErrorCode.FORBIDDEN,
