@@ -11,7 +11,7 @@
 | 콘텐츠 머리말 `config` | 실험의 기본 설정. 콘텐츠 동기화(`sync_content`)가 JSON Schema로 검증 |
 | 콘텐츠 머리말 `misconceptions[].config` | 기본 설정에 덮어쓸 부분만. 합친 결과를 JSON Schema로 검증 |
 | `experiment_types.config_schema` | 콘텐츠 동기화가 JSON Schema 파일을 DB에 적재 |
-| 프론트 시뮬레이터 (Vue 3) | `frontend/src/simulators/<type_key>/engine.ts` = `run(config) → 결과` 순수 TS 함수(화면 컴포넌트와 분리) |
+| 프론트 시뮬레이터 (Vue 3) | `frontend/src/simulators/<type_key>/engine.ts` = `run(config) → 결과` 순수 TS 함수(화면 컴포넌트와 분리). `drf-spectacular`는 `JSONField`를 `any`로 내보내므로, 실험 `config` TS 타입은 `docs/openapi/schemas/experiment-types/*.json`에서 `json-schema-to-typescript`로 생성하는 것을 F-SHELL(B) 권장안으로 둔다(도입 시 PR 설명에 의존성 추가 이유 기재) |
 | 지도교수 `build_simulator_config` | 만든 설정을 JSON Schema로 검증 후 `advisor_assignments.simulator_config`에 저장 |
 | 학회장 제출물 `config` | `POST /api/v1/submissions`에서 JSON Schema로 검증 |
 | 조교 요청 `simulator_state` | 아래 "상태" 형식 (라운지 "이 실험 질문하기" 첨부도 동일) |

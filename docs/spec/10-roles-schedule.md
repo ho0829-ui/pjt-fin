@@ -20,11 +20,11 @@
 |---|---|---|---|
 | F-BASE | 공용 뼈대 | `backend/config/`, `backend/apps/common/`, 13앱 초기 구조·마이그레이션, `uv`+`requirements.txt`, `docker-compose.yml`, CI, pre-commit | **A** |
 | F-INFRA | 인프라·배포 (F1305) | AWS(ECS Fargate 또는 EC2, RDS, ElastiCache, CloudFront + S3), Terraform, CD, 비용 관리 | **A** |
-| F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`), `dj-rest-auth`·`allauth`·`simplejwt`, S01~S06 | **A** |
-| F-TA | 조교·콘텐츠 파이프라인 (F1311) | `assistant` 앱, `ai-proxy/`(FastAPI), 콘텐츠 동기화·청크 임베딩, T2, A3, A4 | **A** |
+| F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`만 — D53), `dj-rest-auth`·`allauth`·`simplejwt`, S01~S06 | **A** |
+| F-TA | 조교·콘텐츠 파이프라인 (F1311) | `assistant` 앱(조교 + 콘텐츠 동기화·임베딩 `sync_content`/`embed_content` — D53), `ai-proxy/`(FastAPI), T2, A3, A4 | **A** |
 | F-ADV | 지도교수 (F1312) | `advisor` 앱(Celery 에이전트·SM-2 복습·과제), T3 | **A** |
-| F-RT | 실시간 공통 (F1307) | Channels·`channels-redis`·Daphne 뼈대, `/ws/campus/`(접속자) | **A** |
-| F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels + Celery 채점/확정), G1~G7, A1 | **A** |
+| F-RT | 실시간 공통 (F1307) | Channels·`channels-redis`·Daphne 뼈대, `/ws/campus/`(`campus/consumers.py` 예외 소유 — D53) | **A** |
+| F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels + Redis Lua 즉시 채점 + Celery 종료 확정 `finalize_event` — D51), G1~G7, A1 | **A** |
 | F-CTRL | 관제실 (F1317) | `control_room` 앱, 지표·캐시 끄기, S24, `cache_toggle` | **A** |
 | F-LIB | 도서관 (F1316) | `library` 앱(하이브리드 검색·문서·YouTube 연계), S21 | **A** |
 | F-LOUNGE | 라운지 (F1303 필수) | `lounge` 앱(글·댓글·대댓글·좋아요·채택, 조회수 Celery), S22, S26, S27 | **A** |
@@ -34,9 +34,9 @@
 | F-SIM | 시뮬레이터 (F1309) | `cpu_scheduler`, `url_journey`, `db_index`, `hash_table`, `panel` (v1 순수 TS 엔진 이식 + Vue 화면), 콘텐츠 정답 검증 스크립트 | **B** |
 | F-TERM | 연구원 단말기 (F1314) | T1, T4, T5, T6 (T2는 A, T3는 A, T7은 F-REC) | **B** |
 | F-MYLAB | 내 연구실 (F1315) | `/me/lab`, `/me/submissions`, S20 | **B** |
-| F-CONF | 학회장·팔로우 (F1303 필수) | `conference` 앱 + 연구원 프로필·팔로우 API, S23, S28, S29, S30, A2 | **B** |
-| **F-REC** | **실험 추천 (F1301 필수)** | `recommendations` 앱(4신호 추천·Celery 유사도 갱신·클릭 로그), 관심사 문답(`/me/interests`), T7 + S14·T1·S26 추천 위젯 | **B** |
-| **F-DATA** | **학습 데이터 수집 (NF1303 필수)** | `collect_concepts`(위키백과 500+), `collect_videos`(YouTube), `backend/fixtures/` (`concepts`, `concept_links`, `videos`, `questions`, `community` JSON) | **B** |
+| F-CONF | 학회장·팔로우 (F1303 필수) | `conference` 앱(학회장 + 연구원 프로필·팔로우 `Follow` — D53), S23, S28, S29, S30, A2 | **B** |
+| **F-REC** | **실험 추천 (F1301 필수)** | `recommendations` 앱(4신호 추천·관심사 문답 `InterestProfile`·Celery 유사도 갱신·클릭 로그 — D53), T7 + S14·T1·S26 추천 위젯 | **B** |
+| **F-DATA** | **학습 데이터 수집 (NF1303 필수)** | `collect_concepts`(위키백과 500+, `origin=collected`), `collect_videos`(YouTube — 실험 연계 개념 약 60~100개당 1개 필수·나머지 선택, D57 **B 확인 필요**), `backend/fixtures/` (`concepts`, `concept_links`, `videos`, `questions`, `community` JSON, 자연 키) | **B** |
 | **F-ADMIN** | **관리자 (F1318)** | A1(골든벨)·A3(콘텐츠)·A4(AI 상태) = **A** / A2(학회 검수) = **B** | A·B |
 | F-ASSET | 디자인 에셋 | 생성: A / 압축·화면 적용: B | A·B |
 | F-CONTENT | 실험 콘텐츠 24개 | 초안 작성 / 검수: A = os·network, B = db·ds | A·B |
@@ -44,7 +44,7 @@
 
 ### 화면 ID 담당 요약 (총 43개, `05-screens.md` 일치)
 - **A 최재호 (23개)**: `S01`~`S06`, `T2`, `T3`, `S21`, `S22`, `S26`, `S27`, `S24`, `G1`~`G7`, `A1`, `A3`, `A4`
-  - *(조장 메모: v1의 A 화면 `S01~S06, T2, T3, S21, S24, G1~G7, A1, A3, A4` 담당을 그대로 유지하고, F-LOUNGE 담당에 따라 라운지 `S22·S26·S27`을 A에 배정한다.)*
+  - 라운지 `S22·S26·S27`은 F-LOUNGE(A) 기능 단위 풀스택(D19)에 따라 A 담당으로 확정했다. 단, 12/15 체크포인트에서 A 일정이 밀리면 `S22·S27`(목록·작성 뷰)만 B로 넘기고 API·`S26`은 A가 유지한다.
 - **B 최기영 (20개)**: `S10`~`S14`, `T1`, `T4`, `T5`, `T6`, `T7`, `S20`, `S23`, `S28`, `S29`, `S30`, `S25`, `A2`, `E01`~`E03`
 
 ### 두 사람이 만나는 지점 (계약)
@@ -56,7 +56,7 @@
 | 공용 UI·라우터 | B → A | `frontend/src/components/`, 디자인 토큰(CSS 변수), `frontend/src/router/` |
 | 실시간 WS | A → B(지도 접속자 캐릭터) | `04-api.md` §3 (`/ws/campus/`) |
 | 지도교수 과제 → 실험 | A → B | `advisor_assignments.simulator_config`로 S13 열기(`?assignment={id}`) |
-| 추천 위젯 → 라운지 | B → A(S26) | `GET /api/v1/me/recommendations?context=post` |
+| 추천 위젯 → 라운지 | B → A(S26) | `GET /api/v1/recommendations?context=post&post={id}` |
 
 ## 일정 (마감: 2026-12-24 오전)
 | 날짜 | A 최재호 | B 최기영 | 체크포인트 |
@@ -70,10 +70,10 @@
 | 12/24(목) 오전 | 발표 준비 완료 · 최종 제출 | | |
 
 - **GMS 키 수령 즉시 (A)**: `ai-proxy/` `LLM_MODE=live` 전환 → `/api/v1/admin/ai/check` 점검 → 콘텐츠 재임베딩 → 조교·지도교수 실제 모델 전환(`06-ai.md` §0).
-- **일정 지연 시 범위 축소 순서**: 모의 면접장 → 3D 연구실(2D 목록 대체) → 관제실 캐시 끄기 → 지도 접속자 캐릭터. 필수 요구사항(F1301~F1304, NF1301~NF1304)은 내리지 않는다.
+- **일정 지연 시 범위 축소 순서**: 모의 면접장 → D42 WS 종료 드레이닝 → 골든벨 `host_stats` 서버별 지표 → 관제실 Prometheus(Redis 지표만) → 3D 연구실(2D 목록 대체) → 관제실 캐시 끄기 → 지도 접속자 캐릭터. 필수 요구사항(F1301~F1304, NF1301~NF1304)은 내리지 않는다.
 
 ## 제출·산출물
-- **코드**: GitLab `13-pjt` (팀 대표 계정, 팀원 push, 담당 강사 Maintainer — GitHub `main`·태그를 매일 09:00 KST 동기화, D48).
+- **코드**: GitLab `13-pjt` (팀 대표 계정, 담당 강사 Maintainer — GitHub `main`·태그를 조장이 매일 09:00 KST 동기화, D48). GitLab `main`은 조장 동기화 전용이며, 팀원 push 권한은 제출 요건용으로 직접 push하지 않는다.
 - **발표 자료**: edu.ssafy.com 제출, 화면별 실행 캡처 및 기획·설계 문서 전체(`docs/spec/`, `docs/v1/` 포함).
 - **README.md 제출 필수 항목**: 팀원·분담, 구현 정도(요구사항 번호별 체크), ERD, 추천 알고리즘 설명, 핵심 기능, 생성형 AI 활용, 배포 URL, Git 원칙·브랜치 용도·커밋 스크린샷, 배운 점.
 

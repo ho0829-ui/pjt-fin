@@ -10,11 +10,19 @@
 - **앱 경계 규칙 (13앱, D50)**:
   - `backend/config/`(settings·루트 `urls.py`·`asgi.py`·`celery.py`)와 `backend/apps/common/`은 F-BASE에서 미리 연결한다. 이후 PR은 자기 담당 앱(`backend/apps/<앱>/`)만 수정한다.
   - 계층: `views/serializers → services → models/queries`. ViewSet·APIView에는 검증·권한·호출만 두고 비즈니스 로직은 `services.py`에 둔다.
-  - `ViewSet`의 `http_method_names`로 허용 Method를 명시적으로 제한한다(F1304).
+  - `ViewSet`의 `http_method_names`로 허용 Method(`GET`·`POST`·`PUT`·`PATCH`·`DELETE`)를 명시적으로 제한한다(F1304). REST 경로는 끝 슬래시 없음(`APPEND_SLASH=False`, `DefaultRouter(trailing_slash=False)`), WS는 끝 슬래시 있음(D54).
+- **Celery 작업 작성 규칙 (D56)**:
+  - 작업 본문은 **"서비스 함수 + 얇은 Celery 래퍼"**로 분리한다(미결 1에서 Django 관리 명령 소비자로 전환하기 쉽게).
+  - 모든 작업에 `acks_late=True`, `task_reject_on_worker_lost=True`, 브로커 `visibility_timeout` ≥ 최장 작업을 적용한다.
+  - DB 변경 뒤 발행은 `transaction.on_commit`에서 수행하고, 발행 실패는 로그만 남기고 API 응답은 성공한다. 일시 장애만 지수 백오프 최대 3회 재시도하고 실패는 Redis `dlq:<task>` 목록에 남긴다.
 - **설정·보안 (NF1302)**: `python-dotenv`로 `.env`에서 읽는다. 기본값에 비밀값 금지. 키 이름은 `.env.example`에 추가(A 범위).
-- **에러**: `apps.common.exceptions`의 DRF 공통 예외 처리기로 `{"error": {"code", "message", "details", "trace_id"}}` 형식을 통일한다(`04-api.md` §0).
+- **에러·응답·추적 (D50 · F-BASE PR #34)**:
+  - 성공 응답은 `{"data": ..., "meta": {}}` — `meta`는 항상 객체(목록이면 `next_cursor` 포함), 204는 본문 없음.
+  - `next_cursor`는 URL-safe base64 불투명 토큰이며 형식 오류·조작 시 `400 VALIDATION_FAILED`.
+  - 에러는 `apps.common.exceptions`가 `{"error": {"code", "message", "details", "trace_id"}}`로 통일한다. 검증 실패 `details`는 DRF 필드 매핑 형식(`{"field": ["메시지"]}`, 중첩 dict, 필드 밖 `non_field_errors` — v1의 `details.errors[]`에서 변경). 503은 의존성 준비 실패 `SERVICE_UNAVAILABLE`와 AI 프록시 장애 `AI_UNAVAILABLE`로 구분한다.
+  - 추적 ID: 서버가 항상 `tr_<hex>`를 생성해 응답 헤더 `X-Request-ID`와 에러 본문 `trace_id`에 같은 값으로 싣는다(v1 `X-Trace-Id` 대체). 클라이언트가 보낸 `X-Request-ID`는 로그의 `client_request_id`로만 남긴다.
 - **로그**: JSON, `trace_id` 필수. 비밀값·토큰·비밀번호·이메일 원문 로그 금지.
-- **마이그레이션**: 앱별 Django migrations(`backend/apps/<앱>/migrations/`). 🔒 공용 영역이므로 F-BASE·최재호(A) 지시서로만 생성한다. 커밋 전 `python manage.py makemigrations --check --dry-run` 확인.
+- **마이그레이션**: 앱별 Django migrations(`backend/apps/<앱>/migrations/`). 복합 PK 금지(`BigAutoField` + `UniqueConstraint`, D53). 🔒 공용 영역이므로 F-BASE·최재호(A) 지시서로만 생성한다. 커밋 전 `python manage.py makemigrations --check --dry-run` 확인.
 
 ## 시간 (D34 · D50)
 - 저장·API: UTC (`TIME_ZONE = "UTC"`, ISO 8601).
@@ -37,7 +45,7 @@
 ## Git·제출·리뷰 (D48 · D49 · NF1301)
 | 항목 | 규칙 |
 |---|---|
-| 저장소 | **GitHub `ho0829-ui/pjt-fin`** 이 주 개발 위치(PR·CI·리뷰). 조장이 매일 09:00 KST에 `main`과 태그를 **GitLab `13-pjt`** 로 히스토리 그대로 push(에이전트는 GitLab push 금지) |
+| 저장소 | **GitHub `ho0829-ui/pjt-fin`** 이 주 개발 위치(PR·CI·리뷰). 조장이 매일 09:00 KST에 `main`과 태그를 **GitLab `13-pjt`** 로 히스토리 그대로 push. GitLab `main`은 조장 동기화 전용이며 팀원은 직접 push하지 않는다(에이전트도 GitLab push 금지) |
 | 브랜치 | GitHub Flow. `feat/<기능·화면 ID>-<설명>`, `fix/…`, `docs/…` (예: `feat/F-REC-recommendation-api`, `feat/S26-lounge-detail`) |
 | 커밋 | Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`). 테스트가 통과하는 의미 단위로 분할. `git add -A` 금지 |
 | PR | 작게(하나의 PR = 하나의 화면/기능). 템플릿: 무엇을 / 왜 / 관련 화면·기능 ID / 테스트 방법 / 스크린샷 |
@@ -56,9 +64,9 @@
 ## 에이전트 작업 지시 템플릿
 ```text
 [작업] F-REC 실험 추천 API — 4신호 가중합 + 클릭 로그
-[명세] docs/spec/01-scope.md#실험-추천, docs/spec/04-api.md#실험-추천
+[명세] docs/spec/01-scope.md (실험 추천), docs/spec/04-api.md (실험 추천·관심사)
 [범위] backend/apps/recommendations/ 만 수정 (docs/ownership.md 기준)
-[완료 기준] GET /api/v1/me/recommendations, POST /api/v1/recommendations/{log_id}/clicks, 콜드 스타트·완료 제외·다양성 보정, pytest-django·ruff 통과
+[완료 기준] GET /api/v1/recommendations, POST /api/v1/recommendations/{log_id}/clicks, PUT /api/v1/me/interests, 콜드 스타트·완료 제외·다양성 보정, pytest-django·ruff 통과
 [금지] backend/config/·마이그레이션·타 앱 직접 수정
 [기록] 완료 보고는 AGENTS.md §8 형식
 ```

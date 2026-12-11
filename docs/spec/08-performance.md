@@ -4,9 +4,9 @@
 | 항목 | 목표 | v2 구현 수단 |
 |---|---|---|
 | 골든벨 동시 접속 | WebSocket 대규모 동시 연결 유지 | Django ASGI(Daphne) 다중 태스크 + **Channels Redis 레이어** 수평 확장 |
-| 답안 몰림 | 문제 공개 후 단시간 대량 답안, 유실 0 | Redis Lua 원자 접수 + **Celery 워커** 수평 확장·일괄 저장(`ON CONFLICT DO NOTHING`) |
+| 답안 몰림 | 문제 공개 후 단시간 대량 답안, 유실 0 | **Redis Lua 원자 접수 + 즉시 채점**(D51), 종료 시 Celery `finalize_event` 일괄 저장(`ON CONFLICT DO NOTHING`) |
 | 순위 갱신 | 1초 이내 | Redis Sorted Set (`gb:{id}:board`) |
-| 일반 API | p95 200ms 이내 | **Django 캐시(Redis)** — 공개 GET 8개 응답 캐시 + DB 인덱스 |
+| 일반 API | p95 200ms 이내 | **Django 캐시(Redis)** — 공개 GET **9개** 응답 캐시(D54) + DB 인덱스 |
 | 조교 | 첫 토큰 2초 이내 | Django SSE → `ai-proxy` 스트리밍, 의미 기반 캐시(`ta_semcache`), 요청 수 제한 |
 | 지도 첫 화면 | 2.5초 이내 표시 | CloudFront + S3 정적 캐시, WebP/AVIF 이미지 최적화 |
 | 3D | 데스크톱 60fps / 모바일 30fps | Three.js 인스턴싱, Draco/KTX2 압축, 기기별 품질 단계 + 저사양 2D 대체 |
