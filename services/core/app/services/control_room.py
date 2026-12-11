@@ -8,10 +8,15 @@ A value Redis could not give is null where the contract allows it. The non-null 
 fixed stand-ins (coordinator decision, report "Redis 장애 시 null 불가 필드의 대체값"):
 ``campus_online`` and ``tokens_today`` → 0, ``cache.enabled`` → true, a queue whose
 pending and DLQ both failed is left out (one failed → that one 0). Each stand-in is logged
-once per outage.
+once per outage. When Redis cannot be reached the first read fails and nothing else is sent
+to Redis for that request (one timeout per poll, not one per round).
 
 Cache toggle (admin + ``CONTROL_ROOM_DEMO=1``): off = ``SET control:cache_off EX duration``,
-on = ``DEL``; either way the metrics cache is dropped so the next poll shows the change.
+on = ``DEL``; either way the metrics cache is dropped and the generation
+``control:metrics_gen`` is bumped in the same transaction. A poll reads the generation with
+the cache, before it computes, and stores its result only if the generation is unchanged
+(Lua compare-and-set): a slow computation that read the switch before a toggle cannot put
+the old ``cache.enabled`` back for 5 s.
 """
 
 import logging
@@ -44,6 +49,17 @@ logger = logging.getLogger(__name__)
 METRICS_CACHE_KEY = cache_key("control_room", "metrics")
 METRICS_CACHE_TTL_SEC = 5
 METRICS_CACHE_CONTROL = f"public, max-age={METRICS_CACHE_TTL_SEC}"
+METRICS_GEN_KEY = "control:metrics_gen"
+# KEYS: metrics cache, generation. ARGV: generation read before computing ("" = none),
+# metrics JSON, TTL. Stores only if no toggle happened in between.
+_STORE_IF_SAME_GEN = """
+local gen = redis.call('GET', KEYS[2]) or ''
+if gen ~= ARGV[1] then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+return 1
+"""
 SERVICES = ("core", "ai", "realtime", "worker")
 
 
@@ -128,33 +144,53 @@ def build_metrics(
     )
 
 
-async def _cached(redis: Redis) -> ControlRoomMetrics | None:
+async def _cached(redis: Redis) -> tuple[ControlRoomMetrics | None, str | None]:
+    """(cached metrics, generation). Generation ``None`` = Redis could not be reached."""
     try:
-        raw = await redis.get(METRICS_CACHE_KEY)
+        raw, generation = await redis.mget(METRICS_CACHE_KEY, METRICS_GEN_KEY)
     except (RedisError, OSError):
-        return None
+        return None, None
     if raw is None:
-        return None
+        return None, generation or ""
     try:
-        return ControlRoomMetrics.model_validate_json(raw)
+        return ControlRoomMetrics.model_validate_json(raw), generation or ""
     except ValueError:
-        return None
+        return None, generation or ""
+
+
+async def _store(redis: Redis, metrics: ControlRoomMetrics, generation: str) -> None:
+    try:
+        stored = await redis.eval(
+            _STORE_IF_SAME_GEN,
+            2,
+            METRICS_CACHE_KEY,
+            METRICS_GEN_KEY,
+            generation,
+            metrics.model_dump_json(),
+            str(METRICS_CACHE_TTL_SEC),
+        )
+    except (RedisError, OSError):
+        return  # already counted as a failure if Redis is down
+    if not stored:
+        logger.debug("control room metrics: toggled while computing; not cached")
 
 
 async def get_metrics(
     session: AsyncSession, redis: Redis, settings: Settings
 ) -> ControlRoomMetrics:
-    cached = await _cached(redis)
+    cached, generation = await _cached(redis)
     if cached is not None:
         return cached
     live_event = await _live_event(session)
-    readings = await repo.read_redis(redis, live_event=live_event)
+    readings = (
+        await repo.read_redis(redis, live_event=live_event)
+        if generation is not None
+        else repo.unreachable_readings()
+    )
     _fallbacks.update(readings.failures)
     metrics = build_metrics(readings, live_event=live_event, settings=settings, now=utc_now())
-    try:
-        await redis.set(METRICS_CACHE_KEY, metrics.model_dump_json(), ex=METRICS_CACHE_TTL_SEC)
-    except (RedisError, OSError):
-        pass  # already counted as a failure above if Redis is down
+    if generation is not None and readings.reachable:
+        await _store(redis, metrics, generation)
     return metrics
 
 
@@ -166,6 +202,7 @@ async def toggle_cache(redis: Redis, *, enabled: bool, duration_sec: int) -> Cac
         else:
             pipe.set(CACHE_OFF_KEY, changed_at.isoformat(), ex=duration_sec)
         pipe.delete(METRICS_CACHE_KEY)
+        pipe.incr(METRICS_GEN_KEY)  # a poll computing right now must not store its result
         await pipe.execute()
     logger.info("control room cache %s (duration_sec=%s)", "on" if enabled else "off", duration_sec)
     return CacheToggleState(

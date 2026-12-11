@@ -1,7 +1,8 @@
 """Redis/DB reads for the control room (S24, F-CTRL step 1 — ``source = redis_only``).
 
 Every Redis read goes through a few pipelines (``raise_on_error=False``): a failed command
-only blanks its own value (``None``), a lost connection blanks all of them. The caller
+only blanks its own value (``None``). A lost connection blanks all of them and stops there
+(no further round is sent, so an outage costs one timeout, not one per round). The caller
 decides what a blank becomes (D45 M10, coordinator decision on non-null fields).
 
 Server counts follow the Realtime rule (no ``KEYS``/``SCAN``): members of a Sorted Set whose
@@ -84,6 +85,20 @@ class RedisReadings:
     gb_online: int | None = None
     gb_answers_per_sec: float | None = None
     failures: set[str] = field(default_factory=set)
+    # False: Redis could not be reached at all (connection error, timeout).
+    reachable: bool = True
+
+
+UNREACHABLE = "connection"
+
+
+def unreachable_readings() -> RedisReadings:
+    """Redis could not be reached: every value blank, one failure cause for the log."""
+    return RedisReadings(
+        queues=[QueueReading(stream=stream, pending=None, dlq=None) for stream, _ in QUEUES],
+        failures={UNREACHABLE},
+        reachable=False,
+    )
 
 
 def _int(value: Any) -> int:
@@ -105,9 +120,11 @@ def _ok(value: Any) -> bool:
     return not isinstance(value, BaseException)
 
 
-async def _execute(redis: Redis, commands: Sequence[tuple[str, tuple[Any, ...]]]) -> list[Any]:
-    """Run ``commands`` in one pipeline; per-command errors come back as exception objects,
-    a connection failure as the same exception for every command."""
+async def _execute(
+    redis: Redis, commands: Sequence[tuple[str, tuple[Any, ...]]]
+) -> list[Any] | None:
+    """Run ``commands`` in one pipeline; per-command errors come back as exception objects.
+    ``None`` = Redis could not be reached (connection error, timeout)."""
     if not commands:
         return []
     try:
@@ -115,8 +132,15 @@ async def _execute(redis: Redis, commands: Sequence[tuple[str, tuple[Any, ...]]]
             for name, args in commands:
                 getattr(pipe, name)(*args)
             return list(await pipe.execute(raise_on_error=False))
-    except (RedisError, OSError) as exc:
-        return [exc] * len(commands)
+    except (RedisError, OSError):
+        return None
+
+
+def _lost(readings: RedisReadings, count: int) -> list[Any]:
+    """The connection dropped mid-way: mark it and fail every value of this round."""
+    readings.reachable = False
+    readings.failures.add(UNREACHABLE)
+    return [ConnectionError(UNREACHABLE)] * count
 
 
 def _window_members(result: Any) -> list[str] | None:
@@ -141,6 +165,8 @@ async def read_redis(redis: Redis, *, live_event: int | None) -> RedisReadings:
         first.append(("xlen", (dlq_stream(stream),)))
     first.extend(("hmget", (stats_key(b), "hit", "miss")) for b in buckets)
     results = await _execute(redis, first)
+    if results is None:
+        return unreachable_readings()
     redis_time, pttl, budget = results[0], results[1], results[2]
 
     if _ok(pttl):
@@ -187,6 +213,8 @@ async def read_redis(redis: Redis, *, live_event: int | None) -> RedisReadings:
     if live_event is not None:
         second.append(("zrangebyscore", (gb_instances_key(live_event), cutoff, "+inf")))
     members = await _execute(redis, second)
+    if members is None:  # lost the connection after round 1: round 3 is not sent
+        members = _lost(readings, len(second))
     campus_members = _window_members(members[0])
     gb_members = _window_members(members[1]) if live_event is not None else []
 
@@ -199,6 +227,8 @@ async def read_redis(redis: Redis, *, live_event: int | None) -> RedisReadings:
             ("hmget", (gb_stats_key(live_event or 0, member), "online", "answers_per_sec"))
         )
     hashes = await _execute(redis, third)
+    if hashes is None:
+        hashes = _lost(readings, len(third))
     campus_hashes = hashes[: len(campus_members or [])]
     gb_hashes = hashes[len(campus_members or []) :]
 

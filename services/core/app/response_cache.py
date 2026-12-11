@@ -5,15 +5,25 @@ reads of D36 and the two library document reads. ``/golden-bell/events*`` are pu
 not marked for caching (their state changes with the host's actions), and
 ``/control-room/metrics`` keeps its own 5-second cache in the control room service.
 
-- Key: ``cache:resp:{path}?{sorted query}`` (long keys hashed), TTL :data:`TTL_SEC`.
+- Key: ``cache:resp:{path}?{allowed query}`` (long keys hashed), TTL :data:`TTL_SEC`.
+  Each route lists the query parameters its handler reads (only ``/concepts`` has one,
+  ``building_slug``); any other parameter is left out of the key (the handler ignores it,
+  so the response is the same) — random ``?x=1``, ``?x=2`` … cannot fill Redis. An allowed
+  parameter is cached only when it is a slug (≤ 64 characters) given once; otherwise the
+  request goes to the handler uncached (``X-Cache: BYPASS``, no ``no-store``: unlike the
+  demo switch it says nothing about other responses). Path segments are not checked:
+  only ``200`` responses are stored, and those exist only for real slugs.
 - Only ``200`` responses without ``Set-Cookie`` and with a UTF-8 body up to
   :data:`MAX_BODY_BYTES` are stored. Requests with an ``Authorization`` header are never
-  read from or written to the cache.
+  read from or written to the cache. Only ``GET`` is cached (``HEAD`` and the rest pass
+  through untouched).
 - ``control:cache_off`` (the control room's demo switch) → the cache is neither read nor
   written and the response carries ``Cache-Control: no-store``.
-- Hits and misses are counted in 10-second buckets ``cache:stats:{epoch // 10}`` (Hash
-  ``hit``/``miss``, 90 s) for the control room's ``cache.hit_rate`` (a request served while
-  the cache is off counts as a miss). ``X-Cache: HIT|MISS|BYPASS`` shows what happened.
+- Hits and misses of ``200`` responses are counted in 10-second buckets
+  ``cache:stats:{epoch // 10}`` (Hash ``hit``/``miss``, 90 s) for the control room's
+  ``cache.hit_rate`` (a ``200`` served while the cache is off counts as a miss; errors,
+  authorized requests and bad parameters are not counted). ``X-Cache: HIT|MISS|BYPASS``
+  shows what happened.
 - Redis unavailable → the request is served by the app as if there were no cache.
 
 The cache switches on when the app's lifespan starts (a real server). In-process test
@@ -54,19 +64,31 @@ CACHE_OFF_KEY = "control:cache_off"
 STATS_BUCKET_SEC = 10
 STATS_TTL_SEC = 90
 CACHE_HEADER = b"x-cache"
+SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # fullmatch: no trailing "\n"
+SLUG_MAX_CHARS = 64
 
-CACHED_ROUTES: tuple[re.Pattern[str], ...] = tuple(
-    re.compile(f"^{API_PREFIX}{pattern}$")
-    for pattern in (
-        r"/campus/map",
-        r"/buildings/[^/]+",
-        r"/experiments/[^/]+",
-        r"/experiments/[^/]+/questions",
-        r"/concepts",
-        r"/concepts/[^/]+",
-        r"/library/docs",
-        r"/library/docs/[^/]+",
-    )
+
+@dataclass(frozen=True)
+class CachedRoute:
+    """A cached public GET and the query parameters (slugs) that change its response."""
+
+    pattern: re.Pattern[str]
+    params: frozenset[str] = frozenset()
+
+
+def _route(path: str, *params: str) -> CachedRoute:
+    return CachedRoute(re.compile(f"^{API_PREFIX}{path}$"), frozenset(params))
+
+
+CACHED_ROUTES: tuple[CachedRoute, ...] = (
+    _route(r"/campus/map"),
+    _route(r"/buildings/[^/]+"),
+    _route(r"/experiments/[^/]+"),
+    _route(r"/experiments/[^/]+/questions"),
+    _route(r"/concepts", "building_slug"),
+    _route(r"/concepts/[^/]+"),
+    _route(r"/library/docs"),
+    _route(r"/library/docs/[^/]+"),
 )
 
 # Not replayed from the cache: per-request or recomputed headers.
@@ -83,12 +105,39 @@ _SKIPPED_HEADERS = frozenset(
 )
 
 
+def cached_route(path: str) -> CachedRoute | None:
+    return next((route for route in CACHED_ROUTES if route.pattern.match(path)), None)
+
+
 def is_cached_route(path: str) -> bool:
-    return any(pattern.match(path) for pattern in CACHED_ROUTES)
+    return cached_route(path) is not None
 
 
-def response_cache_key(path: str, query_string: bytes) -> str:
-    query = urlencode(sorted(parse_qsl(query_string.decode("latin-1"), keep_blank_values=True)))
+def _allowed_query(route: CachedRoute, query_string: bytes) -> str | None:
+    """The key's query part: the route's own parameters, sorted. ``None`` = do not cache
+    (an allowed parameter that is not a slug, too long, or given more than once)."""
+    kept: dict[str, str] = {}
+    # Parsed like Starlette does for the handler.
+    for name, value in parse_qsl(query_string.decode("latin-1"), keep_blank_values=True):
+        if name not in route.params:
+            continue
+        if name in kept or len(value) > SLUG_MAX_CHARS or not SLUG_RE.fullmatch(value):
+            return None
+        kept[name] = value
+    return urlencode(sorted(kept.items()))
+
+
+def response_cache_key(path: str, query_string: bytes = b"") -> str | None:
+    """``cache:resp:…`` for a cached route, or ``None`` (not a cached route, or a query the
+    cache does not keep — see the module docstring)."""
+    route = cached_route(path)
+    return None if route is None else _route_key(route, path, query_string)
+
+
+def _route_key(route: CachedRoute, path: str, query_string: bytes) -> str | None:
+    query = _allowed_query(route, query_string)
+    if query is None:
+        return None
     identifier = f"{path}?{query}" if query else path
     if len(identifier) > MAX_KEY_IDENTIFIER_CHARS:
         identifier = "h:" + hashlib.sha256(identifier.encode("utf-8")).hexdigest()
@@ -162,19 +211,18 @@ class ResponseCacheMiddleware:
         self._warn = _WarnOnce()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if (
-            scope["type"] != "http"
-            or not self.state.enabled
-            or scope.get("method") != "GET"
-            or not is_cached_route(scope.get("path", ""))
-        ):
+        route = (
+            cached_route(scope.get("path", ""))
+            if scope["type"] == "http" and self.state.enabled and scope.get("method") == "GET"
+            else None
+        )
+        if route is None:
             await self.app(scope, receive, send)
             return
 
         has_auth = any(k.lower() == b"authorization" for k, _ in scope.get("headers", ()))
-        key = (
-            None if has_auth else response_cache_key(scope["path"], scope.get("query_string", b""))
-        )
+        # None: authorized, or a query parameter the cache does not keep → BYPASS.
+        key = None if has_auth else _route_key(route, scope["path"], scope.get("query_string", b""))
         try:
             async with get_redis().pipeline(transaction=False) as pipe:
                 pipe.exists(CACHE_OFF_KEY)
@@ -189,8 +237,8 @@ class ResponseCacheMiddleware:
 
         cache_off = bool(found[0])
         if cache_off or key is None:
-            await self._bypass(scope, receive, send, no_store=cache_off)
-            if cache_off and key is not None:
+            status = await self._bypass(scope, receive, send, no_store=cache_off)
+            if cache_off and key is not None and status == 200:
                 await self._count("miss")
             return
 
@@ -199,12 +247,17 @@ class ResponseCacheMiddleware:
             await self._replay(send, *cached)
             await self._count("hit")
             return
-        await self._miss(scope, receive, send, key)
-        await self._count("miss")
+        if await self._miss(scope, receive, send, key) == 200:
+            await self._count("miss")
 
-    async def _bypass(self, scope: Scope, receive: Receive, send: Send, *, no_store: bool) -> None:
+    async def _bypass(self, scope: Scope, receive: Receive, send: Send, *, no_store: bool) -> int:
+        """Serve uncached; returns the response status (0 if none was sent)."""
+        status = 0
+
         async def send_bypass(message: Message) -> None:
+            nonlocal status
             if message["type"] == "http.response.start":
+                status = int(message["status"])
                 headers = _with_header(list(message.get("headers", ())), CACHE_HEADER, b"BYPASS")
                 if no_store:
                     headers = _with_header(headers, b"cache-control", b"no-store")
@@ -212,6 +265,7 @@ class ResponseCacheMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_bypass)
+        return status
 
     async def _replay(self, send: Send, headers: list[tuple[bytes, bytes]], body: bytes) -> None:
         out = _with_header(headers, CACHE_HEADER, b"HIT")
@@ -219,7 +273,8 @@ class ResponseCacheMiddleware:
         await send({"type": "http.response.start", "status": 200, "headers": out})
         await send({"type": "http.response.body", "body": body, "more_body": False})
 
-    async def _miss(self, scope: Scope, receive: Receive, send: Send, key: str) -> None:
+    async def _miss(self, scope: Scope, receive: Receive, send: Send, key: str) -> int:
+        """Serve from the app and store a cacheable ``200``; returns the response status."""
         status = 0
         stored_headers: list[tuple[bytes, bytes]] = []
         cacheable = True
@@ -247,14 +302,15 @@ class ResponseCacheMiddleware:
 
         await self.app(scope, receive, send_miss)
         if not cacheable or status != 200:
-            return
+            return status
         value = _encode(stored_headers, b"".join(chunks))
         if value is None:
-            return
+            return status
         try:
             await get_redis().set(key, value, ex=self.state.ttl_sec)
         except (RedisError, OSError) as exc:
             self._warn.failed("store", exc)
+        return status
 
     async def _count(self, field: str) -> None:
         key = stats_key(stats_bucket())

@@ -5,6 +5,9 @@
   use are deleted before and after each test — no FLUSHDB.
 - DB: ``db_client`` from conftest (temporary ``campus_test_*`` database).
 - Secrets (JWT, internal token) are generated per run (gitleaks).
+- The response cache's 10-second stats bucket is frozen for the test (``CtrlEnv.bucket``):
+  counters written by a request and read by an assertion land in the same bucket even when
+  the wall clock crosses a 10-second boundary in between.
 """
 
 from __future__ import annotations
@@ -31,6 +34,8 @@ from referencing.jsonschema import DRAFT202012
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests._fixtures import DbClient
 
+from app import response_cache
+from app.repositories import control_room as control_room_repo
 from campus_common import get_settings
 from campus_common.models import User
 from campus_common.redis import close_redis, get_redis
@@ -76,6 +81,7 @@ class CtrlEnv:
     client: httpx.AsyncClient
     session: AsyncSession
     internal_token: str
+    bucket: int  # the frozen stats bucket (see the module docstring)
 
     @property
     def redis(self) -> Redis:
@@ -103,13 +109,24 @@ async def ctrl_env(
     for key, value in values.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
+    bucket = response_cache.stats_bucket()
+
+    def frozen_bucket(now: float | None = None) -> int:
+        return bucket
+
+    # Both the middleware (writes) and the metrics read look the function up at call time.
+    monkeypatch.setattr(response_cache, "stats_bucket", frozen_bucket)
+    monkeypatch.setattr(control_room_repo, "stats_bucket", frozen_bucket)
     await clear_keys(get_redis())
     db_client.client.headers["X-Forwarded-For"] = (
         f"10.{secrets.randbelow(250)}.{secrets.randbelow(250)}.{secrets.randbelow(250) + 1}"
     )
     try:
         yield CtrlEnv(
-            client=db_client.client, session=db_client.session, internal_token=internal_token
+            client=db_client.client,
+            session=db_client.session,
+            internal_token=internal_token,
+            bucket=bucket,
         )
     finally:
         try:

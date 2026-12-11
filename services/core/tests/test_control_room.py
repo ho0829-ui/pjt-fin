@@ -19,8 +19,9 @@ from tests.test_control_room_support import (
     ctrl_env,
 )
 
+from app.repositories import control_room as repo
 from app.repositories.content_admin import group_backlog
-from app.response_cache import stats_bucket, stats_key
+from app.response_cache import stats_key
 from app.services import control_room as service
 from campus_common import get_settings
 from campus_common.models.golden_bell import GbEvent
@@ -126,7 +127,7 @@ async def test_metrics_reads_redis_and_the_live_event(
     await redis.xadd("dlq:events:content", {"reason": "x"})
     await redis.xadd("dlq:events:content", {"reason": "y"})
     # response cache counters: 3 hits / 1 miss in the last minute, an old bucket ignored
-    bucket = stats_bucket()
+    bucket = env.bucket
     await redis.hset(stats_key(bucket), mapping={"hit": 2, "miss": 1})
     await redis.hset(stats_key(bucket - 2), mapping={"hit": 1})
     await redis.hset(stats_key(bucket - 30), mapping={"miss": 50})
@@ -174,7 +175,7 @@ async def test_redis_command_failures_use_fallbacks_once(
     await redis.set("dlq:events:attempt", "oops")  # one of two fails → 0
     await redis.set("events:content", "oops")  # XINFO fails …
     await redis.set("dlq:events:content", "oops")  # … and XLEN fails → stream left out
-    await redis.set(stats_key(stats_bucket()), "oops")  # hit_rate → null
+    await redis.set(stats_key(env.bucket), "oops")  # hit_rate → null
 
     caplog.set_level(logging.WARNING, logger="app.services.control_room")
     data = await _metrics(env)
@@ -204,6 +205,85 @@ async def test_redis_down_still_answers_200(env: CtrlEnv, monkeypatch: pytest.Mo
     assert data["cache"]["enabled"] is True and data["cache"]["hit_rate"] is None
     assert data["queues"] == []
     await close_redis()
+
+
+async def test_redis_down_is_one_attempt(env: CtrlEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first read fails → no further Redis round (one timeout per poll, not four)."""
+    calls: list[str] = []
+
+    async def spy(*args: Any, **kwargs: Any) -> Any:
+        calls.append("read_redis")
+        raise AssertionError("must not be called")
+
+    monkeypatch.setattr(repo, "read_redis", spy)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    await close_redis()
+    _set(monkeypatch, REDIS_URL=f"redis://127.0.0.1:{port}/0")
+    data = await _metrics(env)
+    assert calls == []
+    assert data["queues"] == [] and data["realtime"]["campus_online"] == 0
+    await close_redis()
+
+
+class _DownPipeline:
+    def __init__(self, counter: list[int]) -> None:
+        self.counter = counter
+
+    async def __aenter__(self) -> _DownPipeline:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *args, **kwargs: self
+
+    async def execute(self, raise_on_error: bool = True) -> list[Any]:
+        self.counter.append(1)
+        raise ConnectionError("connection refused")
+
+
+class _DownRedis:
+    def __init__(self) -> None:
+        self.executed: list[int] = []
+
+    def pipeline(self, transaction: bool = True) -> _DownPipeline:
+        return _DownPipeline(self.executed)
+
+
+async def test_read_redis_stops_after_a_lost_connection() -> None:
+    redis = _DownRedis()
+    readings = await repo.read_redis(redis, live_event=7)  # type: ignore[arg-type]
+    assert redis.executed == [1]  # round 1 only
+    assert readings.reachable is False
+    assert readings.failures == {"connection"}
+    assert all(q.pending is None and q.dlq is None for q in readings.queues)
+
+
+async def test_toggle_during_a_slow_computation_is_not_cached(
+    env: CtrlEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A poll that read the switch before a toggle must not store the old value afterwards."""
+    real_read = repo.read_redis
+
+    async def slow_read(redis: Any, *, live_event: int | None) -> repo.RedisReadings:
+        readings = await real_read(redis, live_event=live_event)  # sees the cache on
+        # The toggle lands while this poll is still computing (it already dropped the cache).
+        await service.toggle_cache(redis, enabled=False, duration_sec=30)
+        return readings
+
+    monkeypatch.setattr(repo, "read_redis", slow_read)
+    stale = await _metrics(env)
+    assert stale["cache"]["enabled"] is True  # this in-flight answer is old …
+    assert await env.redis.exists(service.METRICS_CACHE_KEY) == 0  # … but was not stored
+    assert await env.redis.get(service.METRICS_GEN_KEY) == "1"
+
+    monkeypatch.setattr(repo, "read_redis", real_read)
+    fresh = await _metrics(env)
+    assert fresh["cache"]["enabled"] is False  # the next poll shows the switch
+    assert await env.redis.exists(service.METRICS_CACHE_KEY) == 1  # and caches again
 
 
 def test_group_backlog_treats_null_lag_as_zero() -> None:
@@ -289,3 +369,37 @@ async def test_toggle_validation(
     res = await env.client.post(TOGGLE, json=body, headers=admin)
     assert res.status_code == 400
     assert await env.redis.exists("control:cache_off") == 0
+
+
+async def test_toggle_duration_upper_bound(env: CtrlEnv, monkeypatch: pytest.MonkeyPatch) -> None:
+    _set(monkeypatch, CONTROL_ROOM_DEMO="1")
+    admin = bearer(await add_user(env.session, role="admin"))
+    res = await env.client.post(
+        TOGGLE, json={"cache_enabled": False, "duration_sec": 120}, headers=admin
+    )
+    assert res.status_code == 200, res.text
+    state = res.json()["data"]
+    until = datetime.fromisoformat(state["disabled_until"])
+    assert until - datetime.fromisoformat(state["changed_at"]) == timedelta(seconds=120)
+    assert 115 <= await env.redis.ttl("control:cache_off") <= 120
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"cache_enabled": False, "duration_sec": 121},
+        {"cache_enabled": "false"},
+        {},
+    ],
+)
+async def test_toggle_auth_comes_before_validation(env: CtrlEnv, body: dict[str, Any]) -> None:
+    """An invalid body still gets 401 → 403 → 403 demo_only first (check order, D45 M10)."""
+    res = await env.client.post(TOGGLE, json=body)
+    assert res.status_code == 401
+    researcher = bearer(await add_user(env.session))
+    res = await env.client.post(TOGGLE, json=body, headers=researcher)
+    assert res.status_code == 403 and res.json()["error"]["details"] == {}
+    admin = bearer(await add_user(env.session, role="admin"))
+    res = await env.client.post(TOGGLE, json=body, headers=admin)
+    assert res.status_code == 403
+    assert res.json()["error"]["details"] == {"reason": "demo_only"}
