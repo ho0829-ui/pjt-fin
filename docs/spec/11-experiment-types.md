@@ -1,19 +1,20 @@
 # 11. 실험 타입·설정 형식 (공용 계약)
 
 > 시뮬레이터(B), 콘텐츠, 지도교수(A), 조교(A)가 함께 쓰는 데이터 형식이다 (D28).
-> 이 문서는 사람이 읽는 초안이고, **진실의 원천은 `docs/openapi/schemas/experiment-types/<type_key>.json`** (JSON Schema, F-BASE에서 작성).
-> 시뮬레이터를 구현하다 필드를 바꿔야 하면 변경 요청 → 최재호 승인 → 스키마와 이 문서를 같은 PR에서 수정한다.
+> 이 문서는 사람이 읽는 요약이며, **진실의 원천은 `docs/openapi/schemas/experiment-types/<type_key>.json`** (JSON Schema)이다.
+> 시뮬레이터를 구현하다 필드를 바꿔야 하면 변경 요청 → 최재호 승인 → JSON Schema와 이 문서를 같은 PR에서 수정한다.
+> **(v2)**: 시뮬레이터 엔진(`engine.ts`)은 프레임워크와 무관한 **순수 TypeScript 함수**이므로, v1에서 작성한 엔진을 **Vue 3(`frontend/src/simulators/`)에서 그대로 재사용**한다.
 
 ## 쓰는 곳
 | 사용처 | 방식 |
 |---|---|
-| 콘텐츠 머리말 `config` | 실험의 기본 설정. 콘텐츠 동기화가 스키마로 검증 |
-| 콘텐츠 머리말 `misconceptions[].config` | 기본 설정에 덮어쓸 부분만. 합친 결과를 스키마로 검증 |
-| `experiment_types.config_schema` | 콘텐츠 동기화가 JSON Schema 파일을 적재 |
-| 프론트 시뮬레이터 | `pnpm gen:api`로 만든 TS 타입. `simulators/<type_key>/engine.ts` = `run(config) → 결과` 순수 함수 (화면과 분리) |
-| 지도교수 `build_simulator_config` | 만든 설정을 스키마로 검증 후 `advisor_assignments.simulator_config`에 저장 |
-| 학회장 제출물 `config` | 스키마로 검증 |
-| 조교 요청 `simulator_state` | 아래 "상태" 형식 |
+| 콘텐츠 머리말 `config` | 실험의 기본 설정. 콘텐츠 동기화(`sync_content`)가 JSON Schema로 검증 |
+| 콘텐츠 머리말 `misconceptions[].config` | 기본 설정에 덮어쓸 부분만. 합친 결과를 JSON Schema로 검증 |
+| `experiment_types.config_schema` | 콘텐츠 동기화가 JSON Schema 파일을 DB에 적재 |
+| 프론트 시뮬레이터 (Vue 3) | `frontend/src/simulators/<type_key>/engine.ts` = `run(config) → 결과` 순수 TS 함수(화면 컴포넌트와 분리) |
+| 지도교수 `build_simulator_config` | 만든 설정을 JSON Schema로 검증 후 `advisor_assignments.simulator_config`에 저장 |
+| 학회장 제출물 `config` | `POST /api/v1/submissions`에서 JSON Schema로 검증 |
+| 조교 요청 `simulator_state` | 아래 "상태" 형식 (라운지 "이 실험 질문하기" 첨부도 동일) |
 
 ## 공통 규칙
 - 모든 필드는 기본값이 있다 (설정 일부만 줘도 동작)
@@ -74,7 +75,7 @@
 | `target` | enum | `campus_map`, `experiment` | `experiment` | 시연할 API |
 | `cache_enabled` | bool | — | true | |
 | `duration_sec` | int | 10~120 | 30 | 시연 길이 |
-- 실행은 `/control-room/cache-toggle` (A). 학습 콘텐츠가 아니므로 퀴즈가 없다
+- 실행은 `PUT /api/v1/control-room/cache` (A). 학습 콘텐츠가 아니므로 퀴즈가 없다
 
 ## panel — 일반 실험 (연구동당 5개, 총 20개)
 시뮬레이터 없이 **설명 + 단계 카드 + 퀴즈**로 진행한다. 데이터만 바꿔 재사용한다.
@@ -85,7 +86,7 @@
 - 상태: `step` (현재 카드 번호)
 
 ## 콘텐츠 정답 검증 (D29)
-대표 시뮬레이터의 `predict` 퀴즈에는 `verify` 블록을 넣을 수 있다. CI의 `scripts/verify-content`(B)가 시뮬레이터 엔진으로 계산해 `answer`와 비교하고, 다르면 실패한다. AI가 쓴 초안 24개가 계산 실수를 반복하지 않게 하기 위해서다.
+대표 시뮬레이터의 `predict` 퀴즈에는 `verify` 블록을 넣을 수 있다. CI의 `scripts/verify-content`(B)가 순수 TS 시뮬레이터 엔진으로 계산해 `answer`와 비교하고, 다르면 실패한다. AI가 쓴 초안 24개가 계산 실수를 반복하지 않게 하기 위해서다.
 
 ```yaml
 verify:

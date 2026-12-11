@@ -1,78 +1,89 @@
-# 05. 화면 목록
+# 05. 화면 목록 (v2 — 43개)
 
-- 모든 화면: 로딩 / 비어 있음 / 에러 상태 정의. AI 화면은 예산 초과 상태 추가
+- 총 **43개 화면** (NF1304 페이지 5개 이상 충족). 경로는 **Vue Router** 기준이다.
+- v2 신규 화면: **S26·S27**(라운지 상세·작성), **S28·S29**(학회 상세·제출), **S30**(연구원 프로필·팔로우), **T7**(관심사 문답).
+- 모든 화면: **로딩 / 비어 있음 / 에러** 상태 정의(NF1310). AI 화면은 **예산 초과·목업 모드** 상태 추가.
 - 🖥 데스크톱 중심 · 📱 모바일 중심 · 🖥📱 둘 다
-- 시안: `docs/design/mockups/` (핵심 장면 S10·S13·G7은 `key/`) · 원본 캔버스 https://claude.ai/artifact/6m7ruF1F42gahTHvHiga6Z (비공개, 최재호 소유)
+- 담당: `A` = 최재호(23개), `B` = 최기영(20개). [`10-roles-schedule.md`](10-roles-schedule.md)와 일치한다.
+- 시안: `docs/design/mockups/` (핵심 장면 S10·S13·G7은 `key/`).
 
-## A. 진입·인증
-| ID | 화면 | 경로 | 주요 요소 | API |
-|---|---|---|---|---|
-| S01 | 랜딩 🖥📱 | `/` | 인트로 영상, 한 줄 소개, 로그인·둘러보기, 골든벨 배너 | `GET /golden-bell/events` |
-| S02 | 로그인 🖥📱 | `/login` | 이메일·비밀번호, Google, 비밀번호 찾기, 잠금 안내 | `POST /auth/login`, `GET /auth/google/start` |
-| S03 | 회원가입 🖥📱 | `/signup` | 이메일, 비밀번호(강도), 닉네임 → 인증 메일 안내 | `POST /auth/signup` |
-| S04 | 이메일 인증 결과 🖥📱 | `/auth/verify-email` | 인증 메일 링크 대상(토큰은 `#token=` 프래그먼트로 받음. 서버·CDN 로그와 Referer에 남지 않게). 성공·만료(인증 메일 다시 받기 버튼) | `POST /auth/verify-email`, `POST /auth/verify-email/resend` |
-| S05 | 비밀번호 찾기·재설정 🖥📱 | `/auth/password` | 재설정 메일 링크 대상(토큰은 `#token=` 프래그먼트로 받음). 요청 폼·재설정 폼 | `/auth/password/*` |
-| S06 | Google 처리 🖥📱 | `/auth/google/done` | 로딩 → access 발급 → 이동. 실패 시 S02로 | `POST /auth/refresh` (쿠키는 callback이 설정) |
-- 로그인 후 이메일 미인증이면 상단에 인증 안내 배너 (AI 기능을 쓰려면 인증 필요, 재발송 버튼)
+## A. 진입·인증 (6개)
+| ID | 화면 | 경로 | 주요 요소 | API (`/api/v1`) | 요구사항 | 담당 |
+|---|---|---|---|---|---|---|
+| S01 | 랜딩 🖥📱 | `/` | 인트로 영상, 한 줄 소개, 로그인·둘러보기, 골든벨 배너 | `GET /golden-bell/events` | — | A |
+| S02 | 로그인 🖥📱 | `/login` | 이메일·비밀번호, Google, 비밀번호 찾기, 잠금 안내 | `POST /auth/login`, `POST /auth/google` | F1306 | A |
+| S03 | 회원가입 🖥📱 | `/signup` | 이메일, 비밀번호(강도), 닉네임 → 인증 메일 안내 | `POST /auth/signup` | F1306 | A |
+| S04 | 이메일 인증 결과 🖥📱 | `/auth/verify-email` | 인증 메일 링크 대상, 성공·만료(재발송 버튼) | `POST /auth/verify-email`, `/auth/verify-email/resend` | F1306 | A |
+| S05 | 비밀번호 찾기·재설정 🖥📱 | `/auth/password` | 재설정 요청 폼·재설정 확정 폼 | `POST /auth/password/reset`, `/auth/password/reset/confirm` | F1306 | A |
+| S06 | Google 로그인 처리 🖥📱 | `/auth/google/done` | 로딩 → 토큰 교환/세션 확정 → 이동. 실패 시 S02로 | `POST /auth/google`, `POST /auth/token/refresh` | F1302, F1306 | A |
 
-## B. 캠퍼스
-| ID | 화면 | 경로 | 주요 요소 | API |
-|---|---|---|---|---|
-| S10 | 캠퍼스 지도 🖥📱 | `/campus` | 조감도, 연구동·시설 핀(이름·인원), 접속자 캐릭터(도로 경로 이동), 공사 부지, 골든벨 배너, 단말기 | `GET /campus/map`, WS campus |
-| S11 | 진입 전환 🖥📱 | `/campus/enter/:slug` | 전환 영상(건너뛰기) → S12 | 정적 (CDN) |
-| S12 | 3D 연구실 🖥📱 | `/labs/:slug` | 실험대 슬롯(대표 강조), 진행 표시. 모바일은 품질 단계 적용, 저사양은 2D 목록 | `GET /buildings/{slug}` |
-| S13 | 실험 🖥📱 | `/experiments/:slug` | 2D 패널: ① 설명 ② 예측 ③ 조작 ④ 결과. 조교 패널. 지도교수 과제 배너(미리 세팅된 config, `?assignment={id}`). 비로그인: 채점·힌트는 되지만 "기록이 저장되지 않아요" 안내, 조교 패널은 로그인 유도 | `/experiments/*`, `/questions/*`, `POST /ai/v1/ta/chat` |
-| S14 | 퀴즈 결과 | `/experiments/:slug/result` | 정답·해설, 지도교수 알림 | (S13) |
+- 로그인 후 이메일 미인증이면 상단에 인증 안내 배너(AI 기능 사용 시 인증 필요, 재발송 버튼).
 
-## C. 연구원 단말기 (데스크톱 오버레이 / 모바일 전체 화면)
-| ID | 화면 | 경로 | API |
-|---|---|---|---|
-| T1 | 홈: 오늘의 복습, 지도교수 과제, 골든벨 | `/campus/terminal/home` | `/advisor/reviews/today`, `/advisor/assignments`, `/golden-bell/events` |
-| T2 | 조교 채팅: 힌트 단계, 정답 보기, 출처, 남은 횟수, 목업 모드 배지(`ai_mode=mock`), 미인증 안내(`EMAIL_NOT_VERIFIED`) | `/campus/terminal/ta` | `/ai/v1/ta/chat`, `/ai/v1/me/usage` |
-| T3 | 지도교수 과제함 → S13 | `/campus/terminal/assignments` | `/advisor/assignments/*` |
-| T4 | 학습 노선도 (지하철 노선도형 개념 지도) | `/campus/terminal/metro` | `/me/progress`, `/concepts/{slug}` |
-| T5 | 내 연구실 요약 → S20 | `/campus/terminal/my-lab` | `/me/lab` |
-| T6 | 설정 | `/campus/terminal/settings` | `/me`, `/auth/logout` |
+## B. 캠퍼스·실험 (5개)
+| ID | 화면 | 경로 | 주요 요소 | API (`/api/v1`, `/ws`) | 요구사항 | 담당 |
+|---|---|---|---|---|---|---|
+| S10 | 캠퍼스 지도 🖥📱 | `/campus` | 조감도, 연구동·시설 핀(이름·인원), 접속자 캐릭터, 공사 부지, 골든벨 배너, 단말기 | `GET /campus/map`, WS `/ws/campus/` | F1307 | B |
+| S11 | 진입 전환 🖥📱 | `/campus/enter/:slug` | 전환 영상(건너뛰기) → S12 | 정적 (CDN) | F1308 | B |
+| S12 | 3D 연구실 🖥📱 | `/labs/:slug` | 실험대 슬롯(대표 강조), 진행 표시. 모바일 품질 단계·저사양 2D 대체 | `GET /buildings/{slug}` | F1308 | B |
+| S13 | 실험 🖥📱 | `/experiments/:slug` | 2D 패널: ① 설명 ② 예측 ③ 조작 ④ 결과. 조교 패널, "이 실험 질문하기"(→ S27), 지도교수 과제 배너(`?assignment={id}`). 비로그인 시 저장 안 됨 안내 | `/experiments/*`, `/questions/*`, `POST /ta/chat` | F1309, F1311 | B |
+| S14 | 퀴즈 결과 + 다음 실험 추천 🖥📱 | `/experiments/:slug/result` | 정답·해설, 지도교수 알림, **다음 실험 추천(F1301)** + 추천 이유·클릭 기록, 관련 강의 영상 | `GET /me/recommendations?context=result`, `POST /recommendations/{log_id}/clicks`, `GET /concepts/{slug}/videos` | F1310, **F1301** | B |
 
-## D. 시설
-| ID | 화면 | 경로 | API |
-|---|---|---|---|
-| S20 | 내 연구실 🖥📱 | `/my-lab` | `/me/lab`, `/me/attempts`, `/me/submissions` |
-| S21 | 도서관 🖥📱 | `/library/*` | `/library/*` |
-| S22 | 라운지 🖥📱 (목록·상세·작성) | `/lounge/*` | `/lounge/*` |
-| S23 | 학회장 🖥 (갤러리·상세·제출) | `/conference/*` | `/conference/*` |
-| S24 | 관제실 🖥 (실시간 지표, 서버 수, 캐시 끄기) | `/control-room` | `/control-room/*` |
-| S25 | 공사 부지 🖥📱 (예정 시설 소개) | `/campus/sites/:slug` | `/campus/map` |
+## C. 연구원 단말기 (7개 — 데스크톱 오버레이 / 모바일 전체 화면)
+| ID | 화면 | 경로 | 주요 요소 | API (`/api/v1`) | 요구사항 | 담당 |
+|---|---|---|---|---|---|---|
+| T1 | 단말기 홈 🖥📱 | `/campus/terminal/home` | **오늘의 추천(F1301)**, 오늘의 복습, 지도교수 과제, 골든벨 | `GET /me/recommendations?context=home`, `/advisor/reviews/today`, `/advisor/assignments`, `/golden-bell/events` | **F1301**, F1312, F1314 | B |
+| T2 | 조교 채팅 🖥📱 | `/campus/terminal/ta` | 힌트 3단계, 정답 보기, 출처, 남은 횟수, 목업 배지(`ai_mode=mock`), 미인증 안내 | `POST /ta/chat`, `GET /ta/conversations/{id}`, `GET /me/ai-usage` | F1311 | A |
+| T3 | 지도교수 과제함 🖥📱 | `/campus/terminal/assignments` | 오개념 재현 과제 목록 → S13(`?assignment={id}`), 완료 처리 | `GET /advisor/assignments`, `/advisor/assignments/{id}`, `POST .../complete` | F1312 | A |
+| T4 | 학습 노선도 🖥📱 | `/campus/terminal/metro` | 지하철 노선도형 개념 지도(500+ 개념·선후 관계) | `GET /me/progress`, `GET /concepts`, `GET /concepts/{slug}` | F1310 | B |
+| T5 | 내 연구실 요약 🖥📱 | `/campus/terminal/my-lab` | 진행도·최근 실험 요약 → S20 | `GET /me/lab` | F1315 | B |
+| T6 | 설정 🖥📱 | `/campus/terminal/settings` | 닉네임, 관심사 수정(→ T7), 로그아웃, 탈퇴 | `GET·PATCH·DELETE /me`, `POST /auth/logout` | F1306 | B |
+| T7 | 관심사 문답 (v2) 🖥📱 | `/campus/terminal/onboarding` | 추천 초기 설정 3문항(관심 연구동·학습 목표·수준) | `PUT /me/interests` | **F1301** | B |
 
-## E. 골든벨
+## D. 시설·커뮤니티 (11개)
+| ID | 화면 | 경로 | 주요 요소 | API (`/api/v1`) | 요구사항 | 담당 |
+|---|---|---|---|---|---|---|
+| S20 | 내 연구실 🖥📱 | `/my-lab` | 내 진행도, 풀이 기록, 내 게시글·제출물, 팔로우 목록 | `/me/lab`, `/me/attempts`, `/me/submissions`, `/me/following`, `/me/followers` | F1315 | B |
+| S21 | 도서관 🖥📱 | `/library`, `/library/docs/:slug` | 하이브리드 검색 + 실험 문서 읽기 + 관련 강의 영상(YouTube 임베드) | `GET /library/search`, `/library/docs`, `/library/docs/{slug}`, `/concepts/{slug}/videos` | F1316, F1302 | A |
+| S22 | 라운지 목록 🖥📱 | `/lounge` | 질문·자유·학회 카테고리 필터, 개념·실험 태그, 검색, 글쓰기(→ S27) | `GET /posts` | **F1303** | A |
+| S26 | 라운지 글 상세 (v2) 🖥📱 | `/lounge/posts/:id` | 본문, 첨부 시뮬레이터 상태 미리보기, 좋아요, 댓글·대댓글, 질문 답변 채택, **관련 실험 추천** | `GET /posts/{id}`, `/posts/{id}/comments`, `/posts/{id}/like`, `/posts/{id}/accept/{comment_id}`, `GET /me/recommendations?context=post` | **F1303**, **F1301** | A |
+| S27 | 라운지 글 작성·수정 (v2) 🖥📱 | `/lounge/write`, `/lounge/posts/:id/edit` | 카테고리, 개념·실험 태그, 시뮬레이터 상태 첨부(S13 연동) | `POST /posts`, `PATCH /posts/{id}` | **F1303** | A |
+| S23 | 학회장 갤러리 🖥📱 | `/conference` | 채택된 실험 설정 갤러리, 좋아요 순/최신 순, 제출 버튼(→ S29) | `GET /submissions` | **F1303** | B |
+| S28 | 학회 제출물 상세·실행 (v2) 🖥📱 | `/conference/:id` | 실험 설정 설명, 시뮬레이터 바로 실행, 좋아요, 연결된 라운지 토론 이동 | `GET /submissions/{id}`, `POST·DELETE /submissions/{id}/like` | **F1303** | B |
+| S29 | 학회 제출 (v2) 🖥 | `/conference/submit` | 실험 타입 선택 + 설정(`config`) 편집·미리보기 → 제출 | `POST /submissions` | **F1303** | B |
+| S30 | 연구원 프로필·팔로우 (v2) 🖥📱 | `/researchers/:nickname` | 연구원 진행도 요약, 작성 글, 채택 제출물, 팔로우/언팔로우 | `GET /researchers/{nickname}`, `POST·DELETE /researchers/{nickname}/follow` | **F1303** | B |
+| S24 | 관제실 🖥 | `/control-room` | 실시간 서비스 지표, ASGI/Celery 서버 수, 캐시 끄기 시연 | `GET /control-room/metrics`, `PUT /control-room/cache` | F1317 | A |
+| S25 | 공사 부지 🖥📱 | `/campus/sites/:slug` | 모의 면접장·컴퓨터구조 연구동 예정 소개 | `GET /campus/map` | F1319 | B |
+
+## E. 골든벨 (7개)
 참가자(G1~G6)는 단일 경로 `/golden-bell/:eventId`에서 WS 상태(`phase`)로 화면을 전환하고, 호스트(G7)만 `/golden-bell/:eventId/host`를 쓴다 (D36).
 
-| ID | 화면 | 경로 | API |
-|---|---|---|---|
-| G1 | 입장 📱 (QR → 닉네임 또는 로그인) | `/golden-bell/:eventId` | `/auth/guest`, `/golden-bell/events/{id}/join` |
-| G2 | 대기실 📱 | `/golden-bell/:eventId` | WS `state` |
-| G3 | 문제 📱 | `/golden-bell/:eventId` | WS `question`, `answer`, `ack`, `rejected` |
-| G4 | 정답 공개 📱 | `/golden-bell/:eventId` | WS `reveal` |
-| G5 | 탈락·관전 📱 | `/golden-bell/:eventId` | WS `eliminated`, `board` |
-| G6 | 최종 결과 📱 (게스트: 가입 유도) | `/golden-bell/:eventId` | WS `ended`, `/results` |
-| G7 | 호스트 스크린 🖥 (QR, 생존/참가, 문제, 실시간 선택 비율, 순위, 서버 상태) + 진행 버튼(시작·다음 문제·정답 공개·종료) | `/golden-bell/:eventId/host` | WS 호스트 모드, `/admin/golden-bell/events/{id}/*` |
+| ID | 화면 | 경로 | API (`/api/v1`, `/ws`) | 요구사항 | 담당 |
+|---|---|---|---|---|---|
+| G1 | 입장 📱 (QR → 닉네임 또는 로그인) | `/golden-bell/:eventId` | `POST /auth/guest`, `POST /golden-bell/events/{id}/join` | F1313 | A |
+| G2 | 대기실 📱 | `/golden-bell/:eventId` | WS `/ws/golden-bell/{id}/` (`state`) | F1313 | A |
+| G3 | 문제 📱 | `/golden-bell/:eventId` | WS `question`, `answer`, `ack`, `rejected` | F1313 | A |
+| G4 | 정답 공개 📱 | `/golden-bell/:eventId` | WS `reveal` | F1313 | A |
+| G5 | 탈락·관전 📱 | `/golden-bell/:eventId` | WS `eliminated`, `board` | F1313 | A |
+| G6 | 최종 결과 📱 (게스트: 가입 유도) | `/golden-bell/:eventId` | WS `ended`, `GET /golden-bell/events/{id}/results` | F1313 | A |
+| G7 | 호스트 스크린 🖥 (QR, 생존/참가, 문제, 선택 비율, 순위, 서버 상태, 진행 버튼) | `/golden-bell/:eventId/host` | WS 호스트 모드, `/admin/golden-bell/events/{id}/*` | F1313 | A |
 
-## F. 관리자 🖥
-| ID | 화면 | 경로 | API |
-|---|---|---|---|
-| A1 | 골든벨 회차 관리·시작 | `/admin/golden-bell` | `/admin/golden-bell/*` |
-| A2 | 학회 검수 | `/admin/conference` | `/admin/conference/*` |
-| A3 | 콘텐츠 동기화 | `/admin/content` | `/admin/content/sync` |
-| A4 | AI 연결 상태 (GMS 점검 결과, 현재 모드) | `/admin/ai` | `/ai/v1/admin/llm-check` |
+## F. 관리자 (4개 🖥)
+| ID | 화면 | 경로 | API (`/api/v1`) | 요구사항 | 담당 |
+|---|---|---|---|---|---|
+| A1 | 골든벨 회차 관리·시작 | `/admin/golden-bell` | `/admin/golden-bell/*` | F1318 | A |
+| A2 | 학회 검수 | `/admin/conference` | `/admin/submissions/{id}/review` | F1318 | B |
+| A3 | 콘텐츠·데이터 동기화 | `/admin/content` | `GET·POST /admin/content/sync` | F1318 | A |
+| A4 | AI 연결 상태 (GMS 점검 결과, 현재 모드) | `/admin/ai` | `GET /admin/ai/check` | F1318 | A |
 
-## G. 공통
-| ID | 화면 | 경로 |
-|---|---|---|
-| E01 | 404·에러 | `*` |
-| E02 | AI 예산 초과(정적 힌트 대체) | `/errors/ai-budget` |
-| E03 | 점검 중 | `/maintenance` |
+## G. 공통 (3개)
+| ID | 화면 | 경로 | 요구사항 | 담당 |
+|---|---|---|---|---|
+| E01 | 404·에러 | `/:pathMatch(.*)*` (`*`) | NF1310 | B |
+| E02 | AI 예산 초과(정적 힌트 대체) | `/errors/ai-budget` | NF1308 | B |
+| E03 | 점검 중 | `/maintenance` | — | B |
 
 ## 핵심 흐름
-1. 첫 방문: S01 → S02/S03 → S10 → S11 → S12 → S13
-2. 학습 반복: S13 예측 → 조작 → 오답 → (지도교수) → T3 → S13 오개념 재현 → 며칠 뒤 T1 복습
-3. 골든벨: G7 QR → G1 → G2 → (G3 → G4)×N → G6. 동시에 S10에서 캐릭터가 대강당으로 이동
+1. **첫 방문·추천**: S01 → S02/S03 → T7(관심사 문답) → S10 → S11 → S12 → S13 → S14(**다음 실험 추천**).
+2. **학습 반복**: S13 예측 → 조작 → 오답 → (지도교수 Celery) → T3 → S13 오개념 재현 → 며칠 뒤 T1 복습.
+3. **커뮤니티**: S13("이 실험 질문하기") → S27 → S26(댓글·채택·관련 실험 추천) → S30(팔로우) / S23 → S28(학회 제출 실행·좋아요).
+4. **골든벨**: G7 QR → G1 → G2 → (G3 → G4)×N → G6. 동시에 S10에서 캐릭터가 대강당으로 이동.
