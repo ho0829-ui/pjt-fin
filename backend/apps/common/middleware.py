@@ -17,7 +17,7 @@ from apps.common.logging import (
     resolve_trace_id,
     trace_id_var,
 )
-from apps.common.ws.runtime import is_draining
+from apps.common.ws.state import is_draining
 
 access_logger = logging.getLogger("apps.common.access")
 
@@ -147,18 +147,22 @@ class HealthShortCircuitMiddleware:
     def _build_health_response(request: HttpRequest) -> HttpResponse:
         if is_draining():
             if request.method == "HEAD":
-                return HttpResponse(status=503, content_type="application/json")
-            trace_id = resolve_trace_id(request)
-            return JsonResponse(
-                build_error_payload(
-                    code=ErrorCode.SERVICE_UNAVAILABLE,
-                    message="서버가 종료 중이에요.",
-                    details={"draining": True},
-                    trace_id=trace_id,
-                ),
-                status=503,
-                json_dumps_params={"ensure_ascii": False},
-            )
+                response: HttpResponse = HttpResponse(status=503, content_type="application/json")
+            else:
+                trace_id = resolve_trace_id(request)
+                response = JsonResponse(
+                    build_error_payload(
+                        code=ErrorCode.SERVICE_UNAVAILABLE,
+                        message="서버가 종료 중이에요.",
+                        details={"draining": True},
+                        trace_id=trace_id,
+                    ),
+                    status=503,
+                    json_dumps_params={"ensure_ascii": False},
+                )
+            # Suppress Django's django.request ERROR log for expected draining 503 responses.
+            response._has_been_logged = True  # type: ignore[attr-defined]
+            return response
         if request.method == "HEAD":
             return HttpResponse(status=200, content_type="application/json")
         return JsonResponse({"data": {"status": "ok"}, "meta": {}}, status=200)

@@ -16,6 +16,7 @@ from daphne.server import Server
 from daphne.ws_protocol import WebSocketProtocol
 from django.conf import settings
 from twisted.internet import defer, reactor
+from twisted.python.failure import Failure
 
 from apps.common.ws.backpressure import (
     SLOW_CONSUMER_ABORT_GRACE_SEC,
@@ -67,6 +68,7 @@ class DrainingWebSocketProtocol(WebSocketProtocol):
         if transport is None:
             return
         limit = int(getattr(settings, "RT_SEND_BUFFER_LIMIT_BYTES", 65536))
+        # 테스트 전용 오버라이드 — config/settings 미정의가 의도(운영은 backpressure 기본 상수).
         threshold = float(
             getattr(settings, "RT_SLOW_CONSUMER_WINDOW_SEC", SLOW_CONSUMER_WINDOW_SEC)
         )
@@ -140,7 +142,12 @@ class DrainingServer(Server):
         drain_task = loop.create_task(ws_runtime.drain())
         drain_deferred = defer.Deferred.fromFuture(drain_task)
 
-        def _after_drain(_result: Any) -> Any:
+        def _after_drain(result: Any) -> Any:
+            if isinstance(result, Failure):
+                logger.warning(
+                    "realtime draining failed (%s)",
+                    type(result.value).__name__,
+                )
             return super(DrainingServer, self).kill_all_applications()
 
         drain_deferred.addBoth(_after_drain)

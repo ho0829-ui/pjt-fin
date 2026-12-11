@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import subprocess
+import sys
 import time
+from pathlib import Path
 from typing import Any
+from unittest import mock
 
 import daphne
 import pytest
 from autobahn.websocket.types import ConnectionDeny
+from channels.testing import WebsocketCommunicator
 from daphne.cli import CommandLineInterface
 from daphne.ws_protocol import WebSocketProtocol
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.test import Client, override_settings
 from twisted.internet import abstract
 from twisted.internet.interfaces import IPushProducer
+from twisted.python.failure import Failure
 from zope.interface.verify import verifyObject
 
 from apps.common.ws.backpressure import SlowConsumerDetector, SlowConsumerProducer
@@ -330,3 +339,145 @@ def test_daphne_twisted_autobahn_hooks_contract() -> None:
     assert is_valid_server_close_code(1012)
     assert is_valid_server_close_code(4503)
     assert not is_valid_server_close_code(1006)
+
+
+# --- PR #37 Nit 4, 5, 6, 7 regressions ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db
+async def test_draining_health_503_emits_no_django_request_error_and_drain_logs_warning(
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Nit 4: drain start logs 1 WARNING; draining health 503 emits 0 django.request ERRORs."""
+    with caplog.at_level(logging.WARNING):
+        remaining = await ws_runtime.drain(timeout_sec=0.05)
+        assert remaining == 0
+
+        r_mw = client.get("/api/v1/health")
+        r_mw_head = client.head("/api/v1/health")
+        r_view = client.get("/api/v1/health", HTTP_ORIGIN="http://localhost:5203")
+        r_ready = client.get("/api/v1/health/ready")
+
+    assert [r.status_code for r in (r_mw, r_mw_head, r_view, r_ready)] == [503, 503, 503, 503]
+    drain_warns = [
+        rec
+        for rec in caplog.records
+        if rec.name == "apps.common.ws.runtime"
+        and rec.levelno == logging.WARNING
+        and "realtime draining started" in rec.message
+    ]
+    assert len(drain_warns) == 1
+
+    request_errs = [
+        rec
+        for rec in caplog.records
+        if rec.name == "django.request" and rec.levelno >= logging.WARNING
+    ]
+    assert request_errs == []
+
+
+def test_draining_server_after_drain_logs_warning_on_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Nit 5: DrainingServer._after_drain logs WARNING with exception type instead of swallowing."""
+    from daphne.server import Server as BaseDaphneServer
+    from twisted.internet import defer
+
+    from config.daphne_server import DrainingServer
+
+    fake_deferred: defer.Deferred[Any] = defer.Deferred()
+    server = DrainingServer.__new__(DrainingServer)
+    super_called: list[bool] = []
+
+    def _fake_super_kill(_self: Any) -> str:
+        super_called.append(True)
+        return "killed"
+
+    class _FakeLoop:
+        def create_task(self, coro: Any) -> Any:
+            coro.close()
+            return "task"
+
+    with (
+        mock.patch.object(asyncio, "get_event_loop", return_value=_FakeLoop()),
+        mock.patch.object(defer.Deferred, "fromFuture", return_value=fake_deferred),
+        mock.patch.object(BaseDaphneServer, "kill_all_applications", _fake_super_kill),
+        caplog.at_level(logging.WARNING, logger="config.daphne_server"),
+    ):
+        d = server.kill_all_applications()
+        fake_deferred.errback(Failure(RuntimeError("drain exploded")))
+        assert d.result == "killed"
+
+    assert super_called == [True]
+    warns = [r for r in caplog.records if "realtime draining failed (RuntimeError)" in r.message]
+    assert len(warns) == 1
+
+
+@pytest.mark.asyncio
+async def test_unmatched_ws_route_rejected_before_accept_with_debug_log_and_no_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Nit 6: Unknown WS paths close before accept (HTTP 403) with DEBUG log and 0 ERROR logs."""
+    from config.asgi import application
+
+    headers = [(b"origin", settings.DOMAIN.encode("ascii"))]
+    with caplog.at_level(logging.DEBUG):
+        for bad_path in ("/ws/golden-bell/abc/", "/ws/does-not-exist/"):
+            comm = WebsocketCommunicator(application, bad_path, headers=headers)
+            connected, _ = await comm.connect()
+            assert connected is False
+            await comm.disconnect()
+
+    error_logs = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert error_logs == []
+    debug_logs = [
+        r
+        for r in caplog.records
+        if r.name == "config.asgi"
+        and r.levelno == logging.DEBUG
+        and "unmatched websocket path=" in r.message
+    ]
+    assert len(debug_logs) == 2
+
+
+def test_importing_middleware_and_views_does_not_pull_twisted_or_channels() -> None:
+    """Nit 7: middleware/views read draining state without importing twisted or channels."""
+    backend_dir = Path(__file__).resolve().parents[3]
+    script_mw = (
+        "import os, sys; "
+        "os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings.test'; "
+        "import apps.common.middleware; "
+        "bad = [m for m in ('twisted', 'channels', 'daphne', 'apps.common.ws.runtime', "
+        "'apps.common.ws.backpressure') if m in sys.modules]; "
+        "assert not bad, f'unexpectedly imported: {bad}'"
+    )
+    proc_mw = subprocess.run(
+        [sys.executable, "-c", script_mw],
+        cwd=str(backend_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_mw.returncode == 0, f"stdout={proc_mw.stdout}\nstderr={proc_mw.stderr}"
+
+    script_views = (
+        "import os, sys, django; "
+        "os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings.test'; "
+        "django.setup(); "
+        "before = {m for m in sys.modules if m == 'twisted' or m.startswith('twisted.')}; "
+        "import apps.common.views; "
+        "after = {m for m in sys.modules if m == 'twisted' or m.startswith('twisted.')}; "
+        "bad = [m for m in ('apps.common.ws.runtime', 'apps.common.ws.backpressure', "
+        "'apps.common.ws.base') if m in sys.modules] + sorted(after - before); "
+        "assert not bad, f'unexpectedly imported by views: {bad}'"
+    )
+    proc_views = subprocess.run(
+        [sys.executable, "-c", script_views],
+        cwd=str(backend_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_views.returncode == 0, f"stdout={proc_views.stdout}\nstderr={proc_views.stderr}"

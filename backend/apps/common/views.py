@@ -15,7 +15,24 @@ from apps.common import health as health_checks
 from apps.common.exceptions import ErrorCode, ServiceUnavailable, build_error_payload
 from apps.common.logging import REQUEST_ID_HEADER, resolve_trace_id
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
-from apps.common.ws.runtime import is_draining
+from apps.common.ws.state import is_draining
+
+
+def _draining_health_response(request: Request) -> Response:
+    trace_id = resolve_trace_id(request)
+    response = Response(
+        build_error_payload(
+            code=ErrorCode.SERVICE_UNAVAILABLE,
+            message="서버가 종료 중이에요.",
+            details={"draining": True},
+            trace_id=trace_id,
+        ),
+        status=503,
+        headers={REQUEST_ID_HEADER: trace_id},
+    )
+    # Suppress Django's django.request ERROR log for expected draining 503 responses.
+    response._has_been_logged = True  # type: ignore[attr-defined]
+    return response
 
 
 class HealthStatusSerializer(serializers.Serializer):
@@ -41,11 +58,7 @@ class HealthView(APIView):
     )
     def get(self, request: Request) -> Response:
         if is_draining():
-            raise ServiceUnavailable(
-                code=ErrorCode.SERVICE_UNAVAILABLE,
-                message="서버가 종료 중이에요.",
-                details={"draining": True},
-            )
+            return _draining_health_response(request)
         return Response({"status": "ok"})
 
 
@@ -68,11 +81,7 @@ class ReadyView(APIView):
     )
     def get(self, request: Request) -> Response:
         if is_draining():
-            raise ServiceUnavailable(
-                code=ErrorCode.SERVICE_UNAVAILABLE,
-                message="서버가 종료 중이에요.",
-                details={"draining": True},
-            )
+            return _draining_health_response(request)
         failed = health_checks.get_readiness_failures()
         if failed:
             raise ServiceUnavailable(

@@ -87,6 +87,7 @@ services:
       dockerfile: backend/Dockerfile
     container_name: campus-backend
     command: ["python", "-m", "config.daphne_server", "--access-log", "/dev/null", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
+    stop_grace_period: 15s
     env_file:
       - path: .env
         required: false

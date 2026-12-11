@@ -14,6 +14,7 @@ from typing import Any
 
 from django.conf import settings
 
+from apps.common.ws import state as draining_state
 from apps.common.ws.codes import CLOSE_SERVER_RESTART, SERVER_RESTART
 
 logger = logging.getLogger(__name__)
@@ -30,8 +31,14 @@ def new_instance_id() -> str:
 class RealtimeRuntime:
     """Single source of truth per ASGI process for WS connections, IP caps, and draining."""
 
-    def __init__(self, instance_id: str | None = None) -> None:
+    def __init__(
+        self,
+        instance_id: str | None = None,
+        *,
+        shared_draining: bool = False,
+    ) -> None:
         self.instance_id: str = instance_id or new_instance_id()
+        self._shared_draining: bool = shared_draining
         self._draining: bool = False
         self._ip_counts: dict[str, int] = {}
         self._connections: set[Any] = set()
@@ -41,10 +48,15 @@ class RealtimeRuntime:
     # --- Draining flag (read by health endpoints, Daphne onConnect, and consumers) ---------
 
     def is_draining(self) -> bool:
+        if self._shared_draining:
+            return draining_state.is_draining()
         return self._draining
 
     def set_draining(self, value: bool) -> None:
-        self._draining = value
+        if self._shared_draining:
+            draining_state.set_draining(value)
+        else:
+            self._draining = bool(value)
 
     # --- Process-wide per-IP connection cap (campus + goldenbell combined, D60) ------------
 
@@ -120,7 +132,7 @@ class RealtimeRuntime:
 
         Returns the number of connections still registered when the timeout expires.
         """
-        self._draining = True
+        self.set_draining(True)
         total_timeout = (
             float(timeout_sec)
             if timeout_sec is not None
@@ -128,10 +140,10 @@ class RealtimeRuntime:
         )
         deadline = time.monotonic() + max(0.0, total_timeout)
 
-        # Clean instance Redis keys right away so other servers stop summing this instance quickly,
-        # and run hooks again after connections close to catch any final tick write.
+        # Stagger-close active connections first, then clean Redis instance keys once all
+        # connections have closed (or when the drain timeout expires).
         conns = self.connections()
-        logger.info(
+        logger.warning(
             "realtime draining started: instance=%s connections=%d timeout=%.2fs",
             self.instance_id,
             len(conns),
@@ -188,15 +200,15 @@ class RealtimeRuntime:
 
     def reset_for_tests(self) -> None:
         """Reset transient runtime state between tests (keeps registered drain hooks)."""
-        self._draining = False
+        self.set_draining(False)
         self._ip_counts.clear()
         self._connections.clear()
         self._empty_waiters.clear()
 
 
-ws_runtime = RealtimeRuntime()
+ws_runtime = RealtimeRuntime(shared_draining=True)
 
 
 def is_draining() -> bool:
     """Shared draining state accessor (used by health endpoints, Daphne, and WS consumers)."""
-    return ws_runtime.is_draining()
+    return draining_state.is_draining()
