@@ -5,6 +5,7 @@ import smtplib
 from typing import Any
 
 from celery import shared_task
+from django.db import InterfaceError, OperationalError
 
 from apps.accounts.mail import deliver_email
 from apps.common.tasks import record_dlq
@@ -18,6 +19,7 @@ _PERMANENT_MAIL_ERRORS = (
     smtplib.SMTPSenderRefused,
 )
 _TRANSIENT_MAIL_ERRORS = (OSError, smtplib.SMTPException)
+_TRANSIENT_DB_ERRORS = (OperationalError, InterfaceError)
 
 
 def _deliver_with_retry_or_dlq(
@@ -107,10 +109,35 @@ def dispatch_auth_email_task(
     kind: str,
     email: str,
 ) -> None:
-    """Unified async task for resend/password-reset to eliminate response timing leaks (L11)."""
+    """Unified async task for resend/password-reset to eliminate response timing leaks (L11, N2)."""
     from apps.accounts.services import prepare_auth_email
 
-    mail = prepare_auth_email(kind=kind, email=email)
+    try:
+        mail = prepare_auth_email(kind=kind, email=email)
+    except _TRANSIENT_DB_ERRORS as exc:
+        retries = int(getattr(self.request, "retries", 0))
+        if retries < self.max_retries:
+            countdown = 2 ** (retries + 1)
+            logger.warning(
+                "Transient DB error in dispatch_auth_email kind=%s retry=%s/%s error=%s",
+                kind,
+                retries + 1,
+                self.max_retries,
+                type(exc).__name__,
+            )
+            raise self.retry(exc=exc, countdown=countdown) from exc
+        logger.error(
+            "DB error exhausted retries in dispatch_auth_email kind=%s error=%s",
+            kind,
+            type(exc).__name__,
+        )
+        record_dlq(
+            "accounts.dispatch_auth_email",
+            {"kind": kind, "email": email},
+            exc,
+        )
+        return
+
     if mail is None:
         return
     _deliver_with_retry_or_dlq(

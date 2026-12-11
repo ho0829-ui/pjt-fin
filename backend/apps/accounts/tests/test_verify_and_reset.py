@@ -10,6 +10,7 @@ from celery.exceptions import Retry
 from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
+from django.db import InterfaceError, OperationalError
 from django.test import override_settings
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -415,3 +416,29 @@ def test_token_expiry_uid_tampering_and_cross_purpose_rejection(
     )
     assert expired_reset.status_code == 400
     assert expired_reset.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.parametrize("db_exc_cls", [OperationalError, InterfaceError])
+@override_settings(CELERY_TASK_ALWAYS_EAGER=True, CELERY_TASK_EAGER_PROPAGATES=True)
+def test_dispatch_auth_email_retries_transient_db_errors_and_records_redacted_dlq_n2(
+    monkeypatch: pytest.MonkeyPatch,
+    db_exc_cls: type[Exception],
+) -> None:
+    def _db_down(*_args: Any, **_kwargs: Any) -> Any:
+        raise db_exc_cls("connection closed")
+
+    monkeypatch.setattr("apps.accounts.services.prepare_auth_email", _db_down)
+    payload = {"kind": "password_reset", "email": "db.outage@example.com"}
+
+    for retry_num, expected_countdown in ((0, 2), (1, 4), (2, 8)):
+        with pytest.raises(Retry) as exc_info:
+            dispatch_auth_email_task.apply(kwargs=payload, retries=retry_num, throw=True)
+        assert exc_info.value.when == expected_countdown
+
+    # Exhausting retries records redacted DLQ entry instead of dropping silently.
+    dispatch_auth_email_task.apply(kwargs=payload, retries=3, throw=True)
+    entries = get_redis().lrange(rkey("dlq", "accounts.dispatch_auth_email"), 0, -1)
+    assert len(entries) == 1
+    entry = json.loads(entries[0])
+    assert "db.outage@example.com" not in json.dumps(entry)
+    assert entry["payload"]["email"] == "***@***"

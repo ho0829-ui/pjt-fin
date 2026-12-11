@@ -65,9 +65,16 @@ class _GuestAllowedView(APIView):
                     "pk": user.pk,
                     "is_authenticated": user.is_authenticated,
                     "is_anonymous": user.is_anonymous,
+                    "is_guest": getattr(user, "is_guest", False),
                 }
             )
-        return Response({"kind": "user", "user_id": user.id})
+        return Response(
+            {
+                "kind": "user",
+                "user_id": user.id,
+                "is_guest": getattr(user, "is_guest", False),
+            }
+        )
 
 
 class _OptionalGuestView(APIView):
@@ -150,6 +157,25 @@ def test_guest_token_allowed_on_goldenbell_view_and_403_on_assistant_view(
         "pk": guest_id,
         "is_authenticated": True,
         "is_anonymous": False,
+        "is_guest": True,
+    }
+
+    # N1: Real User vs GuestPrincipal distinction via is_guest / isinstance(..., User).
+    real_user = User.objects.create_user(
+        email="realgb@example.com",
+        password=VALID_PW,
+        nickname="realgbusr",
+    )
+    user_jwt, _ = issue_access_token(real_user)
+    user_res = api_client.get(
+        "/api/v1/probe/guest-allowed",
+        HTTP_AUTHORIZATION=f"Bearer {user_jwt}",
+    )
+    assert user_res.status_code == 200
+    assert user_res.json()["data"] == {
+        "kind": "user",
+        "user_id": real_user.id,
+        "is_guest": False,
     }
 
     asst_res = api_client.get(
