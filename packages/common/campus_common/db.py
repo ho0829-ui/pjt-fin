@@ -27,7 +27,8 @@ def _resolve_database_url(database_url: str | None = None) -> str:
 def create_engine(database_url: str | None = None) -> AsyncEngine:
     """Create a new SQLAlchemy async engine for the given or configured DATABASE_URL."""
     url = _resolve_database_url(database_url)
-    return create_async_engine(url, pool_pre_ping=True)
+    # hide_parameters: DB errors and logs must not echo bound values (user text, tokens).
+    return create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
 
 
 def get_engine() -> AsyncEngine:

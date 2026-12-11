@@ -5,6 +5,10 @@ Calls go to `AI_SERVICE_URL` (internal address, never the public domain) with th
 errors, timeouts, 429/502/503/504) are retried with exponential backoff + jitter, honouring
 `Retry-After`; anything else fails immediately. The token value is never logged or put in
 an error message.
+
+With `stop` (the Worker's SIGTERM event), a retry wait and an in-flight request both end
+as soon as it is set (`AiServiceStopped`), so shutdown does not wait for a 60 s read
+timeout or a 30 s `Retry-After`.
 """
 
 import asyncio
@@ -12,7 +16,7 @@ import logging
 import random
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any, Self, TypeVar
 
 import httpx
 
@@ -44,6 +48,16 @@ class AiServiceError(Exception):
 
 class AiServiceConfigError(AiServiceError):
     """The Worker cannot call the AI Service at all (e.g. INTERNAL_API_TOKEN unset)."""
+
+
+class AiServiceStopped(AiServiceError):
+    """The `stop` event was set: the request or retry wait was abandoned (not an AI fault)."""
+
+    def __init__(self) -> None:
+        super().__init__("중지 요청으로 AI 요청을 멈췄습니다")
+
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True)
@@ -112,6 +126,7 @@ class AiClient:
         max_retries: int = MAX_RETRIES,
         backoff_base_sec: float = BACKOFF_BASE_SEC,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        stop: asyncio.Event | None = None,
     ) -> None:
         if not token:
             raise AiServiceConfigError("INTERNAL_API_TOKEN이 설정되지 않았습니다")
@@ -124,6 +139,7 @@ class AiClient:
         self._max_retries = max_retries
         self._backoff_base_sec = backoff_base_sec
         self._sleep = sleep
+        self._stop = stop
 
     @classmethod
     def from_settings(cls, settings: Settings | None = None, **kwargs: Any) -> Self:
@@ -140,17 +156,44 @@ class AiClient:
     async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
 
+    async def _until_stopped(self, aw: Awaitable[_T]) -> _T:
+        """Await `aw`, but cancel it and raise AiServiceStopped once `stop` is set."""
+        if self._stop is None:
+            return await aw
+        work = asyncio.ensure_future(aw)
+        if self._stop.is_set():
+            work.cancel()
+            await asyncio.gather(work, return_exceptions=True)
+            raise AiServiceStopped()
+        stopper = asyncio.ensure_future(self._stop.wait())
+        try:
+            await asyncio.wait({work, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in (work, stopper):
+                task.cancel()
+            await asyncio.gather(work, stopper, return_exceptions=True)
+        if work.done() and not work.cancelled():
+            return work.result()  # finished first (or together with stop): keep the result
+        raise AiServiceStopped()
+
     async def _request(self, method: str, json: Any = None) -> dict[str, Any]:
         attempt = 0
         while True:
             delay: float | None = None
             try:
-                response = await self._http.request(method, EMBED_PATH, json=json)
+                response = await self._until_stopped(
+                    self._http.request(method, EMBED_PATH, json=json)
+                )
             except httpx.TransportError as exc:
                 failure = AiServiceError(f"AI 서비스 연결 실패 ({type(exc).__name__})")
             else:
                 if response.status_code == 200:
-                    body = response.json()
+                    try:
+                        body = response.json()
+                    except ValueError:  # e.g. a proxy's HTML error page with HTTP 200
+                        raise AiServiceError(
+                            "AI 서비스 응답이 JSON이 아닙니다", status=200
+                        ) from None
                     data = body.get("data") if isinstance(body, dict) else None
                     if not isinstance(data, dict):
                         raise AiServiceError("AI 서비스 응답 형식이 올바르지 않습니다", status=200)
@@ -180,7 +223,7 @@ class AiClient:
                 self._max_retries,
                 delay,
             )
-            await self._sleep(delay)
+            await self._until_stopped(self._sleep(delay))
 
     async def embed_model(self) -> EmbedModelInfo:
         data = await self._request("GET")

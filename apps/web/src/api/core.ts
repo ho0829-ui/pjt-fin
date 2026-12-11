@@ -592,6 +592,496 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/golden-bell/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 예정·진행 중 골든벨 회차 목록 (S01·S10 배너, T1)
+         * @description `status`가 `scheduled`·`live`인 회차만 반환한다(`ended` 제외). `live` 먼저, 그다음 `scheduled_at` 오름차순, 최대 20개(커서 없음).
+         *     완전 공개(인증 없음·개인화 없음). 실시간 값(단계·접속 인원)은 WS `state`로 받는다.
+         */
+        get: operations["listGoldenBellEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/golden-bell/events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 골든벨 회차 정보 + 입장 링크 (G1·G6·G7)
+         * @description `ended` 회차도 반환한다. `join_url`은 `DOMAIN` + `/golden-bell/{id}` 절대 주소(G7의 QR).
+         *     완전 공개(인증 없음·개인화 없음).
+         */
+        get: operations["getGoldenBellEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/golden-bell/events/{id}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 골든벨 참가 등록 → ws_ticket (멱등, 로그인 또는 게스트)
+         * @description Realtime 접속용 1회용 티켓(`gb:ticket:{ticket}`, 30초, `GETDEL`로 소비)을 발급한다. 접속 주소는 `ws_path`(`wss://<domain>` + `ws_path`).
+         *     - **인증**: `Authorization: Bearer <access 토큰 또는 guest_token>`. 값에 점(`.`)이 없으면 게스트 토큰으로 보고 Redis `guest:{token}`을 찾는다(없거나 만료면 `401 AUTH_REQUIRED` → G1이 `/auth/guest`로 다시 발급). 점이 있으면 access JWT(§0 규칙: 만료 `401 AUTH_TOKEN_EXPIRED`). AI 서비스의 게스트 판정(D43)과 같은 규칙이고 새 헤더는 없다
+         *     - **멱등**: 같은 사용자(`user_id`)·게스트(`guest_id`)는 같은 참가자(`gb_participants` 부분 UNIQUE)다. 재접속할 때도 다시 호출해 새 티켓을 받는다. 재참가는 생존·점수를 그대로 유지한다
+         *     - **언제**: 회차 `status=live`(관리자 `start` 이후)일 때만. `scheduled`·`ended`는 `409 INVALID_STATE`(`details.reason = not_live`, `details.status`)
+         *     - **생존**: `phase=waiting` 동안 처음 참가한 사람만 생존자로 시작한다. 첫 문제가 나간 뒤 처음 참가하면 관전자(`alive=false`, 점수 0, 답안 불가). 처음 참가할 때의 Redis 초기화(`phase` 확인 → `waiting`이면 `SADD gb:{id}:alive` → `ZADD NX gb:{id}:board 0` → `HSET gb:{id}:nick`)는 Lua 하나로 원자적으로 한다 → `next`와 겹쳐도 생존 여부가 한쪽으로만 정해진다
+         *     - **호스트**: admin이 `{"mode":"host"}`로 호출하면 호스트 티켓(참가자 행 없음, `participant: null`). admin이 아니거나 게스트면 `403 FORBIDDEN`. G7은 `start` 전에는 `GET /admin/golden-bell/events/{id}`로 회차를 보여 주고, `start` 뒤에 `join(mode=host)`를 부른다(그 전에는 `409 not_live`)
+         *     - 요청 수 제한: 주체당 1분 30회(`rl:gb_join:u:{user_id}` / `rl:gb_join:g:{guest_id}`). IP 기준이 아니다(강당 공용 IP). 회차당 참가자 상한은 두지 않는다
+         */
+        post: operations["joinGoldenBellEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/golden-bell/events/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 골든벨 최종 순위 (G6)
+         * @description 판정은 하나: `gb_events.status = ended` ∧ `gb_events.finalized_at IS NOT NULL`이면 `200`. Worker가 최종 점수·순위를 `gb_participants`에 저장하는 트랜잭션에서 `finalized_at`을 함께 쓴다(참가자 0명 회차도 확정된다). 그 밖(진행 중·저장 전)은 `409 INVALID_STATE`(`details.reason = not_finalized`) → G6은 WS `ended`의 내 순위를 먼저 보여 주고 1~2초 뒤 다시 요청한다.
+         *     - 점수 = 맞힌 개수. 순위 = 점수 내림차순 → 누적 응답 시간(맞힌 답의 수신 − 출제 ms 합) 오름차순. 완전히 같으면 같은 순위(1, 2, 2, 4)
+         *     - 관전자(첫 문제 뒤에 처음 참가)도 0점 참가자로 `rankings`·`participant_count`에 들어간다
+         *     - `rankings`는 순위 오름차순 커서 페이지네이션(도메인 키 `rankings`)
+         *     - 인증 선택: 참가자의 access 토큰이나 guest_token(join과 같은 규칙)을 보내면 `me`에 내 결과를 넣는다. 없거나 참가하지 않았으면 `me: null`
+         *     - **만료·없는 guest_token은 비인증으로 취급**한다(`me: null`, `200` — 게스트 세션 3시간이 지나 결과 화면을 다시 열어도 순위가 보인다). access JWT가 만료·무효면 `401`(§0 규칙 → 프론트가 refresh 후 다시 요청)
+         */
+        get: operations["getGoldenBellResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/golden-bell/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (관리자) 골든벨 회차 전체 목록 (A1)
+         * @description 모든 상태의 회차를 최신 `scheduled_at` 순으로 커서 페이지네이션(도메인 키 `events`). `?status=`로 거른다. admin 전용.
+         */
+        get: operations["adminListGoldenBellEvents"];
+        put?: never;
+        /**
+         * (관리자) 골든벨 회차 생성 + 문제 선택 (A1)
+         * @description `question_ids` 순서가 출제 순서(`gb_questions.seq` = 1부터)다. 문제는 `golden_bell_ok = true`, `verified = true`(published 실험), `kind` ∈ `choice`·`predict`·`ox`여야 한다.
+         *     조건에 맞지 않는 문제가 있으면 `400 VALIDATION_FAILED`(`loc = ["body","question_ids",i]`). 만든 회차는 `scheduled`. 수정·삭제 API는 없다(새로 만든다).
+         */
+        post: operations["adminCreateGoldenBellEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/golden-bell/events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (관리자) 골든벨 회차 상세 — 문제·정답 + 진행 상태 (A1·G7)
+         * @description 문제 목록(정답 포함)과 Redis `gb:{id}:state`의 진행 상태(`live`)를 함께 준다. admin 전용.
+         */
+        get: operations["adminGetGoldenBellEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/golden-bell/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (관리자) 골든벨에 낼 수 있는 문제 풀 (A1 문제 선택)
+         * @description `golden_bell_ok = true`, `verified = true`(published 실험), `kind` ∈ `choice`·`predict`·`ox` 문제를 정답과 함께 준다.
+         *     연구동 순서 → 실험 `sort_order` → 문제 `key` 순 커서 페이지네이션(도메인 키 `questions`). admin 전용.
+         */
+        get: operations["adminListGoldenBellQuestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/golden-bell/events/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (관리자) 회차 시작 — 대기실 열림 (phase=waiting)
+         * @description `status=scheduled`만 → `status=live`. 이미 `live`·`ended`면 `409 INVALID_STATE`(`wrong_phase`).
+         *     - **동시에 `live` 1개**: DB 부분 UNIQUE 인덱스(`gb_events` `WHERE status = 'live'`, 마이그레이션 0007)로 보장한다. 위반이면 `409`(`details.reason = another_live`) → 두 `start`가 겹쳐도 하나만 성공한다
+         *     - Redis 준비: `gb:{id}:state`(`phase=waiting`, `seq=0`, `question_count`, `time_limit_ms`, `starts_at`), `gb:{id}:answer_key`(seq → 정답 인덱스, 플레이어에게 보내지 않음), `gb:{id}:answers` 소비자 그룹(`gb-grader`), `gb:active`에 추가, `gb:{id}:broadcast`로 `state` 신호.
+         *     이때부터 `join`이 열린다.
+         */
+        post: operations["adminStartGoldenBellEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/golden-bell/events/{id}/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (관리자) 다음 문제 공개 (phase=question)
+         * @description `phase` ∈ `waiting`·`reveal`이고 `seq < question_count`일 때만 → `seq + 1`, `phase=question`, 출제 시각 `opened_ts` = Redis `TIME`(ms), 마감 `deadline_ts` = `opened_ts` + 제한 시간, `choice_count` 기록. `question` 신호 방송(정답 없음).
+         *     - 검사와 변경은 Redis Lua 하나(CAS). 두 요청이 겹치면 하나만 성공하고 둘째는 `409`(`wrong_phase`)
+         *     - 문제 공개 중(`question`·`closed`)이거나 마지막 문제 뒤면 `409 INVALID_STATE`(`wrong_phase`), 회차가 `live`가 아니면 `409`(`not_live`)
+         *     - 답안은 수신 시각(Redis `TIME`) ≤ `deadline_ts` + `GB_ANSWER_GRACE_MS`(기본 500, 0~5000, 0 = 유예 없음)까지 받는다(네트워크 지연 보정). 화면 카운트다운은 `deadline` 기준
+         */
+        post: operations["adminNextGoldenBellQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/golden-bell/events/{id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (관리자) 정답 공개 + 탈락 처리 (phase=reveal)
+         * @description 시각은 모두 Redis `TIME`(ms) 하나로 본다.
+         *     1. 대기(폴링): 그 문제의 채점 대기(`HLEN gb:{id}:answered:{seq}` − `SCARD gb:{id}:graded:{seq}` − `SCARD gb:{id}:failed:{seq}`)가 0이 될 때까지 최대 3초 다시 확인한다
+         *     2. 최종 판정 Lua 하나(원자적): `phase = question` ∧ `TIME > deadline_ts + GB_ANSWER_GRACE_MS` ∧ 채점 대기 0이면 → `phase = reveal`, 탈락 = `alive` − `correct:{seq}`(오답·미응답: `SREM alive`, `gb:{id}:eliminated`에 seq), 공개 정답 기록. 하나라도 아니면 아무것도 바꾸지 않고 `409`: 마감 + 유예 전 `not_closed`, 채점 대기 남음 `grading_pending`(`details.pending` → 호스트가 다시 누름, 일부만 채점된 채로 탈락시키지 않는다), 단계가 다름 `wrong_phase`(겹친 둘째 요청 포함)
+         *     3. `reveal` 신호 방송 → Realtime이 정답 공개·이번 탈락자의 `eliminated`·`board`를 보낸다
+         *     - 경쟁이 없는 이유: 답안 접수 Lua도 같은 Redis `TIME`으로 phase·마감을 보고, Redis는 스크립트를 하나씩 실행한다. `ack`를 받은 답은 판정 Lua 전에 `answered`에 들어가 채점 대기 0 조건이 그 채점을 기다리고, 판정 Lua 뒤에 온 답은 `rejected closed`다 → "ack 받은 정답이 탈락"하는 일이 없다
+         *     - 채점하지 못한 답(`failed:{seq}`, Worker DLQ)은 대기에서 빼므로 공개를 막지 않는다. 그 참가자는 정답자에 없으므로 탈락한다(G7 `host_stats.lost`에 보인다)
+         */
+        post: operations["adminRevealGoldenBellAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/golden-bell/events/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * (관리자) 회차 종료 — 최종 순위 확정 (phase=ended)
+         * @description `phase` ∈ `waiting`·`question`·`reveal`일 때 → `status=ended`, `phase=ended`. 마지막 문제 전에 끝내도 된다.
+         *     - **안전밸브**: `question` 단계에서도 끝낼 수 있다(채점이 멈춰 `reveal`이 계속 `grading_pending`일 때). 그 문제는 정답 공개·탈락 처리 없이 끝나고, 이미 채점된 정답은 점수에 들어간다
+         *     - 상태 검사·`phase=ended`·`XADD gb:{id}:answers kind=end`는 Redis Lua 하나(CAS) → `kind=end`는 스트림에서 그 회차의 모든 답안 뒤에 온다. 두 요청이 겹치면 둘째는 `409`(`wrong_phase`). 그 뒤 DB `status=ended`, `ended` 신호 방송
+         *     - Worker가 앞선 답안을 모두 채점·저장한 뒤 최종 점수·순위·탈락 seq와 `gb_events.finalized_at`을 한 트랜잭션으로 저장하면 `/results`가 열린다(04-api.md §4)
+         *     - 회차 키는 확정 뒤 Worker가 TTL 1일을 건다(목록은 03-database.md Redis 키)
+         */
+        post: operations["adminEndGoldenBellEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advisor/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 지도교수 과제 목록 (T1·T3)
+         * @description 로그인 필수. 내 과제(`advisor_assignments`)를 최신순(`created_at` 내림차순) 커서 페이지네이션(도메인 키 `assignments`). `?status=`로 거른다(T1 홈은 `status=assigned&limit=3`).
+         *     - 조회는 AI 호출이 아니므로 이메일 미인증 계정도 `200`이다(과제가 없을 뿐). 지도교수 실행 자체가 이메일 인증 사용자에게만 일어난다(D32) — 화면은 `Me.email_verified`로 안내한다
+         *     - Core는 과제를 읽기만 한다. 만들고 바꾸는 것은 AI 내부 API `/ai/v1/internal/advisor/run`과 Worker 일일 작업(`expired`)뿐이다. 완료(`complete`)만 예외
+         */
+        get: operations["listAdvisorAssignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advisor/assignments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 지도교수 과제 상세 + simulator_config (T3 → S13 `?assignment={id}`)
+         * @description 로그인 필수. 내 과제만(남의 과제·없는 id는 `404`).
+         *     - `simulator_config`: 과제 실험의 타입 스키마(`docs/openapi/schemas/experiment-types/<type_key>.json`)로 AI가 저장 전에 검증한 **전체 설정**(기본 `config`에 덮어쓸 부분을 병합한 결과, `misconceptions[].config`와 같은 규칙). S13은 실험 기본 `config` 대신 이 값으로 시뮬레이터를 연다. `type_key`로 형식을 구분한다(`cache_toggle`은 퀴즈가 없어 과제가 생기지 않는다)
+         *     - `questions`: 그 실험에서 `misconception`이 과제와 같은 문제(콘텐츠·AI 생성 모두), 없으면 그 실험의 콘텐츠 문제. `verified = true`이고 실험이 published인 문제만(실험이 draft로 내려가면 빈 배열). 최대 5개, 정답·해설·힌트 제외. 풀이는 `POST /questions/{id}/attempts`에 `context=advisor`
+         */
+        get: operations["getAdvisorAssignment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advisor/assignments/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 지도교수 과제 완료 처리 (멱등)
+         * @description 로그인 필수, 본문 없음. `assigned`·`expired` → `done`(마감이 지나도 완료로 인정). 이미 `done`이면 바꾸지 않고 `200`(멱등).
+         *     남의 과제·없는 id는 `404`. 완료 시각은 따로 저장하지 않는다(`updated_at`).
+         */
+        post: operations["completeAdvisorAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advisor/reviews/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 오늘 복습할 개념 (T1)
+         * @description 로그인 필수. `review_schedules.next_review_at < 내일 0시(KST)`인 개념(D36)을 `next_review_at` 오름차순으로 최대 100개. `total`은 전체 개수로 `/me/lab`의 `due_reviews_count`와 같다.
+         *     - `overdue`: `next_review_at`이 오늘 0시(KST) 전(어제 이전에 했어야 함)
+         *     - `experiments`: 그 개념에 연결된 published 실험 최대 3개(`sort_order` 순)
+         *     - `questions`: 그 개념의 콘텐츠 문제(`question_concepts`, published 실험) 최대 3개, 정답 제외. 풀이는 `context=review`로 제출하면 `events:attempt` → 지도교수가 복습 간격을 갱신한다
+         *     - 이메일 미인증 계정도 `200`(복습 일정이 없을 뿐)
+         */
+        get: operations["getTodayReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 도서관 하이브리드 검색 (S21)
+         * @description 공개(비로그인 허용). Core가 AI 내부 API `POST /ai/v1/internal/search`(Service Connect + `X-Internal-Token`)를 불러 조교와 같은 검색 모듈(벡터 top 20 + trigram top 20 → RRF k=60, D33·D43)로 찾는다.
+         *     - `q`: 공백을 하나로 줄이고 앞뒤를 자른 뒤 1~100자. 비면 `400`
+         *     - `limit`: 기본 10, 최대 20. 검색은 상위 N개만 주므로 커서가 없다(목록 규칙 D35의 예외)
+         *     - `mode`: `hybrid`(벡터 + trigram) 또는 `keyword`(trigram만 — 목업 모드, 질문 임베딩 실패, 전체 AI 예산 초과). 내려가도 에러가 아니다. 질문 임베딩 토큰은 전체 예산 `ai:budget`에 들어간다
+         *     - AI 서비스에 닿지 못하면 `503 AI_UNAVAILABLE`
+         *     - 요청 수 제한: IP당 1분 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`회(기본 30)
+         *     - 결과 하나 = 실험 본문의 `##` 절 하나(청크). 없는 `building_slug`는 빈 결과
+         */
+        get: operations["searchLibrary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 도서관 문서 색인 — 건물별 문서 목록 (S21 첫 화면)
+         * @description 도서관 문서 = published 실험의 읽기 화면(slug = 실험 slug). published 실험이 있는 건물만 `sort_order` 순, 건물 안은 실험 `sort_order` 순.
+         *     완전 공개(인증 없음·개인화 없음·CDN 캐시).
+         */
+        get: operations["listLibraryDocs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/docs/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 도서관 문서 (위키 읽기 화면)
+         * @description published 실험의 본문(`experiments.content`)·출처(`experiments.sources`)·개념을 읽기용으로 준다. 시뮬레이터 설정은 없다(실험하려면 S13 `/experiments/{slug}`).
+         *     draft·없는 slug는 `404`. 완전 공개(인증 없음·개인화 없음·CDN 캐시). 별도 문서 테이블은 없다(위키백과 등 외부 자료는 이후).
+         */
+        get: operations["getLibraryDoc"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/control-room/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 관제실 요약 지표 (S24, 5초 캐시)
+         * @description 공개(비로그인 허용, 개인화 없음). 서버에서 5초 캐시하고 `Cache-Control: public, max-age=5`. S24는 5초마다 다시 불러 그래프를 화면에서 쌓는다.
+         *     - 원천: Redis(접속자·AI 사용량·스트림 대기·캐시 스위치)는 항상, Prometheus(요청 수·지연·서버 수·적중률)는 있을 때만. Prometheus에 닿지 못하면(로컬 등) 그 값은 `null`이고 `source = redis_only`
+         *     - `traffic`: Core HTTP 최근 1분 (`rps`, `p95_ms`, `error_rate` = 5xx 비율 0~1)
+         *     - `services`: 서비스별 실행 중인 서버(태스크) 수 — "서버 수"·자동 확장 시연
+         *     - `cache.toggle_available`: 이 환경에서 캐시 끄기를 쓸 수 있는지(`CONTROL_ROOM_DEMO=1`). 버튼은 admin에게만 보인다
+         *     - 이 응답의 서버 캐시는 `cache-toggle`이 캐시를 끄고 켤 때 지운다 → 버튼을 누른 뒤 다음 요청에 바로 반영된다
+         *     - `ai.mode`·`ai.budget_tokens`는 Core의 `LLM_MODE`·`AI_DAILY_BUDGET_TOKENS`를 읽는다. 운영에서는 이 두 값을 Core·AI 태스크에 같이 넣는다는 전제다(F-INFRA)
+         *     - 스트림 대기(`queues[].pending`, lag + pending): `XINFO GROUPS`의 `lag`이 null이거나 스트림·그룹이 아직 없으면 0
+         */
+        get: operations["getControlRoomMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/control-room/cache-toggle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 관제실 캐시 끄기·켜기 (시연 환경 + admin)
+         * @description admin 전용이고 `CONTROL_ROOM_DEMO=1`(기본 0)인 환경에서만 동작한다. 검사 순서: 인증(`401`) → admin(`403 FORBIDDEN`) → 시연 환경(`403 FORBIDDEN`, `details.reason = demo_only`) — 비로그인에게 환경 설정을 드러내지 않는다.
+         *     - `cache_enabled=false`: Redis `control:cache_off`(TTL = `duration_sec`)를 두고, 그동안 Core가 응답 캐시(`cache:*`)를 두는 공개 GET 전부의 캐시를 건너뛰며 `Cache-Control: no-store`를 보낸다. 대상: `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/library/docs`, `/library/docs/{slug}`. TTL이 끝나면 저절로 다시 켜진다
+         *     - `cache_enabled=true`: 키를 지워 바로 켠다
+         *     - 끄고 켤 때 `GET /control-room/metrics`의 서버 캐시도 지운다
+         *     - 필드 이름은 `cache_toggle` 실험 타입 스키마와 같다(`duration_sec` 10~120, 기본 30)
+         */
+        post: operations["toggleControlRoomCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/content/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * (관리자) 콘텐츠 동기화 상태 (A3)
+         * @description admin 전용. `events:content` 소비자 그룹(`content-sync`)의 대기 수, 최근 실패(`dlq:events:content` 최신 10건), Worker가 남긴 마지막 결과(Redis `content:sync:last`, 없으면 `null`)를 준다.
+         *     - `pending` = 그룹의 lag + pending. `XINFO GROUPS`의 `lag`이 null이거나 스트림·그룹이 아직 없으면 0
+         *     - `last_result`는 결과 보고서가 있는 처리(`ok`·`invalid`·`conflict`)만 남는다. 그 밖의 실패(형식 오류·재시도 초과)는 `recent_failures`에만 있다
+         *     - Redis 값의 빈 문자열(`only`·`requested_by`)은 `null`로 바꿔 내려준다(03-database.md `content:sync:last`)
+         */
+        get: operations["getContentSyncStatus"];
+        put?: never;
+        /**
+         * (관리자) 콘텐츠 동기화 수동 실행 (A3)
+         * @description admin 전용. `events:content`에 `type=sync`, `only`, `force`(`0`/`1`), `requested_by=admin`을 넣고 바로 `202`(`ref` 없음). 처리 결과는 `GET`으로 확인한다.
+         *     동기화는 Worker가 하고(검증 실패면 DB를 바꾸지 않음, D40), 커밋되면 RAG 청크 조정이 이어진다(D41).
+         */
+        post: operations["requestContentSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1157,6 +1647,584 @@ export interface components {
             meta: components["schemas"]["PaginationMeta"];
         };
         /**
+         * @description 회차 상태 (`gb_events.status`)
+         * @enum {string}
+         */
+        GbEventStatus: "scheduled" | "live" | "ended";
+        /**
+         * @description 진행 단계 (Redis `gb:{id}:state.phase`, 04-api.md §3). `closed`는 저장하지 않고 `phase=question`이면서 서버 시각 > `deadline`일 때 계산한다.
+         *     `waiting` → `question` → `closed` → `reveal` → (`question` …) → `ended`
+         * @enum {string}
+         */
+        GbPhase: "waiting" | "question" | "closed" | "reveal" | "ended";
+        /**
+         * @description 티켓 역할 (`player` = 참가자, `host` = G7 호스트 화면)
+         * @enum {string}
+         */
+        GbRole: "player" | "host";
+        GbEvent: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+            /**
+             * Format: date-time
+             * @description 예정 시각 (대기실 안내용. 실제 시작은 관리자 `start`)
+             */
+            scheduled_at: string;
+            status: components["schemas"]["GbEventStatus"];
+            /** @description 문제 수 (`gb_questions` 행 수) */
+            question_count: number;
+            /** @description 문제당 제한 시간 (초) */
+            time_limit_sec: number;
+            /** @description 참가자 수 (`gb_participants`, 호스트 제외) */
+            participant_count: number;
+            /** @description 입장 주소 = `DOMAIN` + `/golden-bell/{id}` (G7 QR) */
+            join_url: string;
+        };
+        GbEventListResponse: {
+            data: {
+                events: components["schemas"]["GbEvent"][];
+            };
+        };
+        GbEventResponse: {
+            data: components["schemas"]["GbEvent"];
+        };
+        GbJoinRequest: {
+            /**
+             * @description `host`는 admin만 (G7)
+             * @default player
+             */
+            mode: components["schemas"]["GbRole"];
+        };
+        GbParticipant: {
+            /**
+             * Format: int64
+             * @description `gb_participants.id`
+             */
+            id: number;
+            /** @description 사용자 닉네임 또는 게스트 닉네임 */
+            nickname: string;
+            /** @description 생존 여부 (false = 탈락 또는 늦게 들어온 관전자) */
+            alive: boolean;
+            is_guest: boolean;
+        };
+        GbJoinResult: {
+            /** @description `ws_ticket` (30초, 1회용). Realtime 접속 쿼리 `?ticket=` */
+            ticket: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description `/rt/v1/golden-bell/{event_id}?ticket={ticket}` — 앞에 `wss://<domain>`을 붙여 접속 */
+            ws_path: string;
+            role: components["schemas"]["GbRole"];
+            /** @description 참가자 정보 (호스트는 null) */
+            participant: components["schemas"]["GbParticipant"] | null;
+            event: components["schemas"]["GbEvent"];
+        };
+        GbJoinResponse: {
+            data: components["schemas"]["GbJoinResult"];
+        };
+        GbRankingItem: {
+            /** @description 경쟁 순위 (점수 내림차순 → 누적 응답 시간 오름차순, 완전히 같으면 같은 순위) */
+            rank: number;
+            /** Format: int64 */
+            participant_id: number;
+            nickname: string;
+            /** @description 맞힌 개수 */
+            score: number;
+            /** @description 맞힌 답의 응답 시간(서버 수신 − 출제) 합 */
+            total_latency_ms: number;
+            is_guest: boolean;
+        };
+        GbMyResult: {
+            /** Format: int64 */
+            participant_id: number;
+            rank: number;
+            score: number;
+            total_latency_ms: number;
+            /** @description 탈락한 문제 번호 (끝까지 생존 또는 관전자면 null) */
+            eliminated_at_seq: number | null;
+        };
+        GbResults: {
+            /** Format: int64 */
+            event_id: number;
+            question_count: number;
+            /** @description 참가자 수 (관전자 포함) */
+            participant_count: number;
+            rankings: components["schemas"]["GbRankingItem"][];
+            /** @description 내 결과 (인증한 참가자만, 아니면 null) */
+            me: components["schemas"]["GbMyResult"] | null;
+        };
+        GbResultsResponse: {
+            data: components["schemas"]["GbResults"];
+            meta: components["schemas"]["PaginationMeta"];
+        };
+        GbCreateEventRequest: {
+            title: string;
+            /** Format: date-time */
+            scheduled_at: string;
+            /** @default 15 */
+            time_limit_sec: number;
+            /** @description 출제 순서대로 (`gb_questions.seq` = 1부터) */
+            question_ids: number[];
+        };
+        /** @description 선택지. `ox` 문제는 `["O", "X"]`(0 = 참). 답안·정답·선택 비율은 이 배열의 인덱스(0부터) */
+        GbChoices: string[];
+        GbAdminQuestion: {
+            seq: number;
+            /** Format: int64 */
+            question_id: number;
+            experiment_slug: string;
+            building_slug: string;
+            kind: components["schemas"]["QuestionKind"];
+            body: string;
+            choices: components["schemas"]["GbChoices"];
+            /** @description 정답 선택지 인덱스 */
+            answer: number;
+            explanation: string;
+        };
+        GbPoolQuestion: {
+            /** Format: int64 */
+            question_id: number;
+            experiment_slug: string;
+            experiment_title: string;
+            building_slug: string;
+            kind: components["schemas"]["QuestionKind"];
+            body: string;
+            choices: components["schemas"]["GbChoices"];
+            /** @description 정답 선택지 인덱스 */
+            answer: number;
+            explanation: string;
+        };
+        GbLiveState: {
+            /** Format: int64 */
+            event_id: number;
+            status: components["schemas"]["GbEventStatus"];
+            /** @description 진행 단계 (시작 전 `scheduled`면 null) */
+            phase: components["schemas"]["GbPhase"] | null;
+            /** @description 현재 문제 번호 (시작 전·대기실 0) */
+            seq: number;
+            question_count: number;
+            /**
+             * Format: date-time
+             * @description 현재 문제 마감 (화면 카운트다운 기준, Redis `TIME`). 첫 문제 전(`waiting`, seq 0)·종료 후 null, `reveal` 단계는 직전 문제 값 유지
+             */
+            deadline_at: string | null;
+            /** @description `GB_ANSWER_GRACE_MS` (기본 500, 0~5000). 답안은 `deadline_at` + 이 값까지 받고, 정답 공개도 그 뒤에만 된다 */
+            answer_grace_ms: number;
+            /** @description 생존자 수 */
+            alive: number;
+            participant_count: number;
+        };
+        GbLiveStateResponse: {
+            data: components["schemas"]["GbLiveState"];
+        };
+        GbAdminEvent: {
+            /** Format: int64 */
+            id: number;
+            title: string;
+            /** Format: date-time */
+            scheduled_at: string;
+            status: components["schemas"]["GbEventStatus"];
+            question_count: number;
+            time_limit_sec: number;
+            participant_count: number;
+            join_url: string;
+            questions: components["schemas"]["GbAdminQuestion"][];
+            live: components["schemas"]["GbLiveState"];
+        };
+        GbAdminEventResponse: {
+            data: components["schemas"]["GbAdminEvent"];
+        };
+        GbAdminEventListResponse: {
+            data: {
+                events: components["schemas"]["GbEvent"][];
+            };
+            meta: components["schemas"]["PaginationMeta"];
+        };
+        GbQuestionPoolResponse: {
+            data: {
+                questions: components["schemas"]["GbPoolQuestion"][];
+            };
+            meta: components["schemas"]["PaginationMeta"];
+        };
+        AdvisorAssignmentItem: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            experiment_id: number;
+            experiment_slug: string;
+            experiment_title: string;
+            building_slug: string;
+            /** @description 실험 타입. 지도교수는 `cache_toggle` 과제를 만들지 않는다(상세의 판별 유니온과 같은 5개) */
+            type_key: components["schemas"]["ExperimentTypeKey"];
+            kind: components["schemas"]["AdvisorAssignmentKind"];
+            /** @description 사용자에게 보여줄 오개념 설명 (`kind=review`면 null) */
+            misconception: string | null;
+            /** @description 지도교수가 과제를 낸 이유 (T3 카드 문구) */
+            reason: string;
+            status: components["schemas"]["AdvisorAssignmentStatus"];
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description 마지막 변경 시각 (`done`이면 완료 시각)
+             */
+            updated_at: string;
+        };
+        AdvisorAssignmentDetailBase: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            experiment_id: number;
+            experiment_slug: string;
+            experiment_title: string;
+            building_slug: string;
+            kind: components["schemas"]["AdvisorAssignmentKind"];
+            /** @description `experiments.misconceptions[].id` (`kind=review`면 null) */
+            misconception_id: string | null;
+            misconception: string | null;
+            reason: string;
+            status: components["schemas"]["AdvisorAssignmentStatus"];
+            /** Format: date-time */
+            due_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description 과제 확인 문제 (정답 제외, 풀이는 `context=advisor`) */
+            questions: components["schemas"]["QuestionItem"][];
+        };
+        CpuSchedulerAssignmentDetail: components["schemas"]["AdvisorAssignmentDetailBase"] & {
+            /** @constant */
+            type_key: "cpu_scheduler";
+            simulator_config: components["schemas"]["cpu_scheduler"];
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type_key: "cpu_scheduler";
+        };
+        UrlJourneyAssignmentDetail: components["schemas"]["AdvisorAssignmentDetailBase"] & {
+            /** @constant */
+            type_key: "url_journey";
+            simulator_config: components["schemas"]["url_journey"];
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type_key: "url_journey";
+        };
+        DbIndexAssignmentDetail: components["schemas"]["AdvisorAssignmentDetailBase"] & {
+            /** @constant */
+            type_key: "db_index";
+            simulator_config: components["schemas"]["db_index"];
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type_key: "db_index";
+        };
+        HashTableAssignmentDetail: components["schemas"]["AdvisorAssignmentDetailBase"] & {
+            /** @constant */
+            type_key: "hash_table";
+            simulator_config: components["schemas"]["hash_table"];
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type_key: "hash_table";
+        };
+        PanelAssignmentDetail: components["schemas"]["AdvisorAssignmentDetailBase"] & {
+            /** @constant */
+            type_key: "panel";
+            simulator_config: components["schemas"]["panel"];
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type_key: "panel";
+        };
+        /** @description type_key로 simulator_config 스키마를 구분하는 과제 상세 (discriminated union, `cache_toggle`은 과제가 없다) */
+        AdvisorAssignmentDetail: components["schemas"]["CpuSchedulerAssignmentDetail"] | components["schemas"]["UrlJourneyAssignmentDetail"] | components["schemas"]["DbIndexAssignmentDetail"] | components["schemas"]["HashTableAssignmentDetail"] | components["schemas"]["PanelAssignmentDetail"];
+        AdvisorAssignmentListResponse: {
+            data: {
+                assignments: components["schemas"]["AdvisorAssignmentItem"][];
+            };
+            meta: components["schemas"]["PaginationMeta"];
+        };
+        AdvisorAssignmentResponse: {
+            data: components["schemas"]["AdvisorAssignmentItem"];
+        };
+        AdvisorAssignmentDetailResponse: {
+            data: components["schemas"]["AdvisorAssignmentDetail"];
+        };
+        ReviewExperimentRef: {
+            slug: string;
+            title: string;
+            type_key: components["schemas"]["ExperimentTypeKey"];
+        };
+        ReviewItem: {
+            /** Format: int64 */
+            concept_id: number;
+            concept_slug: string;
+            concept_name: string;
+            building_slug: string;
+            /** Format: date-time */
+            next_review_at: string;
+            interval_days: number;
+            /** @description 연속으로 맞힌 복습 횟수 */
+            streak: number;
+            /** @description `next_review_at`이 오늘 0시(KST) 전 */
+            overdue: boolean;
+            experiments: components["schemas"]["ReviewExperimentRef"][];
+            /** @description 복습 문제 (정답 제외, 풀이는 `context=review`) */
+            questions: components["schemas"]["QuestionItem"][];
+        };
+        TodayReviews: {
+            /**
+             * Format: date
+             * @description 서비스 날짜 (KST)
+             */
+            service_date: string;
+            /** @description 오늘의 복습 개념 수 (`/me/lab`의 `due_reviews_count`와 같음) */
+            total: number;
+            reviews: components["schemas"]["ReviewItem"][];
+        };
+        TodayReviewsResponse: {
+            data: components["schemas"]["TodayReviews"];
+        };
+        /**
+         * @description `hybrid` = 벡터 + trigram(RRF), `keyword` = trigram만(목업·임베딩 실패·예산 초과)
+         * @enum {string}
+         */
+        LibrarySearchMode: "hybrid" | "keyword";
+        LibrarySearchResult: {
+            /** @description 문서 slug (= 실험 slug, `/library/docs/{slug}`) */
+            doc_slug: string;
+            /** @description 문서(실험) 제목 */
+            title: string;
+            building_slug: string;
+            /** @description 찾은 절의 `##` 제목 (문서 안 이동용) */
+            heading: string;
+            /** @description 절 본문 앞부분 (최대 200자, 줄바꿈은 공백) */
+            snippet: string;
+            /** @description RRF 점수 (같은 검색 안에서 비교용) */
+            score: number;
+        };
+        LibrarySearch: {
+            /** @description 공백을 정리한 검색어 */
+            query: string;
+            mode: components["schemas"]["LibrarySearchMode"];
+            results: components["schemas"]["LibrarySearchResult"][];
+        };
+        LibrarySearchResponse: {
+            data: components["schemas"]["LibrarySearch"];
+        };
+        LibrarySource: {
+            title: string;
+            url: string;
+            license: string | null;
+        };
+        LibraryDocSummary: {
+            slug: string;
+            title: string;
+            type_key: components["schemas"]["ExperimentTypeKey"];
+            difficulty: number;
+            is_flagship: boolean;
+        };
+        LibraryIndexBuilding: {
+            slug: string;
+            name: string;
+            color: string;
+            docs: components["schemas"]["LibraryDocSummary"][];
+        };
+        LibraryIndexResponse: {
+            data: {
+                buildings: components["schemas"]["LibraryIndexBuilding"][];
+            };
+        };
+        LibraryDoc: {
+            slug: string;
+            title: string;
+            building_slug: string;
+            building_name: string;
+            type_key: components["schemas"]["ExperimentTypeKey"];
+            difficulty: number;
+            /** @description 본문 마크다운 (`experiments.content`) */
+            content: string;
+            /** @description 출처 (`experiments.sources`) */
+            sources: components["schemas"]["LibrarySource"][];
+            concepts: components["schemas"]["ConceptSummary"][];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        LibraryDocResponse: {
+            data: components["schemas"]["LibraryDoc"];
+        };
+        /** @enum {string} */
+        ServiceName: "core" | "ai" | "realtime" | "worker";
+        ServiceInstances: {
+            name: components["schemas"]["ServiceName"];
+            /** @description 실행 중인 서버(태스크) 수 */
+            instances: number | null;
+            /** @description 헬스체크 통과 서버가 하나라도 있는지 */
+            up: boolean | null;
+        };
+        ControlRoomMetrics: {
+            /** Format: date-time */
+            generated_at: string;
+            /**
+             * @description `redis_only`면 Prometheus 값이 모두 null
+             * @enum {string}
+             */
+            source: "prometheus" | "redis_only";
+            services: components["schemas"]["ServiceInstances"][];
+            traffic: {
+                /** @description Core 초당 요청 수 (최근 1분) */
+                rps: number | null;
+                /** @description Core 응답 시간 p95 (최근 1분) */
+                p95_ms: number | null;
+                /** @description 5xx 비율 (최근 1분) */
+                error_rate: number | null;
+            };
+            realtime: {
+                /** @description 캠퍼스 WS 접속자 (`presence:instances` 최근 10초 서버의 `presence:inst:{instance}` `_total` 합, Redis) */
+                campus_online: number;
+                /** @description 진행 중 회차 접속자 (`gb:{id}:instances` 최근 10초 서버의 `gb:{id}:stats:{instance}` `online` 합, Redis — `KEYS`·`SCAN` 없음). 진행 중 회차가 없으면 null */
+                golden_bell_online: number | null;
+                /** @description Realtime 전체 연결 수 (Prometheus) */
+                connections: number | null;
+                /** @description Realtime 송수신 메시지/초 (Prometheus) */
+                messages_per_sec: number | null;
+            };
+            cache: {
+                /** @description Core 응답 캐시 사용 중 (`control:cache_off`가 없으면 true) */
+                enabled: boolean;
+                /**
+                 * Format: date-time
+                 * @description 캐시를 끈 경우 자동으로 다시 켜지는 시각
+                 */
+                disabled_until: string | null;
+                /** @description 응답 캐시 적중률 (최근 1분, Prometheus) */
+                hit_rate: number | null;
+                /** @description 이 환경에서 캐시 끄기 가능 (`CONTROL_ROOM_DEMO=1`) */
+                toggle_available: boolean;
+            };
+            ai: {
+                /**
+                 * @description Core의 `LLM_MODE` (운영은 Core·AI 태스크에 같은 값)
+                 * @enum {string}
+                 */
+                mode: "mock" | "live";
+                /** @description Prometheus `ai_llm_up` */
+                llm_up: boolean | null;
+                /** @description 오늘(KST) 전체 AI 예산 사용 토큰 (`ai:budget:{date}`) */
+                tokens_today: number;
+                /** @description Core의 `AI_DAILY_BUDGET_TOKENS` (비어 있으면 null = 무제한, 운영은 Core·AI 태스크에 같은 값) */
+                budget_tokens: number | null;
+                /** @description 조교 의미 기반 캐시 적중률 (Prometheus) */
+                cache_hit_rate: number | null;
+            };
+            queues: {
+                /** @description 스트림 이름 (`events:attempt`, `events:content`) */
+                stream: string;
+                /** @description 소비자 그룹이 아직 처리하지 않은 메시지 수 (lag + pending. `lag`이 null이거나 스트림·그룹이 없으면 0으로 본다) */
+                pending: number;
+                /** @description `dlq:{stream}` 길이 */
+                dlq: number;
+            }[];
+            golden_bell: {
+                /** Format: int64 */
+                live_event_id: number | null;
+                /** @description 답안 접수/초 (`gb:{id}:stats:{instance}` `answers_per_sec` 합, Redis). 진행 중 회차가 없으면 null */
+                answers_per_sec: number | null;
+            };
+        };
+        ControlRoomMetricsResponse: {
+            data: components["schemas"]["ControlRoomMetrics"];
+        };
+        CacheToggleRequest: {
+            /** @description false = 끄기, true = 바로 켜기 */
+            cache_enabled: boolean;
+            /**
+             * @description 끄는 시간 (초, `cache_enabled=false`일 때만 사용)
+             * @default 30
+             */
+            duration_sec: number;
+        };
+        CacheToggleState: {
+            enabled: boolean;
+            /** Format: date-time */
+            disabled_until: string | null;
+            /** Format: date-time */
+            changed_at: string;
+        };
+        CacheToggleResponse: {
+            data: components["schemas"]["CacheToggleState"];
+        };
+        ContentSyncRequest: {
+            /** @description 건물 slug 하나만 동기화 (생략·null = 전체) */
+            only?: string | null;
+            /**
+             * @description 내용이 같아도 다시 씀
+             * @default false
+             */
+            force: boolean;
+        };
+        ContentSyncAccepted: {
+            /** @description `events:content` 메시지 ID */
+            message_id: string;
+            /** Format: date-time */
+            requested_at: string;
+            only: string | null;
+            force: boolean;
+        };
+        ContentSyncAcceptedResponse: {
+            data: components["schemas"]["ContentSyncAccepted"];
+        };
+        ContentSyncLastResult: {
+            message_id: string;
+            /**
+             * @description `ok` = 커밋됨, `invalid` = 검증 실패(DB 그대로), `conflict` = 기록과 충돌(롤백)
+             * @enum {string}
+             */
+            status: "ok" | "invalid" | "conflict";
+            /** Format: date-time */
+            finished_at: string;
+            only: string | null;
+            force: boolean;
+            requested_by: string | null;
+            total_changes: number;
+            warnings: number;
+            errors: number;
+        };
+        ContentSyncFailure: {
+            /** @description 실패한 원래 메시지 ID (DLQ 항목의 `source_id`) */
+            message_id: string;
+            reason: string;
+            /** Format: date-time */
+            failed_at: string;
+            only: string | null;
+            requested_by: string | null;
+        };
+        ContentSyncStatus: {
+            /** @description 아직 처리하지 않은 동기화 요청 수 (lag + pending, lag이 null·스트림 없음이면 0) */
+            pending: number;
+            /** @description Worker가 마지막으로 처리한 결과 (`content:sync:last`, 없으면 null) */
+            last_result: components["schemas"]["ContentSyncLastResult"] | null;
+            recent_failures: components["schemas"]["ContentSyncFailure"][];
+        };
+        ContentSyncStatusResponse: {
+            data: components["schemas"]["ContentSyncStatus"];
+        };
+        /**
          * @description 04-api.md §0 표준 에러 코드 (INTERNAL_ERROR 포함)
          * @enum {string}
          */
@@ -1420,6 +2488,43 @@ export interface components {
         };
     };
     responses: {
+        /** @description 지금 상태에서 할 수 없는 요청. `details.reason`: `not_live`(회차가 live 아님 — join·진행 API), `wrong_phase`(그 단계에서 할 수 없음·마지막 문제 뒤 next·겹친 둘째 요청), `not_closed`(reveal: 마감 + 유예 전), `grading_pending`(reveal: 채점 대기 남음, `details.pending`), `another_live`(start: 다른 live 회차), `not_finalized`(results: 최종 확정 전) */
+        InvalidState: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description AI 서비스(검색)에 닿지 못함 */
+        AiUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": {
+                 *         "code": "AI_UNAVAILABLE",
+                 *         "message": "지금 검색을 할 수 없어요. 잠시 후 다시 시도해 주세요.",
+                 *         "details": {},
+                 *         "trace_id": "tr_01j9x7k4m2n8p5q6r7s8t9u503"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description admin이 아니거나 시연 환경(`CONTROL_ROOM_DEMO=1`)이 아님 */
+        CacheToggleForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         /** @description 접수됨 (계정 존재·상태와 무관하게 항상 같은 응답) */
         Accepted: {
             headers: {
@@ -1618,6 +2723,16 @@ export interface components {
     };
     parameters: {
         /**
+         * @description 골든벨 회차 ID (`gb_events.id`)
+         * @example 12
+         */
+        GbEventIdParam: number;
+        /**
+         * @description 지도교수 과제 ID (`advisor_assignments.id`)
+         * @example 301
+         */
+        AssignmentIdParam: number;
+        /**
          * @description 이전 응답의 `meta.next_cursor` 값
          * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
          */
@@ -1650,6 +2765,11 @@ export interface components {
          * @example http://localhost:5173/auth/google/done
          */
         RedirectLocation: string;
+        /**
+         * @description 공개 캐시 5초
+         * @example public, max-age=5
+         */
+        PublicCache5s: string;
         /**
          * @description 현재 제한 창에서 남은 요청 가능 횟수
          * @example 0
@@ -2041,7 +3161,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "data": {
-                     *         "guest_token": "gst_EXAMPLEonly-3q2-7wQfF0b1n0T9vYyQ6r8mP4sT2u",
+                     *         "guest_token": "EXAMPLEonly-3q2-7wQfF0b1n0T9vYyQ6r8mP4sT2uXy",
                      *         "guest_id": "7f0c4d2e-9b1a-4c3d-8e5f-6a7b8c9d0e1f",
                      *         "nickname": "골든벨도전",
                      *         "expires_at": "2026-12-10T06:00:00Z"
@@ -3305,6 +4425,1226 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    listGoldenBellEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 회차 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GbEventListResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getGoldenBellEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 회차 정보 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 12,
+                     *         "title": "12월 CS 골든벨 본선",
+                     *         "scheduled_at": "2026-12-24T01:00:00Z",
+                     *         "status": "live",
+                     *         "question_count": 10,
+                     *         "time_limit_sec": 15,
+                     *         "participant_count": 342,
+                     *         "join_url": "http://localhost:5173/golden-bell/12"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbEventResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    joinGoldenBellEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GbJoinRequest"];
+            };
+        };
+        responses: {
+            /** @description 티켓 발급 (참가자 등록 또는 기존 참가자) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GbJoinResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvalidState"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getGoldenBellResults: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 이전 응답의 `meta.next_cursor` 값
+                 * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 최종 순위 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "event_id": 12,
+                     *         "question_count": 10,
+                     *         "participant_count": 342,
+                     *         "rankings": [
+                     *           {
+                     *             "rank": 1,
+                     *             "participant_id": 5003,
+                     *             "nickname": "캐시마스터",
+                     *             "score": 10,
+                     *             "total_latency_ms": 31250,
+                     *             "is_guest": false
+                     *           },
+                     *           {
+                     *             "rank": 2,
+                     *             "participant_id": 5021,
+                     *             "nickname": "골든벨도전",
+                     *             "score": 9,
+                     *             "total_latency_ms": 28400,
+                     *             "is_guest": true
+                     *           },
+                     *           {
+                     *             "rank": 2,
+                     *             "participant_id": 5100,
+                     *             "nickname": "스케줄러",
+                     *             "score": 9,
+                     *             "total_latency_ms": 28400,
+                     *             "is_guest": true
+                     *           }
+                     *         ],
+                     *         "me": {
+                     *           "participant_id": 5021,
+                     *           "rank": 2,
+                     *           "score": 9,
+                     *           "total_latency_ms": 28400,
+                     *           "eliminated_at_seq": 10
+                     *         }
+                     *       },
+                     *       "meta": {
+                     *         "next_cursor": "eyJyYW5rIjoyLCJpZCI6NTEwMH0"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbResultsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvalidState"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    adminListGoldenBellEvents: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 회차 상태 필터
+                 * @example scheduled
+                 */
+                status?: components["schemas"]["GbEventStatus"];
+                /**
+                 * @description 이전 응답의 `meta.next_cursor` 값
+                 * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 회차 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "events": [
+                     *           {
+                     *             "id": 13,
+                     *             "title": "신입 연구원 골든벨 연습",
+                     *             "scheduled_at": "2026-12-24T05:00:00Z",
+                     *             "status": "scheduled",
+                     *             "question_count": 5,
+                     *             "time_limit_sec": 20,
+                     *             "participant_count": 0,
+                     *             "join_url": "http://localhost:5173/golden-bell/13"
+                     *           },
+                     *           {
+                     *             "id": 11,
+                     *             "title": "리허설",
+                     *             "scheduled_at": "2026-12-22T09:00:00Z",
+                     *             "status": "ended",
+                     *             "question_count": 10,
+                     *             "time_limit_sec": 15,
+                     *             "participant_count": 58,
+                     *             "join_url": "http://localhost:5173/golden-bell/11"
+                     *           }
+                     *         ]
+                     *       },
+                     *       "meta": {
+                     *         "next_cursor": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbAdminEventListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminCreateGoldenBellEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "신입 연구원 골든벨 연습",
+                 *       "scheduled_at": "2026-12-24T05:00:00Z",
+                 *       "time_limit_sec": 20,
+                 *       "question_ids": [
+                 *         1001,
+                 *         2004
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["GbCreateEventRequest"];
+            };
+        };
+        responses: {
+            /** @description 만든 회차 (문제·정답 포함) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 13,
+                     *         "title": "신입 연구원 골든벨 연습",
+                     *         "scheduled_at": "2026-12-24T05:00:00Z",
+                     *         "status": "scheduled",
+                     *         "question_count": 2,
+                     *         "time_limit_sec": 20,
+                     *         "participant_count": 0,
+                     *         "join_url": "http://localhost:5173/golden-bell/13",
+                     *         "questions": [
+                     *           {
+                     *             "seq": 1,
+                     *             "question_id": 1001,
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "building_slug": "os",
+                     *             "kind": "predict",
+                     *             "body": "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?",
+                     *             "choices": [
+                     *               "RR",
+                     *               "SJF",
+                     *               "같다"
+                     *             ],
+                     *             "answer": 0,
+                     *             "explanation": "비선점 SJF는 P1이 끝날 때까지 기다려 9.75틱, RR(퀀텀 2)은 4.0틱이다."
+                     *           },
+                     *           {
+                     *             "seq": 2,
+                     *             "question_id": 2004,
+                     *             "experiment_slug": "hash-table",
+                     *             "building_slug": "ds",
+                     *             "kind": "ox",
+                     *             "body": "해시 테이블의 적재율이 높아지면 충돌이 줄어든다.",
+                     *             "choices": [
+                     *               "O",
+                     *               "X"
+                     *             ],
+                     *             "answer": 1,
+                     *             "explanation": "적재율이 높을수록 빈 버킷이 줄어 충돌이 늘어난다."
+                     *           }
+                     *         ],
+                     *         "live": {
+                     *           "event_id": 13,
+                     *           "status": "scheduled",
+                     *           "phase": null,
+                     *           "seq": 0,
+                     *           "question_count": 2,
+                     *           "deadline_at": null,
+                     *           "answer_grace_ms": 500,
+                     *           "alive": 0,
+                     *           "participant_count": 0
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbAdminEventResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminGetGoldenBellEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 회차 상세 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 12,
+                     *         "title": "12월 CS 골든벨 본선",
+                     *         "scheduled_at": "2026-12-24T01:00:00Z",
+                     *         "status": "live",
+                     *         "question_count": 1,
+                     *         "time_limit_sec": 15,
+                     *         "participant_count": 342,
+                     *         "join_url": "http://localhost:5173/golden-bell/12",
+                     *         "questions": [
+                     *           {
+                     *             "seq": 1,
+                     *             "question_id": 1001,
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "building_slug": "os",
+                     *             "kind": "predict",
+                     *             "body": "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?",
+                     *             "choices": [
+                     *               "RR",
+                     *               "SJF",
+                     *               "같다"
+                     *             ],
+                     *             "answer": 0,
+                     *             "explanation": "비선점 SJF는 P1이 끝날 때까지 기다려 9.75틱, RR(퀀텀 2)은 4.0틱이다."
+                     *           }
+                     *         ],
+                     *         "live": {
+                     *           "event_id": 12,
+                     *           "status": "live",
+                     *           "phase": "question",
+                     *           "seq": 1,
+                     *           "question_count": 1,
+                     *           "deadline_at": "2026-12-24T01:05:15Z",
+                     *           "answer_grace_ms": 500,
+                     *           "alive": 338,
+                     *           "participant_count": 342
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbAdminEventResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminListGoldenBellQuestions: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 연구동 slug 필터 (예: os)
+                 * @example os
+                 */
+                building_slug?: string;
+                /**
+                 * @description 이전 응답의 `meta.next_cursor` 값
+                 * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 문제 풀 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "questions": [
+                     *           {
+                     *             "question_id": 1001,
+                     *             "experiment_slug": "cpu-scheduling",
+                     *             "experiment_title": "CPU 스케줄링 실험실",
+                     *             "building_slug": "os",
+                     *             "kind": "predict",
+                     *             "body": "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?",
+                     *             "choices": [
+                     *               "RR",
+                     *               "SJF",
+                     *               "같다"
+                     *             ],
+                     *             "answer": 0,
+                     *             "explanation": "비선점 SJF는 P1이 끝날 때까지 기다려 9.75틱, RR(퀀텀 2)은 4.0틱이다."
+                     *           }
+                     *         ]
+                     *       },
+                     *       "meta": {
+                     *         "next_cursor": null
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbQuestionPoolResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminStartGoldenBellEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 시작됨 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "event_id": 12,
+                     *         "status": "live",
+                     *         "phase": "waiting",
+                     *         "seq": 0,
+                     *         "question_count": 10,
+                     *         "deadline_at": null,
+                     *         "answer_grace_ms": 500,
+                     *         "alive": 0,
+                     *         "participant_count": 0
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbLiveStateResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvalidState"];
+        };
+    };
+    adminNextGoldenBellQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 문제 공개됨 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "event_id": 12,
+                     *         "status": "live",
+                     *         "phase": "question",
+                     *         "seq": 1,
+                     *         "question_count": 10,
+                     *         "deadline_at": "2026-12-24T01:05:15Z",
+                     *         "answer_grace_ms": 500,
+                     *         "alive": 338,
+                     *         "participant_count": 342
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbLiveStateResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvalidState"];
+        };
+    };
+    adminRevealGoldenBellAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 정답 공개됨 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "event_id": 12,
+                     *         "status": "live",
+                     *         "phase": "reveal",
+                     *         "seq": 1,
+                     *         "question_count": 10,
+                     *         "deadline_at": "2026-12-24T01:05:15Z",
+                     *         "answer_grace_ms": 500,
+                     *         "alive": 301,
+                     *         "participant_count": 342
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbLiveStateResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvalidState"];
+        };
+    };
+    adminEndGoldenBellEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 골든벨 회차 ID (`gb_events.id`)
+                 * @example 12
+                 */
+                id: components["parameters"]["GbEventIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 종료됨 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "event_id": 12,
+                     *         "status": "ended",
+                     *         "phase": "ended",
+                     *         "seq": 10,
+                     *         "question_count": 10,
+                     *         "deadline_at": null,
+                     *         "answer_grace_ms": 500,
+                     *         "alive": 12,
+                     *         "participant_count": 342
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["GbLiveStateResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvalidState"];
+        };
+    };
+    listAdvisorAssignments: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 과제 상태 필터
+                 * @example assigned
+                 */
+                status?: components["schemas"]["AdvisorAssignmentStatus"];
+                /**
+                 * @description 이전 응답의 `meta.next_cursor` 값
+                 * @example eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMFQwMzoyMDowMFoiLCJpZCI6NTAwMH0
+                 */
+                cursor?: components["parameters"]["CursorParam"];
+                /**
+                 * @description 한 번에 반환할 최대 항목 수 (기본 20, 최대 100)
+                 * @example 20
+                 */
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 과제 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorAssignmentListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getAdvisorAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 지도교수 과제 ID (`advisor_assignments.id`)
+                 * @example 301
+                 */
+                id: components["parameters"]["AssignmentIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 과제 상세 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 301,
+                     *         "experiment_id": 101,
+                     *         "experiment_slug": "cpu-scheduling",
+                     *         "experiment_title": "CPU 스케줄링 실험실",
+                     *         "building_slug": "os",
+                     *         "type_key": "cpu_scheduler",
+                     *         "kind": "misconception_lab",
+                     *         "misconception_id": "sjf-always-optimal",
+                     *         "misconception": "SJF는 도착 시간과 상관없이 항상 평균 대기 시간이 가장 짧다",
+                     *         "reason": "q1에서 SJF를 골랐어요. 도착 시간이 다른 작업이 섞이면 결과가 어떻게 바뀌는지 직접 돌려 봐요.",
+                     *         "status": "assigned",
+                     *         "due_at": "2026-12-12T14:59:59Z",
+                     *         "created_at": "2026-12-10T03:21:05Z",
+                     *         "updated_at": "2026-12-10T03:21:05Z",
+                     *         "simulator_config": {
+                     *           "algorithm": "SJF",
+                     *           "quantum": 2,
+                     *           "context_switch": 0,
+                     *           "processes": [
+                     *             {
+                     *               "id": "P1",
+                     *               "arrival": 0,
+                     *               "burst": 14
+                     *             },
+                     *             {
+                     *               "id": "P2",
+                     *               "arrival": 1,
+                     *               "burst": 3
+                     *             },
+                     *             {
+                     *               "id": "P3",
+                     *               "arrival": 2,
+                     *               "burst": 1
+                     *             },
+                     *             {
+                     *               "id": "P4",
+                     *               "arrival": 3,
+                     *               "burst": 1
+                     *             }
+                     *           ]
+                     *         },
+                     *         "questions": [
+                     *           {
+                     *             "id": 1001,
+                     *             "key": "q1",
+                     *             "kind": "predict",
+                     *             "body": "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?",
+                     *             "choices": [
+                     *               "RR",
+                     *               "SJF",
+                     *               "같다"
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdvisorAssignmentDetailResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    completeAdvisorAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 지도교수 과제 ID (`advisor_assignments.id`)
+                 * @example 301
+                 */
+                id: components["parameters"]["AssignmentIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 완료된 과제 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "id": 301,
+                     *         "experiment_id": 101,
+                     *         "experiment_slug": "cpu-scheduling",
+                     *         "experiment_title": "CPU 스케줄링 실험실",
+                     *         "building_slug": "os",
+                     *         "type_key": "cpu_scheduler",
+                     *         "kind": "misconception_lab",
+                     *         "misconception": "SJF는 도착 시간과 상관없이 항상 평균 대기 시간이 가장 짧다",
+                     *         "reason": "q1에서 SJF를 골랐어요. 도착 시간이 다른 작업이 섞이면 결과가 어떻게 바뀌는지 직접 돌려 봐요.",
+                     *         "status": "done",
+                     *         "due_at": "2026-12-12T14:59:59Z",
+                     *         "created_at": "2026-12-10T03:21:05Z",
+                     *         "updated_at": "2026-12-11T08:40:00Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdvisorAssignmentResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getTodayReviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 오늘의 복습 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "service_date": "2026-12-11",
+                     *         "total": 1,
+                     *         "reviews": [
+                     *           {
+                     *             "concept_id": 3,
+                     *             "concept_slug": "round-robin",
+                     *             "concept_name": "라운드 로빈",
+                     *             "building_slug": "os",
+                     *             "next_review_at": "2026-12-10T15:00:00Z",
+                     *             "interval_days": 2,
+                     *             "streak": 1,
+                     *             "overdue": false,
+                     *             "experiments": [
+                     *               {
+                     *                 "slug": "cpu-scheduling",
+                     *                 "title": "CPU 스케줄링 실험실",
+                     *                 "type_key": "cpu_scheduler"
+                     *               }
+                     *             ],
+                     *             "questions": [
+                     *               {
+                     *                 "id": 1001,
+                     *                 "key": "q1",
+                     *                 "kind": "predict",
+                     *                 "body": "이 프로세스 조합에서 RR(퀀텀 2)과 SJF(비선점) 중 평균 대기 시간이 더 짧은 것은?",
+                     *                 "choices": [
+                     *                   "RR",
+                     *                   "SJF",
+                     *                   "같다"
+                     *                 ]
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TodayReviewsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    searchLibrary: {
+        parameters: {
+            query: {
+                /**
+                 * @description 검색어 (1~100자)
+                 * @example 라운드 로빈 퀀텀
+                 */
+                q: string;
+                /**
+                 * @description 연구동 slug로 범위 제한 (예: os)
+                 * @example os
+                 */
+                building_slug?: string;
+                /**
+                 * @description 결과 수 (기본 10, 최대 20)
+                 * @example 10
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 검색 결과 */
+            200: {
+                headers: {
+                    "X-RateLimit-Remaining": components["headers"]["XRateLimitRemaining"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibrarySearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["AiUnavailable"];
+        };
+    };
+    listLibraryDocs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 문서 색인 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "buildings": [
+                     *           {
+                     *             "slug": "os",
+                     *             "name": "운영체제 연구동",
+                     *             "color": "#F28C38",
+                     *             "docs": [
+                     *               {
+                     *                 "slug": "cpu-scheduling",
+                     *                 "title": "CPU 스케줄링 실험실",
+                     *                 "type_key": "cpu_scheduler",
+                     *                 "difficulty": 2,
+                     *                 "is_flagship": true
+                     *               },
+                     *               {
+                     *                 "slug": "process-and-thread",
+                     *                 "title": "프로세스와 스레드 비교",
+                     *                 "type_key": "panel",
+                     *                 "difficulty": 1,
+                     *                 "is_flagship": false
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LibraryIndexResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getLibraryDoc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description 문서 slug = 실험 slug (예: cpu-scheduling)
+                 * @example cpu-scheduling
+                 */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 문서 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "slug": "cpu-scheduling",
+                     *         "title": "CPU 스케줄링 실험실",
+                     *         "building_slug": "os",
+                     *         "building_name": "운영체제 연구동",
+                     *         "type_key": "cpu_scheduler",
+                     *         "difficulty": 2,
+                     *         "content": "## 개념 소개\nCPU 스케줄링은 준비 큐에 있는 프로세스 중 다음에 CPU를 사용할 프로세스를 결정하는 정책이다.\n\n## 자주 하는 오해\n- \"RR은 항상 빠르다\" → 길이가 비슷한 작업에 짧은 퀀텀을 주면 모두가 늦게 끝난다.\n",
+                     *         "sources": [
+                     *           {
+                     *             "title": "Scheduling (computing) - Wikipedia",
+                     *             "url": "https://en.wikipedia.org/wiki/Scheduling_(computing)",
+                     *             "license": "CC BY-SA 4.0"
+                     *           }
+                     *         ],
+                     *         "concepts": [
+                     *           {
+                     *             "id": 2,
+                     *             "slug": "cpu-scheduling",
+                     *             "name": "CPU 스케줄링"
+                     *           },
+                     *           {
+                     *             "id": 3,
+                     *             "slug": "round-robin",
+                     *             "name": "라운드 로빈"
+                     *           }
+                     *         ],
+                     *         "updated_at": "2026-12-10T03:00:00Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["LibraryDocResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getControlRoomMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 요약 지표 */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["PublicCache5s"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlRoomMetricsResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    toggleControlRoomCache: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "cache_enabled": false,
+                 *       "duration_sec": 30
+                 *     }
+                 */
+                "application/json": components["schemas"]["CacheToggleRequest"];
+            };
+        };
+        responses: {
+            /** @description 바뀐 캐시 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "enabled": false,
+                     *         "disabled_until": "2026-12-24T01:10:30Z",
+                     *         "changed_at": "2026-12-24T01:10:00Z"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CacheToggleResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["CacheToggleForbidden"];
+        };
+    };
+    getContentSyncStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 동기화 상태 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "pending": 0,
+                     *         "last_result": {
+                     *           "message_id": "1765420000000-0",
+                     *           "status": "ok",
+                     *           "finished_at": "2026-12-11T02:00:03Z",
+                     *           "only": null,
+                     *           "force": false,
+                     *           "requested_by": "admin",
+                     *           "total_changes": 3,
+                     *           "warnings": 0,
+                     *           "errors": 0
+                     *         },
+                     *         "recent_failures": [
+                     *           {
+                     *             "message_id": "1765400000000-0",
+                     *             "reason": "invalid: errors=2",
+                     *             "failed_at": "2026-12-10T20:33:20Z",
+                     *             "only": "os",
+                     *             "requested_by": "ci"
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ContentSyncStatusResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    requestContentSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "only": "os",
+                 *       "force": false
+                 *     }
+                 */
+                "application/json": components["schemas"]["ContentSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description 동기화 요청 접수 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "message_id": "1765420000000-0",
+                     *         "requested_at": "2026-12-11T02:00:00Z",
+                     *         "only": "os",
+                     *         "force": false
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ContentSyncAcceptedResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }

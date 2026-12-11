@@ -7,19 +7,24 @@ from typing import Any
 
 import asyncpg
 import pytest
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from tests.content_helpers import edit_front_matter, execute, fetch, read_front_matter, sync
 from tests.fake_embedder import FakeEmbedder
 
-from app.ai_client import AiServiceError
+from app.ai_client import AiServiceError, AiServiceStopped, EmbedBatch
 from app.content.chunk import chunk_experiment
 from app.content.embed import (
     RECONCILE_LOCK_KEY,
     STATUS_BUSY,
     STATUS_OK,
     STATUS_PARTIAL,
+    STOP_REASON,
     ReconcileAbort,
     ReconcileUsageError,
+    _try_lock,
+    _unlock,
     run_reconcile,
 )
 
@@ -384,3 +389,88 @@ async def test_ai_down_still_removes_drafts_and_deletion_only_changes(
     assert (await run_reconcile(fixed)).status == STATUS_OK
     assert fixed.texts == 1  # only the new cache-toggle section
     assert await per_experiment() == {"cache-toggle": 2, "cpu-scheduling": 1}
+
+
+@pytest.mark.parametrize("phase", ["unlock", "lock-commit"])
+async def test_cancel_while_locking_or_unlocking_does_not_leak_the_reconcile_lock(
+    db_url: str, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    """CancelledError is a BaseException: the lock connection must still be discarded,
+    never returned to the pool while it holds the session-level advisory lock."""
+    engine = create_async_engine(db_url, pool_size=2)
+    real_execute, real_commit = AsyncConnection.execute, AsyncConnection.commit
+    reached, never = asyncio.Event(), asyncio.Event()
+    locked = {"yes": False}
+
+    async def execute(self: AsyncConnection, statement: Any, *args: Any, **kwargs: Any) -> Any:
+        if phase == "unlock" and "pg_advisory_unlock" in str(statement):
+            reached.set()
+            await never.wait()  # task.cancel() lands here
+        result = await real_execute(self, statement, *args, **kwargs)
+        if "pg_try_advisory_lock" in str(statement):
+            locked["yes"] = True
+        return result
+
+    async def commit(self: AsyncConnection) -> None:
+        if phase == "lock-commit" and locked["yes"]:
+            reached.set()
+            await never.wait()  # the lock is held, the commit never finishes
+        await real_commit(self)
+
+    async def lock_then_unlock() -> None:
+        async with engine.connect() as conn:
+            assert await _try_lock(conn)
+            await _unlock(conn)
+
+    dsn = make_url(db_url).set(drivername="postgresql").render_as_string(hide_password=False)
+    try:
+        monkeypatch.setattr(AsyncConnection, "execute", execute)
+        monkeypatch.setattr(AsyncConnection, "commit", commit)
+        task = asyncio.create_task(lock_then_unlock())
+        await asyncio.wait_for(reached.wait(), timeout=5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        monkeypatch.undo()
+
+        other = await asyncpg.connect(dsn)  # another Worker
+        try:
+            assert await other.fetchval("SELECT pg_try_advisory_lock($1)", RECONCILE_LOCK_KEY)
+            assert await other.fetchval("SELECT pg_advisory_unlock($1)", RECONCILE_LOCK_KEY)
+        finally:
+            await other.close()
+        # the pool holds no connection that kept the lock (no re-entrant grab either)
+        async with engine.connect() as conn:
+            assert await _try_lock(conn)
+            await _unlock(conn)
+            held = await conn.scalar(
+                text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'")
+            )
+            assert held == 0
+    finally:
+        await engine.dispose()
+
+
+async def test_stop_while_embedding_is_not_an_ai_outage(db_url: str, content_root: Path) -> None:
+    await synced(content_root)
+    stop = asyncio.Event()
+
+    class StoppedMidway(FakeEmbedder):
+        async def embed(self, texts: Any) -> EmbedBatch:
+            if len(self.calls) == 1:  # SIGTERM while the 2nd experiment is being embedded
+                stop.set()
+                raise AiServiceStopped()
+            return await super().embed(texts)
+
+    report = await run_reconcile(StoppedMidway(), stop=stop)
+    assert report.status == STATUS_PARTIAL
+    assert report.errors == []  # no "AI 서비스 사용 불가로 중단"
+    assert [(e.slug, e.status, e.reason) for e in report.experiments] == [
+        ("cache-toggle", "updated", None),
+        ("tcp-handshake", "failed", STOP_REASON),
+        ("cpu-scheduling", "failed", STOP_REASON),
+    ]
+    # the next run redoes what was left
+    again = FakeEmbedder()
+    assert (await run_reconcile(again)).status == STATUS_OK
+    assert again.texts == 4 and await per_experiment() == FIXTURE_CHUNKS

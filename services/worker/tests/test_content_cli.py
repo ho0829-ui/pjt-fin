@@ -62,3 +62,19 @@ def test_cli_usage_errors_exit_2(
     assert "콘텐츠 루트" in capsys.readouterr().err
     assert main(_args(content_root, "--only", "nowhere", "--dry-run")) == EXIT_ERROR
     assert "--only" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("case", ["concepts-not-a-list", "nul-body"])
+def test_cli_dry_run_reports_bad_input_with_exit_1(
+    content_root: Path, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    # Validation fails before any DB access, so no DB is needed (and none is touched).
+    path = content_root / "os/cpu-scheduling.md"
+    if case == "concepts-not-a-list":
+        edit_front_matter(path, lambda d: d.update(concepts="not-a-list"))
+    else:
+        path.write_text(path.read_text(encoding="utf-8") + "\x00\n", encoding="utf-8")
+    assert main(_args(content_root, "--dry-run", "--json")) == EXIT_INVALID
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "invalid"
+    assert {e["path"] for e in report["errors"]} == {"content/os/cpu-scheduling.md"}

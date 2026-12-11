@@ -4,7 +4,7 @@
 검수 담당: os·network = 최재호, db·ds = 최기영 (`docs/ownership.md`)
 
 - 실험 1개 = 파일 1개: `content/<building_slug>/<experiment_slug>.md`
-- 형식은 `content/_template.md`를 그대로 따른다 (머리말 필드 누락 금지)
+- 형식은 `content/_template.md`를 그대로 따른다 (`_template.md`에서 `(선택)`이 아닌 머리말 필드는 빠뜨리지 않는다)
 - 개념은 `content/<building_slug>/_concepts.yaml`에 정의한다 (slug, name, prerequisites). 실험의 `concepts`는 여기 있는 slug만 쓴다
 - 본문은 `##` 소제목 단위로 작성 (RAG 청크 단위)
 - 예측 퀴즈 2~3개. 각 퀴즈에:
