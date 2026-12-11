@@ -83,14 +83,14 @@
 | POST | `/auth/password/reset` | 비밀번호 재설정 메일 요청 → 항상 `202` (계정 존재 여부 무관). IP당 1분 5회 + 주소당 1분 1회 | 공개 |
 | POST | `/auth/password/reset/confirm` | 재설정 토큰 + 새 비밀번호 적용 → `200 {reset: true}`, 기존 refresh 전부 폐기·잠금 해제. IP당 1분 10회 | 공개 |
 | GET | `/auth/google/start` | **(D58)** PKCE Google 인가 URL 발급 → `200 {authorize_url}` + `oauth_state` HttpOnly 쿠키(`Path=/api/v1/auth/google`) + Redis `auth:google:state:{state}` 10분 1회용. 미설정 시 `503 SERVICE_UNAVAILABLE`. IP당 1분 20회 | 공개 |
-| POST | `/auth/google` | **(D58)** `{code, state}` → `oauth_state` 쿠키 일치·Redis `GETDEL` 확인 후 서버 토큰 교환(PKCE `code_verifier`)·userinfo 조회 → `200 AuthSession`(기존 연결) / `201 AuthSession`(신규) + `refresh_token` 쿠키. `email_verified=true`일 때 인증 처리. **자동 연결 안 함**: 같은 이메일의 로컬 계정이 있으면 **`409 EMAIL_TAKEN`**(D55). 미설정 시 `503 SERVICE_UNAVAILABLE`. IP당 1분 20회 | 공개 |
+| POST | `/auth/google` | **(D58)** `{code, state}` → `oauth_state` 쿠키 일치·Redis `GETDEL` 확인 후 서버 토큰 교환(PKCE `code_verifier`)·userinfo 조회 → `200 AuthSession`(기존 연결) / `201 AuthSession`(신규) + `refresh_token` 쿠키. **`email_verified=false`이면 `403 FORBIDDEN` 거부**(계정·`SocialAccount` 미생성). **자동 연결 안 함**: 같은 이메일의 로컬 계정이 있으면 **`409 EMAIL_TAKEN`**(D55). 미설정 시 `503 SERVICE_UNAVAILABLE`. IP당 1분 20회 | 공개 |
 | POST | `/auth/guest` | `{nickname}` → `201 {guest_token, guest_id, nickname, expires_at}` (3시간). IP당 1분 `GUEST_RATE_LIMIT_PER_MIN`(기본 60) | 공개 |
 | POST | `/auth/test-token` | `{count≤1000, email_verified, ttl_minutes≤180}` → 부하 테스트용 access 대량 발급 + `X-Internal-Token` | **테스트 환경 전용(`AUTH_TEST_TOKEN_ENABLED=1`), 운영 미등록** |
 
 ### 내 정보 (`accounts`) · 내 연구실 (`quizzes`, `conference`)
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET / PATCH / DELETE | `/me` | 내 정보 조회(`Me`) · 닉네임 수정(NFKC·2~12자·`Lower(nickname)` 유일·`Cc`/`Cf` 거부, 중복 시 `409 NICKNAME_TAKEN`, D55) · 소프트 삭제(`204`, `email=NULL`·소셜 연결 삭제·refresh 전부 폐기) | 로그인 |
+| GET / PATCH / DELETE | `/me` | 내 정보 조회(`Me`) · 닉네임 수정(NFKC·2~12자·`Lower(nickname)` 유일·`Cc`/`Cf` 거부, 중복 시 `409 NICKNAME_TAKEN`, D55) · 소프트 삭제(`204`, `email=NULL`·소셜 연결 삭제·refresh 전부 폐기, **닉네임은 사칭 방지로 계속 예약**) | 로그인 |
 | GET | `/me/lab` | 내 연구실 요약: 진척도(`overall`, `buildings`), 최근 실험·약점 개념(각 최대 5), `due_reviews_count`(KST 오늘의 복습 수 — D36), 내 게시글·팔로우 수 | 로그인 |
 | GET | `/me/progress` | 실험별 진행 상태 목록(`last_state` 제외), `?building_slug=` | 로그인 |
 | GET | `/me/attempts` | 풀이 기록(커서), `?experiment_slug=&is_correct=` | 로그인 |

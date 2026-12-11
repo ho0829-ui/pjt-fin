@@ -58,7 +58,7 @@
 | email | varchar UNIQUE NULL | 로그인 아이디(대소문자 무시 유일 `Lower(email)`, 소프트 삭제 시 NULL로 해제) |
 | password | varchar | Django 비밀번호 해시(Argon2id 기본, 소셜 전용·탈퇴 계정은 unusable password) |
 | email_verified_at | timestamptz NULL | NULL = 미인증(로그인·학습 기록·커뮤니티 가능, AI 사용 불가 — D32) |
-| nickname | varchar(12) UNIQUE | NFKC·앞뒤 공백 제거 후 **2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, 제어·서식 문자(Unicode `Cc`·`Cf`) 거부(D55). 프로필 경로(`/researchers/{nickname}`)에 사용 |
+| nickname | varchar(12) UNIQUE | NFKC·앞뒤 공백 제거 후 **2~12자** 한글·영문·숫자·`_`, **대소문자 무시 유일(`Lower(nickname)`)**, 제어·서식 문자(Unicode `Cc`·`Cf`) 거부(D55). 프로필 경로(`/researchers/{nickname}`)에 사용. **탈퇴 후에도 사칭 방지로 계속 예약**한다 |
 | role | varchar | `user` / `admin`. `is_staff`는 `role`을 따르며(DB `CheckConstraint`), 슈퍼유저는 `role=admin`이다. API 권한 판정은 `role`만 쓴다 |
 | last_login | timestamptz NULL | Django `AbstractUser` 기본 필드 |
 | is_active | bool | 비활성/소프트 삭제 제어 |
@@ -76,9 +76,10 @@
 | created_at | timestamptz | 연결 시각 |
 
 - **Google 계정 정책 (D55 · D58)**: `django-allauth` 없이 자체 `accounts.SocialAccount`와 PKCE 서버 교환으로 처리하며 **자동 연결하지 않는다**:
-  - 연결된 `SocialAccount`가 있으면 해당 활성 계정으로 로그인(`200`).
+  - Google 응답의 `email_verified=false`이면 계정 선점 방지를 위해 **로그인·가입 모두 `403 FORBIDDEN`으로 거부**한다(계정·`SocialAccount` 미생성).
+  - 연결된 `SocialAccount`가 있으면 해당 활성 계정으로 로그인(`200`, 정지 계정 `is_active=False`는 링크를 유지한 채 `403 FORBIDDEN`).
   - 같은 이메일의 활성 로컬 계정이 이미 있으면 연결하지 않고 **409 `EMAIL_TAKEN`** 반환.
-  - 둘 다 없으면 새 계정 생성(`201`, unusable password, Google `email_verified=true`면 `email_verified_at` 설정 — D39).
+  - 둘 다 없으면 새 계정 생성(`201`, unusable password, `email_verified_at` 즉시 설정).
 
 ## 2. 캠퍼스 구조 (`campus`, `labs`)
 **`Building` (`buildings`)**: id, slug UNIQUE, kind(`lab`/`facility`), name, status(`open`/`construction`/`planned`), map_slot, theme NULL(lab), module_key NULL(facility), color, sort_order

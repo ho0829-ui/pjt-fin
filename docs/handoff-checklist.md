@@ -33,6 +33,7 @@
 - [ ] ✅ 도메인 결정 (연 단위 결제이므로 사전 합의)
 - [ ] ✅ ACM 인증서 (CloudFront용은 `us-east-1`)
 - [ ] ⚠️ **프론트와 API를 같은 도메인으로**: CloudFront에서 `/` → S3(Vue 빌드), `/api/*`·`/ws/*` → ALB/Nginx → Django ASGI. CORS·SameSite 문제 차단
+- [ ] ⚠️ **ALB 접근 제한 및 프록시 홉 (M5)**: 운영은 `TRUSTED_PROXY_HOPS=2`(CloudFront → ALB)와 `JWT_SECRET`(32바이트 이상, `DJANGO_SECRET_KEY`와 분리)을 필수로 설정하고, **ALB 보안 그룹은 CloudFront 관리형 prefix list만 허용**해 `X-Forwarded-For` 직접 위조를 차단한다
 
 ### Google 로그인
 - [ ] ✅ Google Cloud Console에서 OAuth 클라이언트 생성
