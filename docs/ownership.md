@@ -28,16 +28,16 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 | 앱 | 주요 기능·엔드포인트 | 담당 |
 |---|---|---|
 | `common` | 공용 모델·예외·페이지네이션·시간·캐시 | 🔒 A |
-| `accounts` | `/auth/*`, `/me`, `User`·`Follow`·`InterestProfile` *(프로필·팔로우 `/researchers/*`·`/me/following`·`/me/followers`와 관심사 `/me/interests`의 B 구현 경계는 F-AUTH 후 확정)* | A *(소셜·관심사 뷰 B 협의)* |
-| `campus` | `/campus/map`, `/buildings/*` *(접속자 WS `/ws/campus/` consumer는 A F-RT)* | B *(WS consumer A)* |
-| `labs` | `/experiments/*`, `/concepts/*`, `/concepts/{slug}/videos`, 데이터 수집 명령(`collect_concepts`, `collect_videos`) *(콘텐츠 동기화·임베딩 `sync_content`·`embed_content`는 A F-TA)* | B *(동기화 A)* |
+| `accounts` | `/auth/*`, `/me`, `User` *(인증·`/me`만 — D53)* | A |
+| `campus` | `/campus/map`, `/buildings/*` *(경로 예외: `backend/apps/campus/consumers.py` = A, F-RT — D53)* | B *(consumers.py A)* |
+| `labs` | `/experiments/*`, `/concepts/*`, `/concepts/{slug}/videos`, 데이터 수집 명령(`collect_concepts`, `collect_videos`) | B |
 | `quizzes` | `/experiments/{slug}/questions`, `/questions/*`, `/me/progress`, `/me/attempts`, `/me/lab` | B |
-| `recommendations` | `/me/recommendations`, `/recommendations/{log_id}/clicks`, 유사도 갱신 Celery 작업 | B (F-REC) |
-| `assistant` | `/ta/chat`(SSE), `/ta/conversations/{id}`, `/me/ai-usage`, `/admin/ai/check`, RRF 검색·의미 캐시 | A (F-TA) |
+| `recommendations` | `GET /recommendations`, `/recommendations/{log_id}/clicks`, `PUT /me/interests`, `InterestProfile`·`ItemSimilarity`·`RecommendationLog` (D53) | B (F-REC) |
+| `assistant` | `/ta/chat`(SSE), `/ta/conversations/{id}`, `/me/ai-usage`, `/admin/ai/check`, RRF 검색·의미 캐시, **콘텐츠 동기화·임베딩 명령/작업**(`sync_content`, `embed_content`, `assistant.sync_and_embed_content` — D53) | A (F-TA) |
 | `advisor` | `/advisor/*`, 지도교수 Celery 작업·SM-2 | A (F-ADV) |
-| `goldenbell` | `/golden-bell/*`, `/admin/golden-bell/*`, `/ws/golden-bell/{id}/` consumer, 채점·확정 Celery 작업 | A (F-GB) |
+| `goldenbell` | `/golden-bell/*`, `/admin/golden-bell/*`, `/ws/golden-bell/{id}/` consumer(Redis Lua 즉시 채점), 종료 확정 Celery 작업 `finalize_event` (D51) | A (F-GB) |
 | `lounge` | `/posts/*`, `/comments/*`, 조회수 반영 Celery 작업 | A (F-LOUNGE) |
-| `conference` | `/submissions/*`, `/me/submissions`, `/admin/submissions/{id}/review` | B (F-CONF) |
+| `conference` | `/submissions/*`, `/me/submissions`, `/admin/submissions`, `/admin/submissions/{id}`, **연구원 프로필·팔로우(`/researchers/*`, `/me/following`, `/me/followers`, `Follow`)** (D53·D54) | B (F-CONF) |
 | `library` | `/library/search`, `/library/docs`, `/library/docs/{slug}` | A (F-LIB) |
 | `control_room` | `/control-room/metrics`, `/control-room/cache` | A (F-CTRL) |
 

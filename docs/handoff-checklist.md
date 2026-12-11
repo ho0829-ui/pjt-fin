@@ -8,10 +8,10 @@
 ## 0. v2 전환 시 사람이 먼저 확인할 항목 (2026-12-11 추가)
 - [ ] ✅ **강사 확인 (미결 1)**: `Celery`, `Django Channels`, `TresJS`가 "Django·Vue 외 프레임워크 불가" 조건에 걸리는지 확인
   - 불가 시 대안: Celery → Django 관리 명령 + Redis 소비자, TresJS → Three.js 직접 사용
-- [ ] ✅ **GitLab `13-pjt` 저장소 준비 (D48)**: 팀 대표 계정으로 저장소 생성, 팀원 push 권한 부여, 담당 강사 Maintainer 등록, 매일 09:00 KST GitHub `main`·태그 동기화 스크립트/리모트 설정
+- [ ] ✅ **GitLab `13-pjt` 저장소 준비 (D48)**: 팀 대표 계정으로 저장소 생성, 담당 강사 Maintainer 등록, 매일 09:00 KST GitHub `main`·태그 동기화 설정 *(GitLab `main`은 조장 동기화 전용, 팀원 push 권한은 제출 요건용으로 직접 push 금지)*
 - [ ] ✅ **GMS 접속 정보 확인 (미결 2)**: GMS base URL, 채팅·임베딩 모델명, 일일 크레딧 한도 확인 → `AI_DAILY_BUDGET_TOKENS`·`EMBED_DIM` 확정
 - [ ] ✅ **Google OAuth 리디렉션 URI 갱신**: v2 `django-allauth` 콜백 경로(로컬 `http://localhost:8000/...` 및 운영 도메인)를 Google Cloud Console에 등록
-- [ ] ✅ **YouTube Data API v3 키 발급 (미결 4)**: API 키 발급·일일 할당량 확인 → `.env`에 서버 전용 키로 등록(프론트 `VITE_` 금지)
+- [ ] ✅ **YouTube Data API v3 키 발급 (미결 4)**: API 키 발급·일일 할당량 확인(`search.list` = 100 unit/회, 기본 10,000 unit/일 → 실험 연계 개념 60~100개 우선 수집 — D57) → `.env`에 서버 전용 키로 등록(프론트 `VITE_` 금지)
 - [ ] ✅ **메인 `.env` DB 이름 변경**: 메인 체크아웃 `.env`의 `DATABASE_URL`을 v1 `campus`에서 **`campus_v2`** 로 변경(v1 DB와 충돌 방지)
 - [ ] ✅ **학습 데이터 500개 출처·라이선스 확인 (미결 3)**: 위키백과 CS 문서 CC BY-SA 4.0 표기 방식 확정
 
@@ -90,7 +90,7 @@
 - [ ] ⚠️ **`.env`는 worktree에 자동 복사되지 않는다** → 새 worktree마다 `scripts/setup-worktree.sh <메인 경로> <슬롯 1~9>`
 - [ ] ⚠️ **포트 충돌**: 인프라(Postgres·Redis·Mailpit)는 메인에서만 띄우고, worktree는 앱만 실행(앱 포트 = 기본 + 슬롯×10)
 - [ ] ⚠️ **DB는 worktree마다 따로** (`campus_<worktree 이름>`): 메인 DB(`campus` / `campus_v2`)는 절대 건드리지 않는다. 테스트는 `campus_test_*`만 생성 후 자기 것만 삭제
-- [ ] ⚠️ Redis는 자기 슬롯 DB 번호만 사용(`FLUSHDB`·`FLUSHALL` 금지). Pub/Sub·Channels 채널은 DB 번호와 무관하게 공유되므로 실시간 기능은 한 worktree에서만 동시 실행
+- [ ] ⚠️ Redis는 자기 슬롯 DB 번호만 사용(`FLUSHDB`·`FLUSHALL` 금지). Channels 레이어는 worktree별 `prefix`(`CHANNEL_LAYERS.CONFIG.prefix = "campus_<슬롯>"`)를 사용한다. 단, 원시 Pub/Sub(`gb:*:broadcast`)은 공유되므로 골든벨 실시간 기능은 한 worktree에서만 동시 실행
 - [ ] ⚠️ Google 로그인은 메인(슬롯 0)에서만 (리디렉션 URI 포트 일치)
 
 ### 충돌 함정
@@ -118,7 +118,7 @@
 | JWT / OAuth | Refresh 탈취, state 누락 | `dj-rest-auth`·`allauth`·`simplejwt` 검증 설정, 회전·쿠키 적용 |
 | 시간대 | KST·UTC 혼용 | DB·API는 UTC, 날짜 경계는 `apps.common.time.service_date()`(KST) |
 | 3D·큰 파일 | 거대한 glb·원본 영상 커밋 | Draco·KTX2 압축, `.blend`·원본 영상은 저장소 밖 |
-| AI | 프롬프트 인젝션, 비용 폭주 | nonce 경계, `ai-proxy` 예산·RPM 가드 + Django 일일 한도 |
+| AI | 프롬프트 인젝션, 비용 폭주 | nonce 경계, Django 분당 제한·일일 한도 + `ai-proxy` 일일 예산 가드 (D52) |
 | 실데이터 500+ | 저작권·출처 누락 | 실제 출처(위키백과 등) `ConceptSource`에 URL·라이선스 저장 |
 
 ---

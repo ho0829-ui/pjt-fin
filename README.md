@@ -15,7 +15,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 | 2 | [`CLAUDE.md`](CLAUDE.md) | 프로젝트 개요, 팀·작업 방식, DoD, 용어 |
 | 3 | [`docs/ownership.md`](docs/ownership.md) | 경로별 담당 (🔒 공용 영역, Django 13앱, Vue 뷰, `ai-proxy/`) |
 | 4 | [`docs/handoff-checklist.md`](docs/handoff-checklist.md) | v2 시작 전 체크리스트, 주의사항, 미정 항목 |
-| 5 | [`docs/spec/00-overview.md`](docs/spec/00-overview.md) | 프로젝트 요약, 관통 요구사항 대응, 결정 기록(D01~D50), 미결 목록 |
+| 5 | [`docs/spec/00-overview.md`](docs/spec/00-overview.md) | 프로젝트 요약, 관통 요구사항 대응, 결정 기록(D01~D57), 미결 목록 |
 | 6 | [`docs/spec/01-scope.md`](docs/spec/01-scope.md) | 연구동·시설, 요구사항 표(F1301~F1319·NF1301~NF1311), 추천·실데이터·범위 축소 순서 |
 | 7 | [`docs/spec/02-architecture.md`](docs/spec/02-architecture.md) | v2 시스템 아키텍처, 저장소 구조, 로컬 worktree 격리, ADR |
 | 8 | [`docs/spec/03-database.md`](docs/spec/03-database.md) | Django 13앱·모델 대응표, DB 스키마, Redis 키 |
@@ -62,7 +62,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 - *(작성 예정 — 선수 개념 0.35 · 오개념 보강 0.30 · 아이템 기반 협업 필터링 0.20 · 팔로우 활동 0.15 가중합, 콜드 스타트·T7 관심사 문답, 노출/클릭 로그 분석)*
 
 ### 5. 핵심 기능
-- *(작성 예정 — 4대 CS 시뮬레이터, AI 조교·지도교수, 실시간 CS 골든벨, 연구원 커뮤니티(라운지·학회장·팔로우), 도서관·관제실 화면 캡처)*
+- *(작성 예정 — 4대 CS 시뮬레이터, AI 조교·지도교수, 실시간 CS 골든벨, 연구원 커뮤니티(라운지·학회장·팔로우), 도서관·관제실 화면 캡처, F1304 RESTful 설계 및 골든벨 상태 전이 컨트롤러 리소스 예외 근거)*
 
 ### 6. 생성형 AI 활용
 - *(작성 예정 — 서비스 내 GMS 기반 AI 조교·지도교수 및 `ai-proxy/` 가드 + 개발 과정의 에이전트 협업 방식)*
@@ -71,7 +71,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 - *(작성 예정 — AWS 배포 URL 또는 로컬 시연 안내, F1305)*
 
 ### 8. Git 원칙 · 브랜치 용도 · 커밋 스크린샷 (NF1301)
-- *(작성 예정 — GitHub Flow + Conventional Commits, GitHub → GitLab `13-pjt` 동기화, 브랜치 용도, 커밋 그래프·PR 스크린샷, 트러블슈팅 기록)*
+- *(작성 예정 — GitHub Flow + Conventional Commits, GitHub → GitLab `13-pjt` 조장 매일 동기화(GitLab `main` 직접 push 금지), 브랜치 용도, 커밋 그래프·PR 스크린샷, 트러블슈팅 기록)*
 
 ### 9. 단계별 배운 점 · 어려웠던 점 · 느낀 점
 - *(작성 예정 — 기획·설계·구현·테스트·배포 단계별 팀원별 회고)*
