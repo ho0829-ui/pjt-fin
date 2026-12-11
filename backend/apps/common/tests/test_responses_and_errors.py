@@ -287,12 +287,19 @@ def test_plain_django_view_oversized_body_returns_400_without_error_or_traceback
 
 def test_redact_emails_masks_real_emails_but_preserves_node_names_and_masked_urls() -> None:
     assert redact_emails("send failed for user@example.com") == "send failed for ***@***"
+    assert redact_emails("send failed for someone@example.com.") == "send failed for ***@***."
+    assert (
+        redact_emails("GET /api/v1/users/someone@example.com 404")
+        == "GET /api/v1/users/***@*** 404"
+    )
+    assert redact_emails("a.b@example.com.\nnext") == "***@***.\nnext"
     assert (
         redact_emails("Key (email)=(dup.person+1@sub.campus.ac.kr) already exists.")
         == "Key (email)=(***@***) already exists."
     )
     assert redact_emails("celery@worker1 ready.") == "celery@worker1 ready."
     assert redact_emails("probe-wt8@host.local ready.") == "probe-wt8@host.local ready."
+    assert redact_emails("user@localhost") == "user@localhost"
     assert (
         redact_emails("Cannot connect to redis://:**@localhost:6379/0")
         == "Cannot connect to redis://:**@localhost:6379/0"

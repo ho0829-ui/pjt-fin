@@ -13,7 +13,9 @@ SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 # Match real email addresses (local@domain.tld) while preserving Celery node names
 # (name@host, name@host.local) and masked broker URLs (redis://:**@host:6379/0).
 _EMAIL_RE = re.compile(
-    r"(?<![A-Za-z0-9._%+-/])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+(?!local\b)[A-Za-z]{2,}(?![A-Za-z0-9.-])"
+    r"(?<![A-Za-z0-9._%+\-])"
+    r"[A-Za-z0-9._%+\-]+@(?:[A-Za-z0-9-]+\.)+(?!local\b)[A-Za-z]{2,}"
+    r"(?![A-Za-z0-9-])"
 )
 _ACCESS_LOG_FIELDS = ("method", "path", "status", "latency_ms")
 
