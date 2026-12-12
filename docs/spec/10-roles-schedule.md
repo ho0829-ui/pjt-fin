@@ -21,7 +21,7 @@
 | F-BASE | 공용 뼈대 | `backend/config/`, `backend/apps/common/`, 13앱 초기 구조·마이그레이션, `uv`+`requirements.txt`, `docker-compose.yml`, CI, pre-commit | **A** |
 | F-INFRA | 인프라·배포 (F1305) | AWS(ECS Fargate 또는 EC2, RDS, ElastiCache, CloudFront + S3), Terraform, CD, 비용 관리 | **A** |
 | F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`만 — D53·D58, `users.deleted_at`·`SocialAccount` 추가), `simplejwt`(Access 전용)·Redis 불투명 refresh·Google PKCE·Argon2id, S01~S06 | **A** |
-| F-TA | 조교·콘텐츠 파이프라인 (F1311) | `assistant` 앱(조교 + 콘텐츠 동기화·임베딩 `sync_content`/`embed_content` — D53), `ai-proxy/`(FastAPI), T2, A3, A4 | **A** |
+| F-TA | 조교·콘텐츠 파이프라인 (F1311) | **1단계(D61)**: `ai-proxy/`(FastAPI 내부 GMS 프록시·예산·목업·점검 CLI) + Django `apps.assistant.{proxy,guards}`·`/me/ai-usage`·`/admin/ai/check` / **2단계(F-LAB 후)**: 콘텐츠 동기화·임베딩(`sync_content`/`embed_content` — D53), RRF RAG·의미 캐시·`/ta/chat` SSE·대화 저장, T2, A3, A4 | **A** |
 | F-ADV | 지도교수 (F1312) | `advisor` 앱(Celery 에이전트·SM-2 복습·과제), T3 | **A** |
 | F-RT | 실시간 공통 (F1307) | 공용 WS 모듈 `apps.common.ws`·커스텀 실행기 `config.daphne_server`(SIGTERM 드레이닝 503/1012·slow consumer 4503·캠퍼스/골든벨 합산 IP 상한 — D60), `/ws/campus/`(`apps/campus/{consumers,presence,routing}.py` 예외 소유 — D53·D60) | **A** |
 | F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels 그룹 `gb.{id}` + Redis Lua 즉시 채점 + `GbQuestion` 스냅샷·`QuestionSource` 어댑터·`gb_create_demo` + Celery `finalize_event`·Beat `refinalize_stale`·`gb_finalize` — D51·D59), G1~G7, A1 | **A** |

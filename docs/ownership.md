@@ -20,7 +20,7 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 | `AGENTS.md`, 모든 `CLAUDE.md`, `README.md` | 공용 문서 |
 | `scripts/` (단, `scripts/verify-content*`는 B) | F-BASE |
 
-락 파일(`uv.lock`, `backend/requirements.txt`, 프론트 락 파일)은 의존성을 추가한 PR에서 갱신하고, 추가 이유를 PR 설명과 완료 보고에 적는다(`backend/requirements.txt`는 CI에서 `uv export` 일치 검사).
+락 파일(`uv.lock`, `backend/requirements.txt`, `ai-proxy/requirements.txt`, 프론트 락 파일)은 의존성을 추가한 PR에서 갱신하고, 추가 이유를 PR 설명과 완료 보고에 적는다(`backend/requirements.txt`·`ai-proxy/requirements.txt`는 CI에서 `uv export` 일치 검사).
 
 ## 백엔드: Django 13앱 (`backend/apps/`)
 루트 `urls.py`와 `settings`는 F-BASE에서 미리 연결해 두므로, 이후 PR은 자기 담당 앱 폴더만 수정한다(D50).
@@ -47,7 +47,7 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 ## 백엔드: AI 프록시 및 부하 테스트
 | 경로 | 담당 |
 |---|---|
-| `ai-proxy/` (FastAPI 내부 전용 GMS 프록시 — D47) | A |
+| `ai-proxy/` (`app/{config,logging,errors,redis_store,budget,llm,sse,schemas,auth,check,main}.py`, `tests/`, `pyproject.toml`, `uv.lock`, `requirements.txt`, `Dockerfile`, `.dockerignore`, `CLAUDE.md`, `README.md` — FastAPI 내부 전용 GMS 프록시, D47·D61) | A |
 | `loadtest/` (k6 부하 테스트) | A |
 
 ## 프론트엔드 (`frontend/`)

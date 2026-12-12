@@ -40,7 +40,8 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 ## 로컬 실행 안내 (v2)
 
 - 로컬 인프라(Postgres 16 `pgvector`, Redis, Mailpit)는 메인 체크아웃에서 `docker compose up -d`로 머신당 1벌만 공유하고, worktree마다 별도 DB(`campus_<worktree 이름>`)·Redis DB 번호·포트 슬롯을 사용한다([`docs/spec/02-architecture.md`](docs/spec/02-architecture.md)).
-- **백엔드 실행 방법**: F-BASE Django 뼈대 PR 병합 후 `backend/README.md`를 참고한다.
+- **백엔드 실행 방법**: [`backend/README.md`](backend/README.md) 참고 (`cd backend && uv sync --locked && uv run python -m config.daphne_server -b 0.0.0.0 -p ${BACKEND_PORT:-8000} config.asgi:application`).
+- **AI 프록시 실행 방법**: [`ai-proxy/README.md`](ai-proxy/README.md) 참고 (`cd ai-proxy && uv sync --locked && uv run uvicorn app.main:app --host 127.0.0.1 --port ${AI_PROXY_PORT:-8001} --reload`, GMS 연결 점검은 `uv run python -m app.check`).
 - **프론트엔드 실행 방법**: F-SHELL Vue 3 뼈대 PR 병합 후 `frontend/README.md`를 참고한다.
 
 ---

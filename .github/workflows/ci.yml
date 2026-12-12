@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       python: ${{ steps.filter.outputs.python }}
+      ai_proxy: ${{ steps.filter.outputs.ai_proxy }}
       openapi: ${{ steps.filter.outputs.openapi }}
       web: ${{ steps.filter.outputs.web }}
       docker: ${{ steps.filter.outputs.docker }}
@@ -46,12 +47,14 @@ jobs:
           fi
 
           python=false
+          ai_proxy=false
           openapi=false
           web=false
           docker=false
 
           if [[ "${EVENT_NAME}" == "push" ]]; then
             python=true
+            ai_proxy=true
             openapi=true
             web="${has_web}"
             docker=true
@@ -62,6 +65,7 @@ jobs:
 
             if grep -Eq '^\.github/workflows/ci\.yml$' <<< "${changed_files}"; then
               python=true
+              ai_proxy=true
               openapi=true
               web="${has_web}"
               docker=true
@@ -69,13 +73,16 @@ jobs:
               if grep -Eq '^(backend/|scripts/|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 python=true
               fi
+              if grep -Eq '^ai-proxy/' <<< "${changed_files}"; then
+                ai_proxy=true
+              fi
               if grep -Eq '^(docs/openapi/|redocly\.yaml$|package\.json$|pnpm-lock\.yaml$)' <<< "${changed_files}"; then
                 openapi=true
               fi
               if [[ "${has_web}" == "true" ]] && grep -Eq '^(apps/web/|docs/spec/05-screens\.md$|docs/ownership\.md$|docs/openapi/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "${changed_files}"; then
                 web=true
               fi
-              if grep -Eq '^(backend/|\.dockerignore$)' <<< "${changed_files}"; then
+              if grep -Eq '^(backend/|ai-proxy/|\.dockerignore$)' <<< "${changed_files}"; then
                 docker=true
               fi
             fi
@@ -83,13 +90,14 @@ jobs:
 
           {
             echo "python=${python}"
+            echo "ai_proxy=${ai_proxy}"
             echo "openapi=${openapi}"
             echo "web=${web}"
             echo "docker=${docker}"
             echo "has_web=${has_web}"
           } >> "${GITHUB_OUTPUT}"
 
-          echo "outputs: python=${python} openapi=${openapi} web=${web} docker=${docker} has_web=${has_web}"
+          echo "outputs: python=${python} ai_proxy=${ai_proxy} openapi=${openapi} web=${web} docker=${docker} has_web=${has_web}"
 
   secrets:
     name: Secret scan (gitleaks)
@@ -193,11 +201,72 @@ jobs:
           DOMAIN="https://campus.example" \
           uv run python manage.py check --deploy --fail-level WARNING
 
+          DJANGO_SETTINGS_MODULE=config.settings.prod \
+          DJANGO_SECRET_KEY="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+          JWT_SECRET="$(uv run python -c 'import secrets; print(secrets.token_hex(32))')" \
+          TRUSTED_PROXY_HOPS="2" \
+          DJANGO_ALLOWED_HOSTS="api.campus.example" \
+          DOMAIN="https://campus.example" \
+          LLM_MODE="live" \
+          INTERNAL_API_TOKEN="$(uv run python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
+          uv run python manage.py check --deploy --fail-level WARNING
+
       - name: Run pytest
         run: uv run pytest
 
       - name: Validate OpenAPI schema
         run: uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/openapi-schema.yml
+
+  ai-proxy:
+    name: AI proxy lint & test
+    needs:
+      - changes
+    if: ${{ needs.changes.outputs.ai_proxy == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      REDIS_URL: redis://localhost:6379/0
+      ENV: dev
+    defaults:
+      run:
+        working-directory: ai-proxy
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.13"
+          enable-cache: true
+          python-version: "3.11"
+
+      - name: Sync ai-proxy dependencies
+        run: uv sync --locked
+
+      - name: Lint with ruff
+        run: uv run ruff check .
+
+      - name: Check formatting with ruff
+        run: uv run ruff format --check .
+
+      - name: Verify requirements.txt is up to date
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -u requirements.txt <(uv export --locked --no-dev --no-hashes --format requirements-txt)
+
+      - name: Run pytest
+        run: uv run pytest
 
   openapi:
     name: OpenAPI lint
@@ -272,13 +341,15 @@ jobs:
           fi
 
   docker:
-    name: Docker build (backend)
+    name: Docker build (backend & ai-proxy)
     needs:
       - changes
       - python
+      - ai-proxy
     if: >-
       ${{ always() && !cancelled() &&
       (needs.python.result == 'success' || needs.python.result == 'skipped') &&
+      (needs.ai-proxy.result == 'success' || needs.ai-proxy.result == 'skipped') &&
       needs.changes.outputs.docker == 'true' }}
     runs-on: ubuntu-latest
     steps:
@@ -297,12 +368,22 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
+      - name: Build ai-proxy image
+        uses: docker/build-push-action@v7
+        with:
+          context: ai-proxy
+          file: ai-proxy/Dockerfile
+          push: false
+          cache-from: type=gha,scope=ai-proxy
+          cache-to: type=gha,mode=max,scope=ai-proxy
+
   ci:
     name: ci
     needs:
       - changes
       - secrets
       - python
+      - ai-proxy
       - openapi
       - web
       - docker
@@ -315,6 +396,7 @@ jobs:
           CHANGES_RESULT: ${{ needs.changes.result }}
           SECRETS_RESULT: ${{ needs.secrets.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
+          AI_PROXY_RESULT: ${{ needs.ai-proxy.result }}
           OPENAPI_RESULT: ${{ needs.openapi.result }}
           WEB_RESULT: ${{ needs.web.result }}
           DOCKER_RESULT: ${{ needs.docker.result }}
@@ -322,12 +404,13 @@ jobs:
           set -euo pipefail
 
           echo "Job results:"
-          echo "  changes: ${CHANGES_RESULT}"
-          echo "  secrets: ${SECRETS_RESULT}"
-          echo "  python:  ${PYTHON_RESULT}"
-          echo "  openapi: ${OPENAPI_RESULT}"
-          echo "  web:     ${WEB_RESULT}"
-          echo "  docker:  ${DOCKER_RESULT}"
+          echo "  changes:  ${CHANGES_RESULT}"
+          echo "  secrets:  ${SECRETS_RESULT}"
+          echo "  python:   ${PYTHON_RESULT}"
+          echo "  ai-proxy: ${AI_PROXY_RESULT}"
+          echo "  openapi:  ${OPENAPI_RESULT}"
+          echo "  web:      ${WEB_RESULT}"
+          echo "  docker:   ${DOCKER_RESULT}"
 
           failed=0
 
@@ -343,6 +426,7 @@ jobs:
 
           for pair in \
             "python:${PYTHON_RESULT}" \
+            "ai-proxy:${AI_PROXY_RESULT}" \
             "openapi:${OPENAPI_RESULT}" \
             "web:${WEB_RESULT}" \
             "docker:${DOCKER_RESULT}"
