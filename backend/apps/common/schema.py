@@ -3,19 +3,29 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from drf_spectacular.drainage import set_override
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.plumbing import ResolvedComponent
 from rest_framework import serializers
 
+from apps.common.authentication import AssistantBearerAuthentication
 from apps.common.pagination import DomainCursorPagination
+
+BEARER_AUTH_SCHEME_NAME = "BearerAuth"
 
 
 class BearerAuthenticationScheme(OpenApiAuthenticationExtension):
-    """Register BearerAuth OpenAPI security scheme for BearerAuthentication."""
+    """Register the single BearerAuth OpenAPI security scheme for BearerAuthentication.
+
+    ``match_subclasses`` makes subclasses such as ``AssistantBearerAuthentication`` (guest tokens
+    → 403 instead of 401) resolve to this same scheme, so views never need a per-view
+    ``auth=[{"BearerAuth": []}]`` override.
+    """
 
     target_class = "apps.common.authentication.BearerAuthentication"
-    name = "BearerAuth"
+    name = BEARER_AUTH_SCHEME_NAME
+    match_subclasses = True
 
     def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
         return {
@@ -25,18 +35,11 @@ class BearerAuthenticationScheme(OpenApiAuthenticationExtension):
         }
 
 
-class AssistantBearerAuthenticationScheme(OpenApiAuthenticationExtension):
-    """Register BearerAuth OpenAPI security scheme for AssistantBearerAuthentication."""
-
-    target_class = "apps.common.authentication.AssistantBearerAuthentication"
-    name = "BearerAuth"
-
-    def get_security_definition(self, auto_schema: Any) -> dict[str, str]:
-        return {
-            "type": "http",
-            "scheme": "bearer",
-            "bearerFormat": "JWT",
-        }
+# drf-spectacular registers security components keyed by the authenticator class, so a
+# BearerAuthentication subclass sharing the "BearerAuth" name triggers an "identical names"
+# collision warning even though the definition is the same object above. The subclass only
+# changes guest-token handling at runtime, so the shared component is intentional.
+set_override(AssistantBearerAuthentication, "suppress_collision_warning", True)
 
 
 class GuestTokenAuthenticationScheme(OpenApiAuthenticationExtension):

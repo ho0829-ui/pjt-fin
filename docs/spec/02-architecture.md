@@ -106,7 +106,7 @@ cs-campus/
 | Postgres 16(`pgvector` 이미지, `container_name: campus-postgres`), Redis, Mailpit | 메인 체크아웃에서 `docker compose up -d` (`name: campus`) | **머신당 1벌 (공유)** |
 | Django ASGI (DRF + Channels) | `uv run python -m config.daphne_server ...` (또는 `daphne` / `manage.py runserver`) | worktree마다 |
 | Celery Worker / Beat | `uv run celery -A config worker` / `beat` | worktree마다 |
-| AI 프록시 (`ai-proxy/`) | `uv run uvicorn ... --reload` | worktree마다 |
+| AI 프록시 (`ai-proxy/`) | `cd ai-proxy && uv run uvicorn app.main:app --port $AI_PROXY_PORT --reload` (Dockerfile 기본 `ENV=prod`, 포트 8001) | worktree마다 |
 | Vue 프론트 (`frontend/`) | Vite dev 서버 (`/api`·`/ws` → 해당 슬롯 Django로 프록시) | worktree마다 |
 
 ### worktree 격리 규칙

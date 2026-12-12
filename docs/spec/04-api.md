@@ -126,7 +126,7 @@
 |---|---|---|---|
 | POST | `/ta/chat` | 조교 질문, **SSE 스트리밍**. 분당 제한(`rl:ai_chat:{user}`)·일일 한도(`ai:usage`)·RAG 검색·의미 캐시·대화 저장은 Django, LLM 스트리밍·일일 토큰 예산은 `ai-proxy` | 로그인 + 이메일 인증 |
 | GET | `/ta/conversations/{id}` | 본인 대화 기록 최근 200개(메시지별 `cache_hit`, 토큰·지연 미노출). 남의 대화·없는 id 404 | 로그인 (게스트 403) |
-| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded` | 로그인 (게스트 403) |
+| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded`(이메일 미인증 로그인 사용자도 조회 200, 게스트 403 `GUEST_NOT_ALLOWED`, 비로그인 401 — D61) | 로그인 (게스트 403) |
 
 요청 (`POST /api/v1/ta/chat`):
 ```json
@@ -215,20 +215,35 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | GET | `/admin/submissions` | **(D54)** 검수 목록 조회(커서, `?status=reviewing\|accepted\|rejected`, A2) |
 | PATCH | `/admin/submissions/{id}` | **(D54)** `{status: "accepted"\|"rejected", review_note}` — `reviewing` 상태가 아니면 `409 INVALID_STATE`. `accepted` 시 라운지 토론 글 1:1 자동 생성 |
 | GET / POST | `/admin/content/sync` | 동기화 상태 조회(A3: 대기 수·최근 실패·`content:sync:last`) / 수동 실행(`{only?, force?}` → `assistant.sync_and_embed_content` Celery 작업 → `202 {message_id}`) |
-| GET | `/admin/ai/check` | GMS 연결 점검(A4 — Django → `ai-proxy` `GET /internal/llm-check`: 설정·연결·채팅·스트리밍·임베딩 차원) |
+| GET | `/admin/ai/check` | GMS 5항목 연결 점검(A4 — Django → `ai-proxy` `GET /internal/llm-check`: 설정·연결·채팅·스트리밍·임베딩 차원, 비밀값·URL 비노출, 프록시 불가 시 503 `AI_UNAVAILABLE` — D61) |
 
 - 골든벨 진행 API(`start`·`next`·`reveal`·`end`)는 같은 요청을 다시 보내도 `409 INVALID_STATE`(멱등 아님). 미확정 회차의 확정 재시도는 Celery Beat `goldenbell.refinalize_stale`와 관리 명령 `gb_finalize <event_id>`가 보장한다(D51).
 
-## 2. AI 프록시 내부 API (`ai-proxy/`, 외부 경로 없음 — D47·D52)
-`ai-proxy/`는 FastAPI로 구현하는 내부 전용 프록시다. DB에 접근하지 않으며 `user_id`를 알지 않는다. GMS(OpenAI 호환) 호출·목업·일일 토큰 예산(`ai:budget:{date}`) 예약·정산·모델 설정·타임아웃/재시도만 담당한다(사용자별 분당 제한은 Django — D52). 모든 엔드포인트는 `X-Internal-Token`(`INTERNAL_API_TOKEN`)을 검증한다(틀리면 403 `FORBIDDEN`).
+## 2. AI 프록시 내부 API (`ai-proxy/`, 외부 경로 없음 — D47·D52·D61)
+`ai-proxy/`는 FastAPI로 구현하는 내부 전용 프록시다. DB에 접근하지 않으며 `user_id`를 알지 않는다. GMS(OpenAI 호환) 호출·목업·일일 토큰 예산(`ai:budget:{YYYYMMDD}` KST, TTL 2일, Django `rkey`와 동일 접두사) 예약·정산·모델 설정·타임아웃/재시도만 담당한다(사용자별 분당 제한은 Django — D52).
+- **내부 인증**: `/internal/*`는 `X-Internal-Token`(`INTERNAL_API_TOKEN`)을 상수 시간 비교한다(없거나 틀리면 403 `FORBIDDEN`; `INTERNAL_API_TOKEN`이 비어 있으면 `ENV=prod`는 기동 거부, 개발은 모든 `/internal/*` 403 + 기동 경고 1회). `/health`는 토큰 없이 공개한다.
+- **응답·오류 형식**: 성공 응답은 평평한 JSON 객체(또는 SSE)다. 오류 응답은 Django와 동일한 `{"error": {"code", "message", "details", "trace_id"}}` + `X-Request-ID`(수신 값 유지, 없으면 서버 생성 `tr_<hex>`).
+  - `400 VALIDATION_FAILED`: 본문 형식·입력 상한 초과
+  - `403 FORBIDDEN`: 내부 토큰 누락·불일치
+  - `429 AI_BUDGET_EXCEEDED`: 일일 전체 토큰 예산 초과(스트림 시작 전)
+  - `503 AI_UNAVAILABLE`: live 설정 누락·GMS 장애·타임아웃·임베딩 차원 불일치. `details.reason`(코드만, 상류 메시지 원문·URL·모델명·비밀값 비노출):
+    - `config_missing`: live 필수 설정 없음
+    - `auth`: 상류 401·403
+    - `model_not_found`: 상류 `error.code=model_not_found`(GMS 래핑 `error.error.code` 포함)
+    - `unsupported_parameter`: 상류 `unsupported_parameter`·`unsupported_value`
+    - `timeout`: 연결·첫 토큰·읽기 시간 초과
+    - `upstream_error`: 그 밖의 상류 오류(연결 실패, 5xx 등)
+    - `dimension_mismatch`: 임베딩 벡터 길이 ≠ `EMBED_DIM`(+`expected_dimensions`, `actual_dimensions`)
+- **추론 모델(D61 보강)**: 채팅·스트림 요청에 `LLM_REASONING_EFFORT`(기본 `none`)를 `reasoning_effort`로 보낸다(빈 값이면 생략, 상류 400 거부 시 프로세스당 1회 로그 후 생략). 실제로 보내는 effort가 `none`이 아니면 `max_completion_tokens = max_tokens + LLM_REASONING_HEADROOM_TOKENS`이고 예산 예약도 이를 포함한다(완료 시 실사용 정산). `reasoning_tokens`는 상류 `usage.completion_tokens_details.reasoning_tokens`(없으면 0)이며 `tokens_out`에 이미 포함된다.
 
-| 메서드 | 내부 경로 (안) | 호출자 | 역할 |
+| 메서드 | 내부 경로 | 호출자 | 요청 / 응답 계약 |
 |---|---|---|---|
-| POST | `/internal/chat/stream` | Django `assistant` | 조교 채팅 스트리밍(SSE) 대리. 일일 토큰 예산 예약/정산·목업 시나리오 처리 |
-| POST | `/internal/chat` | Celery `advisor` | 지도교수 에이전트 단일/도구 호출용 채팅 대리. 일일 토큰 예산 포함 |
-| GET / POST | `/internal/embed` | Django `assistant`·`library` / Celery | 현재 임베딩 모델 조회(`{model, dim, ai_mode}`) 및 배치 임베딩(64개·각 4,000자·합계 100,000자, 초과 400). 콘텐츠·개념 임베딩은 일일 예산 제외, 질문 임베딩은 예산 검사·예약 포함 |
-| GET | `/internal/llm-check` | Django `admin/ai/check` | GMS 5항목 점검(설정·연결·채팅·스트리밍·임베딩 차원) |
-| GET | `/health` | 내부 헬스체크 | 프록시 상태 + `llm_mode` (비밀값 없음) |
+| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?}`. 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms, reasoning_tokens}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). Django 연결 끊김 시 GMS 요청·스트림을 즉시 닫는다: 첫 토큰 전이면 첫 청크 대기를 연결 상태 확인(0.1초 간격)과 경합시켜 취소하고 입력 추정치로 정산, 첫 토큰 후면 상위 스트림을 닫고 입력 추정치 + 받은 출력으로 정산(정리·정산·`result=disconnected` 로그는 취소에서 보호되어 항상 실행). 첫 토큰 전 예산 정산: 상류 거부·연결 실패·5xx는 전액 환불, 타임아웃은 입력 추정치 유지. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
+| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?, reasoning_effort?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms, reasoning_tokens}`. `tools` OpenAI 형식 그대로 전달, `reasoning_effort`(`none`\|`low`\|`medium`\|`high`\|`xhigh`, 생략 시 `LLM_REASONING_EFFORT`)로 지도교수가 호출별 덮어쓰기(목업은 무시), 일일 예산 예약·정산 포함 |
+| GET | `/internal/embed` | Django `assistant`·`library` / Celery | `{model, dim, ai_mode}` (목업 모드 모델명 `mock` — D36) |
+| POST | `/internal/embed` | Django `assistant`·`library` / Celery | 요청 `{texts: string[], purpose: "content" \| "query"}` (상한 64개·각 4,000자·합계 100,000자, 초과 400) → `{vectors, model, dim, tokens}`. `purpose=content`는 예산 제외, `purpose=query`만 예산 검사·예약·정산. live 차원 불일치 시 503 `AI_UNAVAILABLE`(`details.reason=dimension_mismatch`, `expected_dimensions`, `actual_dimensions`) |
+| GET | `/internal/llm-check` | Django `admin/ai/check` | `{ok, ai_mode, checked_at, checks: [{name, ok, latency_ms, detail, skipped, expected_dimensions, actual_dimensions, reasoning_tokens, reason}]}` — GMS 5항목(`config`·`connection`·`chat`·`streaming`·`embedding`) 점검, 비밀값·URL 비노출 |
+| GET | `/health` | 내부 헬스체크 | `{status: "ok", llm_mode, internal_token_configured}` (토큰 불필요, 비밀값 없음) |
 
 ## 3. 실시간 WebSocket (`/ws/`, Django Channels)
 > **세부 계약 위임(M-14)**: 아래 요약에 생략된 세부 필드(`state.me`, `rejected` 사유 상세), 접속 직후 메시지 순서(`state → question → reveal → board → ended`), `board` 전송 시점, 같은 참가자의 다중 연결 전달, 닫기 코드별 재접속 백오프 표, 캠퍼스 `building_slug` 정규식(`[a-z0-9][a-z0-9-]{0,63}`)·없는 slug 처리는 [`docs/v1/spec/04-api.md`](../v1/spec/04-api.md) §3을 경로만 `/ws/`로 바꿔 **그대로 따른다**(단, 골든벨 채점·`host_stats`는 D51이 우선).
