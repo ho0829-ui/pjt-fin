@@ -29,6 +29,9 @@ def _set_valid_prod_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DOMAIN", "https://campus.example")
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
     monkeypatch.setenv("AUTH_TEST_TOKEN_ENABLED", "0")
+    # Pin AI proxy settings so a developer .env (e.g. LLM_MODE=live) cannot leak in.
+    monkeypatch.setenv("LLM_MODE", "mock")
+    monkeypatch.setenv("INTERNAL_API_TOKEN", "")
 
 
 def test_prod_settings_requires_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:

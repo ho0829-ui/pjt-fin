@@ -210,9 +210,10 @@ def test_invalidate_by_scope_all_and_isolated_from_other_prefix() -> None:
 
 def test_query_parameter_order_produces_same_cache_key() -> None:
     allowed = ("building_slug", "tag")
-    req_ab = _drf_get("/api/v1/concepts?building_slug=os&tag=b&tag=a")
-    req_ba = _drf_get("/api/v1/concepts?tag=a&building_slug=os&tag=b")
-    req_other = _drf_get("/api/v1/concepts?building_slug=network&tag=a&tag=b")
+    # Each allowed parameter once (repeats bypass the cache, see the repeat test below)
+    req_ab = _drf_get("/api/v1/concepts?building_slug=os&tag=a")
+    req_ba = _drf_get("/api/v1/concepts?tag=a&building_slug=os")
+    req_other = _drf_get("/api/v1/concepts?building_slug=network&tag=a")
 
     assert build_cache_key(req_ab, "labs", allowed) == build_cache_key(req_ba, "labs", allowed)
     assert build_cache_key(req_ab, "labs", allowed) != build_cache_key(req_other, "labs", allowed)
@@ -479,3 +480,55 @@ def test_django_cache_key_prefix_does_not_share_cache_namespace() -> None:
         assert redis_client.exists(django_style_key) == 1
     finally:
         redis_client.delete(django_style_key)
+
+
+def test_repeated_allowed_query_param_bypasses_cache() -> None:
+    """An allowed parameter sent twice never forms a key (views read only one value)."""
+    allowed = ("building_slug",)
+    redis_client = get_redis()
+    cache_pattern = f"{settings.REDIS_KEY_PREFIX}cache:*"
+    calls = 0
+
+    def _builder() -> Response:
+        nonlocal calls
+        calls += 1
+        return Response({"calls": calls})
+
+    for path in (
+        "/api/v1/concepts?building_slug=os&building_slug=os",
+        "/api/v1/concepts?building_slug=os&building_slug=db",
+    ):
+        assert build_cache_key(_drf_get(path), "labs", allowed) is None
+
+    repeated = "/api/v1/concepts?building_slug=os&building_slug=os"
+    cached_response(_drf_get(repeated), "labs", _builder, query_params=allowed)
+    cached_response(_drf_get(repeated), "labs", _builder, query_params=allowed)
+    assert calls == 2
+    assert list(redis_client.scan_iter(match=cache_pattern)) == []
+
+    # Same through the decorator on a DRF view
+    view_calls = 0
+
+    class _ConceptView(APIView):
+        authentication_classes = []
+        permission_classes = [AllowAny]
+
+        @cached_public_get("labs", query_params=allowed)
+        def get(self, request: Request) -> Response:
+            nonlocal view_calls
+            view_calls += 1
+            return Response({"calls": view_calls})
+
+    view = _ConceptView.as_view()
+    factory = APIRequestFactory()
+    view(factory.get(repeated))
+    view(factory.get(repeated))
+    assert view_calls == 2
+    assert list(redis_client.scan_iter(match=cache_pattern)) == []
+
+    # A single occurrence is still cached and hit
+    single = "/api/v1/concepts?building_slug=os"
+    view(factory.get(single))
+    view(factory.get(single))
+    assert view_calls == 3
+    assert len(list(redis_client.scan_iter(match=cache_pattern))) == 1

@@ -8,9 +8,11 @@ Rules:
   (never Django's ``CACHES`` / ``django_redis``) so ``REDIS_KEY_PREFIX`` isolates
   test runs and tests execute the exact same Redis path as production.
 - Only the query parameters listed in ``query_params`` go into the key. A request with
-  any other parameter, a value longer than ``MAX_QUERY_VALUE_LEN`` characters, or a
-  body larger than ``MAX_BODY_BYTES`` bypasses the cache (builder only), so random
-  query strings cannot create unbounded keys in the shared Redis.
+  any other parameter, an allowed parameter repeated (``?a=1&a=1``), a value longer
+  than ``MAX_QUERY_VALUE_LEN`` characters, or a body larger than ``MAX_BODY_BYTES``
+  bypasses the cache (builder only), so random query strings cannot create unbounded
+  keys in the shared Redis. (Views read one value with ``.get()``; repeats would
+  otherwise pass the view's validation and still produce a new key each time.)
 - Stores 2xx DRF ``Response`` payloads only; non-2xx responses and exceptions are
   never cached. Only ``status`` and ``data`` are stored: response headers set by the
   builder (e.g. ``Retry-After``) are not replayed on a hit, so views that need
@@ -160,15 +162,18 @@ def build_cache_key(
     """Build ``{prefix}cache:{scope}:{sha256}`` for a request, or ``None`` to bypass.
 
     Returns ``None`` when the request carries a query parameter outside
-    ``query_params`` or a value longer than ``MAX_QUERY_VALUE_LEN``. Allowed parameters
-    are sorted, so their order does not change the key.
+    ``query_params``, the same parameter more than once, or a value longer than
+    ``MAX_QUERY_VALUE_LEN``. Allowed parameters are sorted, so their order does not
+    change the key.
     """
     valid_scope = _validate_scope(scope)
     allowed = _validate_query_params(query_params)
     pairs = _query_pairs(request)
+    seen: set[str] = set()
     for name, value in pairs:
-        if name not in allowed or len(value) > MAX_QUERY_VALUE_LEN:
+        if name not in allowed or name in seen or len(value) > MAX_QUERY_VALUE_LEN:
             return None
+        seen.add(name)
     pairs.sort()
     path = str(getattr(request, "path", ""))
     canonical = f"{path}?{urlencode(pairs)}"
@@ -243,8 +248,9 @@ def cached_response(
     Rules:
     - ``request`` must be a DRF ``Request`` (``TypeError`` otherwise).
     - Only GET requests are cached; other methods invoke ``builder()`` directly.
-    - Only parameters in ``query_params`` may appear in the query string; any other
-      parameter (or a value over ``MAX_QUERY_VALUE_LEN``) bypasses the cache.
+    - Only parameters in ``query_params`` may appear in the query string, each at most
+      once; any other parameter, a repeated one, or a value over
+      ``MAX_QUERY_VALUE_LEN`` bypasses the cache.
     - Only 2xx DRF ``Response`` objects up to ``MAX_BODY_BYTES`` are stored, and never
       when the request is authenticated (guests included).
     - Bypasses both read and write whenever ``rkey("control", "cache_off")`` exists.
