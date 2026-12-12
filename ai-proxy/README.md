@@ -23,7 +23,7 @@ uv run python -m app.check --json
 
 - 5항목(`config`, `connection`, `chat`, `streaming`, `embedding`)을 점검하며 키·URL 값은 출력하지 않습니다.
 - `LLM_MODE=mock`에서는 설정 점검을 건너뛰고 목업 클라이언트 응답을 표시합니다.
-- 점검은 GMS를 최대 4번 호출하지만 일일 예산(`ai:budget`)에는 집계하지 않습니다(관리자 수동 점검, 의도). 전체 상한 45초.
+- 점검은 GMS를 최대 5번(`/models`·최소 채팅 폴백·채팅·스트림·임베딩) 호출하지만 일일 예산(`ai:budget`)에는 집계하지 않습니다(관리자 수동 점검, 의도). 전체 상한 45초.
 - 실패 항목은 `reason`(`auth`·`model_not_found`·`unsupported_parameter`·`timeout`·`upstream_error`·`config_missing`·`dimension_mismatch`) 코드만 표시하고 상류 메시지 원문은 표시하지 않습니다.
 
 ## GMS 호환 (D61 보강)
