@@ -54,7 +54,7 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 | 경로 | 담당 |
 |---|---|
 | `src/main.ts`, `src/App.vue`, `src/router/`(43화면 사전 등록), `src/styles/`(Bootstrap 5.3 + 디자인 토큰), `vite.config.*`, `package.json` | B (F-SHELL) |
-| `src/components/`, `src/three/`, `src/stores/`(공용) *(경로 예외: `frontend/src/components/assistant/**` = A 예외 — 조교 패널, S13은 props 계약만 사용하며 props 계약은 F-TA 2단계에서 확정 — D62)* | B *(assistant A)* |
+| `src/components/`, `src/three/`, `src/stores/`(공용) *(경로 예외: `frontend/src/components/assistant/**` = A 예외 — 조교 패널, S13은 props 계약만 사용하며 props 계약은 F-TA 2단계에서 확정. 파일이 없으면 S13은 props 계약을 따르는 placeholder 1개만 만들 수 있고, 내용은 A가 채운다 — D62)* | B *(assistant A)* |
 | `src/simulators/` (v1 순수 TS 엔진 이식 + Vue UI) | B (F-SIM) |
 | `src/api/` (`drf-spectacular` `/api/schema/` 기반 클라이언트·타입 생성 스크립트) | B |
 | `src/views/` — `S01~S06`, `T2`, `T3`, `S21`, `S22`, `S26`, `S27`, `S24`, `G1~G7`, `A1`, `A3`, `A4` | A |
