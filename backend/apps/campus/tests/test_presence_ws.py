@@ -571,3 +571,136 @@ async def test_campus_concurrent_connects_do_not_block_on_slow_slug_loader_and_d
         campus_presence.slugs.reset()
         campus_presence.slugs = orig_slugs
         await close_async_redis()
+
+
+@pytest.mark.asyncio
+async def test_campus_slug_retry_during_churn_and_switches_to_60s_after_success(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """F-RT followup: failed initial slug load retries every SLUG_RETRY_SEC (5s) under churn."""
+    assert campus_presence_mod.SLUG_RETRY_SEC == 5.0
+    now = [100.0]
+    calls = 0
+    in_flight = 0
+    max_in_flight = 0
+    gate = asyncio.Event()
+    gate.set()
+
+    async def _flaky_loader() -> list[str]:
+        nonlocal calls, in_flight, max_in_flight
+        calls += 1
+        in_flight += 1
+        max_in_flight = max(max_in_flight, in_flight)
+        try:
+            await gate.wait()
+            if calls <= 2:
+                raise OSError("temporary db blip")
+            return ["os", "network"]
+        finally:
+            in_flight -= 1
+
+    slugs = BuildingSlugs(
+        loader=_flaky_loader,
+        load_timeout_sec=2.0,
+        retry_interval_sec=5.0,
+        clock=lambda: now[0],
+    )
+    presence = CampusPresence(
+        instance_id="slug-retry-inst",
+        slugs=slugs,
+        building_refresh_sec=60.0,
+        tick_interval_sec=60.0,
+    )
+
+    class _DummyConsumer:
+        def __init__(self, building: str | None = "os") -> None:
+            self.building = building
+            self.closed = False
+
+        async def send_encoded(self, _text: str) -> None:
+            return None
+
+    with caplog.at_level("WARNING", logger="apps.campus.presence"):
+        # 1. Connect #1 -> attempt 1 fails; disconnect stops loops (< 60s churn)
+        c1 = _DummyConsumer("os")
+        await presence.register(c1)
+        assert slugs._initial_task is not None
+        await slugs._initial_task
+        assert calls == 1
+        assert slugs.slugs is None
+        assert presence.local_fields() == {"_total": 1}
+        await presence.unregister(c1)
+
+        # 2. Churn within < 5s cooldown must NOT trigger another load
+        for dt in (1.0, 2.0, 1.5):
+            now[0] += dt
+            cx = _DummyConsumer("os")
+            await presence.register(cx)
+            await asyncio.sleep(0.01)
+            await presence.unregister(cx)
+        assert calls == 1
+
+        # 3. Past 5s -> attempt 2 triggers (fails, no duplicate warning!)
+        now[0] += 1.0  # total +5.5s since failure
+        c2 = _DummyConsumer("os")
+        await presence.register(c2)
+        assert slugs._initial_task is not None
+        await slugs._initial_task
+        assert calls == 2
+        assert slugs.slugs is None
+        await presence.unregister(c2)
+
+        # 4. Past another 5s -> attempt 3 succeeds; single-flight guard verified too
+        now[0] += 5.1
+        gate.clear()
+        c3 = _DummyConsumer("os")
+        await presence.register(c3)
+        # Concurrent ensure_loaded + refresh (both same-tick and mid-flight) -> still 1 active
+        await slugs.ensure_loaded()
+        assert await slugs.refresh() is False
+        await asyncio.sleep(0)
+        await slugs.ensure_loaded()
+        assert await slugs.refresh() is False
+        gate.set()
+        assert slugs._initial_task is not None
+        await slugs._initial_task
+        assert calls == 3
+        assert max_in_flight == 1
+        assert slugs.slugs == frozenset({"os", "network"})
+        assert presence.local_fields() == {"_total": 1, "os": 1}
+        await presence.unregister(c3)
+
+    warns = [r for r in caplog.records if "building slugs refresh failed" in r.message]
+    assert len(warns) == 1
+
+    # 5. _refresh_loop uses retry_interval_sec while unloaded, then building_refresh_sec (60s)
+    sleeps: list[float] = []
+    loop_calls = 0
+
+    async def _succeed_on_second() -> list[str]:
+        nonlocal loop_calls
+        loop_calls += 1
+        if loop_calls == 1:
+            raise OSError("still down")
+        return ["os"]
+
+    slugs2 = BuildingSlugs(loader=_succeed_on_second, retry_interval_sec=5.0)
+    presence2 = CampusPresence(
+        instance_id="slug-loop-inst",
+        slugs=slugs2,
+        building_refresh_sec=60.0,
+        tick_interval_sec=60.0,
+    )
+    presence2._consumers.add(_DummyConsumer("os"))
+
+    async def _fake_sleep(sec: float) -> None:
+        sleeps.append(sec)
+        if len(sleeps) >= 3:
+            presence2._consumers.clear()
+
+    with mock.patch.object(asyncio, "sleep", side_effect=_fake_sleep):
+        await presence2._refresh_loop()
+
+    assert sleeps == [5.0, 5.0, 60.0]
+    assert slugs2.slugs == frozenset({"os"})
+    await close_async_redis()
