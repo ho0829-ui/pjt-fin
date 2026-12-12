@@ -30,6 +30,7 @@ S14(실험 결과)·T1(단말기 홈)·S26(라운지 글)에 "다음 실험"을 
 - 범위 밖(변경 요청으로): 🔒 `backend/config/`(Celery Beat 등록 포함), `backend/apps/common/`, `backend/pyproject.toml`·`uv.lock`·`conftest.py`, 다른 앱(`labs`·`quizzes`는 **읽기만**, `lounge`·`conference`), `docs/`, `frontend/`.
 
 ## 3. 모델 (`03-database.md` §6 그대로)
+- 모든 모델은 `apps.common.models.TimeStampedModel`을 상속한다(`created_at`·`updated_at` — §0). `RecommendationLog.created_at`도 이것으로 얻는다(`InterestProfile`은 `user` PK 그대로).
 | 모델 | 요점 |
 |---|---|
 | `InterestProfile` | `user` OneToOne **PK**(D53 예외), `preferred_buildings` JSON(연구동 slug 배열), `goal`(`interview`/`fundamentals`/`project`), `level`(`beginner`/`intermediate`/`advanced`), `weights` JSON(`{"building_boost": {"os": 1.2}, ...}`) |

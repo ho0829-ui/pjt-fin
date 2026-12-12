@@ -22,10 +22,11 @@
 ## 3. 모델 (`03-database.md` 그대로)
 | 모델 | 요점 |
 |---|---|
-| `Submission` | `user` FK, `title`(1~100자), `abstract`(1~2,000자), `type` FK → `ExperimentType`(`db_column="type_key"`), `config` JSON, `status`(`draft`/`reviewing`/`accepted`/`rejected`, 기본 `reviewing`), `review_note`(기본 `''`), `post` FK NULL → `lounge.Post`(§5), `like_count`(기본 0), `created_at`, `updated_at`. 인덱스 `(status, -created_at)`, `(user, -created_at)` |
+| `Submission` | `user` FK, `title`(1~100자), `abstract`(1~2,000자), `type` FK → `ExperimentType`(`db_column="type_key"`), `config` JSON, `status`(`draft`/`reviewing`/`accepted`/`rejected`, 기본 `reviewing`), `review_note`(기본 `''`), `post` FK NULL → `lounge.Post`(§5), `like_count`(기본 0). 인덱스 `(status, -created_at)`, `(user, -created_at)` |
 | `SubmissionLike` | `submission` FK, `user` FK, `created_at`. `UniqueConstraint(submission, user)` |
 | `Follow` | `follower` FK, `following` FK(둘 다 User), `created_at`. `UniqueConstraint(follower, following)`, `CheckConstraint(follower ≠ following)`, 인덱스 `(follower, -created_at)`, `(following, -created_at)` |
-- 사용자 삭제(소프트 삭제 — `is_active=False`)는 행을 지우지 않는다. 비활성 사용자의 제출물은 갤러리·프로필에서 숨긴다.
+- 세 모델 모두 `apps.common.models.TimeStampedModel`을 상속한다(`created_at`·`updated_at`). `type` FK의 파이썬 속성은 `type_id`(의도), 응답 이름은 `type_key`.
+- 사용자 삭제(소프트 삭제)는 행을 지우지 않는다. 탈퇴 판정은 `is_active=False` **또는** `deleted_at IS NOT NULL`을 함께 본다. 탈퇴 사용자의 제출물은 갤러리·프로필에서 숨긴다.
 
 ## 4. API (`/api/v1`, 끝 슬래시 없음)
 | 메서드·경로 | 권한 | 규칙 |
@@ -70,7 +71,7 @@ uv run python manage.py makemigrations --check --dry-run
 uv run python manage.py spectacular --file /dev/null --validate --fail-on-warn
 uv run pytest apps/conference && uv run pytest
 ```
-- JSON Schema 검증은 `jsonschema`(현재 `uv.lock`에 간접 의존성으로 있음)를 쓴다. `pyproject.toml`은 공용 영역이라 직접 추가하지 말고 변경 요청에 적는다. `import jsonschema`가 실패하면 멈추고 보고한다.
+- JSON Schema 검증은 `jsonschema`(A 선행 PR에서 직접 의존성으로 추가됨)를 쓴다. `pyproject.toml`·`uv.lock`은 고치지 않는다. `import jsonschema`가 실패하면 멈추고 보고한다.
 - Postgres·Redis가 필요하면 `docker compose up -d db redis`. `docker compose down` 금지, 메인 DB 초기화·삭제 금지. 실패한 검사는 그대로 보고한다.
 - 커밋(의미 단위, 각 커밋 테스트 통과): 모델 → 🔒 마이그레이션 → 제출·조회·수정·삭제 → 좋아요 → 프로필·팔로우 → 관리자 검수. `git add -A` 금지, AI 도구 서명 금지.
-- 완료 보고(AGENTS.md §8): D 후보(허용 타입 4종, 제목·초록 길이, 반려 사유 필수, 갤러리 초록 120자, 프로필 응답 형식), 변경 요청((A) 🔒 마이그레이션 승인, `jsonschema` 직접 의존성, 라운지 서비스 함수·`post` FK 후속, `03-database.md`에 `created_at`·`updated_at` 명시), 남은 일(F-REC 팔로우 신호 연결, `community.json` 샘플 fixture — 라운지 머지 후).
+- 완료 보고(AGENTS.md §8): D 후보(허용 타입 4종, 제목·초록 길이, 반려 사유 필수, 갤러리 초록 120자, 프로필 응답 형식), 변경 요청((A) 🔒 마이그레이션 승인, 라운지 서비스 함수·`post` FK 후속), 남은 일(F-REC 팔로우 신호 연결, `community.json` 샘플 fixture — 라운지 머지 후).

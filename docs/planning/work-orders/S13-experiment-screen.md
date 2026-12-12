@@ -22,7 +22,7 @@
 | `frontend/src/simulators/cpu_scheduler/ui/` | CPU 스케줄링 Vue 화면 컴포넌트 (엔진 `engine.ts`·`state.ts`는 **수정 금지**) |
 | `frontend/src/simulators/panel/ui/` | 단계 카드 컴포넌트 |
 | `frontend/src/simulators/SimulatorHost.vue` | `type_key`로 화면 컴포넌트를 고르는 공용 진입점 |
-| `frontend/src/components/assistant/AssistantPanel.vue` | 조교 패널 **자리(placeholder)** — §7 |
+| `frontend/src/components/assistant/AssistantPanel.vue` | 조교 패널 **자리(placeholder)** — §7. 이 경로(`components/assistant/**`)는 **A 예외 소유**(`ownership.md`). `main`에 파일이 이미 있으면 만들지 말고 import만 한다. 없을 때만 props 계약대로 placeholder를 한 번 만들고, 이후 내용은 A가 채운다 |
 | `frontend/src/components/markdown/MarkdownView.vue` | 마크다운 렌더 + 정화 |
 | `frontend/src/stores/experimentHandoff.ts` | S13 → S14 결과 전달, S13 → S27 시뮬레이터 상태 첨부 (§8) |
 | `frontend/src/api/experiments.ts`, `frontend/src/api/advisor.ts` | 이 화면이 부르는 API 함수 (생성 타입 사용) |
@@ -64,7 +64,7 @@
 - 저장 실패는 화면을 막지 않는다(작은 "저장 실패 — 다시 시도" 표시).
 
 ## 6. 지도교수 과제 배너 (`?assignment={id}`)
-- ③ 위에 패널형 배너: "지도교수 과제" 라벨 + 과제 설명 문구(과제 응답의 설명 필드 — 이름은 생성 타입 기준).
+- ③ 위에 패널형 배너: "지도교수 과제" 라벨 + 과제 설명 문구 = 과제 응답의 `reason`(+ 오개념 텍스트가 오면 그 아래 한 줄). 필드는 A가 serializer에 노출한다.
 - 비로그인으로 `?assignment=`가 오면 배너 자리에 "로그인하면 과제를 볼 수 있어요".
 - 과제 완료 처리(`PATCH`)는 T3(A)가 한다 — 여기서는 하지 않는다.
 - **시안 문구 주의**: 시안 배너("RR이 SJF보다 불리해지는…")는 예시다. 문구는 하드코딩하지 말고 API 값을 쓴다.
@@ -151,8 +151,8 @@ pnpm build
 3. 명세에 없어서 정한 것(D 후보): 퀴즈 답을 ④에서 제출, 설정 우선순위, 진행 저장 디바운스, S13→S14·S27 전달 방식, `AssistantPanel` props 계약, 3D 대신 그라데이션 배경
 4. 검증 결과(명령별, 테스트 개수)
 5. **변경 요청**:
-   - (A) 조교 패널: `AssistantPanel.vue` props 계약대로 내용을 구현할 방법 결정 — 이 파일을 A가 직접 고치는 예외를 `ownership.md`에 둘지, A가 T2 쪽에 컴포넌트를 만들고 B가 import를 바꿀지
+   - ~~(A) 조교 패널 소유 방식~~ → 해결: `components/assistant/**`는 A 예외 소유, S13은 props 계약만 지킨다(계약은 F-TA 2단계에서 확정)
    - (A) S27이 `experimentHandoff.take()`로 시뮬레이터 상태를 받아 `simulator_state`로 첨부
-   - (A) 과제 상세 응답의 배너 문구 필드 이름 확인
+   - ~~(A) 과제 상세 응답의 배너 문구 필드 이름 확인~~ → 해결: `advisor_assignments.reason`(+ 오개념 텍스트)
    - (F-SHELL 영역) 고칠 필요가 생긴 공용 파일이 있으면 목록
 6. 남은 일: `url_journey`·`db_index`·`hash_table` 화면, S14, S12, 3D 배경

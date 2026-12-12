@@ -3,13 +3,17 @@
 D49 방식: 지시서 → Antigravity 구현·커밋 → Claude 리뷰 → 조정자 재검증 → A 병합.
 **선행 조건이 모두 `main`에 머지된 지시서만** 넘긴다. 각 지시서 첫머리의 "선행 조건"이 기준이다.
 
+**병합 순서(팀장 검수 #38):** A 선행 PR `chore/F-BASE-b-prereqs` → 이 지시서 PR(#38) → 작업 일지(#39) → 1단계 시작.
+
+**락 파일 규칙:** `frontend/package.json`·`frontend/pnpm-lock.yaml`을 고치는 PR(F-SHELL·S12·S13·verify-content 등)은 동시에 두 개를 열지 않고 하나씩 병합한다. 겹치면 뒤 PR은 병합 직전에 최신 `main`을 합치고 `pnpm install`로 락 파일을 다시 만든다.
+
 ## 넘기는 순서
 | 단계 | 지시서 | 선행 조건 |
 |---|---|---|
 | 1 | [F-SHELL](F-SHELL-vue-init.md) Vue 뼈대 | — |
-| 1 | [F-DATA](F-DATA-concepts-collect.md) 개념 500+ 수집 | — |
+| 1 | [F-DATA](F-DATA-concepts-collect.md) 개념 500+ 수집 | A 선행 PR `chore/F-BASE-b-prereqs` |
 | 2 | [F-SIM](F-SIM-engines-port.md) 엔진 이식 | F-SHELL |
-| 2 | [F-LAB API](F-LAB-api.md) 실험·퀴즈·개념 | F-DATA |
+| 2 | [F-LAB API](F-LAB-api.md) 실험·퀴즈·개념 | F-DATA, A 선행 PR |
 | 2 | [T6](T6-settings.md) 설정 | F-SHELL |
 | 3 | [S13](S13-experiment-screen.md) 실험 화면 + CPU 스케줄링 | F-SHELL, F-SIM, F-LAB |
 | 3 | [F-REC API](F-REC-api.md) 추천 | F-LAB |
@@ -35,11 +39,14 @@ D49 방식: 지시서 → Antigravity 구현·커밋 → Claude 리뷰 → 조�
 | 대기 | [S10 접속자](S10-presence.md) 수·캐릭터 | A의 F-RT(#37), S10 |
 
 ## A(최재호)에게 모아 둔 요청
-- 🔒 마이그레이션: `campus`·`labs 0001`(F-DATA), `labs 0002`·`quizzes 0001`(F-LAB), `recommendations 0001`(F-REC), `conference 0001`(F-CONF)
-- 🔒 CI가 `frontend/`를 검사하도록(F-SHELL), `verify:content` 단계 추가(verify-content)
-- 🔒 `pyyaml`·`jsonschema` 직접 의존성, Celery Beat `recommendations.recompute_similarities` 등록
-- 연결: S03·S06 → T7 이동, S27이 시뮬레이터 상태 첨부 받기, S26 추천 위젯, 조교 패널(`AssistantPanel`) 소유 방식, 라운지 `Post` 연결(F-CONF 토론 글·F-REC `context=post`)
-- 확인: 지도교수 응답 필드, 서비스 이름, 미결 1(TresJS)·3(CC BY-SA 표기)
+팀장 답(#38 검수)을 함께 적는다.
+- 🔒 마이그레이션 6개(`campus`·`labs 0001`, `labs 0002`·`quizzes 0001`, `recommendations 0001`, `conference 0001`): **승인** — 조건: 공용 `TimeStampedModel` 상속, campus 테스트는 새 파일만, 각 구현 PR에서 `makemigrations`로만 생성. `conference`의 `post` FK 후속은 라운지 뒤 따로 승인
+- 🔒 CI `frontend/**` 전환·`verify:content`: F-SHELL 병합 때 A가 바꿈. `frontend/`는 pnpm 작업공간에 넣지 않는 독립 프로젝트(락 파일 `frontend/pnpm-lock.yaml`)
+- 🔒 `pyyaml`·`jsonschema` 직접 의존성: A 선행 PR에 포함. Beat `recommendations.recompute_similarities`: F-REC 병합 때 등록
+- 연결: S03·S06 → T7(새 계정만), S27 `simulator_state` 첨부, S26 추천 위젯 — 받음. 라운지 `Post` 연결은 A가 서비스 함수 이름·인자를 정한 뒤
+- 조교 패널 `frontend/src/components/assistant/**`: A 예외 소유. S13은 props 계약만
+- 지도교수 배너 문구: `advisor_assignments.reason`(+ 오개념 텍스트), `advisor.run_for_attempt` 인자: `attempt_id` 하나
+- 남은 확인: 서비스 이름, 미결 1(TresJS)·3(CC BY-SA 표기)
 
 ## 사람이 할 일
 - Blender 연구실 모델 4종(S12), 진입 전환 영상 4종(S11), YouTube API 키(F-DATA), 실험 콘텐츠 작성·검수(db·ds는 B)

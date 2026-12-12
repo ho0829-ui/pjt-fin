@@ -18,7 +18,7 @@ v1에서 만들고 테스트까지 끝낸 **순수 TypeScript 엔진 4종**을 `
 | db_index | `archive/v1-F-SIM-db-index-engine:apps/web/src/simulators/db_index/` | 20 |
 | url_journey | `archive/v1-F-SIM-url-journey-engine:apps/web/src/simulators/url_journey/` | 19 |
 
-- 파일 꺼내기 예: `git show archive/v1-F-SIM-db-index-engine:apps/web/src/simulators/db_index/engine.ts > frontend/src/simulators/db_index/engine.ts`
+- 파일 꺼내기 예: `git fetch origin` 후 `git show origin/archive/v1-F-SIM-db-index-engine:apps/web/src/simulators/db_index/engine.ts > frontend/src/simulators/db_index/engine.ts`
 - 원본 브랜치의 `docs/worklog/` 변경과 `cpu_scheduler` 사본은 **가져오지 않는다**(cpu_scheduler는 `main`의 것을 쓴다).
 - `apps/web/`(v1)를 새 코드에서 import하지 않는다. 파일을 **옮겨 온 뒤** `frontend` 안에서만 참조한다.
 
@@ -56,7 +56,7 @@ v2에는 `@/api/core`가 없다(`drf-spectacular`는 `JSONField`를 `any`로 내
 각 `engine.test.ts`는 JSON Schema 파일을 상대 경로로 읽는다. 폴더 깊이가 한 단계 줄었으므로 경로만 고친다:
 - v1: `resolve(__dirname, "../../../../../docs/openapi/schemas/experiment-types/<type>.json")` (5단계 위)
 - v2: `frontend/src/simulators/<type>/` → 저장소 루트까지 **4단계 위** `"../../../../docs/openapi/schemas/experiment-types/<type>.json"`
-- `__dirname`이 ESM에서 없으면 `fileURLToPath(new URL(".", import.meta.url))`로 바꾼다. **기대값·테스트 개수는 바꾸지 않는다** (79개 그대로).
+- `__dirname`이 ESM에서 없으면 `fileURLToPath(new URL(".", import.meta.url))`로 바꾼다. **기대값·테스트 개수는 바꾸지 않는다** (선언 79개 그대로, 실행 수는 `.each` 때문에 더 많다 — 원본 브랜치 vitest 출력의 실행 수와 같아야 한다).
 
 ## 6. 등록표 `frontend/src/simulators/index.ts`
 화면 PR(S13)이 `type_key`로 엔진을 찾도록 등록표를 둔다.
@@ -88,12 +88,12 @@ pnpm gen:config-types && git diff --exit-code src/simulators/config.generated.ts
 pnpm lint
 pnpm typecheck
 pnpm format:check
-pnpm test        # 엔진 79개 + 등록표 테스트 + F-SHELL 기존 테스트 전부
+pnpm test        # 엔진(선언 79개, 실행 수는 원본과 같게) + 등록표 테스트 + F-SHELL 기존 테스트 전부
 pnpm build
 ```
 - 엔진 동작이 v1과 같은지 확인: 원본과 옮긴 파일의 차이가 §4·§5에서 말한 줄뿐인지 보여준다.
   ```bash
-  git show archive/v1-F-SIM-db-index-engine:apps/web/src/simulators/db_index/engine.ts | diff - frontend/src/simulators/db_index/engine.ts
+  git show origin/archive/v1-F-SIM-db-index-engine:apps/web/src/simulators/db_index/engine.ts | diff - frontend/src/simulators/db_index/engine.ts
   ```
   (4개 엔진 × `engine.ts`·`state.ts`·`engine.test.ts` 모두. 차이 출력을 완료 보고에 붙인다.)
 - 실패한 검사는 "통과"라고 쓰지 않는다. 출력과 원인 추정을 그대로 보고한다.

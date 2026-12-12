@@ -20,7 +20,7 @@
 | 경로 | 내용 |
 |---|---|
 | `backend/apps/campus/{views,serializers,urls}.py` | `GET /campus/map` 추가 (F-LAB의 `/buildings/{slug}`는 수정 금지) |
-| `backend/apps/campus/tests/` | 테스트 |
+| `backend/apps/campus/tests/`의 **새 파일** | 테스트 (A의 `test_presence_ws.py` 수정 금지 — 깨지면 멈추고 보고) |
 | `frontend/src/views/S10-campus-map/` | 지도 화면·핀·배너 컴포넌트, 핀 좌표·이동 규칙 |
 | `frontend/src/assets/campus/aerial-v1.webp` | v1 조감도 이미지 복사(`apps/web/src/assets/campus/aerial-v1.webp`, 약 200KB — 웹용 경량본) |
 | `frontend/src/api/campus.ts`, `frontend/src/api/goldenBell.ts` | API 함수 |
@@ -32,7 +32,7 @@
 ## 3. 백엔드 `GET /api/v1/campus/map` (공개·캐시)
 - 모든 `Building`을 `sort_order`, slug 순으로: `{ "buildings": [{ id, slug, kind, name, status, map_slot, theme, module_key, color, sort_order }] }` (v1 `docs/openapi/core.yaml` `CampusMapResponse`와 같은 필드).
 - 인증 헤더를 보내도 쓰지 않는다(`authentication_classes = []`, `permission_classes = [AllowAny]`). `GET`만 허용(그 외 405).
-- F-LAB이 만든 공개 GET 응답 캐시(9개 allow-list 중 하나 — D54)를 그대로 적용한다. 캐시 도구 위치·키 규칙은 F-LAB 구현을 따른다(Redis 키는 `apps.common.redis.rkey()`로만).
+- 공개 GET 응답 캐시(9개 allow-list 중 하나 — D54)는 공용 도구 `apps.common.cache`로 적용한다(F-LAB과 같은 방식). Django 캐시·`delete_by_prefix`를 직접 쓰지 않는다.
 - drf-spectacular에 응답 serializer 연결(`spectacular --validate --fail-on-warn` 통과).
 - 건물이 0개면 `{"buildings": []}` 200.
 
@@ -76,7 +76,7 @@
 ### 백엔드 (pytest-django)
 1. `/campus/map`: 200, `sort_order` 순, 필드 10개 정확, 공사·예정 건물 포함, 건물 0개 빈 배열.
 2. Authorization 헤더(잘못된 토큰 포함)를 보내도 200(인증 안 씀).
-3. POST·PUT → 405, 두 번째 요청은 DB 쿼리 0(캐시), 캐시 끄기(`control:cache_off` + `CONTROL_ROOM_DEMO`) 시 우회.
+3. POST·PUT → 405, 두 번째 요청은 DB 쿼리 0(캐시), 캐시 끄기(`control:cache_off`) 시 우회.
 ### 프론트 (Vitest, API 모킹)
 4. 로딩·에러(재시도)·빈 상태.
 5. 핀: `map_slot` 좌표대로 위치, 표에 없는 슬롯 미표시 + 경고, 점선·"공사 중" 표시, `aria-label`.

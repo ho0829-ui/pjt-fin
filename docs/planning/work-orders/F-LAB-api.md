@@ -2,7 +2,7 @@
 
 - 담당: B 최기영 · 기능 ID: F-LAB · 요구사항: F1309(실험), F1310(퀴즈·학습 기록), F1304(RESTful)
 - 브랜치: `feat/F-LAB-api`
-  - **선행 조건**: F-DATA(`feat/F-DATA-concepts-collect` — `Building`·`Concept` 등 모델과 `campus`·`labs` `0001` 마이그레이션)가 `main`에 머지된 뒤 최신 `main`에서 분기한다. 머지 전이면 시작하지 말고 멈춘다.
+  - **선행 조건**: F-DATA(`feat/F-DATA-concepts-collect` — `Building`·`Concept` 등 모델과 `campus`·`labs` `0001` 마이그레이션)와 A 선행 PR `chore/F-BASE-b-prereqs`(공용 `TimeStampedModel`·`apps.common.cache`·presence 로더 폴백·`pyyaml`/`jsonschema` 직접 의존성)가 `main`에 머지된 뒤 최신 `main`에서 분기한다. 머지 전이면 시작하지 말고 멈춘다.
 - push: 이 브랜치에 일반 push만 허용. PR 생성·병합은 조정자가 한다.
 - 먼저 읽기: 루트 `AGENTS.md`(전부), `backend/CLAUDE.md`(전부 — 공용 도구 사용 규칙), `docs/spec/04-api.md` §0 전체·§1 "캠퍼스·실험·퀴즈"·"내 정보" 표, `docs/spec/03-database.md` §2·§4·§5, `docs/spec/11-experiment-types.md`, `docs/spec/00-overview.md` D36·D37·D38·D40·D54·D59
 - 참고(이식 참고용, 계약 원천 아님): v1 `docs/openapi/core.yaml`의 `BuildingDetail`, `ExperimentDetail`(+타입별 6종), `ExperimentProgress`, `QuestionAttemptResult`, `QuestionHintResponse`, `ConceptDetail` 스키마와 v1 PR #10(F-LAB, `archive` 태그 `v1-fastapi`)의 동작
@@ -17,15 +17,19 @@
 | `backend/apps/quizzes/models.py`, `admin.py` | `Question`, `QuestionConcept`, `ExperimentProgress`, `QuizAttempt` |
 | `backend/apps/labs/migrations/0002_*.py`, `backend/apps/quizzes/migrations/0001_initial.py` | 🔒 **공용 영역 — A 승인 필요.** `makemigrations`로만 생성, 손으로 고치지 않는다 |
 | `backend/apps/campus/{views,serializers,urls}.py` | `GET /buildings/{slug}`만 (`/campus/map`은 F-MAP) |
-| `backend/apps/labs/{views,serializers,urls,cache}.py` | `/experiments/*`(진행 상태 제외), `/concepts/*` |
+| `backend/apps/labs/{views,serializers,urls}.py` | `/experiments/*`(진행 상태 제외), `/concepts/*` |
 | `backend/apps/quizzes/{views,serializers,urls,services}.py` | `/experiments/{slug}/progress`, `/experiments/{slug}/questions`, `/questions/*`, `/me/progress`, `/me/attempts` |
-| `backend/apps/{campus,labs,quizzes}/tests/` | 테스트 |
+| `backend/apps/{labs,quizzes}/tests/`, `backend/apps/campus/tests/`의 **새 파일** | 테스트 |
 
+- **A 테스트 보호**: `backend/apps/campus/tests/`에는 **새 파일만** 만든다. A의 `test_presence_ws.py`는 고치지 않는다 — 깨지면 고치지 말고 멈추고 보고한다.
+- **골든벨 테스트**: `quizzes.Question`이 생기면서 `apps/goldenbell/` 테스트(예: `test_admin_auth_question_source_503_and_in_memory_source_crud`)가 깨지면 고치지 말고 멈추고 보고한다(goldenbell은 A).
 - 루트 `urls.py`는 F-BASE에서 앱 `urls.py`를 이미 연결해 두었다(D50). 연결이 없으면 고치지 말고 멈춰서 보고한다.
 - 범위 밖(변경 요청으로): 🔒 `backend/config/`, `backend/apps/common/`, `backend/pyproject.toml`·`uv.lock`·`conftest.py`, 다른 앱(`advisor`·`goldenbell`·`assistant` 등), `docs/`, `content/`, `frontend/`.
 - **하지 않는 것**: `/campus/map`(F-MAP), `/me/lab`(F-MYLAB), 추천(F-REC), 콘텐츠 동기화 `sync_content`(A — `Experiment`·`Question(source=content)`을 채우는 쪽), `GbQuestion.question_id` FK 전환(A 후속, D59), 지도교수 작업 본체(A).
 
-## 3. 모델 (`03-database.md` 그대로 — 필드를 더하거나 빼지 않는다)
+## 3. 모델 (`03-database.md` 그대로 — 아래 표 외의 필드를 더하거나 빼지 않는다)
+- 모든 모델은 `apps.common.models.TimeStampedModel`을 상속한다(`created_at`·`updated_at` — `03-database.md` §0, F-TA 의미 캐시가 `Experiment.updated_at`을 쓴다). 표의 `created_at`도 이것으로 얻는다.
+- `type` FK(`db_column="type_key"`)의 파이썬 속성은 `type_id`다(의도). 응답 필드 이름은 `type_key`로 내보낸다(`source="type_id"`).
 | 앱 | 모델 | 요점 |
 |---|---|---|
 | labs | `ExperimentType` | `key` PK(`cpu_scheduler`/`url_journey`/`db_index`/`hash_table`/`cache_toggle`/`panel`), `name`, `config_schema` JSON, `version` |
@@ -68,10 +72,8 @@
 
 ## 6. 공개 GET 응답 캐시 (D36·D54 — 9개 중 이 PR에 해당하는 7개)
 대상: `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos` (+ `/campus/map`은 F-MAP, `/library/docs*`는 A).
-- 공용 캐시 도구가 `apps.common`에 **이미 있으면 그것을 쓴다.** 없으면 `backend/apps/labs/cache.py`에 작은 데코레이터를 만들어 campus·labs·quizzes가 함께 쓴다:
-  - Django 캐시(Redis), 키는 **`apps.common.redis.rkey("cache", <경로>, <정렬된 쿼리>)`로만** 만든다(직접 문자열 금지 — `backend/CLAUDE.md`), TTL 300초, 200 응답만 저장.
-  - Redis 키 `rkey("control", "cache_off")`가 있고 `settings.CONTROL_ROOM_DEMO`가 참이면 캐시를 건너뛴다(관제실 시연 — `CONTROL_ROOM_DEMO` 설정이 없으면 `getattr(..., False)`).
-  - 무효화는 `apps.common.redis.delete_by_prefix(rkey("cache"))`로 한다(콘텐츠 동기화 후 A가 호출 — 변경 요청).
+- **공용 도구 `apps.common.cache`(A 선행 PR)만 쓴다.** Redis 키 `rkey("cache", …)`, `control:cache_off` 우회, `invalidate(scope)`를 공용 도구가 처리한다. 사용법은 A PR 보고서의 예시를 따른다.
+- Django 캐시(`django.core.cache`)·`delete_by_prefix`를 직접 쓰지 않는다(실행별 접두사 격리가 깨지고 LocMem 테스트에서 무효화가 동작하지 않는다). 앱에 따로 캐시 파일을 만들지 않는다.
 - 로그인 여부와 관계없이 같은 응답인 경로만 캐시한다(개인 데이터 섞지 않음).
 
 ## 7. 테스트 (pytest-django) — 엔드포인트마다 정상 + 401/403/400/404/409 해당 항목
@@ -81,7 +83,7 @@
 4. 채점: 정답·오답, 선택지 밖 400, `hint_level` 4 → 400, 로그인 시 저장·`best_score` 계산(3문제 중 2개 맞힘 → 67, 같은 문제 두 번 맞혀도 분자 1), `context=review`는 `best_score`에 영향 없음, 이메일 인증 사용자만 `send_task` 호출(`django_capture_on_commit_callbacks`로 확인 + 발행 대상 모킹), 비로그인은 저장 없음, 비로그인 31번째 요청 429 + `Retry-After`.
 5. 힌트: 1~3 정상, `has_next`, 0·4 → 400, 비로그인 제한.
 6. `/me/attempts`: 커서 2페이지, 잘못된 커서 400, 필터, 남의 기록 안 보임.
-7. 캐시: 두 번째 요청이 DB를 치지 않음(`django_assert_num_queries(0)`), `control:cache_off`+`CONTROL_ROOM_DEMO`면 우회, 무효화 후 새 값.
+7. 캐시: 두 번째 요청이 DB를 치지 않음(`django_assert_num_queries(0)`), `control:cache_off`면 우회, `apps.common.cache.invalidate(...)` 후 새 값.
 8. Method 제한 405, 잘못된 `Content-Type` 415.
 
 ## 8. 검증 (모두 통과한 결과를 보고)
@@ -109,12 +111,12 @@ uv run pytest
 ## 10. 완료 보고 (AGENTS.md §8 형식) + 이 작업의 필수 항목
 1. 브랜치·커밋 SHA·push 여부
 2. 구현 요약 (엔드포인트별)
-3. 명세에 없어서 정한 것(D 후보): 응답 캐시 TTL·키 형식·위치, `/buildings/{slug}` 실험 항목 필드, `/concepts` 페이지네이션 없음, `last_state` `type` 검사, 지도교수 작업을 이름으로 발행
+3. 명세에 없어서 정한 것(D 후보): 응답 캐시 대상 경로·scope 이름, `/buildings/{slug}` 실험 항목 필드, `/concepts` 페이지네이션 없음, `last_state` `type` 검사, 지도교수 작업을 이름으로 발행
 4. 검증 결과(명령별, 테스트 개수)
 5. **변경 요청 (A에게)**:
    - 🔒 `labs 0002`·`quizzes 0001` 마이그레이션 승인
-   - 공개 GET 응답 캐시를 `apps.common`으로 옮길지(F-CTRL 캐시 끄기·`/campus/map`·`/library/docs*`와 공유), `sync_content` 후 `delete_by_prefix("cache:")` 호출
-   - `advisor.run_for_attempt` 작업 이름·인자(`attempt_id`) 확정
+   - `sync_content` 후 `apps.common.cache.invalidate(...)` 호출
+   - ~~`advisor.run_for_attempt` 작업 이름·인자(`attempt_id`) 확정~~ → 해결: A가 명세를 `attempt_id` 하나로 바꿈(M4)
    - `quizzes.Question` 준비 완료 → `GbQuestion.question_id` FK 전환·`/admin/golden-bell/questions` 503 해제(D59)
    - `sync_content`가 `Experiment`·`ExperimentType`·`Question(source=content)`·`ExperimentConcept`를 채우도록 연결
 6. 남은 일: S13 실험 화면, S12 3D 연구실, S14 결과(+F-REC), `/campus/map`(F-MAP), `/me/lab`(F-MYLAB), 시연용 실험 데이터(콘텐츠 24개는 `content/`에 아직 없음)

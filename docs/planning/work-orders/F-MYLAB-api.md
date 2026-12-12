@@ -31,11 +31,11 @@ S20(내 연구실)·T5(단말기 요약)가 쓰는 `GET /me/lab`을 만들고, T
 - `recent_experiments`: `last_visited_at` 최신순 최대 5.
 - `weak_concepts`: 최근 30일 오답(`QuizAttempt.is_correct=false`)의 개념(`QuestionConcept`)별 오답 수, 그 뒤에 같은 문제를 맞혔으면 그 오답은 빼고, 많은 순 → 최근 순 최대 5. **D 후보**.
 - `due_reviews_count`: 지도교수 `ReviewSchedule`(A)에서 `next_review_at < 내일 0시(KST)` 개수(`apps.common.time.service_date()` 사용, D36).
-- `posts_count`(라운지 `Post`, A), `following_count`·`followers_count`(`conference.Follow`, F-CONF).
+- `posts_count`(라운지 `Post`, A — `user`=나 **이고 `deleted_at IS NULL`**인 글만), `following_count`·`followers_count`(`conference.Follow`, F-CONF).
 - 쿼리 수 고정(`django_assert_max_num_queries`로 상한 — 측정값 + 2).
 
 ## 4. 다른 앱 모델 읽기 (아직 없을 수 있음)
-- `advisor.ReviewSchedule`, `lounge.Post`, `conference.Follow`는 **직접 import하지 않고** `django.apps.apps.get_model("advisor", "ReviewSchedule")`처럼 가져온다. `LookupError`면 해당 값은 `0`. 필드 이름(`user`, `next_review_at`, `author`, `follower`/`following`)은 각 모델이 생긴 뒤 명세(`03-database.md`)대로 맞는지 확인하고, 다르면 0을 반환하고 변경 요청에 적는다.
+- `advisor.ReviewSchedule`, `lounge.Post`, `conference.Follow`는 **직접 import하지 않고** `django.apps.apps.get_model("advisor", "ReviewSchedule")`처럼 가져온다. `LookupError`면 해당 값은 `0`. 필드 이름(`ReviewSchedule.user`·`next_review_at`, `Post.user`·`deleted_at`, `Follow.follower`/`following`)은 각 모델이 생긴 뒤 명세(`03-database.md`)대로 맞는지 확인하고, 다르면 0을 반환하고 변경 요청에 적는다.
 - 이 방식은 서비스 함수 한 곳(`services.py`)에 모은다.
 
 ## 5. `GET /me/progress` 확장
@@ -60,4 +60,4 @@ uv run pytest apps/quizzes && uv run pytest
 ```
 - Postgres·Redis가 필요하면 `docker compose up -d db redis`. `docker compose down` 금지, 메인 DB 초기화·삭제 금지. 실패한 검사는 그대로 보고한다.
 - 커밋: `feat(F-MYLAB): GET /me/lab — 진척도·최근 실험·약점 개념·복습·커뮤니티 수`, `feat(F-MYLAB): /me/progress에 concept_slugs 추가`. `git add -A` 금지, AI 도구 서명 금지.
-- 완료 보고(AGENTS.md §8): D 후보(약점 개념 30일·정정 규칙, percent 반올림, 다른 앱 모델 없을 때 0), 변경 요청((A) `ReviewSchedule`·`Post` 필드 이름 확인, `04-api.md`에 `/me/lab` 응답 예시 추가).
+- 완료 보고(AGENTS.md §8): D 후보(약점 개념 30일·정정 규칙, percent 반올림, 다른 앱 모델 없을 때 0), 변경 요청((A) `ReviewSchedule` 필드 이름 확인, `04-api.md`에 `/me/lab` 응답 예시 추가).

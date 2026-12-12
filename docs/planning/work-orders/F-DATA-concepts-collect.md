@@ -1,7 +1,8 @@
 # 작업 지시서 — F-DATA: CS 개념 500개 수집·fixture (NF1303)
 
 - 담당: B 최기영 · 기능 ID: F-DATA · 요구사항: **NF1303**(실데이터 500개 이상 fixture), F1302(외부 API — MediaWiki, YouTube Data API v3)
-- 브랜치: `feat/F-DATA-concepts-collect` (최신 `main`에서 분기)
+- 브랜치: `feat/F-DATA-concepts-collect`
+  - **선행 조건**: A 선행 PR `chore/F-BASE-b-prereqs`(공용 `TimeStampedModel`·`apps.common.cache`·presence 로더 폴백·`pyyaml`/`jsonschema` 직접 의존성)가 `main`에 머지된 뒤 최신 `main`에서 분기한다. 머지 전이면 멈춘다.
 - push: 이 브랜치에 일반 push만 허용. PR 생성·병합은 조정자가 한다.
 - 먼저 읽기: 루트 `AGENTS.md`(전부), `backend/CLAUDE.md`(전부), `docs/spec/01-scope.md` "학습 데이터 500개 이상", `docs/spec/03-database.md` §3(개념 그래프·실데이터 출처)·`Building`, `docs/spec/00-overview.md` D53·D57, `docs/ownership.md` 백엔드 절
 - 참고 구현 패턴: `backend/apps/accounts/google_oauth.py`(httpx 클라이언트 생성 함수), `backend/apps/accounts/tests/test_google_oauth.py`(`httpx.MockTransport`로 외부 호출 모킹)
@@ -34,15 +35,19 @@
 | `backend/apps/labs/collectors/` (`mediawiki.py`, `youtube.py`, `graph.py`, `fixtures.py` 등) | 명령에서 쓰는 순수 로직. 명령 파일은 얇게 |
 | `backend/apps/labs/data/concept_seeds.yaml` | 수집 시작점(분류·문서 목록) |
 | `backend/apps/labs/data/concept_overrides.yaml` | 사람 검수 결과(제외 문서, 연구동 지정, 선행 관계 추가·삭제) |
-| `backend/apps/labs/tests/`, `backend/apps/campus/tests/` | 테스트 |
+| `backend/apps/labs/tests/`, `backend/apps/campus/tests/`의 **새 파일** | 테스트 (A의 `test_presence_ws.py` 수정 금지) |
 | `backend/fixtures/concepts.json`, `concept_links.json`, `videos.json` | 수집 결과 (B 소유) |
+
+- **A 테스트 보호**: `backend/apps/campus/tests/`에는 **새 파일만** 만든다. A의 `test_presence_ws.py`는 고치지 않는다 — 깨지면 고치지 말고 멈추고 보고한다.
 
 범위 밖(고치지 말고 완료 보고 "변경 요청"에): 🔒 `backend/config/`(설정 추가 포함), `backend/apps/common/`, `backend/pyproject.toml`·`backend/uv.lock`·`backend/conftest.py`(의존성 추가 포함), `content/`, `.env.example`, `docs/`, `.github/`, 다른 앱.
 
 ### YAML 읽기
-- `pyyaml`은 `backend/uv.lock`에 이미 들어 있다(다른 패키지의 의존성). `import yaml` + `yaml.safe_load`만 쓴다. `pyproject.toml`은 공용 영역이므로 **직접 의존성으로 올리지 말고** 변경 요청에 적는다. 실행 환경에서 `import yaml`이 실패하면 멈추고 보고한다.
+- `pyyaml`은 A 선행 PR에서 직접 의존성으로 들어온다. `import yaml` + `yaml.safe_load`만 쓴다. `pyproject.toml`·`uv.lock`은 고치지 않는다. `import yaml`이 실패하면 멈추고 보고한다.
 
 ## 4. 모델 (`03-database.md` 그대로)
+모든 모델은 공용 추상 모델 `apps.common.models.TimeStampedModel`을 상속한다(`created_at`·`updated_at` — `03-database.md` §0). 직접 같은 필드를 만들지 않는다.
+
 모든 모델에 자연 키를 둔다(`natural_key()` + 매니저 `get_by_natural_key`) — fixture는 PK 대신 slug로 참조한다(`dumpdata --natural-foreign --natural-primary`).
 
 | 모델 | 필드 | 자연 키·제약 |
@@ -138,6 +143,7 @@ uv run python manage.py collect_videos [--limit 0] [--out ../backend/fixtures] [
    - `Concept.objects.filter(origin="collected").count() >= 500`
    - 모든 collected 개념에 `ConceptSource`가 1개 이상, `license == "CC BY-SA 4.0"`, `source_url`이 `https://ko.wikipedia.org/` 또는 `https://en.wikipedia.org/`로 시작
    - 선행 그래프 순환 없음, 개념당 선행 ≤ 3
+   - fixture 개념 slug와 `content/**/_concepts.yaml` slug가 **하나도 겹치지 않음**(겹치면 `loaddata`가 content 행을 `collected`로 덮어써 D53 "content 우선"이 깨진다)
    - 영상: 키가 없어 수집하지 못했으면 `videos.json`을 빈 배열 `[]`로 커밋하고 완료 보고에 "영상 미수집"으로 적는다. 테스트 `test_videos_cover_content_concepts_when_collected`는 `videos.json`이 비어 있지 않을 때 실험 연계 개념 전부가 영상 1개 이상인지 검사한다(skip·xfail로 감추지 않는다)
 
 ## 9. 검증 (모두 통과한 결과를 보고)
@@ -174,5 +180,4 @@ uv run pytest                                              # 전체 (기존 테�
    - `backend/config/settings`에 `YOUTUBE_API_KEY` 설정 항목 추가 여부(지금은 명령이 `os.environ`에서 직접 읽음)
    - `sync_content` 구현 시 `Building`·`origin=content` 개념을 이 모델로 채우고, 운영 적재 순서를 `sync_content` → `loaddata concepts concept_links videos`로 문서화(`handoff-checklist`)
    - 미결 3(CC BY-SA 표기 방식): 화면(도서관·노선도)에 "출처: 위키백과, CC BY-SA 4.0 + 문서 링크" 표기 제안
-   - 🔒 `pyyaml`을 `backend/pyproject.toml` 직접 의존성으로 올리기(지금은 간접 의존성 — A의 `sync_content`도 필요)
 6. 남은 일: 사람 검수(`concept_overrides.yaml`) 목록, 영상 미수집 개념, Celery 주기 갱신 작업, F-LAB(실험·퀴즈 모델과 `questions.json`)
