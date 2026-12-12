@@ -5,7 +5,7 @@ DB에 접근하지 않으며 `user_id`를 알지 않습니다. 외부(ALB·Cloud
 
 ## 로컬 실행
 
-저장소 루트 `.env`를 자동으로 읽습니다(이미 설정된 환경 변수가 우선).
+저장소 루트 `.env`를 자동으로 읽습니다(이미 설정된 환경 변수가 우선). `ENV=test`(pytest)에서는 `.env`를 읽지 않으므로 테스트가 개발용 `LLM_*`·`EMBED_*` 값으로 실제 GMS를 부르지 않습니다.
 
 ```bash
 cd ai-proxy
@@ -23,6 +23,7 @@ uv run python -m app.check --json
 
 - 5항목(`config`, `connection`, `chat`, `streaming`, `embedding`)을 점검하며 키·URL 값은 출력하지 않습니다.
 - `LLM_MODE=mock`에서는 설정 점검을 건너뛰고 목업 클라이언트 응답을 표시합니다.
+- 점검은 GMS를 최대 4번 호출하지만 일일 예산(`ai:budget`)에는 집계하지 않습니다(관리자 수동 점검, 의도). 전체 상한 45초.
 - 실패 항목은 `reason`(`auth`·`model_not_found`·`unsupported_parameter`·`timeout`·`upstream_error`·`config_missing`·`dimension_mismatch`) 코드만 표시하고 상류 메시지 원문은 표시하지 않습니다.
 
 ## GMS 호환 (D61 보강)
@@ -35,6 +36,24 @@ uv run python -m app.check --json
 | `LLM_REASONING_HEADROOM_TOKENS` | 보내는 effort가 `none`이 아니면 `max_completion_tokens`·예산 예약에 더함(기본 1024, 0~8192) |
 | 임베딩 | `text-embedding-3-large` + `dimensions=EMBED_DIM`(1536) |
 | 상류 오류 | 표준·GMS 래핑 본문(`error.error.code`)을 읽어 `details.reason`만 남김 |
+| `stream_options` | 상류가 `param=stream_options`로 거부할 때만 프로세스당 1회 생략(다른 400은 그대로 오류) |
+| 상류 HTTP 클라이언트 | `AsyncOpenAI`를 프로세스(이벤트 루프)당 1개 공유해 연결을 재사용. 종료 시 lifespan이 닫음 |
+
+## 타임아웃 · 끊김 · 정산
+
+| 계층 | 값 |
+|---|---|
+| GMS 연결 / 읽기 | 5초 / 30초 |
+| 재시도 | 첫 바이트 전 연결 오류·5xx 최대 2회. 비스트림 채팅 read timeout은 재시도하지 않음 |
+| 비스트림 `/internal/chat`·`/internal/embed` 전체 | 40초(재시도 포함) |
+| 스트림 첫 토큰 전체 | 25초(`create()` 재시도 + 첫 토큰 대기 20초) |
+| `/internal/llm-check` 전체 | 45초 |
+| Django `AI_PROXY_TIMEOUT_SEC` | 기본 50초(위 값보다 길어야 함) |
+
+- 첫 토큰 전 클라이언트가 끊으면 대기를 멈추고 GMS 스트림을 닫은 뒤 입력 추정치만 정산합니다(응답 499, 로그 `result=disconnected`).
+- 스트림 시작 후 끊기면 정리(상류 닫기·정산·로그)를 취소에서 보호한 채 끝까지 실행하고 입력+받은 출력만 정산합니다.
+- 답변 전 실패는 상류 거부·연결 실패·5xx면 전액 환불, 타임아웃이면 입력 추정치를 정산합니다(상류가 이미 처리했을 수 있음).
+- 처리되지 않은 예외는 `RequestContextMiddleware`가 500 `INTERNAL_ERROR` 엔벨로프로 바꾸고 예외 형식 이름만 로그에 남깁니다(traceback·원문 없음, `trace_id` = `X-Request-ID`).
 
 ## 엔드포인트
 

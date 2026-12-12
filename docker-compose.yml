@@ -72,7 +72,8 @@ services:
       ENV: dev
       REDIS_URL: redis://redis:6379/0
     ports:
-      - "${AI_PROXY_PORT:-8001}:8001"
+      # 내부 전용 서비스: 호스트 루프백에만 노출 (N2)
+      - "127.0.0.1:${AI_PROXY_PORT:-8001}:8001"
     depends_on:
       redis:
         condition: service_healthy
