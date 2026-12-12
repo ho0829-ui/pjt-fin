@@ -28,14 +28,33 @@ from apps.common.redis import close_async_redis, delete_by_prefix, get_redis
 from apps.common.ws.runtime import ws_runtime
 from config.asgi import application
 
+_REAL_GET_MODEL = campus_presence_mod.django_apps.get_model
+
+
+def _get_model_without_building(
+    app_label: str,
+    model_name: str | None = None,
+    *args: Any,
+    **kwargs: Any,
+) -> Any:
+    if app_label == "campus" and (model_name or "").lower() == "building":
+        raise LookupError("campus.Building not installed")
+    return _REAL_GET_MODEL(app_label, model_name, *args, **kwargs)
+
 
 @pytest.fixture(autouse=True)
-def _clean_campus_ws() -> Iterator[None]:
+def _clean_campus_ws(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     prefix = settings.REDIS_KEY_PREFIX
     assert prefix.startswith("test:")
     delete_by_prefix(prefix)
     ws_runtime.reset_for_tests()
     campus_presence.reset_for_tests()
+    # Keep non-DB presence WS tests independent of whether campus.Building model exists (D62).
+    monkeypatch.setattr(
+        campus_presence_mod.django_apps,
+        "get_model",
+        _get_model_without_building,
+    )
     yield
     campus_presence.reset_for_tests()
     ws_runtime.reset_for_tests()
@@ -330,12 +349,17 @@ async def test_building_slugs_yaml_fallback_failure_retention_and_missing_warnin
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # 1. Default loader falls back to content/_buildings.yaml when campus.Building is absent
-    bs_default = BuildingSlugs()
-    assert bs_default.resolve("os") is None  # before first load -> all outside
-    assert await bs_default.refresh() is True
-    assert bs_default.resolve("os") == "os"
-    assert bs_default.resolve("control-room") == "control-room"
-    assert bs_default.resolve("nonexistent") is None
+    with mock.patch.object(
+        campus_presence_mod.django_apps,
+        "get_model",
+        side_effect=LookupError("campus.Building not installed"),
+    ):
+        bs_default = BuildingSlugs()
+        assert bs_default.resolve("os") is None  # before first load -> all outside
+        assert await bs_default.refresh() is True
+        assert bs_default.resolve("os") == "os"
+        assert bs_default.resolve("control-room") == "control-room"
+        assert bs_default.resolve("nonexistent") is None
 
     # 2. Refresh failure keeps previous list and logs warning only once
     state = {"fail": False}
@@ -360,6 +384,11 @@ async def test_building_slugs_yaml_fallback_failure_retention_and_missing_warnin
     # 3. Missing YAML path -> warns once, all slugs resolve to None
     caplog.clear()
     with (
+        mock.patch.object(
+            campus_presence_mod.django_apps,
+            "get_model",
+            side_effect=LookupError("campus.Building not installed"),
+        ),
         override_settings(CAMPUS_BUILDINGS_YAML=str(tmp_path / "does_not_exist.yaml")),
         caplog.at_level("WARNING", logger="apps.campus.presence"),
     ):
@@ -369,6 +398,76 @@ async def test_building_slugs_yaml_fallback_failure_retention_and_missing_warnin
         assert bs_missing.resolve("os") is None
     warns2 = [r for r in caplog.records if "building slugs refresh failed" in r.message]
     assert len(warns2) == 1
+
+
+@pytest.mark.asyncio
+async def test_default_slug_loader_model_fallback_and_source_transition_logging(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """D62 (M1): no model -> YAML, model+0 rows -> YAML, model+rows -> DB; INFO once per change."""
+    caplog.set_level("INFO", logger="apps.campus.presence")
+
+    def _source_logs() -> list[str]:
+        return [
+            rec.message
+            for rec in caplog.records
+            if rec.message.startswith("campus building slugs source=")
+        ]
+
+    # 1. Model absent -> YAML fallback (logs once across repeated calls)
+    with mock.patch.object(
+        campus_presence_mod.django_apps,
+        "get_model",
+        side_effect=LookupError("campus.Building not installed"),
+    ):
+        slugs_no_model_1 = await campus_presence_mod.default_slug_loader()
+        slugs_no_model_2 = await campus_presence_mod.default_slug_loader()
+    assert "os" in slugs_no_model_1
+    assert "control-room" in slugs_no_model_1
+    assert slugs_no_model_1 == slugs_no_model_2
+    assert len(_source_logs()) == 1
+    assert "source=yaml:no_model" in _source_logs()[-1]
+
+    # 2. Model present with 0 rows -> YAML fallback (logs once on state change)
+    empty_model = mock.MagicMock()
+    empty_model.objects.values_list.return_value = []
+    with mock.patch.object(
+        campus_presence_mod.django_apps,
+        "get_model",
+        return_value=empty_model,
+    ):
+        slugs_empty_1 = await campus_presence_mod.default_slug_loader()
+        slugs_empty_2 = await campus_presence_mod.default_slug_loader()
+    assert slugs_empty_1 == slugs_no_model_1
+    assert slugs_empty_2 == slugs_no_model_1
+    assert len(_source_logs()) == 2
+    assert "source=yaml:empty_db" in _source_logs()[-1]
+
+    # 3. Model present with >= 1 rows -> DB list (logs once on state change)
+    populated_model = mock.MagicMock()
+    populated_model.objects.values_list.return_value = ["os", "db"]
+    with mock.patch.object(
+        campus_presence_mod.django_apps,
+        "get_model",
+        return_value=populated_model,
+    ):
+        slugs_db_1 = await campus_presence_mod.default_slug_loader()
+        slugs_db_2 = await campus_presence_mod.default_slug_loader()
+    assert slugs_db_1 == ["os", "db"]
+    assert slugs_db_2 == ["os", "db"]
+    assert len(_source_logs()) == 3
+    assert "source=db" in _source_logs()[-1]
+
+    # 4. DB drops back to 0 rows -> returns to YAML fallback (logs once on transition)
+    with mock.patch.object(
+        campus_presence_mod.django_apps,
+        "get_model",
+        return_value=empty_model,
+    ):
+        slugs_back = await campus_presence_mod.default_slug_loader()
+    assert slugs_back == slugs_no_model_1
+    assert len(_source_logs()) == 4
+    assert "source=yaml:empty_db" in _source_logs()[-1]
 
 
 # --- PR #37 review regressions: M1 (crash/cancel cleanup), L1 (blackhole), L4 (slugs) -------

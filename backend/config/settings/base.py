@@ -192,7 +192,7 @@ CACHES = {
     "default": {
         "BACKEND": "django_redis.cache.RedisCache",
         "LOCATION": REDIS_URL,
-        "KEY_PREFIX": "cache",
+        "KEY_PREFIX": "dj",  # 공용 응답 캐시 `cache:{scope}:*`와 이름 공간 분리 (D62)
         "OPTIONS": {
             "CLIENT_CLASS": "django_redis.client.DefaultClient",
         },
@@ -286,6 +286,7 @@ CAMPUS_BUILDINGS_YAML = os.environ.get("CAMPUS_BUILDINGS_YAML", "").strip() or s
 )
 GB_ANSWER_GRACE_MS = _parse_int_range("GB_ANSWER_GRACE_MS", "500", min_value=0, max_value=5000)
 GB_TICKET_TTL_SEC = _parse_int_range("GB_TICKET_TTL_SEC", "30", min_value=5, max_value=300)
+PUBLIC_CACHE_TTL_SEC = _parse_int_range("PUBLIC_CACHE_TTL_SEC", "60", min_value=1, max_value=3600)
 GOLDEN_BELL_QUESTION_SOURCE = os.environ.get(
     "GOLDEN_BELL_QUESTION_SOURCE",
     "apps.goldenbell.question_source.DjangoQuizzesQuestionSource",
