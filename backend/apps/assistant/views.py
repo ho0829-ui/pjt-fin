@@ -25,7 +25,6 @@ class MyAiUsageView(APIView):
     @extend_schema(
         tags=["assistant"],
         summary="Get my daily AI usage",
-        auth=[{"BearerAuth": []}],
         description=(
             "로그인한 사용자의 KST 서비스 날짜 기준 오늘 AI 질문 사용량, 일일 한도, "
             "남은 횟수, 현재 AI 모드(`mock`/`live`), 전체 예산 초과 여부를 조회합니다. "
