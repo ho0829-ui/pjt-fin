@@ -51,6 +51,7 @@ return redis.call('ZRANGEBYSCORE', KEYS[1], cutoff, '+inf')
 """
 
 _SCRIPT_CACHE: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
+_last_slug_source: str | None = None
 
 SlugLoader = Callable[[], Awaitable[Iterable[str]]]
 
@@ -121,20 +122,40 @@ def _load_slugs_from_db(building_model: Any) -> list[str]:
     return list(building_model.objects.values_list("slug", flat=True))
 
 
+def _record_slug_source(source: str, count: int) -> None:
+    global _last_slug_source
+    if _last_slug_source != source:
+        _last_slug_source = source
+        logger.info("campus building slugs source=%s count=%d", source, count)
+
+
+def reset_slug_source_for_tests() -> None:
+    global _last_slug_source
+    _last_slug_source = None
+
+
 async def default_slug_loader() -> list[str]:
-    """Load valid building slugs from campus.Building (via DB sync_to_async) or YAML fallback."""
+    """Load valid building slugs from campus.Building (DB if non-empty) or YAML fallback (D62)."""
     try:
         building_model = django_apps.get_model("campus", "Building")
     except LookupError:
         building_model = None
 
     if building_model is not None:
-        return await database_sync_to_async(_load_slugs_from_db)(building_model)
+        db_slugs = await database_sync_to_async(_load_slugs_from_db)(building_model)
+        if db_slugs:
+            _record_slug_source("db", len(db_slugs))
+            return db_slugs
+        source = "yaml:empty_db"
+    else:
+        source = "yaml:no_model"
 
     yaml_path = getattr(settings, "CAMPUS_BUILDINGS_YAML", "")
     if not yaml_path:
         raise FileNotFoundError("CAMPUS_BUILDINGS_YAML is not configured")
-    return await asyncio.to_thread(_load_slugs_from_yaml, yaml_path)
+    yaml_slugs = await asyncio.to_thread(_load_slugs_from_yaml, yaml_path)
+    _record_slug_source(source, len(yaml_slugs))
+    return yaml_slugs
 
 
 class BuildingSlugs:
@@ -444,6 +465,7 @@ class CampusPresence:
         self.snapshot = None
         self.instances = 0
         self.slugs.reset()
+        reset_slug_source_for_tests()
 
 
 campus_presence = CampusPresence()

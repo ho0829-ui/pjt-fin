@@ -38,7 +38,7 @@ AI 조교(RAG)·지도교수(에이전트)·실험 추천(F1301)·연구원 커�
 - 커밋: Conventional Commits(`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`). `git add -A` 금지.
 - 저장소: GitHub `ho0829-ui/pjt-fin`이 주 개발 위치. 에이전트는 GitLab에 push하지 않는다(D48).
 - API 공통 규칙(응답 `{data, meta}`, 에러 `{error: {code, message, details, trace_id}}`, 커서 페이지네이션)은 [`docs/spec/04-api.md`](docs/spec/04-api.md) §0을 따른다.
-- 작업 일지: `docs/worklog/<jaeho|giyoung>/YYYY-MM-DD.md`(KST)는 지시서가 `[범위]`로 줄 때만 **추가**한다(덮어쓰기 금지, 형식은 `docs/worklog/_template.md`).
+- 작업 일지: `docs/worklog/<jaeho|giyoung>/YYYY-MM-DD.md`(KST)는 기능 PR에 넣지 않고 **일지 전용 PR로만** 올린다(A·B 공통, D62; 일지 전용 지시서가 `[범위]`로 줄 때만 덮어쓰지 않고 **추가**, 형식은 `docs/worklog/_template.md`).
 - 완료 기준(DoD):
   1. 명세(화면 ID, 기능 ID, API)대로 동작
   2. 로딩 / 비어 있음 / 에러 상태 처리 (AI 화면은 예산 초과·목업 모드 포함)

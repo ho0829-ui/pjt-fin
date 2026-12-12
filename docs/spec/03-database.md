@@ -244,10 +244,10 @@
 | `auth:google:state:{state}` | String | 10분, 1회용 | **(D58)** Google OAuth PKCE `code_verifier` (`GETDEL` 1회 소비, `oauth_state` 쿠키와 함께 검증) |
 | `auth:fail:{sha256(email)[:32]}` | Counter | 15분 | 로그인 실패 5회 → 15분 423 잠금 (없는 이메일에도 동일, D55) |
 | `guest:{token}` | Hash | 3시간 | 게스트 세션 (`guest_id`, `nickname`, `created_at`) |
-| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한(고정 창, 모두 Django 관리). `id` = 클라이언트 IP, 이메일 SHA-256 앞 32자, 또는 `user_id`. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, `ai_chat`(`user_id`, `AI_USER_RPM` — D52), `quiz_anon`(D37), `community_write`(`user_id`, 분당 10회 — L-9) |
+| `rl:{scope}:{id}` | Counter | 1분 | 요청 수 제한(고정 창, 모두 Django 관리). `id` = 클라이언트 IP, 이메일 SHA-256 앞 32자, 또는 `user_id`. scope: `login`, `signup`, `verify_resend`·`verify_resend_email`, `password_forgot`·`password_forgot_email`, `password_reset`, `guest`, `google_start`, `google_callback`, `ai_chat`(`user_id`, `AI_USER_RPM` — D52), `quiz_anon`(D37), `recommend_anon`(비로그인 추천 IP당 분당 30회 — D62), `community_write`(`user_id`, 분당 10회 — L-9) |
 | `ai:budget:{date}` | Counter | 2일 | 일일 AI 예산(`ai-proxy` 관리, D47·D52). `date` = 서비스 날짜(KST, `YYYYMMDD`). 조교(채팅 입력+출력+질문 임베딩) + 도서관 검색 질문 임베딩 + 지도교수 LLM 토큰 합계. 예약(INCRBY) → 실제 값 보정, 실패 시 환불. 값 ≥ `AI_DAILY_BUDGET_TOKENS`이면 거부 (`06-ai.md` §4) |
 | `ai:usage:{user}:{date}` | Counter | 2일 | 사용자별 AI 질문 수(Django `assistant` 관리, KST 날짜). 질문 시 +1(캐시 적중 포함), 한도 초과 시 되돌리고 거부, 프록시 `AI_BUDGET_EXCEEDED`·장애 시 −1(D52). `/me/ai-usage`의 `used_today` |
-| `cache:*` | String | 서비스별 | Django 공개 GET 응답 캐시 (관제실 캐시 끄기 allow-list **9개** — D54) |
+| `cache:{scope}:{hash}` (`cache:*`) | String | `PUBLIC_CACHE_TTL_SEC`(기본 60초) 또는 서비스별 | Django 공개 GET 응답 캐시(`apps.common.cache`, `get_redis()`+`rkey()`, Django 캐시 프레임워크 미사용 — D54·D62, 관제실 캐시 끄기 allow-list **9개**). `scope`는 소문자로 시작(`campus`·`labs`·`library`), `hash` = SHA-256(경로 + 뷰가 허용한 쿼리 파라미터만 정렬). Django `CACHES` 키는 `dj:` 접두사라 겹치지 않음 |
 | `gb:{id}:state` | Hash | 이벤트 종료 후 1일 | `phase`(`waiting`/`question`/`reveal`/`ended`, `closed`는 계산), `seq`, `scored_seq`(점수 반영 완료 seq), `question_count`, `time_limit_ms`, `opened_ts`·`deadline_ts`(epoch ms, **Redis `TIME`**), `choice_count`, `starts_at`, `question`, `reveal`. `next`·`reveal`·`end`는 Lua CAS로만 변경 |
 | `gb:{id}:answer_key` | Hash | 〃 | seq → 정답 인덱스 (`start`가 생성, 답안 Lua 즉시 채점용, 플레이어 비노출 — D51) |
 | `gb:{id}:alive` | Set | 〃 | 생존 참가자 (`waiting`에 join한 참가자로 시작, 정답 공개 Lua에서 탈락자 제거) |
@@ -265,7 +265,7 @@
 | `rl:gb_join:u:{user_id}`, `rl:gb_join:g:{guest_id}`, `rl:library_search:{ip}` | Counter | 1분 | 골든벨 join 주체당 30회(IP 아님), 도서관 검색 IP당 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`(기본 30) |
 | `advisor:runs:{user}:{date}` | Counter | 2일 | 사용자별 하루 지도교수 과제 단계 실행 수(`ADVISOR_USER_DAILY_RUNS`, 기본 20, KST). 복습 갱신은 미포함 |
 | `advisor:reviewed:{attempt_id}` | String | 2일 | 해당 풀이의 복습 간격 반영 완료 표시 → 재시도에도 1회만 실행 |
-| `control:cache_off` | String | `duration_sec`(10~120초) | 존재하면 공개 GET **9개** 응답 캐시 우회(`CONTROL_ROOM_DEMO=1`일 때만). TTL 만료 시 자동 복구 |
+| `control:cache_off` | String | `duration_sec`(10~120초) | 존재하면 공개 GET **9개** 응답 캐시 읽기·쓰기 모두 우회(키 작성은 `CONTROL_ROOM_DEMO=1`일 때만 F-CTRL이 허용, 캐시 도구는 키 존재만 확인 — D62). TTL 만료 시 자동 복구 |
 | `content:sync:last` | Hash | — | 마지막 콘텐츠 동기화 결과 → A3. 9필드 고정(`message_id`=Celery task id, `status`, `finished_at`, `only`, `force`, `requested_by`, `total_changes`, `warnings`, `errors`, 모두 문자열 — D56) |
 | `presence:inst:{instance}` | Hash | 10초 (1초마다 Lua 교체) | 서버별 `{building_slug: 인원, _total: 캠퍼스 전체 연결 수}`. 인원 0인 건물은 제외. 연결 0이 되거나 SIGTERM 드레이닝 완료(연결 종료 또는 제한 시간 만료) 시 삭제(D42·D60) |
 | `presence:instances` | Sorted Set | — | ASGI 서버 목록, 점수 = 마지막 갱신 시각(Redis `TIME` ms). 매 틱 Lua가 10초 초과 오래된 항목 정리(`ZREMRANGEBYSCORE`), 최근 10초 이내만 합산(서버 비정상 종료 뒤 다른 서버 집계에서 사라지기까지 최대 약 11초, 이동 반영 약 2초). 연결 0 또는 드레이닝 완료 시 `ZREM` |

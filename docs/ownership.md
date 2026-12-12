@@ -29,7 +29,7 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 |---|---|---|
 | `common` | 공용 모델·예외·페이지네이션·시간·캐시 | 🔒 A |
 | `accounts` | `/auth/*`, `/me`, `User` *(인증·`/me`만 — D53)* | A |
-| `campus` | `/campus/map`, `/buildings/*` *(경로 예외: `backend/apps/campus/{consumers,presence,routing}.py` 및 F-RT 테스트 = A, F-RT — D53·D60)* | B *(WS 3파일 A)* |
+| `campus` | `/campus/map`, `/buildings/*` *(경로 예외: `backend/apps/campus/{consumers,presence,routing}.py` 및 `backend/apps/campus/tests/test_presence_ws.py` = A, F-RT — D53·D60·D62. B 지시서는 `campus/tests/`의 새 파일만 만든다)* | B *(WS·테스트 4파일 A)* |
 | `labs` | `/experiments/*`, `/concepts/*`, `/concepts/{slug}/videos`, 데이터 수집 명령(`collect_concepts`, `collect_videos`) | B |
 | `quizzes` | `/experiments/{slug}/questions`, `/questions/*`, `/me/progress`, `/me/attempts`, `/me/lab` | B |
 | `recommendations` | `GET /recommendations`, `/recommendations/{log_id}/clicks`, `PUT /me/interests`, `InterestProfile`·`ItemSimilarity`·`RecommendationLog` (D53) | B (F-REC) |
@@ -41,7 +41,7 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 | `library` | `/library/search`, `/library/docs`, `/library/docs/{slug}` | A (F-LIB) |
 | `control_room` | `/control-room/metrics`, `/control-room/cache` | A (F-CTRL) |
 
-- `backend/fixtures/` (`concepts.json`, `concept_links.json`, `videos.json`, `questions.json` — `source=ai_generated`만·실험 예측 퀴즈는 `content/**/*.md`로만 추가 **B 확인 필요**, `community.json`): **B** (F-DATA, F-CONF)
+- `backend/fixtures/` (`concepts.json`, `concept_links.json`, `videos.json`, `questions.json` — `source=ai_generated`만·실험 예측 퀴즈는 `content/**/*.md`로만 추가, `community.json`): **B** (F-DATA, F-CONF)
 - 백엔드 공용 테스트 픽스처(`backend/tests/conftest.py` 등): **A·B 공용** (변경 시 상대 리뷰 — D38)
 
 ## 백엔드: AI 프록시 및 부하 테스트
@@ -54,7 +54,7 @@ A = 최재호(조장), B = 최기영. 기능 ID는 [`docs/spec/10-roles-schedule
 | 경로 | 담당 |
 |---|---|
 | `src/main.ts`, `src/App.vue`, `src/router/`(43화면 사전 등록), `src/styles/`(Bootstrap 5.3 + 디자인 토큰), `vite.config.*`, `package.json` | B (F-SHELL) |
-| `src/components/`, `src/three/`, `src/stores/`(공용) | B |
+| `src/components/`, `src/three/`, `src/stores/`(공용) *(경로 예외: `frontend/src/components/assistant/**` = A 예외 — 조교 패널, S13은 props 계약만 사용하며 props 계약은 F-TA 2단계에서 확정. 파일이 없으면 S13은 props 계약을 따르는 placeholder 1개만 만들 수 있고, 내용은 A가 채운다 — D62)* | B *(assistant A)* |
 | `src/simulators/` (v1 순수 TS 엔진 이식 + Vue UI) | B (F-SIM) |
 | `src/api/` (`drf-spectacular` `/api/schema/` 기반 클라이언트·타입 생성 스크립트) | B |
 | `src/views/` — `S01~S06`, `T2`, `T3`, `S21`, `S22`, `S26`, `S27`, `S24`, `G1~G7`, `A1`, `A3`, `A4` | A |
@@ -71,6 +71,7 @@ A가 공용 Vue 컴포넌트가 필요하면 B에게 요청한다. 급하면 자
 | `docs/design/prompts.md` | 이미지를 생성한 사람이 추가 |
 | `docs/design/mockups/` | B (시안 반영·갱신) |
 | `docs/perf/` | A |
-| `docs/v1/`, `docs/planning/` | 보관 문서 (수정 불필요) |
+| `docs/v1/`, `docs/planning/`(단, `docs/planning/work-orders/` 제외) | 보관 문서 (수정 불필요) |
+| `docs/planning/work-orders/` | B 작업 지시서 (B 소유, 지시서 PR로만 변경 — D62) |
 | `docs/worklog/jaeho/` | A만 |
 | `docs/worklog/giyoung/` | B만 |
