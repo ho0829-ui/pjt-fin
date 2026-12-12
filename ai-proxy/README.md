@@ -23,6 +23,18 @@ uv run python -m app.check --json
 
 - 5항목(`config`, `connection`, `chat`, `streaming`, `embedding`)을 점검하며 키·URL 값은 출력하지 않습니다.
 - `LLM_MODE=mock`에서는 설정 점검을 건너뛰고 목업 클라이언트 응답을 표시합니다.
+- 실패 항목은 `reason`(`auth`·`model_not_found`·`unsupported_parameter`·`timeout`·`upstream_error`·`config_missing`·`dimension_mismatch`) 코드만 표시하고 상류 메시지 원문은 표시하지 않습니다.
+
+## GMS 호환 (D61 보강)
+
+| 항목 | 동작 |
+|---|---|
+| `/models` | GMS 미지원(500). 401·403이 아닌 실패면 최소 채팅 요청으로 연결을 판정 |
+| 추론형 채팅 모델 | 점검 채팅·스트리밍 상한 256, `content`·내용 delta가 있어야 통과. `reasoning_tokens`는 응답·`done`·로그에 기록 |
+| `LLM_REASONING_EFFORT` | 빈 값(생략)·`none`(기본)·`low`·`medium`·`high`·`xhigh`. 상류가 400(`param=reasoning_effort`)으로 거부하면 프로세스당 1회 로그 후 생략. `/internal/chat`의 `reasoning_effort`로 호출별 덮어쓰기 |
+| `LLM_REASONING_HEADROOM_TOKENS` | 보내는 effort가 `none`이 아니면 `max_completion_tokens`·예산 예약에 더함(기본 1024, 0~8192) |
+| 임베딩 | `text-embedding-3-large` + `dimensions=EMBED_DIM`(1536) |
+| 상류 오류 | 표준·GMS 래핑 본문(`error.error.code`)을 읽어 `details.reason`만 남김 |
 
 ## 엔드포인트
 

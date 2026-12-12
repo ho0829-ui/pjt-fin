@@ -226,15 +226,23 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
   - `400 VALIDATION_FAILED`: 본문 형식·입력 상한 초과
   - `403 FORBIDDEN`: 내부 토큰 누락·불일치
   - `429 AI_BUDGET_EXCEEDED`: 일일 전체 토큰 예산 초과(스트림 시작 전)
-  - `503 AI_UNAVAILABLE`: live 설정 누락·GMS 장애·타임아웃·임베딩 차원 불일치(`details.reason`: `config_missing` | `upstream_error` | `timeout` | `dimension_mismatch`, 비밀값·URL 비노출)
+  - `503 AI_UNAVAILABLE`: live 설정 누락·GMS 장애·타임아웃·임베딩 차원 불일치. `details.reason`(코드만, 상류 메시지 원문·URL·모델명·비밀값 비노출):
+    - `config_missing`: live 필수 설정 없음
+    - `auth`: 상류 401·403
+    - `model_not_found`: 상류 `error.code=model_not_found`(GMS 래핑 `error.error.code` 포함)
+    - `unsupported_parameter`: 상류 `unsupported_parameter`·`unsupported_value`
+    - `timeout`: 연결·첫 토큰·읽기 시간 초과
+    - `upstream_error`: 그 밖의 상류 오류(연결 실패, 5xx 등)
+    - `dimension_mismatch`: 임베딩 벡터 길이 ≠ `EMBED_DIM`(+`expected_dimensions`, `actual_dimensions`)
+- **추론 모델(D61 보강)**: 채팅·스트림 요청에 `LLM_REASONING_EFFORT`(기본 `none`)를 `reasoning_effort`로 보낸다(빈 값이면 생략, 상류 400 거부 시 프로세스당 1회 로그 후 생략). 실제로 보내는 effort가 `none`이 아니면 `max_completion_tokens = max_tokens + LLM_REASONING_HEADROOM_TOKENS`이고 예산 예약도 이를 포함한다(완료 시 실사용 정산). `reasoning_tokens`는 상류 `usage.completion_tokens_details.reasoning_tokens`(없으면 0)이며 `tokens_out`에 이미 포함된다.
 
 | 메서드 | 내부 경로 | 호출자 | 요청 / 응답 계약 |
 |---|---|---|---|
-| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?}`. 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). 클라이언트 끊김 시 GMS 스트림 즉시 종료·실사용 정산. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
-| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms}`. `tools` OpenAI 형식 그대로 전달, 일일 예산 예약·정산 포함 |
+| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?}`. 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms, reasoning_tokens}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). 클라이언트 끊김 시 GMS 스트림 즉시 종료·실사용 정산. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
+| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?, reasoning_effort?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms, reasoning_tokens}`. `tools` OpenAI 형식 그대로 전달, `reasoning_effort`(`none`\|`low`\|`medium`\|`high`\|`xhigh`, 생략 시 `LLM_REASONING_EFFORT`)로 지도교수가 호출별 덮어쓰기(목업은 무시), 일일 예산 예약·정산 포함 |
 | GET | `/internal/embed` | Django `assistant`·`library` / Celery | `{model, dim, ai_mode}` (목업 모드 모델명 `mock` — D36) |
 | POST | `/internal/embed` | Django `assistant`·`library` / Celery | 요청 `{texts: string[], purpose: "content" \| "query"}` (상한 64개·각 4,000자·합계 100,000자, 초과 400) → `{vectors, model, dim, tokens}`. `purpose=content`는 예산 제외, `purpose=query`만 예산 검사·예약·정산. live 차원 불일치 시 503 `AI_UNAVAILABLE`(`details.reason=dimension_mismatch`, `expected_dimensions`, `actual_dimensions`) |
-| GET | `/internal/llm-check` | Django `admin/ai/check` | `{ok, ai_mode, checked_at, checks: [{name, ok, latency_ms, detail, skipped, expected_dimensions, actual_dimensions}]}` — GMS 5항목(`config`·`connection`·`chat`·`streaming`·`embedding`) 점검, 비밀값·URL 비노출 |
+| GET | `/internal/llm-check` | Django `admin/ai/check` | `{ok, ai_mode, checked_at, checks: [{name, ok, latency_ms, detail, skipped, expected_dimensions, actual_dimensions, reasoning_tokens, reason}]}` — GMS 5항목(`config`·`connection`·`chat`·`streaming`·`embedding`) 점검, 비밀값·URL 비노출 |
 | GET | `/health` | 내부 헬스체크 | `{status: "ok", llm_mode, internal_token_configured}` (토큰 불필요, 비밀값 없음) |
 
 ## 3. 실시간 WebSocket (`/ws/`, Django Channels)
