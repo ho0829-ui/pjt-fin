@@ -21,7 +21,7 @@ from app.config import (
     load_settings,
     reset_settings_cache,
 )
-from app.llm import LiveLLMClient, build_llm_client
+from app.llm import LiveLLMClient, build_llm_client, get_process_compat
 from app.redis_store import get_async_redis
 from tests.fake_openai import (
     UPSTREAM_SECRET_MESSAGE,
@@ -133,7 +133,12 @@ async def test_build_llm_client_passes_reasoning_settings(
         assert isinstance(client, LiveLLMClient)
         assert client.effective_reasoning_effort() == "low"
         assert client.completion_headroom() == 300
+        # N1: until reasoning_effort is confirmed by a successful call, a rejection fallback
+        # could resend without "none", so the reservation keeps the headroom.
+        assert client.completion_headroom("none") == 300
+        get_process_compat().reasoning_effort_confirmed = True
         assert client.completion_headroom("none") == 0
+        assert client.completion_headroom("high") == 300
     finally:
         await client.aclose()
 

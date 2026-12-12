@@ -87,20 +87,35 @@ async def test_budget_reserve_settle_refund_boundaries_and_ttl(
     assert await read_budget_used(redis, cfg, day=day) == 0
 
 
-async def test_budget_concurrent_reservations_do_not_over_reserve(
+async def test_budget_concurrent_reservations_soft_cap_overshoots_by_at_most_one(
     proxy_env: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Soft cap (06-ai §4): a reservation is refused only once ``used >= limit``, so concurrent
+    reservations may overshoot the limit by at most one reservation, never more."""
     monkeypatch.setenv("AI_DAILY_BUDGET_TOKENS", "500")
     reset_settings_cache()
     cfg = get_settings()
     redis = get_async_redis(cfg)
-    day = date(2026, 12, 12)
 
+    # Exact division: 5 x 100 lands exactly on the limit, the other 15 are refused.
+    day = date(2026, 12, 12)
     results = await asyncio.gather(*(reserve_budget(redis, cfg, 100, day=day) for _ in range(20)))
     succeeded = [r for r in results if r is not None]
     assert len(succeeded) == 5
     assert await read_budget_used(redis, cfg, day=day) == 500
+
+    # Non-dividing size: 300 + 300 = 600 > 500 is allowed (second one started below the
+    # limit), a third is refused -> overshoot is bounded by one reservation (< 500 + 300).
+    other_day = date(2026, 12, 13)
+    results = await asyncio.gather(
+        *(reserve_budget(redis, cfg, 300, day=other_day) for _ in range(20))
+    )
+    succeeded = [r for r in results if r is not None]
+    assert len(succeeded) == 2
+    used = await read_budget_used(redis, cfg, day=other_day)
+    assert used == 600
+    assert used < 500 + 300
 
 
 async def test_embed_purpose_content_skips_budget_while_query_consumes_it(

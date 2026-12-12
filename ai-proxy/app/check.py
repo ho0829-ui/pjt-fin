@@ -19,9 +19,12 @@ from app.llm import (
     LLMClient,
     StreamChunk,
     build_llm_client,
+    close_shared_clients,
 )
 
 CHECK_ITEM_TIMEOUT_SEC: float = 20.0
+# Whole llm-check (4 upstream items) bound: below Django AI_PROXY_TIMEOUT_SEC (L5).
+CHECK_TOTAL_TIMEOUT_SEC: float = 45.0
 # GMS chat models are reasoning models: a tiny cap (e.g. 16) can be spent entirely on hidden
 # reasoning (finish_reason=length, empty content), so chat/streaming checks use 256.
 CHECK_CHAT_MAX_TOKENS: int = 256
@@ -360,6 +363,7 @@ async def run_llm_check(
     client: LLMClient | None = None,
     *,
     timeout_sec: float = CHECK_ITEM_TIMEOUT_SEC,
+    total_timeout_sec: float = CHECK_TOTAL_TIMEOUT_SEC,
 ) -> LlmCheckResult:
     """Run all 5 GMS/LLM checks without ever printing secret values or base URLs."""
     cfg = settings if settings is not None else get_settings()
@@ -407,11 +411,18 @@ async def run_llm_check(
 
     created_client = client is None
     active_client = build_llm_client(cfg) if client is None else client
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + total_timeout_sec
+
+    def item_timeout() -> float:
+        # Each item gets at most timeout_sec and never past the overall deadline.
+        return max(0.0, min(timeout_sec, deadline - loop.time()))
+
     try:
-        connection_item = await _check_connection(active_client, timeout_sec)
-        chat_item = await _check_chat(active_client, timeout_sec)
-        streaming_item = await _check_streaming(active_client, timeout_sec)
-        embedding_item = await _check_embedding(active_client, cfg.embed_dim, timeout_sec)
+        connection_item = await _check_connection(active_client, item_timeout())
+        chat_item = await _check_chat(active_client, item_timeout())
+        streaming_item = await _check_streaming(active_client, item_timeout())
+        embedding_item = await _check_embedding(active_client, cfg.embed_dim, item_timeout())
     finally:
         if created_client:
             await active_client.aclose()
@@ -457,7 +468,14 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
-    result = asyncio.run(run_llm_check())
+
+    async def _run() -> LlmCheckResult:
+        try:
+            return await run_llm_check()
+        finally:
+            await close_shared_clients()
+
+    result = asyncio.run(_run())
     if args.as_json:
         print(json.dumps(result.model_dump(mode="json"), ensure_ascii=False, indent=2))
     else:

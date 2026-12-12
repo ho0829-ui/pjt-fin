@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequenc
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypeVar, cast, runtime_checkable
 
+import anyio
 import httpx
 import openai
 from openai import AsyncOpenAI
@@ -33,7 +34,11 @@ logger = logging.getLogger(__name__)
 CONNECT_TIMEOUT_SEC: float = 5.0
 READ_TIMEOUT_SEC: float = 30.0
 FIRST_TOKEN_TIMEOUT_SEC: float = 20.0
+# Overall deadlines including retries (L5): must stay below Django AI_PROXY_TIMEOUT_SEC.
+STREAM_FIRST_TOKEN_DEADLINE_SEC: float = 25.0  # create() retries + first content token
+CALL_TOTAL_TIMEOUT_SEC: float = 40.0  # non-stream chat / embeddings, retries included
 MAX_RETRIES: int = 2
+STREAM_CLOSE_TIMEOUT_SEC: float = 5.0
 PING_CHAT_MAX_TOKENS: int = 16
 RETRY_BASE_DELAY_SEC: float = 0.25
 
@@ -413,19 +418,38 @@ def classify_upstream_error(exc: BaseException) -> str:
     return "upstream_error"
 
 
-def _is_retryable_upstream_error(exc: Exception) -> bool:
-    if isinstance(exc, (openai.APIConnectionError, openai.APITimeoutError)):
+def _is_retryable_upstream_error(exc: Exception, *, retry_read_timeout: bool = True) -> bool:
+    """Connection errors, 5xx and (optionally) timeouts are retried before the first byte.
+
+    A read timeout on a non-stream chat is not retried: GMS may already be generating (and
+    billing) that completion, so a retry would be processed twice but settled once (L3).
+    Connect/pool timeouts never reached the upstream and stay retryable.
+    """
+    if isinstance(exc, openai.APITimeoutError):
+        if retry_read_timeout:
+            return True
+        return isinstance(exc.__cause__, (httpx.ConnectTimeout, httpx.PoolTimeout))
+    if isinstance(exc, openai.APIConnectionError):
         return True
     return isinstance(exc, openai.APIStatusError) and exc.status_code >= 500
 
 
-def _is_reasoning_effort_rejection(exc: Exception) -> bool:
+def _is_param_rejection(exc: Exception, param: str) -> bool:
+    """400/422 that names ``param`` as unsupported (standard or GMS-wrapped body)."""
     if not isinstance(exc, (openai.BadRequestError, openai.UnprocessableEntityError)):
         return False
     info = _upstream_error_info(exc)
-    return info.param == "reasoning_effort" and (
-        info.code is None or info.code in _UNSUPPORTED_CODES
-    )
+    return info.param == param and (info.code is None or info.code in _UNSUPPORTED_CODES)
+
+
+def _is_reasoning_effort_rejection(exc: Exception) -> bool:
+    return _is_param_rejection(exc, "reasoning_effort")
+
+
+def _is_stream_options_rejection(exc: Exception) -> bool:
+    # Only a 400 that points at stream_options disables it process-wide (M2): content filter,
+    # context length or malformed-message 400s must not turn off usage reporting forever.
+    return _is_param_rejection(exc, "stream_options")
 
 
 def _translate_openai_error(exc: BaseException, *, operation: str) -> AIUnavailableError:
@@ -484,6 +508,9 @@ class UpstreamCompat:
 
     reasoning_effort_supported: bool = True
     stream_options_supported: bool = True
+    # True once an upstream call carrying reasoning_effort succeeded: until then a rejection
+    # fallback (which drops "none" and therefore needs headroom) is still possible (N1).
+    reasoning_effort_confirmed: bool = False
 
     def disable_reasoning_effort(self) -> None:
         if self.reasoning_effort_supported:
@@ -504,6 +531,7 @@ class UpstreamCompat:
     def reset(self) -> None:
         self.reasoning_effort_supported = True
         self.stream_options_supported = True
+        self.reasoning_effort_confirmed = False
 
 
 _PROCESS_COMPAT = UpstreamCompat()
@@ -516,6 +544,45 @@ def get_process_compat() -> UpstreamCompat:
 def reset_upstream_compat() -> None:
     """Test helper: forget learned upstream capabilities."""
     _PROCESS_COMPAT.reset()
+
+
+# --- Shared upstream HTTP client (N3) --------------------------------------------------------
+# One AsyncOpenAI (httpx connection pool) per event loop + upstream config, so requests reuse
+# TLS connections instead of handshaking per request. Per-request LiveLLMClient objects borrow
+# it and never close it; the app lifespan closes it on shutdown.
+_SHARED_OPENAI: dict[tuple[int, str, str, float, float], AsyncOpenAI] = {}
+
+
+def _shared_openai_client(
+    *, base_url: str, api_key: str, connect_timeout_sec: float, read_timeout_sec: float
+) -> AsyncOpenAI:
+    loop_id = id(asyncio.get_running_loop())
+    key = (loop_id, base_url, api_key, connect_timeout_sec, read_timeout_sec)
+    client = _SHARED_OPENAI.get(key)
+    if client is None or client.is_closed():
+        client = AsyncOpenAI(
+            base_url=base_url,
+            api_key=api_key,
+            timeout=httpx.Timeout(timeout=read_timeout_sec, connect=connect_timeout_sec),
+            max_retries=0,
+        )
+        _SHARED_OPENAI[key] = client
+    return client
+
+
+async def close_shared_clients() -> None:
+    """Close shared upstream clients created on the current event loop (app shutdown)."""
+    try:
+        loop_id = id(asyncio.get_running_loop())
+    except RuntimeError:
+        return
+    for key in [k for k in _SHARED_OPENAI if k[0] == loop_id]:
+        client = _SHARED_OPENAI.pop(key)
+        await client.close()
+
+
+def shared_client_count() -> int:
+    return len(_SHARED_OPENAI)
 
 
 class LiveLLMClient:
@@ -539,6 +606,9 @@ class LiveLLMClient:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         http_client: Any = None,
         compat: UpstreamCompat | None = None,
+        openai_client: AsyncOpenAI | None = None,
+        first_token_deadline_sec: float = STREAM_FIRST_TOKEN_DEADLINE_SEC,
+        call_total_timeout_sec: float = CALL_TOTAL_TIMEOUT_SEC,
     ) -> None:
         self._model = model
         self._embed_model = embed_model
@@ -553,17 +623,21 @@ class LiveLLMClient:
         self._supports_embed_dimensions: bool = True
         self.last_ping_method: PingMethod | None = None
 
-        timeout = httpx.Timeout(
-            timeout=read_timeout_sec,
-            connect=connect_timeout_sec,
-        )
-        self._client = AsyncOpenAI(
-            base_url=base_url,
-            api_key=api_key,
-            timeout=timeout,
-            max_retries=0,  # retries are managed explicitly before first byte
-            http_client=http_client,
-        )
+        self._first_token_deadline_sec = first_token_deadline_sec
+        self._call_total_timeout_sec = call_total_timeout_sec
+        if openai_client is not None:
+            # Borrowed shared client: aclose() leaves it open (N3).
+            self._client = openai_client
+            self._owns_client = False
+        else:
+            self._client = AsyncOpenAI(
+                base_url=base_url,
+                api_key=api_key,
+                timeout=httpx.Timeout(timeout=read_timeout_sec, connect=connect_timeout_sec),
+                max_retries=0,  # retries are managed explicitly before first byte
+                http_client=http_client,
+            )
+            self._owns_client = True
 
     @property
     def mode(self) -> LLMMode:
@@ -593,16 +667,32 @@ class LiveLLMClient:
         return 0 if effort == "none" else self._reasoning_headroom_tokens
 
     def completion_headroom(self, reasoning_effort: str | None = None) -> int:
-        return self._headroom_for(self.effective_reasoning_effort(reasoning_effort))
+        """Headroom used for budget reservation.
 
-    async def _call_with_retry_raw(self, fn: Callable[[], Awaitable[_T]]) -> _T:
+        Until an upstream call with reasoning_effort has succeeded in this process, a
+        rejection fallback may resend the request without "none" (and with headroom), so the
+        reservation already covers that (N1).
+        """
+        effort = self.effective_reasoning_effort(reasoning_effort)
+        if effort and not self._compat.reasoning_effort_confirmed:
+            return self._reasoning_headroom_tokens
+        return self._headroom_for(effort)
+
+    async def _call_with_retry_raw(
+        self,
+        fn: Callable[[], Awaitable[_T]],
+        *,
+        retry_read_timeout: bool = True,
+    ) -> _T:
         """Retry connection errors/timeouts/5xx before the first byte; re-raise the original."""
         attempt = 0
         while True:
             try:
                 return await fn()
             except openai.OpenAIError as exc:
-                if attempt < self._max_retries and _is_retryable_upstream_error(exc):
+                if attempt < self._max_retries and _is_retryable_upstream_error(
+                    exc, retry_read_timeout=retry_read_timeout
+                ):
                     delay = self._retry_base_delay_sec * (2**attempt)
                     attempt += 1
                     if delay > 0:
@@ -664,24 +754,40 @@ class LiveLLMClient:
 
         - 400 rejecting ``reasoning_effort`` (param=reasoning_effort): log once per process,
           retry without it and omit it afterwards.
-        - Other 400/422 while ``stream_options`` is present: retry once without it.
+        - 400 rejecting ``stream_options`` (param=stream_options): same, for usage reporting.
+        - Any other 400/422 is an error (no fallback, no process-wide flag change).
+        Non-stream read timeouts are not retried (the upstream may already be generating).
         """
         while True:
             kwargs = build_kwargs()
             try:
-                return await self._call_with_retry_raw(
-                    functools.partial(self._client.chat.completions.create, **kwargs)
+                response = await self._call_with_retry_raw(
+                    functools.partial(self._client.chat.completions.create, **kwargs),
+                    retry_read_timeout=bool(kwargs.get("stream")),
                 )
             except (openai.BadRequestError, openai.UnprocessableEntityError) as exc:
                 if "reasoning_effort" in kwargs and _is_reasoning_effort_rejection(exc):
                     self._compat.disable_reasoning_effort()
                     continue
-                if "stream_options" in kwargs:
+                if "stream_options" in kwargs and _is_stream_options_rejection(exc):
                     self._compat.disable_stream_options(exc.status_code)
                     continue
                 raise _translate_openai_error(exc, operation=operation) from None
             except openai.OpenAIError as exc:
                 raise _translate_openai_error(exc, operation=operation) from None
+            if "reasoning_effort" in kwargs:
+                self._compat.reasoning_effort_confirmed = True
+            return response
+
+    async def _with_total_timeout(self, operation: str, coro: Awaitable[_T]) -> _T:
+        """Bound a whole upstream call (retries included) by CALL_TOTAL_TIMEOUT_SEC (L5)."""
+        try:
+            async with asyncio.timeout(self._call_total_timeout_sec):
+                return await coro
+        except TimeoutError:
+            raise _translate_openai_error(
+                TimeoutError("total timeout"), operation=operation
+            ) from None
 
     async def chat(
         self,
@@ -696,16 +802,19 @@ class LiveLLMClient:
         reasoning_effort: str | None = None,
     ) -> ChatResult:
         del mock_reply
-        response = await self._create_chat_completion(
+        response = await self._with_total_timeout(
             "chat",
-            lambda: self._build_chat_kwargs(
-                messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                tools=tools,
-                tool_choice=tool_choice,
-                response_format=response_format,
-                reasoning_effort=reasoning_effort,
+            self._create_chat_completion(
+                "chat",
+                lambda: self._build_chat_kwargs(
+                    messages,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    response_format=response_format,
+                    reasoning_effort=reasoning_effort,
+                ),
             ),
         )
 
@@ -746,15 +855,25 @@ class LiveLLMClient:
         mock_reply: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         del mock_reply
-        stream = await self._create_chat_completion(
-            "stream_chat",
-            lambda: self._build_chat_kwargs(
-                messages,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                stream=True,
-            ),
-        )
+        loop = asyncio.get_running_loop()
+        # One deadline for everything before the first content token (create() retries +
+        # first chunk wait), so Django's read timeout never fires first (L5).
+        deadline = loop.time() + self._first_token_deadline_sec
+        try:
+            async with asyncio.timeout_at(deadline):
+                stream = await self._create_chat_completion(
+                    "stream_chat",
+                    lambda: self._build_chat_kwargs(
+                        messages,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        stream=True,
+                    ),
+                )
+        except TimeoutError:
+            raise _translate_openai_error(
+                TimeoutError("first token deadline"), operation="stream_chat"
+            ) from None
 
         output_parts: list[str] = []
         usage_in: int | None = None
@@ -770,7 +889,10 @@ class LiveLLMClient:
                     if not got_first_token:
                         chunk = await asyncio.wait_for(
                             stream_iter.__anext__(),
-                            timeout=self._first_token_timeout_sec,
+                            timeout=max(
+                                0.0,
+                                min(self._first_token_timeout_sec, deadline - loop.time()),
+                            ),
                         )
                     else:
                         chunk = await stream_iter.__anext__()
@@ -806,7 +928,10 @@ class LiveLLMClient:
                     if reasoning is not None:
                         usage_reasoning = reasoning
         finally:
-            await stream.close()
+            # Shielded: on a client disconnect this generator is cancelled, and an unshielded
+            # close could be cut at its first await, leaving the upstream response open (M1).
+            with anyio.CancelScope(shield=True), anyio.move_on_after(STREAM_CLOSE_TIMEOUT_SEC):
+                await stream.close()
 
         full_text = "".join(output_parts)
         yield StreamChunk(
@@ -859,7 +984,9 @@ class LiveLLMClient:
         if not text_list:
             return EmbedResult(vectors=[], model=self._embed_model, dim=self._embed_dim, tokens=0)
 
-        response = await self._create_embeddings_compat(text_list)
+        response = await self._with_total_timeout(
+            "embed", self._create_embeddings_compat(text_list)
+        )
         ordered = sorted(response.data, key=lambda item: item.index)
         vectors = [list(item.embedding) for item in ordered]
 
@@ -925,7 +1052,10 @@ class LiveLLMClient:
         return max(0, round((time.perf_counter() - start) * 1000))
 
     async def aclose(self) -> None:
-        await self._client.close()
+        # A borrowed shared client stays open for the next request (N3); response streams are
+        # closed by stream_chat itself.
+        if self._owns_client:
+            await self._client.close()
 
     def __repr__(self) -> str:
         # Never expose LLM_BASE_URL or LLM_API_KEY in repr.
@@ -955,6 +1085,12 @@ def build_llm_client(settings: Settings | None = None) -> LLMClient:
     return LiveLLMClient(
         base_url=cfg.llm_base_url,
         api_key=cfg.llm_api_key,
+        openai_client=_shared_openai_client(
+            base_url=cfg.llm_base_url,
+            api_key=cfg.llm_api_key,
+            connect_timeout_sec=CONNECT_TIMEOUT_SEC,
+            read_timeout_sec=READ_TIMEOUT_SEC,
+        ),
         model=cfg.llm_model,
         embed_model=cfg.embed_model,
         embed_dim=cfg.embed_dim,

@@ -19,8 +19,10 @@ ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh"]
 _AI_PROXY_DIR = Path(__file__).resolve().parent.parent
 _REPO_ROOT = _AI_PROXY_DIR.parent
 
-# Load repository root .env without overriding already-set process env vars.
-load_dotenv(_REPO_ROOT / ".env", override=False)
+# Load repository root .env without overriding already-set process env vars. Skipped when
+# ENV=test so a developer's live GMS settings can never leak into the test session (N5).
+if os.environ.get("ENV", "").strip().lower() != "test":
+    load_dotenv(_REPO_ROOT / ".env", override=False)
 
 DEFAULT_EMBED_DIM = 1536
 MIN_EMBED_DIM = 1

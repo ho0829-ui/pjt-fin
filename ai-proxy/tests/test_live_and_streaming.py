@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 from typing import Any
 
@@ -16,6 +17,7 @@ from app.config import get_settings, reset_settings_cache
 from app.llm import LiveLLMClient
 from app.redis_store import get_async_redis
 from tests.fake_openai import FakeOpenAIServer
+from tests.realsocket import serve_app_on_socket, wait_until
 
 
 def _parse_sse(raw: str) -> list[tuple[str, dict[str, Any]]]:
@@ -111,11 +113,13 @@ async def test_live_stream_normal_and_retry_5xx_then_succeed(
 
 
 @pytest.mark.parametrize(
-    ("status", "expected_reason"),
+    ("status", "expected_reason", "expected_used"),
     [
-        (500, "upstream_error"),
-        ("connect_error", "upstream_error"),
-        ("timeout", "timeout"),
+        (500, "upstream_error", 0),
+        ("connect_error", "upstream_error", 0),
+        # L3: a timeout may mean the upstream already processed the prompt, so the input
+        # estimate ("hi" -> 1 token) stays charged instead of a full refund.
+        ("timeout", "timeout", 1),
     ],
 )
 async def test_live_stream_pre_first_token_failure_returns_503_and_refunds_budget(
@@ -124,6 +128,7 @@ async def test_live_stream_pre_first_token_failure_returns_503_and_refunds_budge
     monkeypatch: pytest.MonkeyPatch,
     status: Any,
     expected_reason: str,
+    expected_used: int,
 ) -> None:
     monkeypatch.setenv("LLM_MODE", "live")
     monkeypatch.setenv("AI_DAILY_BUDGET_TOKENS", "10000")
@@ -145,9 +150,9 @@ async def test_live_stream_pre_first_token_failure_returns_503_and_refunds_budge
     assert len(server.requests) == 3  # 1 initial + 2 retries
     assert "fake-gms.internal" not in resp.text
 
-    # Full budget refund on pre-stream failure
+    # Full refund on rejected/failed pre-stream calls; input estimate kept on timeout.
     cfg = get_settings()
-    assert await read_budget_used(get_async_redis(cfg), cfg) == 0
+    assert await read_budget_used(get_async_redis(cfg), cfg) == expected_used
 
 
 async def test_live_stream_mid_stream_error_emits_sse_error_event_without_retry(
@@ -186,40 +191,58 @@ async def test_live_stream_mid_stream_error_emits_sse_error_event_without_retry(
 
 
 async def test_live_stream_client_disconnect_closes_upstream_and_settles_budget(
-    api_client: AsyncClient,
     proxy_env: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    # Real socket (uvicorn) — ASGITransport buffers the whole body and never disconnects (M1).
     monkeypatch.setenv("LLM_MODE", "live")
     monkeypatch.setenv("AI_DAILY_BUDGET_TOKENS", "10000")
     reset_settings_cache()
+    caplog.set_level(logging.INFO, logger="app.main")
 
     server = FakeOpenAIServer(
         stream_chunks=["첫번째토큰", "두번째토큰", "세번째토큰"],
-        stream_after_first_delay_sec=0.05,
+        stream_after_first_delay_sec=0.5,
     )
     monkeypatch.setattr(main_mod, "_client_factory", lambda _cfg: _make_live_client(server))
     headers = {"X-Internal-Token": proxy_env["token"]}
-
-    async with api_client.stream(
-        "POST",
-        "/internal/chat/stream",
-        headers=headers,
-        json={"messages": [{"role": "user", "content": "hi"}], "max_tokens": 500},
-    ) as resp:
-        assert resp.status_code == 200
-        seen_first_token = False
-        async for line in resp.aiter_lines():
-            if line.startswith("data:") and "첫번째토큰" in line:
-                seen_first_token = True
-                break
-        assert seen_first_token is True
-
-    # Exiting the stream context closes the ASGI body -> upstream stream closed & budget settled
-    assert server.opened_streams[0].closed is True
     cfg = get_settings()
-    used = await read_budget_used(get_async_redis(cfg), cfg)
-    assert 0 < used < 100  # Settled to actual partial tokens, NOT reserved 500+
+    redis = get_async_redis(cfg)
+
+    async with serve_app_on_socket() as base_url, httpx.AsyncClient(base_url=base_url) as http:
+        async with http.stream(
+            "POST",
+            "/internal/chat/stream",
+            headers=headers,
+            json={"messages": [{"role": "user", "content": "hi"}], "max_tokens": 500},
+        ) as resp:
+            assert resp.status_code == 200
+            seen_first_token = False
+            async for line in resp.aiter_lines():
+                if line.startswith("data:") and "첫번째토큰" in line:
+                    seen_first_token = True
+                    break
+            assert seen_first_token is True
+        # Leaving the stream context closes the socket mid-stream.
+
+        def disconnected_logs() -> list[logging.LogRecord]:
+            return [
+                r
+                for r in caplog.records
+                if getattr(r, "route", None) == "/internal/chat/stream"
+                and getattr(r, "result", None) == "disconnected"
+            ]
+
+        assert await wait_until(lambda: len(disconnected_logs()) == 1)
+        assert server.opened_streams[0].closed is True
+
+    # Partial settlement: input estimate ("hi" -> 1) + first token ("첫번째토큰" -> 3); neither the
+    # reservation (>= 501) nor the completed usage (11 + 7 = 18).
+    assert await read_budget_used(redis, cfg) == 1 + 3
+    assert not [r for r in caplog.records if getattr(r, "result", None) == "ok"]
+    log = disconnected_logs()[0]
+    assert log.tokens_in == 1 and log.tokens_out == 3  # type: ignore[attr-defined]
 
 
 async def test_live_chat_forwards_tools_and_returns_tool_calls(

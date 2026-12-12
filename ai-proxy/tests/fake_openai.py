@@ -18,15 +18,19 @@ class TrackingSSEByteStream(httpx.AsyncByteStream):
         self,
         encoded_events: list[bytes],
         *,
+        first_delay_sec: float = 0.0,
         after_first_delay_sec: float = 0.0,
         fail_after_first: Exception | None = None,
     ) -> None:
         self._encoded_events = encoded_events
+        self._first_delay_sec = first_delay_sec
         self._after_first_delay_sec = after_first_delay_sec
         self._fail_after_first = fail_after_first
         self.closed: bool = False
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
+        if self._first_delay_sec > 0:
+            await asyncio.sleep(self._first_delay_sec)
         for idx, event in enumerate(self._encoded_events):
             if idx > 0:
                 if self._after_first_delay_sec > 0:
@@ -122,6 +126,7 @@ class FakeOpenAIServer:
     stream_include_usage: bool = True
     stream_reject_options: bool = False
     stream_reject_status: int = 400
+    stream_first_delay_sec: float = 0.0
     stream_after_first_delay_sec: float = 0.0
     stream_fail_after_first: Exception | None = None
 
@@ -202,7 +207,11 @@ class FakeOpenAIServer:
             if self.stream_reject_options and "stream_options" in body:
                 return httpx.Response(
                     self.stream_reject_status,
-                    json={"error": {"message": "Unknown parameter: 'stream_options'"}},
+                    json=gms_error_body(
+                        self.stream_reject_status,
+                        param="stream_options",
+                        code="unsupported_parameter",
+                    ),
                 )
 
             lines: list[str] = []
@@ -250,6 +259,7 @@ class FakeOpenAIServer:
             lines.append("data: [DONE]\n\n")
             byte_stream = TrackingSSEByteStream(
                 [line.encode("utf-8") for line in lines],
+                first_delay_sec=self.stream_first_delay_sec,
                 after_first_delay_sec=self.stream_after_first_delay_sec,
                 fail_after_first=self.stream_fail_after_first,
             )

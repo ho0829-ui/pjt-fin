@@ -2,22 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import anyio
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from redis.exceptions import RedisError
 
 from app.auth import require_internal_token
 from app.budget import (
     BudgetReservation,
     is_mock_budget_exceeded,
-    refund_budget,
     reserve_budget,
     settle_budget,
 )
@@ -34,6 +36,7 @@ from app.llm import (
     LLMClient,
     StreamChunk,
     build_llm_client,
+    close_shared_clients,
     estimate_messages_tokens,
     estimate_tokens,
 )
@@ -42,9 +45,9 @@ from app.logging import (
     configure_logging,
     generate_trace_id,
     log_ai_call,
-    sanitize_request_id,
     trace_id_var,
 )
+from app.middleware import RequestContextMiddleware
 from app.redis_store import close_async_redis, get_async_redis
 from app.schemas import (
     ChatRequest,
@@ -55,7 +58,7 @@ from app.schemas import (
     HealthResponse,
     StreamChatRequest,
 )
-from app.sse import SSEResponse, sse_event
+from app.sse import CLEANUP_TIMEOUT_SEC, SSEResponse, sse_event
 
 logger = logging.getLogger("app.main")
 
@@ -77,6 +80,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        await close_shared_clients()
         await close_async_redis()
 
 
@@ -93,6 +97,56 @@ def _elapsed_ms(start: float) -> int:
     return max(0, round((time.perf_counter() - start) * 1000))
 
 
+DISCONNECT_POLL_SEC = 0.1
+# nginx-style "client closed request": nobody reads it, it only marks the access log.
+CLIENT_CLOSED_REQUEST_STATUS = 499
+
+
+async def _aclose_iter(stream_iter: AsyncIterator[Any] | None) -> None:
+    aclose = getattr(stream_iter, "aclose", None)
+    if callable(aclose):
+        with contextlib.suppress(Exception):
+            await aclose()
+
+
+async def _first_chunk_or_disconnect(
+    request: Request,
+    stream_iter: AsyncIterator[StreamChunk],
+) -> StreamChunk | None:
+    """Wait for the first chunk while polling for a Django disconnect (L2).
+
+    Returns None when the caller disconnected first; the pending upstream wait is then
+    cancelled, which closes the upstream request right away.
+    """
+    first = asyncio.ensure_future(stream_iter.__anext__())
+    try:
+        while True:
+            done, _ = await asyncio.wait({first}, timeout=DISCONNECT_POLL_SEC)
+            if first in done:
+                return first.result()
+            if await request.is_disconnected():
+                first.cancel()
+                with contextlib.suppress(BaseException):
+                    await first
+                return None
+    finally:
+        if not first.done():
+            first.cancel()
+            with contextlib.suppress(BaseException):
+                await first
+
+
+def _pre_answer_settlement(exc: BaseException, est_in: int) -> int:
+    """Tokens to keep when a call fails before any answer reached the caller (L3).
+
+    A timeout means the upstream may already have processed the prompt, so the input estimate
+    stays charged; rejected/failed calls (auth, 4xx, 5xx, connection) are refunded.
+    """
+    if isinstance(exc, ProxyError) and exc.details.get("reason") == "timeout":
+        return est_in
+    return 0
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="CS Campus AI Proxy",
@@ -103,17 +157,9 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    @app.middleware("http")
-    async def trace_id_middleware(request: Request, call_next: Any) -> Any:
-        incoming = sanitize_request_id(request.headers.get(REQUEST_ID_HEADER))
-        trace_id = incoming or generate_trace_id()
-        token = trace_id_var.set(trace_id)
-        try:
-            response = await call_next(request)
-            response.headers[REQUEST_ID_HEADER] = trace_id
-            return response
-        finally:
-            trace_id_var.reset(token)
+    # Outermost user middleware (inside Starlette's ServerErrorMiddleware): trace_id,
+    # X-Request-ID and the unhandled-exception boundary that never re-raises (L1).
+    app.add_middleware(RequestContextMiddleware)
 
     @app.exception_handler(ProxyError)
     async def handle_proxy_error(_request: Request, exc: ProxyError) -> JSONResponse:
@@ -140,21 +186,6 @@ def create_app() -> FastAPI:
                 code=ErrorCode.VALIDATION_FAILED,
                 message="입력값을 확인해 주세요.",
                 details=_format_validation_details(exc),
-                trace_id=trace_id,
-            ),
-            headers={REQUEST_ID_HEADER: trace_id},
-        )
-
-    @app.exception_handler(Exception)
-    async def handle_unhandled_error(_request: Request, exc: Exception) -> JSONResponse:
-        trace_id = trace_id_var.get() or generate_trace_id()
-        logger.error("Unhandled ai-proxy exception (%s)", type(exc).__name__)
-        return JSONResponse(
-            status_code=500,
-            content=build_error_payload(
-                code=ErrorCode.INTERNAL_ERROR,
-                message="서버 내부 오류가 발생했어요.",
-                details={},
                 trace_id=trace_id,
             ),
             headers={REQUEST_ID_HEADER: trace_id},
@@ -222,9 +253,9 @@ def create_app() -> FastAPI:
                 raise AIUnavailableError(reason="upstream_error")
 
         client = _client_factory(cfg)
+        est_tokens = sum(estimate_tokens(t) for t in body.texts)
         try:
             if body.purpose == "query":
-                est_tokens = sum(estimate_tokens(t) for t in body.texts)
                 try:
                     redis = get_async_redis(cfg)
                     reservation = await reserve_budget(redis, cfg, est_tokens)
@@ -261,9 +292,9 @@ def create_app() -> FastAPI:
                 dim=result.dim,
                 tokens=result.tokens,
             )
-        except Exception:
+        except Exception as exc:
             if redis is not None and reservation is not None:
-                await refund_budget(redis, reservation)
+                await settle_budget(redis, reservation, _pre_answer_settlement(exc, est_tokens))
             log_ai_call(
                 logger,
                 route=route,
@@ -310,13 +341,12 @@ def create_app() -> FastAPI:
         client = _client_factory(cfg)
         reservation: BudgetReservation | None = None
         redis = None
+        est_in = estimate_messages_tokens(body.messages)
         try:
             # Reasoning headroom is reserved too (max_completion_tokens includes it); the
             # reservation is corrected to actual usage on completion.
             est_tokens = (
-                estimate_messages_tokens(body.messages)
-                + body.max_tokens
-                + client.completion_headroom(body.reasoning_effort)
+                est_in + body.max_tokens + client.completion_headroom(body.reasoning_effort)
             )
             try:
                 redis = get_async_redis(cfg)
@@ -365,9 +395,10 @@ def create_app() -> FastAPI:
                 latency_ms=latency_ms,
                 reasoning_tokens=result.reasoning_tokens,
             )
-        except Exception:
+        except Exception as exc:
             if redis is not None and reservation is not None:
-                await refund_budget(redis, reservation)
+                # Timeout: the upstream may have processed the prompt -> keep input estimate.
+                await settle_budget(redis, reservation, _pre_answer_settlement(exc, est_in))
             log_ai_call(
                 logger,
                 route=route,
@@ -384,7 +415,7 @@ def create_app() -> FastAPI:
         "/internal/chat/stream",
         dependencies=[Depends(require_internal_token)],
     )
-    async def chat_stream(body: StreamChatRequest) -> SSEResponse:
+    async def chat_stream(body: StreamChatRequest, request: Request) -> Response:
         cfg = get_settings()
         started = time.perf_counter()
         route = "/internal/chat/stream"
@@ -415,11 +446,12 @@ def create_app() -> FastAPI:
         redis = None
         reservation: BudgetReservation | None = None
         stream_iter: AsyncIterator[StreamChunk] | None = None
+        est_in = estimate_messages_tokens(msg_dicts)
 
-        # Perform reservation + pull the first chunk BEFORE returning HTTP 200 SSE so any
-        # pre-first-token upstream error or timeout becomes HTTP 503 AI_UNAVAILABLE (D61 §1.3).
+        # Reserve + pull the first chunk BEFORE returning HTTP 200 SSE so any pre-first-token
+        # upstream error or timeout becomes HTTP 503 AI_UNAVAILABLE (D61 §1.3). The wait races
+        # Django disconnects so the upstream request is cancelled immediately (L2).
         try:
-            est_in = estimate_messages_tokens(msg_dicts)
             try:
                 redis = get_async_redis(cfg)
                 reservation = await reserve_budget(
@@ -447,52 +479,63 @@ def create_app() -> FastAPI:
                 temperature=body.temperature,
                 mock_reply=body.mock_reply,
             )
-            first_chunk = await stream_iter.__anext__()
+            first_chunk = await _first_chunk_or_disconnect(request, stream_iter)
             first_token_ms = _elapsed_ms(started)
-        except StopAsyncIteration:
-            if redis is not None and reservation is not None:
-                await refund_budget(redis, reservation)
-            await client.aclose()
-            log_ai_call(
-                logger,
-                route=route,
-                result="error",
-                latency_ms=_elapsed_ms(started),
-                ai_mode=cfg.llm_mode,
-                level=logging.WARNING,
-            )
-            raise AIUnavailableError(
-                "AI 응답이 비어 있어요.",
-                reason="upstream_error",
-            ) from None
-        except Exception:
-            if stream_iter is not None:
-                aclose = getattr(stream_iter, "aclose", None)
-                if callable(aclose):
-                    await aclose()
-            if redis is not None and reservation is not None:
-                await refund_budget(redis, reservation)
-            await client.aclose()
-            log_ai_call(
-                logger,
-                route=route,
-                result="error",
-                latency_ms=_elapsed_ms(started),
-                ai_mode=cfg.llm_mode,
-                level=logging.WARNING,
-            )
+        except BaseException as exc:
+            with anyio.CancelScope(shield=True), anyio.move_on_after(CLEANUP_TIMEOUT_SEC):
+                await _aclose_iter(stream_iter)
+                if redis is not None and reservation is not None:
+                    await settle_budget(redis, reservation, _pre_answer_settlement(exc, est_in))
+                await client.aclose()
+                log_ai_call(
+                    logger,
+                    route=route,
+                    result="error" if isinstance(exc, Exception) else "disconnected",
+                    latency_ms=_elapsed_ms(started),
+                    ai_mode=cfg.llm_mode,
+                    level=logging.WARNING,
+                )
+            if isinstance(exc, StopAsyncIteration):
+                raise AIUnavailableError(
+                    "AI 응답이 비어 있어요.",
+                    reason="upstream_error",
+                ) from None
             raise
+
+        if first_chunk is None:
+            # Django went away before the first token: the upstream request was cancelled and
+            # the prompt was already sent, so settle the input estimate.
+            with anyio.CancelScope(shield=True), anyio.move_on_after(CLEANUP_TIMEOUT_SEC):
+                await _aclose_iter(stream_iter)
+                await settle_budget(redis, reservation, est_in)
+                await client.aclose()
+                log_ai_call(
+                    logger,
+                    route=route,
+                    result="disconnected",
+                    tokens_in=est_in,
+                    latency_ms=_elapsed_ms(started),
+                    ai_mode=cfg.llm_mode,
+                    level=logging.WARNING,
+                )
+            return Response(status_code=CLIENT_CLOSED_REQUEST_STATUS)
 
         initial_model = first_chunk.model or client.model
 
         async def event_generator() -> AsyncIterator[str]:
             nonlocal stream_iter
             emitted_parts: list[str] = []
-            final_tokens_in = estimate_messages_tokens(msg_dicts)
+            final_tokens_in = est_in
             final_tokens_out = 0
             final_model = initial_model
             final_reasoning_tokens = 0
             result_label = "disconnected"
+
+            def partial_usage() -> int:
+                # Input was consumed even when no content arrived (L3).
+                partial_out = estimate_tokens("".join(emitted_parts)) if emitted_parts else 0
+                return final_tokens_in + partial_out
+
             try:
                 yield sse_event("meta", {"model": initial_model, "ai_mode": cfg.llm_mode})
 
@@ -532,64 +575,44 @@ def create_app() -> FastAPI:
                         chunk = await stream_iter.__anext__()  # type: ignore[union-attr]
                     except StopAsyncIteration:
                         chunk = None
-                    except ProxyError as exc:
+                    except Exception as exc:
                         result_label = "error"
-                        partial_out = (
-                            estimate_tokens("".join(emitted_parts)) if emitted_parts else 0
-                        )
-                        await settle_budget(
-                            redis,
-                            reservation,
-                            (final_tokens_in + partial_out) if emitted_parts else 0,
+                        await settle_budget(redis, reservation, partial_usage())
+                        message = (
+                            exc.message
+                            if isinstance(exc, ProxyError)
+                            else "스트리밍 중 오류가 발생했어요."
                         )
                         yield sse_event(
                             "error",
-                            {"code": ErrorCode.AI_UNAVAILABLE.value, "message": exc.message},
-                        )
-                        return
-                    except Exception:
-                        result_label = "error"
-                        partial_out = (
-                            estimate_tokens("".join(emitted_parts)) if emitted_parts else 0
-                        )
-                        await settle_budget(
-                            redis,
-                            reservation,
-                            (final_tokens_in + partial_out) if emitted_parts else 0,
-                        )
-                        yield sse_event(
-                            "error",
-                            {
-                                "code": ErrorCode.AI_UNAVAILABLE.value,
-                                "message": "스트리밍 중 오류가 발생했어요.",
-                            },
+                            {"code": ErrorCode.AI_UNAVAILABLE.value, "message": message},
                         )
                         return
             finally:
-                if stream_iter is not None:
-                    aclose = getattr(stream_iter, "aclose", None)
-                    if callable(aclose):
-                        await aclose()
+                # Client disconnects cancel this generator: the cleanup must run shielded or it
+                # is cut at its first await (M1) — upstream close, settlement, client release
+                # and the fixed-field log all happen exactly once here.
+                with anyio.CancelScope(shield=True), anyio.move_on_after(CLEANUP_TIMEOUT_SEC):
+                    await _aclose_iter(stream_iter)
                     stream_iter = None
-                # If client disconnected mid-stream before done/error, settle actual partial usage.
-                if reservation is not None and not reservation.settled and redis is not None:
-                    partial_out = estimate_tokens("".join(emitted_parts)) if emitted_parts else 0
-                    actual = (final_tokens_in + partial_out) if emitted_parts else 0
-                    final_tokens_out = partial_out
-                    await settle_budget(redis, reservation, actual)
-                await client.aclose()
-                log_ai_call(
-                    logger,
-                    route=route,
-                    result=result_label,
-                    tokens_in=final_tokens_in,
-                    tokens_out=final_tokens_out,
-                    latency_ms=_elapsed_ms(started),
-                    first_token_ms=first_token_ms,
-                    ai_mode=cfg.llm_mode,
-                    reasoning_tokens=final_reasoning_tokens,
-                    level=logging.INFO if result_label == "ok" else logging.WARNING,
-                )
+                    if reservation is not None and not reservation.settled:
+                        final_tokens_out = (
+                            estimate_tokens("".join(emitted_parts)) if emitted_parts else 0
+                        )
+                        await settle_budget(redis, reservation, partial_usage())
+                    await client.aclose()
+                    log_ai_call(
+                        logger,
+                        route=route,
+                        result=result_label,
+                        tokens_in=final_tokens_in,
+                        tokens_out=final_tokens_out,
+                        latency_ms=_elapsed_ms(started),
+                        first_token_ms=first_token_ms,
+                        ai_mode=cfg.llm_mode,
+                        reasoning_tokens=final_reasoning_tokens,
+                        level=logging.INFO if result_label == "ok" else logging.WARNING,
+                    )
 
         trace_id = trace_id_var.get() or generate_trace_id()
         return SSEResponse(event_generator(), headers={REQUEST_ID_HEADER: trace_id})
