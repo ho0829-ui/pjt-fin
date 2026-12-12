@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -13,6 +13,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from app.config import reset_settings_cache
+from app.llm import reset_upstream_compat
 from app.main import app
 from app.redis_store import close_async_redis, delete_by_prefix, get_async_redis
 
@@ -29,6 +30,14 @@ def _read_worktree_redis_url() -> tuple[str, str]:
             elif line.startswith("WORKTREE_SLOT="):
                 slot = line.split("=", 1)[1].strip() or slot
     return redis_url or "redis://localhost:6379/0", slot
+
+
+@pytest.fixture(autouse=True)
+def _reset_upstream_compat() -> Iterator[None]:
+    """Process-wide upstream capability flags (reasoning_effort/stream_options) start fresh."""
+    reset_upstream_compat()
+    yield
+    reset_upstream_compat()
 
 
 @pytest_asyncio.fixture
@@ -52,6 +61,8 @@ async def proxy_env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[dict[str, 
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.delenv("EMBED_MODEL", raising=False)
+    monkeypatch.delenv("LLM_REASONING_EFFORT", raising=False)
+    monkeypatch.delenv("LLM_REASONING_HEADROOM_TOKENS", raising=False)
     reset_settings_cache()
 
     try:

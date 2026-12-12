@@ -40,6 +40,46 @@ class TrackingSSEByteStream(httpx.AsyncByteStream):
 
 
 StatusSpec = int | Literal["connect_error", "timeout"]
+ErrorStyle = Literal["openai", "gms"]
+
+# Distinctive upstream message text: tests assert it never reaches responses or logs.
+UPSTREAM_SECRET_MESSAGE = "UPSTREAM-RAW-MESSAGE do-not-leak https://upstream-host.invalid/v1"
+
+
+def openai_error_body(
+    *,
+    message: str = UPSTREAM_SECRET_MESSAGE,
+    type_: str = "invalid_request_error",
+    param: str | None = None,
+    code: str | None = None,
+) -> dict[str, Any]:
+    """Standard OpenAI error body: {"error": {message, type, param, code}}."""
+    return {"error": {"message": message, "type": type_, "param": param, "code": code}}
+
+
+def gms_error_body(
+    status: int,
+    *,
+    message: str = UPSTREAM_SECRET_MESSAGE,
+    type_: str = "invalid_request_error",
+    param: str | None = None,
+    code: str | None = None,
+    wrapped: bool = True,
+) -> dict[str, Any]:
+    """GMS-wrapped error body observed live.
+
+    ``{"message": "[OpenAI 에러] ...", "statusCode": 400, "error": {"error": {...}}}``; GMS-own
+    errors (e.g. ``GET /models`` 500) carry only ``{"message": "[GMS 에러] ...", "statusCode"}``.
+    """
+    if not wrapped:
+        return {"message": f"[GMS 에러] {message}", "statusCode": status}
+    return {
+        "message": f"[OpenAI 에러] {message}",
+        "statusCode": status,
+        "error": openai_error_body(message=message, type_=type_, param=param, code=code),
+    }
+
+
 EmbedMode = Literal[
     "support_dimensions",
     "reject_dimensions_return_1536",
@@ -59,6 +99,17 @@ class RecordedRequest:
 @dataclass
 class FakeOpenAIServer:
     models_status: StatusSpec = 200
+    models_error_body: dict[str, Any] | None = None
+    chat_error_body: dict[str, Any] | None = None
+    embed_error_body: dict[str, Any] | None = None
+
+    # Reasoning-model emulation (GMS chat models): hidden reasoning consumes up to this many
+    # tokens of max_completion_tokens first unless reasoning_effort == "none"; if nothing is
+    # left, content is "" with finish_reason=length.
+    chat_reasoning_tokens: int = 0
+    # Reject reasoning_effort with a GMS-wrapped 400 (param=reasoning_effort).
+    reject_reasoning_effort: bool = False
+    reject_reasoning_effort_code: str = "unsupported_parameter"
     chat_status: StatusSpec | list[StatusSpec] = 200
     embed_status: StatusSpec | list[StatusSpec] = 200
 
@@ -89,7 +140,12 @@ class FakeOpenAIServer:
             return spec[min(idx, len(spec) - 1)]
         return spec
 
-    def _maybe_error(self, request: httpx.Request, status: StatusSpec) -> httpx.Response | None:
+    def _maybe_error(
+        self,
+        request: httpx.Request,
+        status: StatusSpec,
+        error_body: dict[str, Any] | None = None,
+    ) -> httpx.Response | None:
         if status == "connect_error":
             raise httpx.ConnectError("simulated connect failure", request=request)
         if status == "timeout":
@@ -97,12 +153,26 @@ class FakeOpenAIServer:
         if status != 200:
             return httpx.Response(
                 status,
-                json={"error": {"message": f"upstream error {status}", "type": "server_error"}},
+                json=(
+                    error_body
+                    if error_body is not None
+                    else {"error": {"message": f"upstream error {status}", "type": "server_error"}}
+                ),
             )
         return None
 
+    def _reasoning_used(self, body: dict[str, Any]) -> tuple[int, bool]:
+        """Return (reasoning tokens spent, whether any completion budget remains for content)."""
+        if self.chat_reasoning_tokens <= 0 or body.get("reasoning_effort") == "none":
+            return 0, True
+        cap = body.get("max_completion_tokens")
+        if not isinstance(cap, int):
+            return self.chat_reasoning_tokens, True
+        used = min(cap, self.chat_reasoning_tokens)
+        return used, cap > used
+
     def _handle_models(self, request: httpx.Request) -> httpx.Response:
-        err = self._maybe_error(request, self.models_status)
+        err = self._maybe_error(request, self.models_status, self.models_error_body)
         if err is not None:
             return err
         return httpx.Response(
@@ -113,9 +183,20 @@ class FakeOpenAIServer:
     def _handle_chat(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
         status = self._pop_status(self.chat_status, self._chat_calls)
         self._chat_calls += 1
-        err = self._maybe_error(request, status)
+        err = self._maybe_error(request, status, self.chat_error_body)
         if err is not None:
             return err
+
+        if self.reject_reasoning_effort and "reasoning_effort" in body:
+            return httpx.Response(
+                400,
+                json=gms_error_body(
+                    400,
+                    param="reasoning_effort",
+                    code=self.reject_reasoning_effort_code,
+                ),
+            )
+        reasoning_used, has_room = self._reasoning_used(body)
 
         if body.get("stream"):
             if self.stream_reject_options and "stream_options" in body:
@@ -125,7 +206,7 @@ class FakeOpenAIServer:
                 )
 
             lines: list[str] = []
-            for idx, piece in enumerate(self.stream_chunks):
+            for idx, piece in enumerate(self.stream_chunks if has_room else []):
                 chunk = {
                     "id": "chatcmpl-stream",
                     "object": "chat.completion.chunk",
@@ -150,14 +231,21 @@ class FakeOpenAIServer:
                 "object": "chat.completion.chunk",
                 "created": 1700000000,
                 "model": self.chat_model,
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                "choices": [
+                    {"index": 0, "delta": {}, "finish_reason": "stop" if has_room else "length"}
+                ],
             }
             if self.stream_include_usage and body.get("stream_options", {}).get("include_usage"):
+                completion = (7 if has_room else 0) + reasoning_used
                 final_chunk["usage"] = {
                     "prompt_tokens": 11,
-                    "completion_tokens": 7,
-                    "total_tokens": 18,
+                    "completion_tokens": completion,
+                    "total_tokens": 11 + completion,
                 }
+                if reasoning_used:
+                    final_chunk["usage"]["completion_tokens_details"] = {
+                        "reasoning_tokens": reasoning_used
+                    }
             lines.append(f"data: {json.dumps(final_chunk, ensure_ascii=False)}\n\n")
             lines.append("data: [DONE]\n\n")
             byte_stream = TrackingSSEByteStream(
@@ -172,7 +260,10 @@ class FakeOpenAIServer:
                 stream=byte_stream,
             )
 
-        msg_obj: dict[str, Any] = {"role": "assistant", "content": self.chat_text}
+        msg_obj: dict[str, Any] = {
+            "role": "assistant",
+            "content": self.chat_text if has_room else "",
+        }
         if self.chat_tool_calls:
             msg_obj["tool_calls"] = self.chat_tool_calls
         payload: dict[str, Any] = {
@@ -184,22 +275,29 @@ class FakeOpenAIServer:
                 {
                     "index": 0,
                     "message": msg_obj,
-                    "finish_reason": "tool_calls" if self.chat_tool_calls else "stop",
+                    "finish_reason": (
+                        "length"
+                        if not has_room
+                        else ("tool_calls" if self.chat_tool_calls else "stop")
+                    ),
                 }
             ],
         }
         if self.chat_include_usage:
+            completion = (5 if has_room else 0) + reasoning_used
             payload["usage"] = {
                 "prompt_tokens": 12,
-                "completion_tokens": 5,
-                "total_tokens": 17,
+                "completion_tokens": completion,
+                "total_tokens": 12 + completion,
             }
+            if reasoning_used:
+                payload["usage"]["completion_tokens_details"] = {"reasoning_tokens": reasoning_used}
         return httpx.Response(200, json=payload)
 
     def _handle_embeddings(self, request: httpx.Request, body: dict[str, Any]) -> httpx.Response:
         status = self._pop_status(self.embed_status, self._embed_calls)
         self._embed_calls += 1
-        err = self._maybe_error(request, status)
+        err = self._maybe_error(request, status, self.embed_error_body)
         if err is not None:
             return err
 

@@ -176,9 +176,15 @@ def chat(
     tools: Sequence[Mapping[str, Any]] | None = None,
     tool_choice: Any = None,
     response_format: Mapping[str, Any] | None = None,
+    reasoning_effort: str | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
-    """Single-shot or tool-calling completion via ``POST /internal/chat`` (for advisor)."""
+    """Single-shot or tool-calling completion via ``POST /internal/chat`` (for advisor).
+
+    ``reasoning_effort`` (``none``/``low``/``medium``/``high``/``xhigh``) overrides the proxy's
+    ``LLM_REASONING_EFFORT`` for this call; ``None`` keeps the proxy default. The response
+    includes ``reasoning_tokens`` (0 when the model reports none).
+    """
     body: dict[str, Any] = {
         "messages": [dict(m) for m in messages],
         "max_tokens": int(max_tokens),
@@ -191,6 +197,8 @@ def chat(
         body["tool_choice"] = tool_choice
     if response_format is not None:
         body["response_format"] = dict(response_format)
+    if reasoning_effort is not None:
+        body["reasoning_effort"] = reasoning_effort
     return _sync_request(
         "POST",
         "/internal/chat",

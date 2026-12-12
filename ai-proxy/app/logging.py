@@ -15,6 +15,8 @@ MAX_REQUEST_ID_LEN = 128
 
 trace_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("trace_id", default=None)
 
+QUIET_THIRD_PARTY_LOGGERS = ("httpx", "httpcore", "openai")
+
 _FIXED_AI_FIELDS = (
     "route",
     "result",
@@ -23,6 +25,7 @@ _FIXED_AI_FIELDS = (
     "latency_ms",
     "first_token_ms",
     "ai_mode",
+    "reasoning_tokens",
 )
 
 
@@ -67,6 +70,10 @@ def configure_logging(level: str = "INFO") -> None:
         kept = [h for h in root.handlers if type(h).__name__ == "LogCaptureHandler"]
         root.handlers = [handler, *kept]
     root.setLevel(level.upper())
+    # Third-party HTTP/SDK loggers print request URLs (LLM_BASE_URL) at INFO and request bodies
+    # (prompts, model names) at DEBUG; keep them at WARNING or above regardless of LOG_LEVEL.
+    for name in QUIET_THIRD_PARTY_LOGGERS:
+        logging.getLogger(name).setLevel(max(logging.WARNING, root.level))
 
 
 def log_ai_call(
@@ -79,6 +86,7 @@ def log_ai_call(
     latency_ms: int = 0,
     first_token_ms: int | None = None,
     ai_mode: str = "mock",
+    reasoning_tokens: int = 0,
     level: int = logging.INFO,
 ) -> None:
     """Emit structured log entry with fixed fields required by D61 §1.10 (no prompt/body)."""
@@ -95,6 +103,7 @@ def log_ai_call(
             "latency_ms": int(latency_ms),
             "first_token_ms": first_token_ms,
             "ai_mode": ai_mode,
+            "reasoning_tokens": int(reasoning_tokens),
             "trace_id": trace_id_var.get(),
         },
     )

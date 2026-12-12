@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+ReasoningEffortField = Literal["none", "low", "medium", "high", "xhigh"]
+
 EMBED_MAX_TEXTS = 64
 EMBED_MAX_TEXT_CHARS = 4_000
 EMBED_MAX_TOTAL_CHARS = 100_000
@@ -49,6 +51,8 @@ class ChatRequest(BaseModel):
     tools: list[dict[str, Any]] | None = None
     tool_choice: Any = None
     response_format: dict[str, Any] | None = None
+    # Optional per-call override of LLM_REASONING_EFFORT (advisor); ignored in mock mode.
+    reasoning_effort: ReasoningEffortField | None = None
 
     @field_validator("messages")
     @classmethod
@@ -67,6 +71,7 @@ class ChatResponse(BaseModel):
     tokens_out: int
     model: str
     latency_ms: int
+    reasoning_tokens: int = 0
 
 
 class EmbedModelInfoResponse(BaseModel):

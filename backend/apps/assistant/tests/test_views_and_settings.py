@@ -219,3 +219,41 @@ def test_prod_settings_requires_internal_token_when_llm_mode_is_live(
     mod = _reload_prod()
     assert mod.LLM_MODE == "live"
     assert mod.INTERNAL_API_TOKEN != ""
+
+
+def test_admin_ai_check_serializer_documents_reasoning_tokens_and_reason() -> None:
+    from apps.assistant.serializers import AdminAiCheckSerializer
+
+    payload = {
+        "ok": False,
+        "ai_mode": "live",
+        "checked_at": "2026-12-13T00:00:00Z",
+        "checks": [
+            {
+                "name": "chat",
+                "ok": True,
+                "latency_ms": 900,
+                "detail": "단건 채팅 응답 성공, reasoning_tokens=64",
+                "skipped": False,
+                "reasoning_tokens": 64,
+                "reason": None,
+            },
+            {
+                "name": "embedding",
+                "ok": False,
+                "latency_ms": 300,
+                "detail": "AI 모델 설정을 확인해야 해요. (reason=model_not_found)",
+                "expected_dimensions": 1536,
+                "reason": "model_not_found",
+            },
+        ],
+    }
+    serializer = AdminAiCheckSerializer(data=payload)
+    assert serializer.is_valid(), serializer.errors
+    assert serializer.validated_data["checks"][0]["reasoning_tokens"] == 64
+    assert serializer.validated_data["checks"][1]["reason"] == "model_not_found"
+
+    bad = AdminAiCheckSerializer(
+        data={**payload, "checks": [{**payload["checks"][0], "reason": "raw upstream text"}]}
+    )
+    assert not bad.is_valid()

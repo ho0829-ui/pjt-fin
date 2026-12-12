@@ -318,3 +318,45 @@ async def test_stream_chat_maps_prestream_429_and_transport_error() -> None:
             pass
     assert conn_exc.value.code == ErrorCode.AI_UNAVAILABLE
     assert conn_exc.value.details == {"reason": "upstream_error"}
+
+
+def test_chat_forwards_optional_reasoning_effort() -> None:
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "content": "ok",
+                "tool_calls": [],
+                "tokens_in": 3,
+                "tokens_out": 9,
+                "model": "mock",
+                "latency_ms": 1,
+                "reasoning_tokens": 6,
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    messages = [{"role": "user", "content": "hi"}]
+    with override_settings(INTERNAL_API_TOKEN=secrets.token_urlsafe(16)):
+        default_res = proxy.chat(messages, transport=transport)
+        low_res = proxy.chat(messages, reasoning_effort="low", transport=transport)
+
+    assert "reasoning_effort" not in sent[0]
+    assert sent[1]["reasoning_effort"] == "low"
+    assert default_res["reasoning_tokens"] == 6 and low_res["reasoning_tokens"] == 6
+
+
+@pytest.mark.parametrize(
+    "reason", ["auth", "model_not_found", "unsupported_parameter", "timeout", "upstream_error"]
+)
+def test_error_mapping_503_preserves_upstream_reason_codes(reason: str) -> None:
+    transport = httpx.MockTransport(
+        lambda req: _err_response(503, "AI_UNAVAILABLE", "AI 오류", {"reason": reason})
+    )
+    with pytest.raises(ServiceUnavailable) as exc_info:
+        proxy.chat([{"role": "user", "content": "hi"}], transport=transport)
+    assert exc_info.value.code == ErrorCode.AI_UNAVAILABLE
+    assert exc_info.value.details == {"reason": reason}

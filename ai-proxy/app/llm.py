@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
 import math
@@ -16,7 +17,15 @@ import httpx
 import openai
 from openai import AsyncOpenAI
 
-from app.config import DEFAULT_EMBED_DIM, LLMMode, MockScenario, Settings, get_settings
+from app.config import (
+    DEFAULT_EMBED_DIM,
+    DEFAULT_REASONING_EFFORT,
+    DEFAULT_REASONING_HEADROOM_TOKENS,
+    LLMMode,
+    MockScenario,
+    Settings,
+    get_settings,
+)
 from app.errors import AIUnavailableError, BudgetExceededError
 
 logger = logging.getLogger(__name__)
@@ -25,6 +34,7 @@ CONNECT_TIMEOUT_SEC: float = 5.0
 READ_TIMEOUT_SEC: float = 30.0
 FIRST_TOKEN_TIMEOUT_SEC: float = 20.0
 MAX_RETRIES: int = 2
+PING_CHAT_MAX_TOKENS: int = 16
 RETRY_BASE_DELAY_SEC: float = 0.25
 
 MOCK_OK_CHUNK_DELAY_SEC: float = 0.01
@@ -43,6 +53,7 @@ class ChatResult:
     tokens_in: int
     tokens_out: int
     model: str
+    reasoning_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +63,7 @@ class StreamChunk:
     tokens_in: int | None = None
     tokens_out: int | None = None
     model: str | None = None
+    reasoning_tokens: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +133,7 @@ class LLMClient(Protocol):
         tool_choice: Any = None,
         response_format: Mapping[str, Any] | None = None,
         mock_reply: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> ChatResult: ...
 
     def stream_chat(
@@ -135,6 +148,8 @@ class LLMClient(Protocol):
     async def embed(self, texts: Sequence[str], *, purpose: str = "content") -> EmbedResult: ...
 
     async def ping(self) -> int: ...
+
+    def completion_headroom(self, reasoning_effort: str | None = None) -> int: ...
 
     async def aclose(self) -> None: ...
 
@@ -261,8 +276,9 @@ class MockLLMClient:
         tool_choice: Any = None,
         response_format: Mapping[str, Any] | None = None,
         mock_reply: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> ChatResult:
-        del max_tokens, temperature, tools, tool_choice, response_format
+        del max_tokens, temperature, tools, tool_choice, response_format, reasoning_effort
         self._raise_for_scenario()
         if self._scenario == "slow":
             await self._sleep(self._slow_first_chunk_delay_sec)
@@ -321,6 +337,10 @@ class MockLLMClient:
         tokens = sum(estimate_tokens(t) for t in texts) if texts else 0
         return EmbedResult(vectors=vectors, model="mock", dim=self._embed_dim, tokens=tokens)
 
+    def completion_headroom(self, reasoning_effort: str | None = None) -> int:
+        del reasoning_effort
+        return 0
+
     async def ping(self) -> int:
         if self._scenario == "error":
             raise AIUnavailableError(reason="upstream_error")
@@ -331,32 +351,106 @@ class MockLLMClient:
         return None
 
 
+_UNSUPPORTED_CODES: frozenset[str] = frozenset({"unsupported_parameter", "unsupported_value"})
+_REASON_MESSAGES: dict[str, str] = {
+    "auth": "AI 서버 인증에 실패했어요. 관리자에게 문의해 주세요.",
+    "model_not_found": "AI 모델 설정을 확인해야 해요. 관리자에게 문의해 주세요.",
+    "unsupported_parameter": "AI 서버가 요청 형식을 지원하지 않아요. 관리자에게 문의해 주세요.",
+    "timeout": "AI 응답 시간이 초과되었어요. 잠시 후 다시 시도해 주세요.",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class UpstreamErrorInfo:
+    """Error code fields parsed from an upstream body (never the upstream message text)."""
+
+    status: int | None
+    code: str | None
+    param: str | None
+
+
+def _upstream_error_info(exc: Exception) -> UpstreamErrorInfo:
+    """Read ``code``/``param`` from standard OpenAI or GMS-wrapped error bodies.
+
+    Standard: ``{"error": {"message", "type", "param", "code"}}``.
+    GMS wraps it once more: ``{"message", "statusCode", "error": {"error": {...}}}``.
+    The deepest ``error`` object wins.
+    """
+    if not isinstance(exc, openai.APIStatusError):
+        return UpstreamErrorInfo(status=None, code=None, param=None)
+    body: Any = None
+    try:
+        body = exc.response.json()
+    except Exception:
+        body = getattr(exc, "body", None)
+    code: str | None = None
+    param: str | None = None
+    node: Any = body
+    for _ in range(4):
+        if not isinstance(node, Mapping):
+            break
+        if isinstance(node.get("code"), str) and node["code"]:
+            code = node["code"]
+        if isinstance(node.get("param"), str) and node["param"]:
+            param = node["param"]
+        node = node.get("error")
+    return UpstreamErrorInfo(status=exc.status_code, code=code, param=param)
+
+
+def classify_upstream_error(exc: BaseException) -> str:
+    """Map an upstream failure to details.reason: auth/model_not_found/unsupported_parameter/
+    timeout/upstream_error."""
+    if isinstance(exc, (openai.APITimeoutError, TimeoutError, httpx.TimeoutException)):
+        return "timeout"
+    if isinstance(exc, openai.APIStatusError):
+        if exc.status_code in (401, 403):
+            return "auth"
+        info = _upstream_error_info(exc)
+        if info.code == "model_not_found":
+            return "model_not_found"
+        if info.code in _UNSUPPORTED_CODES:
+            return "unsupported_parameter"
+    return "upstream_error"
+
+
 def _is_retryable_upstream_error(exc: Exception) -> bool:
     if isinstance(exc, (openai.APIConnectionError, openai.APITimeoutError)):
         return True
     return isinstance(exc, openai.APIStatusError) and exc.status_code >= 500
 
 
-def _translate_openai_error(exc: Exception, *, operation: str) -> AIUnavailableError:
-    if isinstance(exc, (openai.APITimeoutError, TimeoutError)):
-        logger.warning("LLM %s timed out", operation)
-        return AIUnavailableError(
-            "AI 응답 시간이 초과되었어요. 잠시 후 다시 시도해 주세요.",
-            reason="timeout",
-        )
+def _is_reasoning_effort_rejection(exc: Exception) -> bool:
+    if not isinstance(exc, (openai.BadRequestError, openai.UnprocessableEntityError)):
+        return False
+    info = _upstream_error_info(exc)
+    return info.param == "reasoning_effort" and (
+        info.code is None or info.code in _UNSUPPORTED_CODES
+    )
+
+
+def _translate_openai_error(exc: BaseException, *, operation: str) -> AIUnavailableError:
+    reason = classify_upstream_error(exc)
+    status = exc.status_code if isinstance(exc, openai.APIStatusError) else None
+    # Log only the operation, HTTP status and reason code: never upstream message/URL/model.
+    logger.warning(
+        "LLM %s failed (status=%s, reason=%s, error=%s)",
+        operation,
+        status if status is not None else "-",
+        reason,
+        type(exc).__name__,
+    )
+    if reason in _REASON_MESSAGES:
+        return AIUnavailableError(_REASON_MESSAGES[reason], reason=reason)
     if isinstance(exc, openai.APIConnectionError):
-        logger.warning("LLM %s connection failed (%s)", operation, type(exc).__name__)
         return AIUnavailableError(
             "AI 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.",
             reason="upstream_error",
         )
     if isinstance(exc, openai.APIStatusError):
-        logger.warning("LLM %s failed with HTTP status %s", operation, exc.status_code)
         return AIUnavailableError(
             "AI 서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.",
             reason="upstream_error",
         )
-    logger.warning("LLM %s failed (%s)", operation, type(exc).__name__)
     return AIUnavailableError(reason="upstream_error")
 
 
@@ -378,6 +472,52 @@ def _extract_tool_calls(message: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _extract_reasoning_tokens(usage: Any) -> int | None:
+    details = getattr(usage, "completion_tokens_details", None) if usage is not None else None
+    value = getattr(details, "reasoning_tokens", None) if details is not None else None
+    return int(value) if isinstance(value, int) else None
+
+
+@dataclass
+class UpstreamCompat:
+    """Process-wide upstream capability flags (one 400 per process, then the param is omitted)."""
+
+    reasoning_effort_supported: bool = True
+    stream_options_supported: bool = True
+
+    def disable_reasoning_effort(self) -> None:
+        if self.reasoning_effort_supported:
+            self.reasoning_effort_supported = False
+            logger.warning(
+                "LLM endpoint rejected reasoning_effort; retrying without it and omitting it "
+                "for the rest of this process"
+            )
+
+    def disable_stream_options(self, status_code: int) -> None:
+        if self.stream_options_supported:
+            self.stream_options_supported = False
+            logger.info(
+                "LLM endpoint returned %s with stream_options; retrying without it",
+                status_code,
+            )
+
+    def reset(self) -> None:
+        self.reasoning_effort_supported = True
+        self.stream_options_supported = True
+
+
+_PROCESS_COMPAT = UpstreamCompat()
+
+
+def get_process_compat() -> UpstreamCompat:
+    return _PROCESS_COMPAT
+
+
+def reset_upstream_compat() -> None:
+    """Test helper: forget learned upstream capabilities."""
+    _PROCESS_COMPAT.reset()
+
+
 class LiveLLMClient:
     """OpenAI-compatible live LLM client targeting GMS with explicit retry & timeouts."""
 
@@ -389,6 +529,8 @@ class LiveLLMClient:
         model: str,
         embed_model: str,
         embed_dim: int = DEFAULT_EMBED_DIM,
+        reasoning_effort: str = DEFAULT_REASONING_EFFORT,
+        reasoning_headroom_tokens: int = DEFAULT_REASONING_HEADROOM_TOKENS,
         connect_timeout_sec: float = CONNECT_TIMEOUT_SEC,
         read_timeout_sec: float = READ_TIMEOUT_SEC,
         first_token_timeout_sec: float = FIRST_TOKEN_TIMEOUT_SEC,
@@ -396,16 +538,19 @@ class LiveLLMClient:
         retry_base_delay_sec: float = RETRY_BASE_DELAY_SEC,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         http_client: Any = None,
+        compat: UpstreamCompat | None = None,
     ) -> None:
         self._model = model
         self._embed_model = embed_model
         self._embed_dim = embed_dim
+        self._reasoning_effort = reasoning_effort
+        self._reasoning_headroom_tokens = max(0, int(reasoning_headroom_tokens))
         self._first_token_timeout_sec = first_token_timeout_sec
         self._max_retries = max(0, int(max_retries))
         self._retry_base_delay_sec = retry_base_delay_sec
         self._sleep = sleep
+        self._compat = compat if compat is not None else get_process_compat()
         self._supports_embed_dimensions: bool = True
-        self._supports_stream_options: bool = True
         self.last_ping_method: PingMethod | None = None
 
         timeout = httpx.Timeout(
@@ -436,25 +581,44 @@ class LiveLLMClient:
     def embed_dim(self) -> int:
         return self._embed_dim
 
+    def effective_reasoning_effort(self, override: str | None = None) -> str:
+        """reasoning_effort actually sent upstream ("" = parameter omitted)."""
+        if not self._compat.reasoning_effort_supported:
+            return ""
+        return override if override is not None else self._reasoning_effort
+
+    def _headroom_for(self, effort: str) -> int:
+        # Only an explicit "none" disables reasoning; omitted/other efforts may spend tokens on
+        # hidden reasoning, so the completion cap gets extra headroom.
+        return 0 if effort == "none" else self._reasoning_headroom_tokens
+
+    def completion_headroom(self, reasoning_effort: str | None = None) -> int:
+        return self._headroom_for(self.effective_reasoning_effort(reasoning_effort))
+
+    async def _call_with_retry_raw(self, fn: Callable[[], Awaitable[_T]]) -> _T:
+        """Retry connection errors/timeouts/5xx before the first byte; re-raise the original."""
+        attempt = 0
+        while True:
+            try:
+                return await fn()
+            except openai.OpenAIError as exc:
+                if attempt < self._max_retries and _is_retryable_upstream_error(exc):
+                    delay = self._retry_base_delay_sec * (2**attempt)
+                    attempt += 1
+                    if delay > 0:
+                        await self._sleep(delay)
+                    continue
+                raise
+
     async def _call_with_retry(
         self,
         operation: str,
         fn: Callable[[], Awaitable[_T]],
     ) -> _T:
-        last_exc: Exception | None = None
-        for attempt in range(self._max_retries + 1):
-            try:
-                return await fn()
-            except openai.OpenAIError as exc:
-                last_exc = exc
-                if attempt < self._max_retries and _is_retryable_upstream_error(exc):
-                    delay = self._retry_base_delay_sec * (2**attempt)
-                    if delay > 0:
-                        await self._sleep(delay)
-                    continue
-                raise _translate_openai_error(exc, operation=operation) from None
-        assert last_exc is not None
-        raise _translate_openai_error(last_exc, operation=operation) from None
+        try:
+            return await self._call_with_retry_raw(fn)
+        except openai.OpenAIError as exc:
+            raise _translate_openai_error(exc, operation=operation) from None
 
     def _build_chat_kwargs(
         self,
@@ -465,13 +629,18 @@ class LiveLLMClient:
         tools: Sequence[Mapping[str, Any]] | None = None,
         tool_choice: Any = None,
         response_format: Mapping[str, Any] | None = None,
+        reasoning_effort: str | None = None,
+        stream: bool = False,
     ) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
             "model": self._model,
             "messages": [dict(m) for m in messages],
         }
+        effort = self.effective_reasoning_effort(reasoning_effort)
+        if effort:
+            kwargs["reasoning_effort"] = effort
         if max_tokens is not None:
-            kwargs["max_completion_tokens"] = max_tokens
+            kwargs["max_completion_tokens"] = max_tokens + self._headroom_for(effort)
         if temperature is not None:
             kwargs["temperature"] = temperature
         if tools:
@@ -480,7 +649,39 @@ class LiveLLMClient:
             kwargs["tool_choice"] = tool_choice
         if response_format is not None:
             kwargs["response_format"] = dict(response_format)
+        if stream:
+            kwargs["stream"] = True
+            if self._compat.stream_options_supported:
+                kwargs["stream_options"] = {"include_usage": True}
         return kwargs
+
+    async def _create_chat_completion(
+        self,
+        operation: str,
+        build_kwargs: Callable[[], dict[str, Any]],
+    ) -> Any:
+        """Create a chat completion with pre-first-byte retries and compat fallbacks.
+
+        - 400 rejecting ``reasoning_effort`` (param=reasoning_effort): log once per process,
+          retry without it and omit it afterwards.
+        - Other 400/422 while ``stream_options`` is present: retry once without it.
+        """
+        while True:
+            kwargs = build_kwargs()
+            try:
+                return await self._call_with_retry_raw(
+                    functools.partial(self._client.chat.completions.create, **kwargs)
+                )
+            except (openai.BadRequestError, openai.UnprocessableEntityError) as exc:
+                if "reasoning_effort" in kwargs and _is_reasoning_effort_rejection(exc):
+                    self._compat.disable_reasoning_effort()
+                    continue
+                if "stream_options" in kwargs:
+                    self._compat.disable_stream_options(exc.status_code)
+                    continue
+                raise _translate_openai_error(exc, operation=operation) from None
+            except openai.OpenAIError as exc:
+                raise _translate_openai_error(exc, operation=operation) from None
 
     async def chat(
         self,
@@ -492,19 +693,20 @@ class LiveLLMClient:
         tool_choice: Any = None,
         response_format: Mapping[str, Any] | None = None,
         mock_reply: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> ChatResult:
         del mock_reply
-        kwargs = self._build_chat_kwargs(
-            messages,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            tools=tools,
-            tool_choice=tool_choice,
-            response_format=response_format,
-        )
-        response = await self._call_with_retry(
+        response = await self._create_chat_completion(
             "chat",
-            lambda: self._client.chat.completions.create(**kwargs),
+            lambda: self._build_chat_kwargs(
+                messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                tools=tools,
+                tool_choice=tool_choice,
+                response_format=response_format,
+                reasoning_effort=reasoning_effort,
+            ),
         )
 
         content = ""
@@ -532,43 +734,8 @@ class LiveLLMClient:
             tokens_in=tokens_in,
             tokens_out=tokens_out,
             model=response.model or self._model,
+            reasoning_tokens=_extract_reasoning_tokens(usage) or 0,
         )
-
-    async def _open_chat_stream_compat(self, kwargs: dict[str, Any]) -> Any:
-        """Open upstream stream with pre-first-byte retries and stream_options 400/422 fallback."""
-        if not self._supports_stream_options:
-            return await self._call_with_retry(
-                "stream_chat",
-                lambda: self._client.chat.completions.create(**kwargs),
-            )
-
-        last_exc: Exception | None = None
-        for attempt in range(self._max_retries + 1):
-            try:
-                return await self._client.chat.completions.create(
-                    **kwargs,
-                    stream_options={"include_usage": True},
-                )
-            except (openai.BadRequestError, openai.UnprocessableEntityError) as exc:
-                logger.info(
-                    "LLM endpoint returned %s with stream_options; retrying once without it",
-                    exc.status_code,
-                )
-                self._supports_stream_options = False
-                return await self._call_with_retry(
-                    "stream_chat",
-                    lambda: self._client.chat.completions.create(**kwargs),
-                )
-            except openai.OpenAIError as exc:
-                last_exc = exc
-                if attempt < self._max_retries and _is_retryable_upstream_error(exc):
-                    delay = self._retry_base_delay_sec * (2**attempt)
-                    if delay > 0:
-                        await self._sleep(delay)
-                    continue
-                raise _translate_openai_error(exc, operation="stream_chat") from None
-        assert last_exc is not None
-        raise _translate_openai_error(last_exc, operation="stream_chat") from None
 
     async def stream_chat(
         self,
@@ -579,18 +746,20 @@ class LiveLLMClient:
         mock_reply: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         del mock_reply
-        kwargs = self._build_chat_kwargs(
-            messages,
-            max_tokens=max_tokens,
-            temperature=temperature,
+        stream = await self._create_chat_completion(
+            "stream_chat",
+            lambda: self._build_chat_kwargs(
+                messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                stream=True,
+            ),
         )
-        kwargs["stream"] = True
-
-        stream = await self._open_chat_stream_compat(kwargs)
 
         output_parts: list[str] = []
         usage_in: int | None = None
         usage_out: int | None = None
+        usage_reasoning: int | None = None
         response_model: str = self._model
         got_first_token = False
 
@@ -633,6 +802,9 @@ class LiveLLMClient:
                         usage_in = int(usage.prompt_tokens)
                     if getattr(usage, "completion_tokens", None) is not None:
                         usage_out = int(usage.completion_tokens)
+                    reasoning = _extract_reasoning_tokens(usage)
+                    if reasoning is not None:
+                        usage_reasoning = reasoning
         finally:
             await stream.close()
 
@@ -643,25 +815,24 @@ class LiveLLMClient:
             tokens_in=(usage_in if usage_in is not None else estimate_messages_tokens(messages)),
             tokens_out=(usage_out if usage_out is not None else estimate_tokens(full_text)),
             model=response_model,
+            reasoning_tokens=usage_reasoning if usage_reasoning is not None else 0,
         )
 
     async def _create_embeddings_compat(self, text_list: list[str]) -> Any:
-        if not self._supports_embed_dimensions:
-            return await self._call_with_retry(
-                "embed",
-                lambda: self._client.embeddings.create(
-                    model=self._embed_model,
-                    input=text_list,
-                ),
-            )
+        """Always send ``dimensions=EMBED_DIM`` first (text-embedding-3 family, D33).
 
-        last_exc: Exception | None = None
-        for attempt in range(self._max_retries + 1):
+        Only a 400/422 answer to the ``dimensions`` request makes this client retry without it;
+        the resulting vector length is then validated against ``EMBED_DIM``.
+        """
+        if self._supports_embed_dimensions:
             try:
-                return await self._client.embeddings.create(
-                    model=self._embed_model,
-                    input=text_list,
-                    dimensions=self._embed_dim,
+                return await self._call_with_retry_raw(
+                    functools.partial(
+                        self._client.embeddings.create,
+                        model=self._embed_model,
+                        input=text_list,
+                        dimensions=self._embed_dim,
+                    )
                 )
             except (openai.BadRequestError, openai.UnprocessableEntityError) as exc:
                 logger.info(
@@ -670,23 +841,17 @@ class LiveLLMClient:
                     self._embed_dim,
                 )
                 self._supports_embed_dimensions = False
-                return await self._call_with_retry(
-                    "embed",
-                    lambda: self._client.embeddings.create(
-                        model=self._embed_model,
-                        input=text_list,
-                    ),
-                )
             except openai.OpenAIError as exc:
-                last_exc = exc
-                if attempt < self._max_retries and _is_retryable_upstream_error(exc):
-                    delay = self._retry_base_delay_sec * (2**attempt)
-                    if delay > 0:
-                        await self._sleep(delay)
-                    continue
                 raise _translate_openai_error(exc, operation="embed") from None
-        assert last_exc is not None
-        raise _translate_openai_error(last_exc, operation="embed") from None
+
+        return await self._call_with_retry(
+            "embed",
+            functools.partial(
+                self._client.embeddings.create,
+                model=self._embed_model,
+                input=text_list,
+            ),
+        )
 
     async def embed(self, texts: Sequence[str], *, purpose: str = "content") -> EmbedResult:
         del purpose
@@ -728,13 +893,18 @@ class LiveLLMClient:
         )
 
     async def ping(self) -> int:
+        """GET /models; on a non-auth failure (404/405/5xx/GMS-wrapped) fall back to minimal chat.
+
+        GMS does not implement /models (500 with a GMS-wrapped body), so the fallback is the
+        normal path there. 401/403 fail immediately with reason=auth.
+        """
         start = time.perf_counter()
         try:
             await self._client.models.list()
             self.last_ping_method = "models"
             return max(0, round((time.perf_counter() - start) * 1000))
         except openai.APIStatusError as exc:
-            if exc.status_code not in (404, 405):
+            if exc.status_code in (401, 403):
                 raise _translate_openai_error(exc, operation="ping") from None
             logger.info(
                 "LLM models endpoint returned HTTP %s; falling back to minimal chat ping",
@@ -743,16 +913,16 @@ class LiveLLMClient:
         except openai.OpenAIError as exc:
             raise _translate_openai_error(exc, operation="ping") from None
 
-        try:
-            await self._client.chat.completions.create(
-                model=self._model,
-                messages=[{"role": "user", "content": "Reply with OK."}],
-                max_completion_tokens=8,
-            )
-            self.last_ping_method = "chat"
-            return max(0, round((time.perf_counter() - start) * 1000))
-        except openai.OpenAIError as exc:
-            raise _translate_openai_error(exc, operation="ping") from None
+        await self._create_chat_completion(
+            "ping",
+            lambda: self._build_chat_kwargs(
+                [{"role": "user", "content": "Reply with OK."}],
+                max_tokens=PING_CHAT_MAX_TOKENS,
+                temperature=None,
+            ),
+        )
+        self.last_ping_method = "chat"
+        return max(0, round((time.perf_counter() - start) * 1000))
 
     async def aclose(self) -> None:
         await self._client.close()
@@ -788,4 +958,6 @@ def build_llm_client(settings: Settings | None = None) -> LLMClient:
         model=cfg.llm_model,
         embed_model=cfg.embed_model,
         embed_dim=cfg.embed_dim,
+        reasoning_effort=cfg.llm_reasoning_effort,
+        reasoning_headroom_tokens=cfg.llm_reasoning_headroom_tokens,
     )

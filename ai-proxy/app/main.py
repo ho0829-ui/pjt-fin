@@ -311,7 +311,13 @@ def create_app() -> FastAPI:
         reservation: BudgetReservation | None = None
         redis = None
         try:
-            est_tokens = estimate_messages_tokens(body.messages) + body.max_tokens
+            # Reasoning headroom is reserved too (max_completion_tokens includes it); the
+            # reservation is corrected to actual usage on completion.
+            est_tokens = (
+                estimate_messages_tokens(body.messages)
+                + body.max_tokens
+                + client.completion_headroom(body.reasoning_effort)
+            )
             try:
                 redis = get_async_redis(cfg)
                 reservation = await reserve_budget(redis, cfg, est_tokens)
@@ -336,6 +342,7 @@ def create_app() -> FastAPI:
                 tools=body.tools,
                 tool_choice=body.tool_choice,
                 response_format=body.response_format,
+                reasoning_effort=body.reasoning_effort,
             )
             await settle_budget(redis, reservation, result.tokens_in + result.tokens_out)
             latency_ms = _elapsed_ms(started)
@@ -347,6 +354,7 @@ def create_app() -> FastAPI:
                 tokens_out=result.tokens_out,
                 latency_ms=latency_ms,
                 ai_mode=cfg.llm_mode,
+                reasoning_tokens=result.reasoning_tokens,
             )
             return ChatResponse(
                 content=result.content,
@@ -355,6 +363,7 @@ def create_app() -> FastAPI:
                 tokens_out=result.tokens_out,
                 model=result.model,
                 latency_ms=latency_ms,
+                reasoning_tokens=result.reasoning_tokens,
             )
         except Exception:
             if redis is not None and reservation is not None:
@@ -413,7 +422,11 @@ def create_app() -> FastAPI:
             est_in = estimate_messages_tokens(msg_dicts)
             try:
                 redis = get_async_redis(cfg)
-                reservation = await reserve_budget(redis, cfg, est_in + body.max_tokens)
+                reservation = await reserve_budget(
+                    redis,
+                    cfg,
+                    est_in + body.max_tokens + client.completion_headroom(),
+                )
             except RedisError as exc:
                 logger.warning("ai-proxy redis unavailable on stream (%s)", type(exc).__name__)
                 raise AIUnavailableError(reason="upstream_error") from None
@@ -478,6 +491,7 @@ def create_app() -> FastAPI:
             final_tokens_in = estimate_messages_tokens(msg_dicts)
             final_tokens_out = 0
             final_model = initial_model
+            final_reasoning_tokens = 0
             result_label = "disconnected"
             try:
                 yield sse_event("meta", {"model": initial_model, "ai_mode": cfg.llm_mode})
@@ -494,6 +508,7 @@ def create_app() -> FastAPI:
                             else estimate_tokens("".join(emitted_parts))
                         )
                         final_model = chunk.model or final_model
+                        final_reasoning_tokens = chunk.reasoning_tokens or 0
                         await settle_budget(redis, reservation, final_tokens_in + final_tokens_out)
                         result_label = "ok"
                         yield sse_event(
@@ -504,6 +519,7 @@ def create_app() -> FastAPI:
                                 "model": final_model,
                                 "first_token_ms": first_token_ms,
                                 "latency_ms": _elapsed_ms(started),
+                                "reasoning_tokens": final_reasoning_tokens,
                             },
                         )
                         return
@@ -571,6 +587,7 @@ def create_app() -> FastAPI:
                     latency_ms=_elapsed_ms(started),
                     first_token_ms=first_token_ms,
                     ai_mode=cfg.llm_mode,
+                    reasoning_tokens=final_reasoning_tokens,
                     level=logging.INFO if result_label == "ok" else logging.WARNING,
                 )
 

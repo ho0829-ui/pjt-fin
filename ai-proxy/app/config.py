@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 LLMMode = Literal["mock", "live"]
 MockScenario = Literal["ok", "slow", "error", "budget_exceeded"]
 EnvName = Literal["local", "dev", "test", "prod"]
+ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh"]
 
 _AI_PROXY_DIR = Path(__file__).resolve().parent.parent
 _REPO_ROOT = _AI_PROXY_DIR.parent
@@ -24,6 +25,12 @@ load_dotenv(_REPO_ROOT / ".env", override=False)
 DEFAULT_EMBED_DIM = 1536
 MIN_EMBED_DIM = 1
 MAX_EMBED_DIM = 4096
+
+# GMS chat models are reasoning models: "none" keeps first-token latency under the 2s target.
+REASONING_EFFORT_VALUES: tuple[str, ...] = ("none", "low", "medium", "high", "xhigh")
+DEFAULT_REASONING_EFFORT = "none"
+DEFAULT_REASONING_HEADROOM_TOKENS = 1024
+MAX_REASONING_HEADROOM_TOKENS = 8192
 
 
 def _parse_optional_positive_int(name: str, raw: str | None) -> int | None:
@@ -65,6 +72,9 @@ class Settings:
     embed_model: str
     embed_dim: int
     ai_daily_budget_tokens: int | None
+    # "" = do not send reasoning_effort upstream; otherwise one of REASONING_EFFORT_VALUES.
+    llm_reasoning_effort: str = DEFAULT_REASONING_EFFORT
+    llm_reasoning_headroom_tokens: int = DEFAULT_REASONING_HEADROOM_TOKENS
 
     def timezone(self) -> ZoneInfo:
         return ZoneInfo(self.service_tz)
@@ -100,7 +110,9 @@ class Settings:
             f"Settings(env={self.env!r}, llm_mode={self.llm_mode!r}, "
             f"llm_mock_scenario={self.llm_mock_scenario!r}, embed_dim={self.embed_dim}, "
             f"internal_token_configured={bool(self.internal_api_token)}, "
-            f"ai_daily_budget_tokens={self.ai_daily_budget_tokens!r})"
+            f"ai_daily_budget_tokens={self.ai_daily_budget_tokens!r}, "
+            f"llm_reasoning_effort={self.llm_reasoning_effort!r}, "
+            f"llm_reasoning_headroom_tokens={self.llm_reasoning_headroom_tokens})"
         )
 
 
@@ -126,6 +138,18 @@ def load_settings() -> Settings:
         min_value=MIN_EMBED_DIM,
         max_value=MAX_EMBED_DIM,
     )
+    raw_effort = os.environ.get("LLM_REASONING_EFFORT", DEFAULT_REASONING_EFFORT).strip().lower()
+    if raw_effort and raw_effort not in REASONING_EFFORT_VALUES:
+        raise ValueError(
+            "LLM_REASONING_EFFORT must be empty or one of none, low, medium, high, xhigh "
+            f"(got {raw_effort!r})."
+        )
+    headroom = _parse_int_range(
+        "LLM_REASONING_HEADROOM_TOKENS",
+        str(DEFAULT_REASONING_HEADROOM_TOKENS),
+        min_value=0,
+        max_value=MAX_REASONING_HEADROOM_TOKENS,
+    )
     budget = _parse_optional_positive_int(
         "AI_DAILY_BUDGET_TOKENS",
         os.environ.get("AI_DAILY_BUDGET_TOKENS"),
@@ -149,6 +173,8 @@ def load_settings() -> Settings:
         embed_model=os.environ.get("EMBED_MODEL", "").strip(),
         embed_dim=embed_dim,
         ai_daily_budget_tokens=budget,
+        llm_reasoning_effort=raw_effort,
+        llm_reasoning_headroom_tokens=headroom,
     )
 
 

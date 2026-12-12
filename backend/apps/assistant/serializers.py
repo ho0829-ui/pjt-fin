@@ -25,6 +25,23 @@ class LlmCheckItemSerializer(serializers.Serializer):
     actual_dimensions = serializers.IntegerField(
         min_value=1, allow_null=True, required=False, default=None
     )
+    reasoning_tokens = serializers.IntegerField(
+        min_value=0, allow_null=True, required=False, default=None
+    )
+    reason = serializers.ChoiceField(
+        choices=[
+            "auth",
+            "model_not_found",
+            "unsupported_parameter",
+            "timeout",
+            "upstream_error",
+            "config_missing",
+            "dimension_mismatch",
+        ],
+        allow_null=True,
+        required=False,
+        default=None,
+    )
 
 
 class AdminAiCheckSerializer(serializers.Serializer):

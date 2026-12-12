@@ -22,6 +22,10 @@ from app.llm import (
 )
 
 CHECK_ITEM_TIMEOUT_SEC: float = 20.0
+# GMS chat models are reasoning models: a tiny cap (e.g. 16) can be spent entirely on hidden
+# reasoning (finish_reason=length, empty content), so chat/streaming checks use 256.
+CHECK_CHAT_MAX_TOKENS: int = 256
+CHECK_PROMPT: str = "Reply with OK."
 SKIPPED_NO_CONFIG_DETAIL: str = "설정이 없어 건너뜀 (skipped)"
 MOCK_CONFIG_DETAIL: str = "목업 모드(LLM_MODE=mock): GMS 설정 점검 생략 (skipped)"
 
@@ -38,6 +42,10 @@ class CheckItem(BaseModel):
     skipped: bool = False
     expected_dimensions: int | None = Field(default=None, ge=1)
     actual_dimensions: int | None = Field(default=None, ge=1)
+    reasoning_tokens: int | None = Field(default=None, ge=0)
+    # details.reason code on failure (auth, model_not_found, unsupported_parameter, timeout,
+    # upstream_error, config_missing, dimension_mismatch); never upstream message text.
+    reason: str | None = None
 
 
 class LlmCheckResult(BaseModel):
@@ -51,6 +59,21 @@ class LlmCheckResult(BaseModel):
 
 def _elapsed_ms(start: float) -> int:
     return max(0, round((time.perf_counter() - start) * 1000))
+
+
+def _reason_of(exc: ProxyError) -> str | None:
+    reason = exc.details.get("reason")
+    return reason if isinstance(reason, str) else None
+
+
+def _failure_detail(exc: ProxyError) -> str:
+    """Our own message + reason code only (no upstream message, URL or model name)."""
+    reason = _reason_of(exc)
+    return f"{exc.message} (reason={reason})" if reason else exc.message
+
+
+def _reasoning_suffix(reasoning_tokens: int | None) -> str:
+    return f", reasoning_tokens={reasoning_tokens}" if reasoning_tokens else ""
 
 
 def _check_config(cfg: Settings) -> CheckItem:
@@ -99,7 +122,8 @@ async def _check_connection(client: LLMClient, timeout_sec: float) -> CheckItem:
             name="connection",
             ok=False,
             latency_ms=_elapsed_ms(start),
-            detail=exc.message,
+            detail=_failure_detail(exc),
+            reason=_reason_of(exc),
         )
     except Exception as exc:
         return CheckItem(
@@ -113,7 +137,7 @@ async def _check_connection(client: LLMClient, timeout_sec: float) -> CheckItem:
     if method == "models":
         detail = "모델 목록 엔드포인트(/models) 응답 정상"
     elif method == "chat":
-        detail = "최소 채팅 요청 응답 정상 (/models 미지원 폴백)"
+        detail = "모델 목록 미지원 → 최소 채팅으로 확인"
     elif method == "mock":
         detail = "목업 클라이언트 연결 응답 정상 (mock)"
     else:
@@ -125,7 +149,10 @@ async def _check_chat(client: LLMClient, timeout_sec: float) -> CheckItem:
     start = time.perf_counter()
     try:
         result = await asyncio.wait_for(
-            client.chat([{"role": "user", "content": "Reply with OK."}], max_tokens=16),
+            client.chat(
+                [{"role": "user", "content": CHECK_PROMPT}],
+                max_tokens=CHECK_CHAT_MAX_TOKENS,
+            ),
             timeout=timeout_sec,
         )
     except TimeoutError:
@@ -140,7 +167,8 @@ async def _check_chat(client: LLMClient, timeout_sec: float) -> CheckItem:
             name="chat",
             ok=False,
             latency_ms=_elapsed_ms(start),
-            detail=exc.message,
+            detail=_failure_detail(exc),
+            reason=_reason_of(exc),
         )
     except Exception as exc:
         return CheckItem(
@@ -151,36 +179,50 @@ async def _check_chat(client: LLMClient, timeout_sec: float) -> CheckItem:
         )
 
     elapsed = _elapsed_ms(start)
+    reasoning_tokens = result.reasoning_tokens or None
     if not result.content.strip():
         return CheckItem(
             name="chat",
             ok=False,
             latency_ms=elapsed,
-            detail="단건 채팅 응답이 비어 있습니다",
+            detail=(
+                f"단건 채팅 응답 content가 비어 있습니다 (max_tokens={CHECK_CHAT_MAX_TOKENS}"
+                f"{_reasoning_suffix(reasoning_tokens)})"
+            ),
+            reasoning_tokens=reasoning_tokens,
         )
     suffix = " (mock)" if client.mode == "mock" else ""
     return CheckItem(
         name="chat",
         ok=True,
         latency_ms=elapsed,
-        detail=f"단건 채팅 응답 성공{suffix}",
+        detail=f"단건 채팅 응답 성공{_reasoning_suffix(reasoning_tokens)}{suffix}",
+        reasoning_tokens=reasoning_tokens,
     )
 
 
 async def _check_streaming(client: LLMClient, timeout_sec: float) -> CheckItem:
     start = time.perf_counter()
     ttft_ms: int | None = None
+    total_ms: int | None = None
+    content_deltas = 0
+    reasoning_tokens: int | None = None
     stream: AsyncIterator[StreamChunk] | None = None
     try:
         async with asyncio.timeout(timeout_sec):
             stream = client.stream_chat(
-                [{"role": "user", "content": "Reply with OK."}],
-                max_tokens=16,
+                [{"role": "user", "content": CHECK_PROMPT}],
+                max_tokens=CHECK_CHAT_MAX_TOKENS,
             )
+            # Consume to the end so reasoning_tokens from the final usage chunk is reported.
             async for chunk in stream:
                 if chunk.text:
-                    ttft_ms = _elapsed_ms(start)
-                    break
+                    content_deltas += 1
+                    if ttft_ms is None:
+                        ttft_ms = _elapsed_ms(start)
+                if chunk.done:
+                    total_ms = _elapsed_ms(start)
+                    reasoning_tokens = chunk.reasoning_tokens or None
     except TimeoutError:
         return CheckItem(
             name="streaming",
@@ -193,7 +235,8 @@ async def _check_streaming(client: LLMClient, timeout_sec: float) -> CheckItem:
             name="streaming",
             ok=False,
             latency_ms=_elapsed_ms(start),
-            detail=exc.message,
+            detail=_failure_detail(exc),
+            reason=_reason_of(exc),
         )
     except Exception as exc:
         return CheckItem(
@@ -208,19 +251,28 @@ async def _check_streaming(client: LLMClient, timeout_sec: float) -> CheckItem:
             if callable(aclose):
                 await aclose()
 
-    if ttft_ms is None:
+    if ttft_ms is None or content_deltas < 1:
         return CheckItem(
             name="streaming",
             ok=False,
             latency_ms=_elapsed_ms(start),
-            detail="스트리밍 응답에서 토큰을 수신하지 못했습니다",
+            detail=(
+                "스트리밍 응답에서 내용 토큰을 수신하지 못했습니다 "
+                f"(max_tokens={CHECK_CHAT_MAX_TOKENS}{_reasoning_suffix(reasoning_tokens)})"
+            ),
+            reasoning_tokens=reasoning_tokens,
         )
     suffix = " (mock)" if client.mode == "mock" else ""
+    total = f", 전체 {total_ms}ms" if total_ms is not None else ""
     return CheckItem(
         name="streaming",
         ok=True,
         latency_ms=ttft_ms,
-        detail=f"첫 토큰 수신 성공 (TTFT {ttft_ms}ms){suffix}",
+        detail=(
+            f"첫 토큰 수신 성공 (TTFT {ttft_ms}ms{total}, delta {content_deltas}개"
+            f"{_reasoning_suffix(reasoning_tokens)}){suffix}"
+        ),
+        reasoning_tokens=reasoning_tokens,
     )
 
 
@@ -243,6 +295,7 @@ async def _check_embedding(
             detail=exc.message,
             expected_dimensions=expected_dim,
             actual_dimensions=exc.actual_dimensions if exc.actual_dimensions >= 1 else None,
+            reason="dimension_mismatch",
         )
     except TimeoutError:
         return CheckItem(
@@ -257,7 +310,8 @@ async def _check_embedding(
             name="embedding",
             ok=False,
             latency_ms=_elapsed_ms(start),
-            detail=exc.message,
+            detail=_failure_detail(exc),
+            reason=_reason_of(exc),
             expected_dimensions=expected_dim,
         )
     except Exception as exc:
