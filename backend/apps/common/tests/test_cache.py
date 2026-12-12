@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -10,9 +11,11 @@ from django.conf import settings
 from django.core.cache import cache as django_cache
 from django.test import override_settings
 from redis.exceptions import ConnectionError as RedisConnectionError
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.test import APIRequestFactory
+from rest_framework.test import APIRequestFactory, force_authenticate
 from rest_framework.views import APIView
 
 from apps.common import cache as cache_mod
@@ -206,12 +209,13 @@ def test_invalidate_by_scope_all_and_isolated_from_other_prefix() -> None:
 
 
 def test_query_parameter_order_produces_same_cache_key() -> None:
+    allowed = ("building_slug", "tag")
     req_ab = _drf_get("/api/v1/concepts?building_slug=os&tag=b&tag=a")
     req_ba = _drf_get("/api/v1/concepts?tag=a&building_slug=os&tag=b")
     req_other = _drf_get("/api/v1/concepts?building_slug=network&tag=a&tag=b")
 
-    assert build_cache_key(req_ab, "labs") == build_cache_key(req_ba, "labs")
-    assert build_cache_key(req_ab, "labs") != build_cache_key(req_other, "labs")
+    assert build_cache_key(req_ab, "labs", allowed) == build_cache_key(req_ba, "labs", allowed)
+    assert build_cache_key(req_ab, "labs", allowed) != build_cache_key(req_other, "labs", allowed)
 
     calls = 0
 
@@ -220,35 +224,48 @@ def test_query_parameter_order_produces_same_cache_key() -> None:
         calls += 1
         return Response({"concepts": ["os"], "calls": calls})
 
-    r1 = cached_response(req_ab, "labs", _builder)
-    r2 = cached_response(req_ba, "labs", _builder)
+    r1 = cached_response(req_ab, "labs", _builder, query_params=allowed)
+    r2 = cached_response(req_ba, "labs", _builder, query_params=allowed)
     assert r1.data == r2.data == {"concepts": ["os"], "calls": 1}
     assert calls == 1
 
 
 def test_redis_failure_falls_back_to_builder_and_logs_state_transitions(
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     caplog.set_level("INFO", logger="apps.common.cache")
     req = _drf_get("/api/v1/buildings/os")
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(cache_mod, "_monotonic", lambda: clock["now"])
 
     broken_client = mock.MagicMock()
     broken_client.exists.side_effect = RedisConnectionError("redis down")
 
-    with mock.patch.object(cache_mod, "get_redis", return_value=broken_client):
+    with mock.patch.object(cache_mod, "get_redis", return_value=broken_client) as get_redis_mock:
         r1 = cached_response(req, "labs", lambda: Response({"live": 1}))
+        # Inside the bypass window Redis is not touched at all (no per-request timeout)
+        clock["now"] += cache_mod.REDIS_BYPASS_SEC - 0.1
         r2 = cached_response(req, "labs", lambda: Response({"live": 2}))
+        assert get_redis_mock.call_count == 1
+        assert broken_client.exists.call_count == 1
+        # After the window Redis is tried again; still down -> no second warning
+        clock["now"] += 0.2
+        r3 = cached_response(req, "labs", lambda: Response({"live": 3}))
+        assert broken_client.exists.call_count == 2
 
     assert r1.data == {"live": 1}
     assert r2.data == {"live": 2}
+    assert r3.data == {"live": 3}
     warns = [r for r in caplog.records if "cache redis unavailable" in r.message]
     assert len(warns) == 1
 
-    # Recovery logs INFO once and resumes caching
-    r3 = cached_response(req, "labs", lambda: Response({"live": 3}))
+    # Recovery (after the window) logs INFO once and resumes caching
+    clock["now"] += cache_mod.REDIS_BYPASS_SEC + 0.1
     r4 = cached_response(req, "labs", lambda: Response({"live": 4}))
-    assert r3.data == {"live": 3}
-    assert r4.data == {"live": 3}
+    r5 = cached_response(req, "labs", lambda: Response({"live": 5}))
+    assert r4.data == {"live": 4}
+    assert r5.data == {"live": 4}
     recoveries = [r for r in caplog.records if "cache redis recovered" in r.message]
     assert len(recoveries) == 1
 
@@ -257,7 +274,7 @@ def test_cached_public_get_decorator_works_with_drf_apiview_and_envelope_rendere
     calls = 0
 
     class _SamplePublicView(APIView):
-        @cached_public_get("labs", ttl=30)
+        @cached_public_get("labs", ttl=30, query_params=("with_meta",))
         def get(self, request: Request) -> Response:
             nonlocal calls
             calls += 1
@@ -290,7 +307,7 @@ def test_cached_public_get_decorator_works_with_drf_apiview_and_envelope_rendere
 
 def test_invalid_scope_and_ttl_rejected() -> None:
     req = _drf_get("/api/v1/concepts")
-    for bad_scope in ("", "a:b", "labs*", "LABS", "../x"):
+    for bad_scope in ("", "a:b", "labs*", "LABS", "../x", "1", "9labs"):
         with pytest.raises(ValueError, match="scope"):
             build_cache_key(req, bad_scope)
         with pytest.raises(ValueError, match="scope"):
@@ -313,3 +330,152 @@ def test_unserializable_payload_is_served_uncached(caplog: pytest.LogCaptureFixt
     assert res.data is payload
     assert get_redis().exists(key) == 0
     assert any("unserializable payload" in r.message for r in caplog.records)
+
+
+def test_query_params_allow_list_bypasses_unknown_params_and_long_values() -> None:
+    """M1: only allow-listed params form the key; anything else never reads or writes Redis."""
+    allowed = ("building_slug",)
+    calls = 0
+
+    def _builder() -> Response:
+        nonlocal calls
+        calls += 1
+        return Response({"calls": calls})
+
+    base = _drf_get("/api/v1/concepts")
+    assert cached_response(base, "labs", _builder, query_params=allowed).data == {"calls": 1}
+
+    # Unknown params (alone or mixed with allowed ones): builder every time, nothing stored,
+    # and the already cached entry for the bare path is not served either.
+    for path in ("/api/v1/concepts?x=1", "/api/v1/concepts?building_slug=os&x=2"):
+        req = _drf_get(path)
+        assert build_cache_key(req, "labs", allowed) is None
+        before = calls
+        cached_response(req, "labs", _builder, query_params=allowed)
+        cached_response(req, "labs", _builder, query_params=allowed)
+        assert calls == before + 2
+    keys = list(get_redis().scan_iter(match=f"{settings.REDIS_KEY_PREFIX}cache:labs:*"))
+    assert len(keys) == 1
+
+    # Default query_params=() means "no query string at all" may be cached
+    assert build_cache_key(_drf_get("/api/v1/campus/map?building_slug=os"), "campus") is None
+
+    # Value length limit: exactly MAX_QUERY_VALUE_LEN is cached, one more bypasses
+    ok_value = "a" * cache_mod.MAX_QUERY_VALUE_LEN
+    long_value = ok_value + "a"
+    ok_req = _drf_get(f"/api/v1/concepts?building_slug={ok_value}")
+    long_req = _drf_get(f"/api/v1/concepts?building_slug={long_value}")
+    assert build_cache_key(ok_req, "labs", allowed) is not None
+    assert build_cache_key(long_req, "labs", allowed) is None
+    before = calls
+    cached_response(ok_req, "labs", _builder, query_params=allowed)
+    cached_response(ok_req, "labs", _builder, query_params=allowed)
+    cached_response(long_req, "labs", _builder, query_params=allowed)
+    cached_response(long_req, "labs", _builder, query_params=allowed)
+    assert calls == before + 3
+
+    with pytest.raises(ValueError, match="query_params"):
+        cached_response(base, "labs", _builder, query_params="building_slug")
+
+
+def test_body_over_limit_is_served_but_not_stored(
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cache_mod, "MAX_BODY_BYTES", 200)
+    small_req = _drf_get("/api/v1/concepts/small")
+    big_req = _drf_get("/api/v1/concepts/big")
+    big_payload = {"concepts": ["x" * 50 for _ in range(10)]}
+
+    with caplog.at_level("WARNING", logger="apps.common.cache"):
+        cached_response(small_req, "labs", lambda: Response({"ok": 1}))
+        r1 = cached_response(big_req, "labs", lambda: Response(big_payload))
+        r2 = cached_response(big_req, "labs", lambda: Response(big_payload))
+
+    assert r1.data == r2.data == big_payload
+    assert get_redis().exists(build_cache_key(small_req, "labs")) == 1
+    assert get_redis().exists(build_cache_key(big_req, "labs")) == 0
+    assert len([r for r in caplog.records if "body over" in r.message]) == 1
+
+
+def test_authenticated_requests_never_store_but_may_read_public_entries() -> None:
+    """L2: responses built for logged-in users or guests are not stored."""
+    calls = 0
+
+    class _View(APIView):
+        permission_classes = [AllowAny]
+
+        @cached_public_get("labs")
+        def get(self, request: Request) -> Response:
+            nonlocal calls
+            calls += 1
+            user = request.user
+            return Response({"calls": calls, "authed": bool(user.is_authenticated)})
+
+    view = _View.as_view()
+    factory = APIRequestFactory()
+    path = "/api/v1/experiments/os-sched"
+    key = build_cache_key(_drf_get(path), "labs")
+    member = SimpleNamespace(is_authenticated=True, is_active=True)
+    guest = SimpleNamespace(is_authenticated=True, is_active=True, is_guest=True)
+
+    for fake_user in (member, guest):
+        req = factory.get(path)
+        force_authenticate(req, user=fake_user)
+        res = view(req)
+        assert res.data["authed"] is True
+        assert get_redis().exists(key) == 0
+    assert calls == 2
+
+    anon = view(factory.get(path))
+    assert anon.data == {"calls": 3, "authed": False}
+    assert get_redis().exists(key) == 1
+
+    # An authenticated request may read the anonymous (public) entry
+    req = factory.get(path)
+    force_authenticate(req, user=member)
+    assert view(req).data == {"calls": 3, "authed": False}
+    assert calls == 3
+
+
+def test_decorator_must_be_innermost_below_api_view() -> None:
+    """L3: outside @api_view the decorator sees a Django HttpRequest and fails loudly."""
+
+    @api_view(["GET"])
+    @permission_classes([AllowAny])
+    @cached_public_get("labs")
+    def inner(request: Request) -> Response:
+        return Response({"fn": "inner"})
+
+    @cached_public_get("labs")
+    @api_view(["GET"])
+    @permission_classes([AllowAny])
+    def outer(request: Request) -> Response:
+        return Response({"fn": "outer"})
+
+    factory = APIRequestFactory()
+    for _ in range(2):  # miss then hit, both render through @api_view
+        res = inner(factory.get("/api/v1/fn-inner"))
+        res.render()
+        assert res.status_code == 200
+        assert b'"fn":"inner"' in res.content
+
+    with pytest.raises(TypeError, match="innermost"):
+        outer(factory.get("/api/v1/fn-outer"))
+    with pytest.raises(TypeError, match="DRF Request"):
+        cached_response(object(), "labs", lambda: Response({}))
+
+
+def test_django_cache_key_prefix_does_not_share_cache_namespace() -> None:
+    """L5: Django CACHES keys (dj:1:*) never collide with cache:{scope}:* or invalidate()."""
+    from config.settings import base as base_settings
+
+    assert base_settings.CACHES["default"]["KEY_PREFIX"] == "dj"
+    redis_client = get_redis()
+    django_style_key = f"{settings.REDIS_KEY_PREFIX}dj:1:probe"
+    redis_client.set(django_style_key, "1", ex=60)
+    try:
+        invalidate()
+        assert redis_client.exists(django_style_key) == 1
+    finally:
+        redis_client.delete(django_style_key)
