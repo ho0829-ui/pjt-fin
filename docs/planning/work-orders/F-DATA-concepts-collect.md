@@ -65,7 +65,7 @@
 ```bash
 uv run python manage.py collect_concepts [--target 520] [--seeds labs/data/concept_seeds.yaml] [--out ../backend/fixtures] [--dry-run]
 ```
-DB를 쓰지 않고 **fixture JSON 3개를 만드는 명령**이다(재실행해도 같은 입력이면 같은 출력 — 정렬·고정 `fetched_at` 포맷).
+DB를 쓰지 않고 **fixture JSON 3개를 만드는 명령**이다(재실행해도 같은 입력이면 같은 출력 — 정렬·고정 `fetched_at` 포맷). 모델이 `TimeStampedModel`이므로 fixture마다 `created_at`·`updated_at`을 직접 넣는다(§7).
 
 ### 5-1. 시드 `concept_seeds.yaml`
 연구동별 위키백과 분류와 꼭 넣을 문서 목록.
@@ -124,6 +124,8 @@ uv run python manage.py collect_videos [--limit 0] [--out ../backend/fixtures] [
 | `concept_links.json` | `labs.conceptprerequisite` | `concept`·`prerequisite` 모두 자연 키 |
 | `videos.json` | `labs.video` | 자연 키 |
 - Django 직렬화 형식(`[{"model": ..., "fields": {...}}]`, `pk` 없음), `ensure_ascii=False`, 들여쓰기 2, slug 순 정렬.
+- **`created_at`·`updated_at`을 모든 항목의 `fields`에 고정값으로 넣는다.** `loaddata`는 `auto_now_add`·`auto_now`를 채우지 않아서, 빠지면 `NOT NULL` 오류가 난다. 값은 그 항목의 `fetched_at`(UTC ISO 8601)을 쓴다: `ConceptSource`·`Video`는 자기 `fetched_at`, `Concept`은 자기 출처 중 가장 이른 `fetched_at`, `ConceptPrerequisite`는 `concept` 쪽 개념의 값. 현재 시각을 넣지 않는다(재실행해도 같은 출력).
+- 이 규칙은 fixture JSON을 직접 쓰는 다른 지시서(F-LAB `questions.json`, F-CONF `community.json` 등)에도 똑같이 적용한다.
 - 파일 크기가 크면(> 5MB) 완료 보고에 크기를 적는다(바이너리 아님, 커밋 대상).
 
 ## 8. 테스트 (pytest-django, 외부 호출 없음)
@@ -141,6 +143,7 @@ uv run python manage.py collect_videos [--limit 0] [--out ../backend/fixtures] [
 5. **커밋된 fixture 검증**(실데이터):
    - `content/_buildings.yaml`로 `Building` 행을 만들고, `content/*/_concepts.yaml`로 `origin=content` 개념을 만든 뒤(테스트 안에서 직접 — `sync_content`가 아직 없으므로) `call_command("loaddata", "concepts", "concept_links", "videos")`가 성공한다.
    - `Concept.objects.filter(origin="collected").count() >= 500`
+   - fixture 3개의 모든 항목 `fields`에 `created_at`·`updated_at`이 있음(`collect_concepts`를 같은 모킹 입력으로 두 번 돌리면 출력 파일이 바이트 단위로 같음)
    - 모든 collected 개념에 `ConceptSource`가 1개 이상, `license == "CC BY-SA 4.0"`, `source_url`이 `https://ko.wikipedia.org/` 또는 `https://en.wikipedia.org/`로 시작
    - 선행 그래프 순환 없음, 개념당 선행 ≤ 3
    - fixture 개념 slug와 `content/**/_concepts.yaml` slug가 **하나도 겹치지 않음**(겹치면 `loaddata`가 content 행을 `collected`로 덮어써 D53 "content 우선"이 깨진다)

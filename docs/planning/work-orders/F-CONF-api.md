@@ -76,4 +76,4 @@ uv run pytest apps/conference && uv run pytest
 - JSON Schema 검증은 `jsonschema`(A 선행 PR에서 직접 의존성으로 추가됨)를 쓴다. `pyproject.toml`·`uv.lock`은 고치지 않는다. `import jsonschema`가 실패하면 멈추고 보고한다.
 - Postgres·Redis가 필요하면 `docker compose up -d db redis`. `docker compose down` 금지, 메인 DB 초기화·삭제 금지. 실패한 검사는 그대로 보고한다.
 - 커밋(의미 단위, 각 커밋 테스트 통과): 모델 → 🔒 마이그레이션 → 제출·조회·수정·삭제 → 좋아요 → 프로필·팔로우 → 관리자 검수. `git add -A` 금지, AI 도구 서명 금지.
-- 완료 보고(AGENTS.md §8): D 후보(허용 타입 4종, 제목·초록 길이, 반려 사유 필수, 갤러리 초록 120자, 프로필 응답 형식), 변경 요청((A) 🔒 마이그레이션 승인, 라운지 서비스 함수·`post` FK 후속), 남은 일(F-REC 팔로우 신호 연결, `community.json` 샘플 fixture — 라운지 머지 후).
+- 완료 보고(AGENTS.md §8): D 후보(허용 타입 4종, 제목·초록 길이, 반려 사유 필수, 갤러리 초록 120자, 프로필 응답 형식), 변경 요청((A) 🔒 마이그레이션 승인, 라운지 서비스 함수·`post` FK 후속), 남은 일(F-REC 팔로우 신호 연결, `community.json` 샘플 fixture — 라운지 머지 후. 만들 때 F-DATA §7 규칙대로 모든 항목에 `created_at`·`updated_at` 고정값을 넣는다).

@@ -70,7 +70,7 @@
   - 발행: **이메일 인증 사용자만**, 공용 `apps.common.tasks.publish_on_commit(celery_app.signature("advisor.run_for_attempt"), attempt_id)` — 커밋 후 발행·trace_id 전파·브로커 오류 로그 처리를 공용 함수가 한다(`transaction.on_commit`을 직접 쓰지 않음). 작업은 **이름으로** 지정한다(`advisor` 코드를 import하지 않음).
 - **비로그인**: 저장·발행 없이 채점만. `enforce_ip_rate_limit(request, "quiz_anon", settings.QUIZ_ANON_RATE_LIMIT_PER_MIN)` → 초과 429 `RATE_LIMITED` + `Retry-After`, 응답에 `X-RateLimit-Remaining`.
 
-## 6. 공개 GET 응답 캐시 (D36·D54 — 9개 중 이 PR에 해당하는 7개)
+## 6. 공개 GET 응답 캐시 (D36·D54 — 9개 중 이 PR에 해당하는 6개)
 대상: `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos` (+ `/campus/map`은 F-MAP, `/library/docs*`는 A).
 - **공용 도구 `apps.common.cache`(A 선행 PR #41, `backend/CLAUDE.md`에 같은 규칙)만 쓴다.** 아래 예시 그대로 적용한다.
 ```python
@@ -87,7 +87,8 @@ class ConceptListView(APIView):
     def get(self, request):
         return Response({"concepts": list_concepts(request.query_params.get("building_slug"))})
 
-# 쿼리 없는 경로: @cached_public_get("campus")
+# 이 PR에서 scope: /buildings/{slug}만 "campus", 나머지 5개는 "labs"
+# 쿼리 없는 경로: @cached_public_get("labs") 또는 @cached_public_get("campus")
 # 함수 뷰 순서: @api_view(["GET"]) → @authentication_classes([]) → @permission_classes([AllowAny]) → @cached_public_get(...)
 ```
 - **scope**: 건물(`/buildings/{slug}`)은 `campus`, 실험·퀴즈·개념(`/experiments/*`, `/concepts*`)은 `labs`.
@@ -104,7 +105,7 @@ class ConceptListView(APIView):
 4. 채점: 정답·오답, 선택지 밖 400, `hint_level` 4 → 400, 로그인 시 저장·`best_score` 계산(3문제 중 2개 맞힘 → 67, 같은 문제 두 번 맞혀도 분자 1), `context=review`는 `best_score`에 영향 없음, 이메일 인증 사용자만 `send_task` 호출(`django_capture_on_commit_callbacks`로 확인 + 발행 대상 모킹), 비로그인은 저장 없음, 비로그인 31번째 요청 429 + `Retry-After`.
 5. 힌트: 1~3 정상, `has_next`, 0·4 → 400, 비로그인 제한.
 6. `/me/attempts`: 커서 2페이지, 잘못된 커서 400, 필터, 남의 기록 안 보임.
-7. 캐시: 비로그인 두 번째 요청이 DB를 치지 않음(`django_assert_num_queries(0)`), 캐시 끄기는 `get_redis().set(cache_off_key(), "1", ex=30)`로 설정해 우회 확인, `sync_content` 후(`django_capture_on_commit_callbacks(execute=True)`) 새 값, `/concepts?building_slug=없는값` 400. **캐시 정리 코드는 쓰지 않는다**(루트 `backend/conftest.py`가 테스트마다 비운다, `delete_by_prefix` 금지).
+7. 캐시: 비로그인 두 번째 요청이 DB를 치지 않음(`django_assert_num_queries(0)`), 캐시 끄기는 `get_redis().set(cache_off_key(), "1", ex=30)`로 설정해 우회 확인, DB를 바꾼 뒤 `django_capture_on_commit_callbacks(execute=True)` 안에서 `transaction.on_commit(invalidate)`가 실행되면 새 값(`sync_content`는 아직 없고 이 PR 범위 밖 — 찾지 않는다), `/concepts?building_slug=없는값` 400. **캐시 정리 코드는 쓰지 않는다**(루트 `backend/conftest.py`가 테스트마다 비운다, `delete_by_prefix` 금지).
 8. Method 제한 405, 잘못된 `Content-Type` 415.
 
 ## 8. 검증 (모두 통과한 결과를 보고)
@@ -132,7 +133,7 @@ uv run pytest
 ## 10. 완료 보고 (AGENTS.md §8 형식) + 이 작업의 필수 항목
 1. 브랜치·커밋 SHA·push 여부
 2. 구현 요약 (엔드포인트별)
-3. 명세에 없어서 정한 것(D 후보): 응답 캐시 대상 경로·scope 이름, `/buildings/{slug}` 실험 항목 필드, `/concepts` 페이지네이션 없음, `last_state` `type` 검사, 지도교수 작업을 이름으로 발행
+3. 명세에 없어서 정한 것(D 후보): 응답 캐시 대상 경로·scope 이름, `/concepts?building_slug=` 없는 값·빈 값 400(`04-api.md`에 아직 없음), `/buildings/{slug}` 실험 항목 필드, `/concepts` 페이지네이션 없음, `last_state` `type` 검사, 지도교수 작업을 이름으로 발행
 4. 검증 결과(명령별, 테스트 개수)
 5. **변경 요청 (A에게)**:
    - 🔒 `labs 0002`·`quizzes 0001` 마이그레이션 승인

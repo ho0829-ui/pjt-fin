@@ -50,7 +50,7 @@ class CampusMapView(APIView):
 
 # 함수 뷰 순서: @api_view(["GET"]) → @authentication_classes([]) → @permission_classes([AllowAny]) → @cached_public_get(...)
 ```
-- 목록에 없는 쿼리 파라미터가 붙으면 도구가 캐시를 건너뛴다. 2xx가 아닌 응답·512KB 초과 본문은 저장하지 않는다. 무효화는 건물 데이터를 바꾸는 쪽(F-DATA `sync_content`)이 커밋 뒤 전체 `invalidate()`로 한다 — 이 PR에서 무효화 코드를 만들지 않는다. 반영은 최대 TTL(60초)만큼 늦을 수 있다.
+- 목록에 없는 쿼리 파라미터가 붙으면 도구가 캐시를 건너뛴다. 2xx가 아닌 응답·512KB 초과 본문은 저장하지 않는다. 무효화는 건물 데이터를 바꾸는 쪽(A의 `sync_content`)이 커밋 뒤 전체 `invalidate()`로 한다 — 이 PR에서 무효화 코드를 만들지 않는다. 반영은 최대 TTL(60초)만큼 늦을 수 있다.
 - Django 캐시·`django_redis`·`delete_by_prefix`를 직접 쓰지 않는다.
 - drf-spectacular에 응답 serializer 연결(`spectacular --validate --fail-on-warn` 통과).
 - 건물이 0개면 `{"buildings": []}` 200.
