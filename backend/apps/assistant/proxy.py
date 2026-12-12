@@ -43,7 +43,9 @@ def _proxy_headers() -> dict[str, str]:
 
 
 def _proxy_timeout() -> httpx.Timeout:
-    read_sec = float(getattr(settings, "AI_PROXY_TIMEOUT_SEC", 35))
+    # Must exceed ai-proxy's worst case (non-stream 40 s, llm-check 45 s, first token 25 s) so
+    # Django never gives up while ai-proxy is still spending upstream tokens (L5).
+    read_sec = float(getattr(settings, "AI_PROXY_TIMEOUT_SEC", 50))
     return httpx.Timeout(timeout=read_sec, connect=CONNECT_TIMEOUT_SEC)
 
 
@@ -61,22 +63,39 @@ def _extract_error_body(response: httpx.Response) -> tuple[str | None, str | Non
     return code, message, details
 
 
+DEFAULT_UNAVAILABLE_MESSAGE = "AI 서비스에 일시적으로 연결할 수 없어요."
+DEFAULT_BUDGET_MESSAGE = "오늘 전체 AI 예산에 도달했어요."
+DEFAULT_VALIDATION_MESSAGE = "AI 요청 형식이 올바르지 않아요."
+
+
 def _raise_for_proxy_response(response: httpx.Response, *, operation: str) -> None:
+    """Map ai-proxy errors to common exceptions.
+
+    The ai-proxy message is user-facing only for ``429 AI_BUDGET_EXCEEDED`` and
+    ``503 AI_UNAVAILABLE`` (both written for end users). Anything else (403 internal token
+    mismatch, 400 request bugs, 500) gets a default message and a code-only log line (L4).
+    """
     if 200 <= response.status_code < 300:
         return
 
     code, message, details = _extract_error_body(response)
     if response.status_code == 429 or code == ErrorCode.AI_BUDGET_EXCEEDED.value:
+        user_message = (
+            message
+            if response.status_code == 429 and code == ErrorCode.AI_BUDGET_EXCEEDED.value
+            else None
+        )
         raise ApiError(
             status_code=429,
             code=ErrorCode.AI_BUDGET_EXCEEDED,
-            message=message or "오늘 전체 AI 예산에 도달했어요.",
+            message=user_message or DEFAULT_BUDGET_MESSAGE,
             details=details,
         )
 
     if response.status_code == 400 and code == ErrorCode.VALIDATION_FAILED.value:
+        logger.warning("ai-proxy %s rejected the request (code=%s)", operation, code)
         raise ValidationFailed(
-            message=message or "AI 요청 형식이 올바르지 않아요.",
+            message=DEFAULT_VALIDATION_MESSAGE,
             details=details,
         )
 
@@ -92,9 +111,12 @@ def _raise_for_proxy_response(response: httpx.Response, *, operation: str) -> No
     for key in ("expected_dimensions", "actual_dimensions"):
         if isinstance(details.get(key), int):
             safe_details[key] = details[key]
+    proxy_unavailable = (
+        response.status_code == 503 and code == ErrorCode.AI_UNAVAILABLE.value and message
+    )
     raise ServiceUnavailable(
         code=ErrorCode.AI_UNAVAILABLE,
-        message=message or "AI 서비스에 일시적으로 연결할 수 없어요.",
+        message=message if proxy_unavailable and message else DEFAULT_UNAVAILABLE_MESSAGE,
         details=safe_details,
     )
 

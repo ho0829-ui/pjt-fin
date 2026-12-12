@@ -360,3 +360,58 @@ def test_error_mapping_503_preserves_upstream_reason_codes(reason: str) -> None:
         proxy.chat([{"role": "user", "content": "hi"}], transport=transport)
     assert exc_info.value.code == ErrorCode.AI_UNAVAILABLE
     assert exc_info.value.details == {"reason": reason}
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "proxy_message"),
+    [
+        (403, "FORBIDDEN", "접근 권한이 없어요."),
+        (500, "INTERNAL_ERROR", "서버 내부 오류가 발생했어요."),
+        (502, "AI_UNAVAILABLE", "프록시 메시지"),
+    ],
+)
+def test_non_user_facing_proxy_errors_use_default_message(
+    status: int, code: str, proxy_message: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    transport = httpx.MockTransport(lambda req: _err_response(status, code, proxy_message))
+    with caplog.at_level("WARNING", logger="apps.assistant.proxy"):
+        with pytest.raises(ServiceUnavailable) as exc_info:
+            proxy.chat([{"role": "user", "content": "hi"}], transport=transport)
+    assert exc_info.value.code == ErrorCode.AI_UNAVAILABLE
+    assert exc_info.value.message == proxy.DEFAULT_UNAVAILABLE_MESSAGE
+    assert proxy_message not in caplog.text
+    assert f"code={code}" in caplog.text
+
+
+def test_user_facing_proxy_messages_pass_through() -> None:
+    unavailable = httpx.MockTransport(
+        lambda req: _err_response(
+            503, "AI_UNAVAILABLE", "AI 응답 시간이 초과되었어요.", {"reason": "timeout"}
+        )
+    )
+    with pytest.raises(ServiceUnavailable) as exc_info:
+        proxy.chat([{"role": "user", "content": "hi"}], transport=unavailable)
+    assert exc_info.value.message == "AI 응답 시간이 초과되었어요."
+
+    budget = httpx.MockTransport(
+        lambda req: _err_response(429, "AI_BUDGET_EXCEEDED", "오늘 전체 AI 예산에 도달했어요!")
+    )
+    with pytest.raises(ApiError) as budget_exc:
+        proxy.chat([{"role": "user", "content": "hi"}], transport=budget)
+    assert budget_exc.value.message == "오늘 전체 AI 예산에 도달했어요!"
+
+    invalid = httpx.MockTransport(
+        lambda req: _err_response(400, "VALIDATION_FAILED", "messages.0.role: 내부 메시지")
+    )
+    with pytest.raises(ValidationFailed) as invalid_exc:
+        proxy.chat([{"role": "user", "content": "hi"}], transport=invalid)
+    assert invalid_exc.value.message == proxy.DEFAULT_VALIDATION_MESSAGE
+
+
+def test_httpx_request_logs_are_quiet_in_django() -> None:
+    import logging
+
+    from apps.assistant.apps import QUIET_HTTP_LOGGERS
+
+    for name in QUIET_HTTP_LOGGERS:
+        assert logging.getLogger(name).getEffectiveLevel() >= logging.WARNING

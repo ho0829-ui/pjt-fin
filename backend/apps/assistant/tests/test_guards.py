@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
+from unittest.mock import patch
 
 import pytest
 from django.conf import settings
@@ -36,13 +37,14 @@ def test_take_daily_question_atomic_under_concurrency_and_ttl() -> None:
     day = date(2026, 12, 12)
     limit = 5
 
-    def attempt(_: int) -> bool:
+    def attempt(_: int) -> date | None:
         return guards.take_daily_question(user_id, limit=limit, day=day)
 
     with ThreadPoolExecutor(max_workers=12) as pool:
         results = list(pool.map(attempt, range(24)))
 
-    assert sum(1 for ok in results if ok) == limit
+    assert sum(1 for taken in results if taken is not None) == limit
+    assert {taken for taken in results if taken is not None} == {day}
     assert guards.used_today(user_id, day=day) == limit
 
     ttl = get_redis().ttl(guards.ai_usage_key(user_id, day=day))
@@ -54,8 +56,8 @@ def test_refund_daily_question_clamps_at_zero() -> None:
     day = date(2026, 12, 12)
 
     assert guards.refund_daily_question(user_id, day=day) == 0
-    assert guards.take_daily_question(user_id, limit=3, day=day) is True
-    assert guards.take_daily_question(user_id, limit=3, day=day) is True
+    assert guards.take_daily_question(user_id, limit=3, day=day) == day
+    assert guards.take_daily_question(user_id, limit=3, day=day) == day
     assert guards.used_today(user_id, day=day) == 2
 
     assert guards.refund_daily_question(user_id, day=day) == 1
@@ -69,7 +71,7 @@ def test_daily_limit_zero_refuses_all_without_writing_redis() -> None:
     day = date(2026, 12, 12)
 
     with override_settings(AI_USER_DAILY_LIMIT=0):
-        assert guards.take_daily_question(user_id, day=day) is False
+        assert guards.take_daily_question(user_id, day=day) is None
         assert guards.used_today(user_id, day=day) == 0
         assert get_redis().exists(guards.ai_usage_key(user_id, day=day)) == 0
 
@@ -136,3 +138,20 @@ def test_ai_budget_key_matches_shared_rkey_contract() -> None:
 
     with override_settings(REDIS_KEY_PREFIX="slot3:"):
         assert guards.ai_budget_key(day=day) == "slot3:ai:budget:20261212"
+
+
+def test_take_returns_service_day_and_refund_after_midnight_hits_that_day() -> None:
+    user_id = 505
+    before = datetime(2026, 12, 12, 14, 59, 59, tzinfo=UTC)  # 23:59:59 KST
+    after = datetime(2026, 12, 12, 15, 0, 1, tzinfo=UTC)  # 00:00:01 KST next day
+
+    with patch("apps.common.time.utc_now", return_value=before):
+        taken_day = guards.take_daily_question(user_id, limit=3)
+    assert taken_day == date(2026, 12, 12)
+
+    with patch("apps.common.time.utc_now", return_value=after):
+        assert guards.take_daily_question(user_id, limit=3) == date(2026, 12, 13)
+        guards.refund_daily_question(user_id, day=taken_day)
+        assert guards.used_today(user_id) == 1  # the new day's slot is untouched
+
+    assert guards.used_today(user_id, day=date(2026, 12, 12)) == 0

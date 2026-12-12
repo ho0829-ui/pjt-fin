@@ -64,23 +64,32 @@ def take_daily_question(
     *,
     limit: int | None = None,
     day: date | None = None,
-) -> bool:
-    """Atomically reserve 1 daily question slot; returns False when limit is 0 or exhausted."""
+) -> date | None:
+    """Atomically reserve 1 daily question slot.
+
+    Returns the KST service date the slot was taken on, or ``None`` when the limit is 0 or
+    exhausted. Pass that date to ``refund_daily_question(user_id, day=...)`` so a refund after
+    midnight still restores the right day's counter (N4).
+    """
     resolved_limit = int(settings.AI_USER_DAILY_LIMIT) if limit is None else int(limit)
     if resolved_limit <= 0:
-        return False
+        return None
+    target_day = service_date() if day is None else day
     allowed, _count = get_redis().eval(
         _TAKE_DAILY_SCRIPT,
         1,
-        ai_usage_key(user_id, day=day),
+        ai_usage_key(user_id, day=target_day),
         str(resolved_limit),
         str(AI_USAGE_TTL_SEC),
     )
-    return bool(int(allowed))
+    return target_day if int(allowed) else None
 
 
 def refund_daily_question(user_id: int, *, day: date | None = None) -> int:
-    """Refund 1 daily question slot (clamped at 0) when upstream proxy/LLM fails."""
+    """Refund 1 daily question slot (clamped at 0) when upstream proxy/LLM fails.
+
+    Pass the date returned by ``take_daily_question``; ``None`` means today (KST).
+    """
     remaining = get_redis().eval(
         _REFUND_DAILY_SCRIPT,
         1,
