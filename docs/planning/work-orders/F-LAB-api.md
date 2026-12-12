@@ -52,7 +52,7 @@
 | `PUT /experiments/{slug}/progress` | 로그인 | 본문 `{status: in_progress|completed, last_state}`. 상태 후퇴 금지(`completed` 유지), `best_score`·`attempts`는 본문에서 받지 않음. `last_state`는 JSON 직렬화 4096바이트 이하 + `type`이 실험의 `type_key`와 같아야 함 → 아니면 400. `last_visited_at` 갱신 |
 | `POST /questions/{id}/attempts` | 로그인 선택 | 아래 §5 |
 | `GET /questions/{id}/hints/{level}` | 로그인 선택 | `level` 1~3, `{level, hint, has_next}`. 범위 밖 400. 저장 없음(D37). 비로그인은 `quiz_anon` 제한 |
-| `GET /concepts` | 공개·캐시 | 전체 개념 그래프 `{concepts:[{slug,name,building_slug,origin,prerequisite_slugs}]}`, `?building_slug=` 필터. 페이지네이션 없음(500+ 한 번에 — T4 노선도) |
+| `GET /concepts` | 공개·캐시 | 전체 개념 그래프 `{concepts:[{slug,name,building_slug,origin,prerequisite_slugs}]}`, `?building_slug=` 필터(없는 slug·빈 값 400 — §6). 페이지네이션 없음(500+ 한 번에 — T4 노선도) |
 | `GET /concepts/{slug}` | 공개·캐시 | 요약·출처(`sources`)·선행/후속 개념(slug·name)·관련 published 실험 |
 | `GET /concepts/{slug}/videos` | 공개·캐시 | `{videos:[{youtube_id,title,channel,published_at}]}` |
 | `GET /me/progress` | 로그인 | 실험별 진행 상태(`last_state` 제외), `?building_slug=`. 목록 `{progress:[...]}` |
@@ -72,9 +72,30 @@
 
 ## 6. 공개 GET 응답 캐시 (D36·D54 — 9개 중 이 PR에 해당하는 7개)
 대상: `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos` (+ `/campus/map`은 F-MAP, `/library/docs*`는 A).
-- **공용 도구 `apps.common.cache`(A 선행 PR)만 쓴다.** Redis 키 `rkey("cache", …)`, `control:cache_off` 우회, `invalidate(scope)`를 공용 도구가 처리한다. 사용법은 A PR 보고서의 예시를 따른다.
-- Django 캐시(`django.core.cache`)·`delete_by_prefix`를 직접 쓰지 않는다(실행별 접두사 격리가 깨지고 LocMem 테스트에서 무효화가 동작하지 않는다). 앱에 따로 캐시 파일을 만들지 않는다.
-- 로그인 여부와 관계없이 같은 응답인 경로만 캐시한다(개인 데이터 섞지 않음).
+- **공용 도구 `apps.common.cache`(A 선행 PR #41, `backend/CLAUDE.md`에 같은 규칙)만 쓴다.** 아래 예시 그대로 적용한다.
+```python
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from apps.common.cache import cached_public_get
+
+class ConceptListView(APIView):
+    authentication_classes = []           # 캐시하는 뷰는 인증 없음 + AllowAny (개인화 금지)
+    permission_classes = [AllowAny]
+
+    @cached_public_get("labs", query_params=("building_slug",))  # 가장 안쪽, 뷰가 실제로 읽는 파라미터만
+    def get(self, request):
+        return Response({"concepts": list_concepts(request.query_params.get("building_slug"))})
+
+# 쿼리 없는 경로: @cached_public_get("campus")
+# 함수 뷰 순서: @api_view(["GET"]) → @authentication_classes([]) → @permission_classes([AllowAny]) → @cached_public_get(...)
+```
+- **scope**: 건물(`/buildings/{slug}`)은 `campus`, 실험·퀴즈·개념(`/experiments/*`, `/concepts*`)은 `labs`.
+- **`query_params`**: 뷰가 실제로 읽는 쿼리 파라미터만 적는다(`/concepts` → `("building_slug",)`, 나머지는 생략). 목록에 없는 파라미터나 128자를 넘는 값이 오면 도구가 캐시를 건너뛴다. 512KB를 넘는 본문과 2xx가 아닌 응답은 저장하지 않는다.
+- **`/concepts?building_slug=` 값 검증**: 없는 건물 slug는 **400 `VALIDATION_FAILED`**로 돌려준다(필터를 무시하고 전체 목록을 돌려주면 값마다 약 80KB짜리 캐시 키가 쌓인다 — 검수 실측 200값 → 16MB). 빈 값(`?building_slug=`)도 400.
+- **무효화**: 콘텐츠를 바꾸는 쪽(`sync_content` 등)은 커밋 뒤 `transaction.on_commit(invalidate)`로 **전체**를 비운다(`invalidate()` 인자 없음). `/buildings/{slug}`는 `campus` scope지만 실험 목록을 담고 있으므로 `labs`만 비우면 안 된다. 반영은 최대 TTL(60초)만큼 늦을 수 있다.
+- Django 캐시(`django.core.cache`)·`django_redis`·`delete_by_prefix`를 직접 쓰지 않는다. 앱에 따로 캐시 파일을 만들지 않는다.
+- 캐시하는 경로는 로그인 여부와 관계없이 같은 응답이어야 한다(개인 데이터 섞지 않음 — 개인 진행도는 `/me/progress`).
 
 ## 7. 테스트 (pytest-django) — 엔드포인트마다 정상 + 401/403/400/404/409 해당 항목
 1. 모델 제약: Unique·자연 키, 기록 있는 `Question` 삭제 → `ProtectedError`.
@@ -83,7 +104,7 @@
 4. 채점: 정답·오답, 선택지 밖 400, `hint_level` 4 → 400, 로그인 시 저장·`best_score` 계산(3문제 중 2개 맞힘 → 67, 같은 문제 두 번 맞혀도 분자 1), `context=review`는 `best_score`에 영향 없음, 이메일 인증 사용자만 `send_task` 호출(`django_capture_on_commit_callbacks`로 확인 + 발행 대상 모킹), 비로그인은 저장 없음, 비로그인 31번째 요청 429 + `Retry-After`.
 5. 힌트: 1~3 정상, `has_next`, 0·4 → 400, 비로그인 제한.
 6. `/me/attempts`: 커서 2페이지, 잘못된 커서 400, 필터, 남의 기록 안 보임.
-7. 캐시: 두 번째 요청이 DB를 치지 않음(`django_assert_num_queries(0)`), `control:cache_off`면 우회, `apps.common.cache.invalidate(...)` 후 새 값.
+7. 캐시: 비로그인 두 번째 요청이 DB를 치지 않음(`django_assert_num_queries(0)`), 캐시 끄기는 `get_redis().set(cache_off_key(), "1", ex=30)`로 설정해 우회 확인, `sync_content` 후(`django_capture_on_commit_callbacks(execute=True)`) 새 값, `/concepts?building_slug=없는값` 400. **캐시 정리 코드는 쓰지 않는다**(루트 `backend/conftest.py`가 테스트마다 비운다, `delete_by_prefix` 금지).
 8. Method 제한 405, 잘못된 `Content-Type` 415.
 
 ## 8. 검증 (모두 통과한 결과를 보고)
@@ -115,7 +136,7 @@ uv run pytest
 4. 검증 결과(명령별, 테스트 개수)
 5. **변경 요청 (A에게)**:
    - 🔒 `labs 0002`·`quizzes 0001` 마이그레이션 승인
-   - `sync_content` 후 `apps.common.cache.invalidate(...)` 호출
+   - `sync_content` 후 `transaction.on_commit(invalidate)`로 전체 무효화
    - ~~`advisor.run_for_attempt` 작업 이름·인자(`attempt_id`) 확정~~ → 해결: A가 명세를 `attempt_id` 하나로 바꿈(M4)
    - `quizzes.Question` 준비 완료 → `GbQuestion.question_id` FK 전환·`/admin/golden-bell/questions` 503 해제(D59)
    - `sync_content`가 `Experiment`·`ExperimentType`·`Question(source=content)`·`ExperimentConcept`를 채우도록 연결

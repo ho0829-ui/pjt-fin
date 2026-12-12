@@ -20,12 +20,14 @@
 - 범위 밖(변경 요청으로): 🔒 `backend/config/`, `apps/common/`, `pyproject.toml`·`uv.lock`·`conftest.py`, 다른 앱(`lounge`·`quizzes`·`labs`·`accounts`는 읽기만), `docs/`, `frontend/`, F-REC의 팔로우 신호(별도 PR).
 
 ## 3. 모델 (`03-database.md` 그대로)
+- **세 모델(`Submission`·`SubmissionLike`·`Follow`) 모두 `apps.common.models.TimeStampedModel`을 상속한다.** `created_at`·`updated_at`은 여기서 오므로 직접 선언하지 않는다(아래 인덱스의 `created_at`도 이 필드).
+
 | 모델 | 요점 |
 |---|---|
 | `Submission` | `user` FK, `title`(1~100자), `abstract`(1~2,000자), `type` FK → `ExperimentType`(`db_column="type_key"`), `config` JSON, `status`(`draft`/`reviewing`/`accepted`/`rejected`, 기본 `reviewing`), `review_note`(기본 `''`), `post` FK NULL → `lounge.Post`(§5), `like_count`(기본 0). 인덱스 `(status, -created_at)`, `(user, -created_at)` |
-| `SubmissionLike` | `submission` FK, `user` FK, `created_at`. `UniqueConstraint(submission, user)` |
-| `Follow` | `follower` FK, `following` FK(둘 다 User), `created_at`. `UniqueConstraint(follower, following)`, `CheckConstraint(follower ≠ following)`, 인덱스 `(follower, -created_at)`, `(following, -created_at)` |
-- 세 모델 모두 `apps.common.models.TimeStampedModel`을 상속한다(`created_at`·`updated_at`). `type` FK의 파이썬 속성은 `type_id`(의도), 응답 이름은 `type_key`.
+| `SubmissionLike` | `submission` FK, `user` FK. `UniqueConstraint(submission, user)` |
+| `Follow` | `follower` FK, `following` FK(둘 다 User). `UniqueConstraint(follower, following)`, `CheckConstraint(follower ≠ following)`, 인덱스 `(follower, -created_at)`, `(following, -created_at)` |
+- `type` FK의 파이썬 속성은 `type_id`(의도), 응답 이름은 `type_key`.
 - 사용자 삭제(소프트 삭제)는 행을 지우지 않는다. 탈퇴 판정은 `is_active=False` **또는** `deleted_at IS NOT NULL`을 함께 본다. 탈퇴 사용자의 제출물은 갤러리·프로필에서 숨긴다.
 
 ## 4. API (`/api/v1`, 끝 슬래시 없음)

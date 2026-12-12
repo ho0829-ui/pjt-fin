@@ -32,7 +32,26 @@
 ## 3. 백엔드 `GET /api/v1/campus/map` (공개·캐시)
 - 모든 `Building`을 `sort_order`, slug 순으로: `{ "buildings": [{ id, slug, kind, name, status, map_slot, theme, module_key, color, sort_order }] }` (v1 `docs/openapi/core.yaml` `CampusMapResponse`와 같은 필드).
 - 인증 헤더를 보내도 쓰지 않는다(`authentication_classes = []`, `permission_classes = [AllowAny]`). `GET`만 허용(그 외 405).
-- 공개 GET 응답 캐시(9개 allow-list 중 하나 — D54)는 공용 도구 `apps.common.cache`로 적용한다(F-LAB과 같은 방식). Django 캐시·`delete_by_prefix`를 직접 쓰지 않는다.
+- 공개 GET 응답 캐시(9개 allow-list 중 하나 — D54)는 공용 도구 `apps.common.cache`(A PR #41, `backend/CLAUDE.md`에 같은 규칙)로 적용한다. 쿼리 파라미터가 없으므로 `query_params` 없이 scope `campus`:
+```python
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from apps.common.cache import cached_public_get
+
+class CampusMapView(APIView):
+    authentication_classes = []           # 캐시하는 뷰는 인증 없음 + AllowAny (개인화 금지)
+    permission_classes = [AllowAny]
+    http_method_names = ["get", "head", "options"]
+
+    @cached_public_get("campus")          # 가장 안쪽
+    def get(self, request):
+        return Response({"buildings": list_buildings()})
+
+# 함수 뷰 순서: @api_view(["GET"]) → @authentication_classes([]) → @permission_classes([AllowAny]) → @cached_public_get(...)
+```
+- 목록에 없는 쿼리 파라미터가 붙으면 도구가 캐시를 건너뛴다. 2xx가 아닌 응답·512KB 초과 본문은 저장하지 않는다. 무효화는 건물 데이터를 바꾸는 쪽(F-DATA `sync_content`)이 커밋 뒤 전체 `invalidate()`로 한다 — 이 PR에서 무효화 코드를 만들지 않는다. 반영은 최대 TTL(60초)만큼 늦을 수 있다.
+- Django 캐시·`django_redis`·`delete_by_prefix`를 직접 쓰지 않는다.
 - drf-spectacular에 응답 serializer 연결(`spectacular --validate --fail-on-warn` 통과).
 - 건물이 0개면 `{"buildings": []}` 200.
 
@@ -76,7 +95,7 @@
 ### 백엔드 (pytest-django)
 1. `/campus/map`: 200, `sort_order` 순, 필드 10개 정확, 공사·예정 건물 포함, 건물 0개 빈 배열.
 2. Authorization 헤더(잘못된 토큰 포함)를 보내도 200(인증 안 씀).
-3. POST·PUT → 405, 두 번째 요청은 DB 쿼리 0(캐시), 캐시 끄기(`control:cache_off`) 시 우회.
+3. POST·PUT → 405, 두 번째 요청은 DB 쿼리 0(`django_assert_num_queries(0)`), 캐시 끄기는 `get_redis().set(cache_off_key(), "1", ex=30)`로 설정해 우회 확인. 캐시 정리 코드는 쓰지 않는다(루트 `backend/conftest.py`가 테스트마다 비운다).
 ### 프론트 (Vitest, API 모킹)
 4. 로딩·에러(재시도)·빈 상태.
 5. 핀: `map_slot` 좌표대로 위치, 표에 없는 슬롯 미표시 + 경고, 점선·"공사 중" 표시, `aria-label`.
