@@ -94,7 +94,7 @@
 5. [범위] 밖 변경 또는 변경 요청(공용 영역·명세·상대 담당)
 6. 남은 일·알려진 문제
 
-작업 일지 `docs/worklog/<jaeho|giyoung>/YYYY-MM-DD.md`(KST)는 지시서가 [범위]로 줄 때만 **추가**한다(덮어쓰기 금지, 형식은 `docs/worklog/_template.md`).
+작업 일지 `docs/worklog/<jaeho|giyoung>/YYYY-MM-DD.md`(KST)는 기능 PR에 넣지 않고 **일지 전용 PR로만** 올린다(A·B 공통, D62; 일지 전용 지시서가 `[범위]`로 줄 때만 덮어쓰지 않고 **추가**, 형식은 `docs/worklog/_template.md`).
 
 ## 9. 용어
 
