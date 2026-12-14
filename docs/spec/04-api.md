@@ -164,6 +164,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 ### 라운지 (`lounge` · v2 · F1303 · D54)
 > 글·댓글 작성은 사용자당 분당 10회(`rl:community_write:{user_id}`) 제한. 본문은 원문 저장, 프론트는 마크다운 렌더 후 DOMPurify로 정화한다.
+> **(D63)** 쓰기는 이메일 인증 사용자만. 사용자가 고를 수 있는 `category`는 `question`·`free`(학회 글은 서버가 생성). `?tag=`는 `PostTag`(F-LAB 뒤) 전까지 400. 목록 항목 `{id, category, title, excerpt(120자), author{nickname}|null, like_count, comment_count, view_count, has_simulator_state, is_answered, created_at}`(도메인 키 `posts`), 상세는 `body`·`simulator_state`·`accepted_comment_id`·`liked_by_me`(비로그인 null)·`is_mine`·`updated_at` 추가. 댓글 목록은 오래된 순(도메인 키 `comments`), 삭제됐지만 답글이 있는 댓글은 `is_deleted: true`·빈 본문. 좋아요 응답 `{liked, like_count}`.
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|

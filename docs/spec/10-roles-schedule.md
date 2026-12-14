@@ -27,7 +27,7 @@
 | F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels 그룹 `gb.{id}` + Redis Lua 즉시 채점 + `GbQuestion` 스냅샷·`QuestionSource` 어댑터·`gb_create_demo` + Celery `finalize_event`·Beat `refinalize_stale`·`gb_finalize` — D51·D59), G1~G7, A1 | **A** |
 | F-CTRL | 관제실 (F1317) | `control_room` 앱, 지표·캐시 끄기, S24, `cache_toggle` | **A** |
 | F-LIB | 도서관 (F1316) | `library` 앱(하이브리드 검색·문서·YouTube 연계), S21 | **A** |
-| F-LOUNGE | 라운지 (F1303 필수) | `lounge` 앱(글·댓글·대댓글·좋아요·채택, 조회수 Celery), S22, S26, S27 | **A** |
+| F-LOUNGE | 라운지 (F1303 필수) | `lounge` 앱(1단계: 글·댓글·대댓글·좋아요·채택, 조회수 Celery `lounge.flush_view_counts`, `create_discussion_post` — D63 / 2단계: `PostTag`·`?tag=` — F-LAB 뒤), S22, S26, S27 | **A** |
 | F-SHELL | Vue 셸·디자인 시스템 (NF1304) | `frontend/` 초기화, Vue Router(43화면 사전 등록), Pinia, Axios, Bootstrap 5.3 + 디자인 토큰, 공용 컴포넌트, 단말기 프레임, OpenAPI 타입 생성, E01~E03 | **B** |
 | F-MAP | 캠퍼스 지도·진입 (F1307·F1308) | `campus` 앱, S10, S11, S25 | **B** |
 | F-LAB | 연구실·실험·퀴즈 (F1308~F1310) | `labs`·`quizzes` 앱(`Question` 모델이 들어오면 `GbQuestion.question_id` FK 후속 — A), S12, S13, S14 | **B** |
@@ -69,7 +69,7 @@
 | 12/21(월)~23(수) | AWS 배포·안정화(F-INFRA), 시연 백업 영상 | README(제출 항목)·ERD(`graph_models`)·스크린샷·발표 자료 | 전체 리허설 |
 | 12/24(목) 오전 | 발표 준비 완료 · 최종 제출 | | |
 
-- **선행 의존 (D62)**: A의 F-TA 2단계·F-ADV·F-LOUNGE는 `labs` FK가 필요하므로 B의 F-DATA·F-LAB 병합 뒤에 시작한다.
+- **선행 의존 (D62·D63)**: A의 F-TA 2단계·F-ADV는 `labs` FK가 필요하므로 B의 F-DATA·F-LAB 병합 뒤에 시작한다. F-LOUNGE는 `labs`와 무관한 1단계(글·댓글·좋아요·채택·조회수)를 먼저 넣고, `PostTag`·`?tag=` 2단계만 F-LAB 뒤에 한다(D63).
 - **GMS 키 수령 즉시 (A)**: `ai-proxy/` `LLM_MODE=live` 전환 → `/api/v1/admin/ai/check` 점검 → 콘텐츠 재임베딩 → 조교·지도교수 실제 모델 전환(`06-ai.md` §0).
 - **일정 지연 시 범위 축소 순서**: 모의 면접장 → D42 WS 종료 드레이닝 → 골든벨 `host_stats` 서버별 지표 → 관제실 Prometheus(Redis 지표만) → 3D 연구실(2D 목록 대체) → 관제실 캐시 끄기 → 지도 접속자 캐릭터. 필수 요구사항(F1301~F1304, NF1301~NF1304)은 내리지 않는다.
 
