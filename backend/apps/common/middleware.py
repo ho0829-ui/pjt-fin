@@ -17,6 +17,7 @@ from apps.common.logging import (
     resolve_trace_id,
     trace_id_var,
 )
+from apps.common.metrics import arecord_http, record_http
 from apps.common.ws.state import is_draining
 
 access_logger = logging.getLogger("apps.common.access")
@@ -102,6 +103,7 @@ class TraceIdMiddleware:
                 trace_token=trace_token,
                 client_token=client_token,
             )
+            record_http(request.path, status_code, (time.perf_counter() - start) * 1000)
 
     async def _acall(self, request: HttpRequest) -> HttpResponse:
         trace_id, client_request_id, trace_token, client_token, start = self._prepare(request)
@@ -121,6 +123,7 @@ class TraceIdMiddleware:
                 trace_token=trace_token,
                 client_token=client_token,
             )
+            await arecord_http(request.path, status_code, (time.perf_counter() - start) * 1000)
 
 
 class HealthShortCircuitMiddleware:
