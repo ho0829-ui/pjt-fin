@@ -218,6 +218,10 @@ CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {
         "task": "goldenbell.refinalize_stale",
         "schedule": 60.0,
     },
+    "lounge-flush-view-counts": {
+        "task": "lounge.flush_view_counts",
+        "schedule": 30.0,
+    },
 }
 CELERY_BEAT_SCHEDULE_FILENAME = os.environ.get(
     "CELERY_BEAT_SCHEDULE_FILENAME",
@@ -274,6 +278,7 @@ TRUSTED_PROXY_HOPS = int(os.environ.get("TRUSTED_PROXY_HOPS", "0"))
 GUEST_RATE_LIMIT_PER_MIN = int(os.environ.get("GUEST_RATE_LIMIT_PER_MIN", "60"))
 QUIZ_ANON_RATE_LIMIT_PER_MIN = int(os.environ.get("QUIZ_ANON_RATE_LIMIT_PER_MIN", "30"))
 LIBRARY_SEARCH_RATE_LIMIT_PER_MIN = int(os.environ.get("LIBRARY_SEARCH_RATE_LIMIT_PER_MIN", "30"))
+COMMUNITY_WRITE_RATE_LIMIT_PER_MIN = int(os.environ.get("COMMUNITY_WRITE_RATE_LIMIT_PER_MIN", "10"))
 RT_MAX_CONNECTIONS_PER_IP = _parse_int_range(
     "RT_MAX_CONNECTIONS_PER_IP", "200", min_value=0, max_value=100000
 )
