@@ -1,0 +1,21 @@
+# 사람 검수 오버라이드 (제외 문서, 연구동 강제 지정, 선행 관계 추가·삭제)
+# exclude:
+#   titles: ["제외할 문서 제목"]
+#   slugs: ["exclude-slug"]
+# building:
+#   concept-slug: os  # 또는 null
+# prerequisites:
+#   add:
+#     - { concept: child-slug, prerequisite: parent-slug }
+#   remove:
+#     - { concept: child-slug, prerequisite: wrong-parent-slug }
+
+exclude:
+  titles: []
+  slugs: []
+
+building: {}
+
+prerequisites:
+  add: []
+  remove: []
