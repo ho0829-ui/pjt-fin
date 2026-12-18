@@ -21,3 +21,9 @@
 - slug: tcp-ip-stack
   name: TCP/IP 4계층 스택
   prerequisites: [network-layering]
+- slug: tcp-flow-control
+  name: TCP 흐름 제어와 슬라이딩 윈도우
+  prerequisites: [tcp-handshake]
+- slug: tcp-congestion-window
+  name: TCP 혼잡 제어와 cwnd
+  prerequisites: [tcp-flow-control]
