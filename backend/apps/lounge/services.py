@@ -13,7 +13,7 @@ from typing import Any
 import redis
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, F, OuterRef, Q, QuerySet, Value
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
 from django.db.models.functions import Greatest, Lower
 
 from apps.accounts.models import User
@@ -110,17 +110,11 @@ def list_posts(filters: PostFilters, *, user: Any) -> QuerySet[Post]:
             qs = qs.filter(user_id=user.pk)
         else:
             qs = qs.alias(_author_nick=Lower("user__nickname")).filter(
-                _author_nick=filters.author.lower(), user__deleted_at__isnull=True
+                _author_nick=filters.author.lower(),
+                user__deleted_at__isnull=True,
+                user__is_active=True,
             )
     return qs
-
-
-def annotate_liked_by(qs: QuerySet[Post], user: Any) -> QuerySet[Post]:
-    if isinstance(user, User):
-        return qs.annotate(
-            liked_by_me=Exists(PostLike.objects.filter(post_id=OuterRef("pk"), user_id=user.pk))
-        )
-    return qs.annotate(liked_by_me=Value(None))
 
 
 def create_post(
@@ -150,10 +144,12 @@ def update_post(*, user: User, post_id: int, changes: dict[str, Any]) -> Post:
         _ensure_author(post.user_id, user)
         if "category" in changes and changes["category"] != post.category:
             new_category = changes["category"]
-            if post.category == PostCategory.CONFERENCE or new_category not in USER_CATEGORIES:
+            if post.category == PostCategory.CONFERENCE:
                 raise ValidationFailed(
                     details={"category": ["학회 토론 글의 카테고리는 바꿀 수 없어요."]}
                 )
+            if new_category not in USER_CATEGORIES:
+                raise ValidationFailed(details={"category": ["학회 토론 글로는 바꿀 수 없어요."]})
             if post.accepted_comment_id is not None:
                 raise Conflict(message="채택된 답변이 있는 질문은 카테고리를 바꿀 수 없어요.")
         fields = []
@@ -170,6 +166,8 @@ def delete_post(*, user: User, post_id: int) -> None:
     with transaction.atomic():
         post = get_live_post(post_id, for_update=True)
         _ensure_author(post.user_id, user)
+        if post.category == PostCategory.CONFERENCE:
+            raise Forbidden(code=ErrorCode.FORBIDDEN, message="학회 토론 글은 삭제할 수 없어요.")
         post.deleted_at = utc_now()
         post.save(update_fields=["deleted_at", "updated_at"])
 
@@ -285,7 +283,6 @@ def list_comments(post_id: int) -> QuerySet[Comment]:
 def create_comment(
     *, user: User, post_id: int, body: str, parent_id: int | None
 ) -> tuple[Comment, RateLimitResult | None]:
-    rl = enforce_community_write_limit(user)
     with transaction.atomic():
         post = get_live_post(post_id, for_update=True)
         parent: Comment | None = None
@@ -301,6 +298,7 @@ def create_comment(
                 raise ValidationFailed(
                     details={"parent_id": ["답글에는 다시 답글을 달 수 없어요."]}
                 )
+        rl = enforce_community_write_limit(user)
         comment = Comment.objects.create(post=post, user=user, parent=parent, body=body)
         Post.objects.filter(pk=post.pk).update(comment_count=F("comment_count") + 1)
     return comment, rl
@@ -317,14 +315,22 @@ def update_comment(*, user: User, comment_id: int, body: str) -> Comment:
 
 def delete_comment(*, user: User, comment_id: int) -> None:
     with transaction.atomic():
+        post_id = (
+            Comment.objects.filter(
+                pk=comment_id, deleted_at__isnull=True, post__deleted_at__isnull=True
+            )
+            .values_list("post_id", flat=True)
+            .first()
+        )
+        if post_id is None:
+            raise NotFound(message="댓글을 찾을 수 없어요.")
+        get_live_post(post_id, for_update=True)
         comment = _get_live_comment(comment_id, for_update=True)
         _ensure_author(comment.user_id, user)
         comment.deleted_at = utc_now()
         comment.save(update_fields=["deleted_at", "updated_at"])
-        Post.objects.filter(pk=comment.post_id).update(
-            comment_count=Greatest(F("comment_count") - 1, 0)
-        )
-        Post.objects.filter(pk=comment.post_id, accepted_comment_id=comment.pk).update(
+        Post.objects.filter(pk=post_id).update(comment_count=Greatest(F("comment_count") - 1, 0))
+        Post.objects.filter(pk=post_id, accepted_comment_id=comment.pk).update(
             accepted_comment=None
         )
 

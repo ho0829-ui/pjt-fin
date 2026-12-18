@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from unittest import mock
 
 import pytest
 from django.db import connection
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 from apps.lounge import services
@@ -191,3 +196,133 @@ def test_accepted_comment_requires_question(api_client: APIClient, make_user: An
     assert res.json()["error"]["code"] == "INVALID_STATE"
     assert api_client.delete(url, **auth(owner)).status_code == 409
     assert Comment.objects.filter(pk=comment_id).exists()
+
+
+def _run_comment_delete_overlap(
+    delete_fn: Callable[[], Any], other_fn: Callable[[], Any]
+) -> dict[str, tuple[str, Any]]:
+    orig_get_live_post = services.get_live_post
+    orig_get_live_comment = services._get_live_comment
+    t1_ready = threading.Event()
+    t2_locked_post = threading.Event()
+    results: dict[str, tuple[str, Any]] = {}
+
+    def post_wrapper(post_id: int, *, for_update: bool = False) -> Post:
+        if threading.current_thread().name == "T1" and for_update:
+            t1_ready.set()
+            assert t2_locked_post.wait(5), "T2 did not lock post in time"
+            return orig_get_live_post(post_id, for_update=for_update)
+        post = orig_get_live_post(post_id, for_update=for_update)
+        if threading.current_thread().name == "T2" and for_update:
+            t2_locked_post.set()
+            assert t1_ready.wait(5), "T1 did not reach lock point in time"
+        return post
+
+    def comment_wrapper(comment_id: int, *, for_update: bool = False) -> Comment:
+        comment = orig_get_live_comment(comment_id, for_update=for_update)
+        if threading.current_thread().name == "T1" and for_update:
+            t1_ready.set()
+            assert t2_locked_post.wait(5), "T2 did not lock post in time"
+        return comment
+
+    def runner(name: str, fn: Callable[[], Any]) -> None:
+        try:
+            results[name] = ("ok", fn())
+        except Exception as exc:  # noqa: BLE001
+            results[name] = ("err", f"{type(exc).__name__}: {str(exc).splitlines()[0]}")
+        finally:
+            if name == "T1":
+                t1_ready.set()
+            else:
+                t2_locked_post.set()
+            connection.close()
+
+    with (
+        mock.patch.object(services, "get_live_post", side_effect=post_wrapper),
+        mock.patch.object(services, "_get_live_comment", side_effect=comment_wrapper),
+    ):
+        threads = [
+            threading.Thread(target=runner, args=("T1", delete_fn), name="T1"),
+            threading.Thread(target=runner, args=("T2", other_fn), name="T2"),
+        ]
+        started = time.monotonic()
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+            assert not t.is_alive(), f"{t.name} timed out"
+        assert time.monotonic() - started < 10
+    return results
+
+
+@pytest.mark.django_db(transaction=True)
+def test_delete_comment_vs_accept_no_deadlock(make_user: Any) -> None:
+    asker, helper = make_user(), make_user()
+    post = Post.objects.create(user=asker, category="question", title="질문", body="본문")
+    comment = Comment.objects.create(post=post, user=helper, body="답변")
+    Post.objects.filter(pk=post.pk).update(comment_count=1)
+
+    res = _run_comment_delete_overlap(
+        lambda: services.delete_comment(user=helper, comment_id=comment.pk),
+        lambda: (
+            services.set_accepted_comment(
+                user=asker, post_id=post.pk, comment_id=comment.pk
+            ).accepted_comment_id
+        ),
+    )
+    assert res == {"T1": ("ok", None), "T2": ("ok", comment.pk)}, res
+    post.refresh_from_db()
+    comment.refresh_from_db()
+    assert post.accepted_comment_id is None
+    assert post.comment_count == 0
+    assert comment.deleted_at is not None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_delete_comment_vs_reply_no_deadlock(make_user: Any) -> None:
+    asker, helper = make_user(), make_user()
+    post = Post.objects.create(user=asker, category="question", title="질문", body="본문")
+    comment = Comment.objects.create(post=post, user=helper, body="부모 댓글")
+    Post.objects.filter(pk=post.pk).update(comment_count=1)
+
+    res = _run_comment_delete_overlap(
+        lambda: services.delete_comment(user=helper, comment_id=comment.pk),
+        lambda: (
+            services.create_comment(user=asker, post_id=post.pk, body="답글", parent_id=comment.pk)[
+                0
+            ].pk
+        ),
+    )
+    assert res["T1"] == ("ok", None), res
+    assert res["T2"][0] == "ok" and isinstance(res["T2"][1], int), res
+    reply_id = res["T2"][1]
+    post.refresh_from_db()
+    comment.refresh_from_db()
+    assert comment.deleted_at is not None
+    assert Comment.objects.filter(
+        pk=reply_id, parent_id=comment.pk, deleted_at__isnull=True
+    ).exists()
+    assert post.comment_count == 1
+
+
+def test_comment_rate_limit_not_charged_on_validation_error(
+    api_client: APIClient, make_user: Any
+) -> None:
+    owner, commenter = make_user(), make_user()
+    post_id = _post(api_client, owner)
+    top_id = _comment(api_client, owner, post_id).json()["data"]["id"]
+    reply_id = _comment(api_client, owner, post_id, parent_id=top_id).json()["data"]["id"]
+
+    with override_settings(COMMUNITY_WRITE_RATE_LIMIT_PER_MIN=2):
+        for bad_parent in (999999, 999998, reply_id, reply_id):
+            res = _comment(api_client, commenter, post_id, parent_id=bad_parent)
+            assert res.status_code == 400
+        first = _comment(api_client, commenter, post_id)
+        assert first.status_code == 201
+        assert first["X-RateLimit-Remaining"] == "1"
+        second = _comment(api_client, commenter, post_id)
+        assert second.status_code == 201
+        assert second["X-RateLimit-Remaining"] == "0"
+        third = _comment(api_client, commenter, post_id)
+        assert third.status_code == 429
+        assert third.json()["error"]["code"] == "RATE_LIMITED"

@@ -15,7 +15,7 @@ from apps.common.permissions import IsEmailVerified
 from apps.common.ratelimit import attach_rate_limit_header
 from apps.lounge import serializers as s
 from apps.lounge import services
-from apps.lounge.models import PostLike
+from apps.lounge.models import Post, PostLike
 
 _READ_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -33,8 +33,7 @@ def _user_or_none(request: Request) -> User | None:
     return request.user if isinstance(request.user, User) else None
 
 
-def _post_detail_response(request: Request, post_id: int, *, pending: int = 0) -> dict[str, Any]:
-    post = services.get_live_post(post_id)
+def _post_detail_response(request: Request, post: Post, *, pending: int = 0) -> dict[str, Any]:
     user = _user_or_none(request)
     liked = PostLike.objects.filter(post_id=post.pk, user_id=user.pk).exists() if user else None
     context = {
@@ -99,7 +98,7 @@ class PostListCreateView(_PublicReadVerifiedWrite):
         payload = s.PostCreateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         post, rl = services.create_post(user=request.user, **payload.validated_data)
-        response = Response(_post_detail_response(request, post.pk), status=status.HTTP_201_CREATED)
+        response = Response(_post_detail_response(request, post), status=status.HTTP_201_CREATED)
         return attach_rate_limit_header(response, rl)
 
 
@@ -112,10 +111,9 @@ class PostDetailView(_PublicReadVerifiedWrite):
         responses={200: s.PostDetailSerializer},
     )
     def get(self, request: Request, post_id: int) -> Response:
-        services.get_live_post(post_id)
-        services.record_view(post_id)
-        pending = services.pending_views(post_id)
-        return Response(_post_detail_response(request, post_id, pending=pending))
+        post = services.get_live_post(post_id)
+        pending = services.record_view(post_id)
+        return Response(_post_detail_response(request, post, pending=pending))
 
     @extend_schema(
         operation_id="lounge_posts_partial_update",
@@ -126,9 +124,11 @@ class PostDetailView(_PublicReadVerifiedWrite):
     def patch(self, request: Request, post_id: int) -> Response:
         payload = s.PostUpdateSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        services.update_post(user=request.user, post_id=post_id, changes=payload.validated_data)
+        post = services.update_post(
+            user=request.user, post_id=post_id, changes=payload.validated_data
+        )
         pending = services.pending_views(post_id)
-        return Response(_post_detail_response(request, post_id, pending=pending))
+        return Response(_post_detail_response(request, post, pending=pending))
 
     @extend_schema(
         operation_id="lounge_posts_destroy",
@@ -243,13 +243,13 @@ class PostAcceptedCommentView(APIView):
     def put(self, request: Request, post_id: int) -> Response:
         payload = s.AcceptedCommentRequestSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
-        services.set_accepted_comment(
+        post = services.set_accepted_comment(
             user=request.user,
             post_id=post_id,
             comment_id=payload.validated_data["comment_id"],
         )
         pending = services.pending_views(post_id)
-        return Response(_post_detail_response(request, post_id, pending=pending))
+        return Response(_post_detail_response(request, post, pending=pending))
 
     @extend_schema(
         operation_id="lounge_post_accepted_comment_destroy",

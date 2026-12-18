@@ -6,6 +6,7 @@ import pytest
 from django.test import override_settings
 from rest_framework.test import APIClient
 
+from apps.common.time import utc_now
 from apps.lounge import services
 from apps.lounge.models import Post, PostCategory
 from apps.lounge.tests.conftest import auth
@@ -74,6 +75,37 @@ def test_create_validation(
     assert field in res.json()["error"]["details"]
 
 
+@pytest.mark.parametrize(
+    "bad_state",
+    [
+        {"type": "panel", "note": "a\x00b"},
+        {"type": "panel", "a\x00b": 1},
+        {"type": "panel", "config": {"x": "\x00"}},
+    ],
+)
+def test_simulator_state_nul_rejected_on_create_and_update(
+    api_client: APIClient, make_user: Any, bad_state: dict[str, Any]
+) -> None:
+    user = make_user()
+    res = _create(api_client, user, simulator_state=bad_state)
+    assert res.status_code == 400, res.json()
+    err = res.json()["error"]
+    assert err["code"] == "VALIDATION_FAILED"
+    assert "시뮬레이터 상태에 NUL 문자를 쓸 수 없어요." in err["details"]["simulator_state"]
+
+    post_id = _create(api_client, user).json()["data"]["id"]
+    res = api_client.patch(
+        f"/api/v1/posts/{post_id}",
+        {"simulator_state": bad_state},
+        format="json",
+        **auth(user),
+    )
+    assert res.status_code == 400, res.json()
+    err = res.json()["error"]
+    assert err["code"] == "VALIDATION_FAILED"
+    assert "시뮬레이터 상태에 NUL 문자를 쓸 수 없어요." in err["details"]["simulator_state"]
+
+
 def test_write_rate_limit(api_client: APIClient, make_user: Any) -> None:
     user = make_user()
     with override_settings(COMMUNITY_WRITE_RATE_LIMIT_PER_MIN=2):
@@ -121,6 +153,27 @@ def test_list_filters_and_cursor(api_client: APIClient, make_user: Any) -> None:
     assert api_client.get("/api/v1/posts", {"cursor": "!!bad"}).status_code == 400
 
 
+def test_author_filter_excludes_inactive_and_deleted_users(
+    api_client: APIClient, make_user: Any
+) -> None:
+    inactive = make_user("GhostUser")
+    deleted = make_user("GoneUser")
+    p_inactive = _create(api_client, inactive, title="비활성 글").json()["data"]["id"]
+    p_deleted = _create(api_client, deleted, title="탈퇴 글").json()["data"]["id"]
+
+    inactive.is_active = False
+    inactive.save(update_fields=["is_active"])
+    deleted.deleted_at = utc_now()
+    deleted.save(update_fields=["deleted_at"])
+
+    assert api_client.get("/api/v1/posts", {"author": "ghostuser"}).json()["data"]["posts"] == []
+    assert api_client.get("/api/v1/posts", {"author": "goneuser"}).json()["data"]["posts"] == []
+
+    all_posts = {p["id"]: p for p in api_client.get("/api/v1/posts").json()["data"]["posts"]}
+    assert all_posts[p_inactive]["author"] is None
+    assert all_posts[p_deleted]["author"] is None
+
+
 def test_list_item_shape(api_client: APIClient, make_user: Any) -> None:
     _create(api_client, make_user("shape"), body="가" * 300, simulator_state=STATE)
     item = api_client.get("/api/v1/posts").json()["data"]["posts"][0]
@@ -160,6 +213,7 @@ def test_category_change_rules(api_client: APIClient, make_user: Any) -> None:
     url = f"/api/v1/posts/{post_id}"
     res = api_client.patch(url, {"category": "conference"}, format="json", **auth(owner))
     assert res.status_code == 400
+    assert res.json()["error"]["details"]["category"] == ["학회 토론 글로는 바꿀 수 없어요."]
     res = api_client.patch(url, {"category": "free"}, format="json", **auth(owner))
     assert res.status_code == 200
     assert res.json()["data"]["category"] == "free"
@@ -169,6 +223,30 @@ def test_category_change_rules(api_client: APIClient, make_user: Any) -> None:
         f"/api/v1/posts/{conf.pk}", {"category": "free"}, format="json", **auth(owner)
     )
     assert res.status_code == 400
+    assert res.json()["error"]["details"]["category"] == [
+        "학회 토론 글의 카테고리는 바꿀 수 없어요."
+    ]
+
+
+def test_conference_post_cannot_be_deleted_but_can_be_edited(
+    api_client: APIClient, make_user: Any
+) -> None:
+    owner = make_user()
+    other = make_user()
+    conf = services.create_discussion_post(user=owner, title="[학회] 제출물", body="초록")
+    url = f"/api/v1/posts/{conf.pk}"
+
+    res = api_client.patch(url, {"title": "[학회] 수정 제목"}, format="json", **auth(owner))
+    assert res.status_code == 200
+    assert res.json()["data"]["title"] == "[학회] 수정 제목"
+
+    res = api_client.delete(url, **auth(owner))
+    assert res.status_code == 403
+    assert res.json()["error"]["code"] == "FORBIDDEN"
+    assert res.json()["error"]["message"] == "학회 토론 글은 삭제할 수 없어요."
+    assert Post.objects.get(pk=conf.pk).deleted_at is None
+
+    assert api_client.delete(url, **auth(other)).status_code == 403
 
 
 def test_create_discussion_post(make_user: Any) -> None:

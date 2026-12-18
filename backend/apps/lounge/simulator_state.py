@@ -27,6 +27,23 @@ def simulator_state_size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
+def _contains_nul(value: Any) -> bool:
+    stack: list[Any] = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if "\x00" in item:
+                return True
+        elif isinstance(item, dict):
+            for key, val in item.items():
+                if isinstance(key, str) and "\x00" in key:
+                    return True
+                stack.append(val)
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+    return False
+
+
 def validate_simulator_state(value: Any) -> list[str]:
     """Return a list of Korean error messages (empty when valid). ``None`` is valid."""
     if value is None:
@@ -41,6 +58,8 @@ def validate_simulator_state(value: Any) -> list[str]:
     errors: list[str] = []
     if size > SIMULATOR_STATE_MAX_BYTES:
         errors.append(f"시뮬레이터 상태는 {SIMULATOR_STATE_MAX_BYTES}바이트 이하여야 해요.")
+    if _contains_nul(value):
+        errors.append("시뮬레이터 상태에 NUL 문자를 쓸 수 없어요.")
 
     type_key = value.get("type")
     if not isinstance(type_key, str) or not type_key:

@@ -44,6 +44,18 @@ def test_view_counter_then_flush(api_client: APIClient, make_user: Any) -> None:
     assert data["view_count"] == 4
 
 
+def test_detail_get_uses_record_view_without_extra_pending_lookup(
+    api_client: APIClient, make_user: Any
+) -> None:
+    post = _make_post(make_user)
+    with mock.patch.object(
+        services, "pending_views", side_effect=AssertionError("unexpected redis round-trip")
+    ):
+        res = api_client.get(f"/api/v1/posts/{post.pk}")
+    assert res.status_code == 200
+    assert res.json()["data"]["view_count"] == 1
+
+
 def test_flush_batches(make_user: Any) -> None:
     posts = [_make_post(make_user) for _ in range(5)]
     for p in posts:
