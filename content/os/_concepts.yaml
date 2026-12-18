@@ -33,3 +33,12 @@
 - slug: tlb-and-thrashing
   name: TLB와 스레싱
   prerequisites: [virtual-memory-paging, page-replacement]
+- slug: inode-structure
+  name: 아이노드와 디렉토리 구조
+  prerequisites: []
+- slug: file-allocation
+  name: 디스크 블록 할당 방식
+  prerequisites: [inode-structure]
+- slug: file-system-journaling
+  name: 파일 시스템 저널링
+  prerequisites: [inode-structure]
