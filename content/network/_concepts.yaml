@@ -33,3 +33,9 @@
 - slug: dns-ttl-cache
   name: DNS 레코드와 TTL 캐싱
   prerequisites: [dns-resolution, dns-hierarchy]
+- slug: http-semantics
+  name: HTTP 메서드와 상태 코드
+  prerequisites: [tcp-ip-stack]
+- slug: digital-certificate
+  name: 디지털 인증서와 공개키 기반 구조
+  prerequisites: [tls-handshake]
