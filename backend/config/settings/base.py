@@ -5,6 +5,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
+from celery.schedules import crontab
 from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -222,6 +223,10 @@ CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {
         "task": "lounge.flush_view_counts",
         "schedule": 30.0,
     },
+    "advisor-daily-maintenance": {
+        "task": "advisor.daily_maintenance",
+        "schedule": crontab(hour=0, minute=0),
+    },
 }
 CELERY_BEAT_SCHEDULE_FILENAME = os.environ.get(
     "CELERY_BEAT_SCHEDULE_FILENAME",
@@ -319,6 +324,9 @@ AI_USER_RPM = _parse_int_range(
 )
 AI_USER_DAILY_LIMIT = _parse_int_range(
     "AI_USER_DAILY_LIMIT", "30", min_value=0, max_value=10000, blank_as_default=True
+)
+ADVISOR_USER_DAILY_RUNS = _parse_int_range(
+    "ADVISOR_USER_DAILY_RUNS", "20", min_value=0, max_value=10000, blank_as_default=True
 )
 AI_DAILY_BUDGET_TOKENS = _parse_optional_positive_int("AI_DAILY_BUDGET_TOKENS")
 # Django -> ai-proxy read timeout. Keep it above ai-proxy's own worst case (non-stream chat 40 s,

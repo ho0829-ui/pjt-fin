@@ -25,7 +25,6 @@ from apps.quizzes.models import (
     QuestionSource,
     QuizAttempt,
 )
-from config import celery_app
 
 
 def _auth_headers(user: User) -> dict[str, str]:
@@ -414,7 +413,7 @@ def test_advisor_task_published_only_for_email_verified_users_on_commit(
     unverified_user = _create_user(email="unver@example.com", nickname="unverusr", verified=False)
     client = APIClient()
 
-    with mock.patch.object(celery_app, "send_task") as mock_send_task:
+    with mock.patch("celery.canvas.Signature.apply_async", autospec=True) as mock_apply_async:
         with django_capture_on_commit_callbacks(execute=True) as callbacks:
             res_unver = client.post(
                 f"/api/v1/questions/{q1.id}/attempts",
@@ -424,7 +423,7 @@ def test_advisor_task_published_only_for_email_verified_users_on_commit(
             )
         assert res_unver.status_code == 200
         assert callbacks == []
-        mock_send_task.assert_not_called()
+        mock_apply_async.assert_not_called()
 
         with django_capture_on_commit_callbacks(execute=True) as callbacks:
             res_ver = client.post(
@@ -433,13 +432,14 @@ def test_advisor_task_published_only_for_email_verified_users_on_commit(
                 format="json",
                 **_auth_headers(verified_user),
             )
+            mock_apply_async.assert_not_called()
         assert res_ver.status_code == 200
         attempt_id = res_ver.json()["data"]["attempt_id"]
         assert len(callbacks) == 1
-        mock_send_task.assert_called_once()
-        call_args = mock_send_task.call_args
-        assert call_args.args[0] == "advisor.run_for_attempt"
-        assert call_args.args[1] == (attempt_id,)
+        mock_apply_async.assert_called_once()
+        call_args = mock_apply_async.call_args
+        assert call_args.args[0].task == "advisor.run_for_attempt"
+        assert call_args.kwargs["args"] == (attempt_id,)
 
 
 @pytest.mark.django_db
@@ -450,7 +450,7 @@ def test_anonymous_attempt_not_saved_and_rate_limited_on_31st_request(settings: 
     client = APIClient()
     remote_ip = "203.0.113.10"
 
-    with mock.patch.object(celery_app, "send_task") as mock_send_task:
+    with mock.patch("celery.canvas.Signature.apply_async", autospec=True) as mock_apply_async:
         for idx in range(30):
             res = client.post(
                 f"/api/v1/questions/{q1.id}/attempts",
@@ -475,7 +475,7 @@ def test_anonymous_attempt_not_saved_and_rate_limited_on_31st_request(settings: 
         assert res_31.json()["error"]["code"] == "RATE_LIMITED"
         assert int(res_31["Retry-After"]) >= 1
         assert res_31["X-RateLimit-Remaining"] == "0"
-        mock_send_task.assert_not_called()
+        mock_apply_async.assert_not_called()
 
     assert QuizAttempt.objects.count() == 0
     assert ExperimentProgress.objects.count() == 0

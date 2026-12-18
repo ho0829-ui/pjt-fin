@@ -1,0 +1,640 @@
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any
+from unittest import mock
+
+import pytest
+from celery.exceptions import Retry
+from django.db import OperationalError
+
+from apps.advisor import services, tasks
+from apps.advisor.models import AgentRun, AgentRunStatus, Assignment, ReviewSchedule
+from apps.advisor.tests.helpers import (
+    DEFAULT_CPU_CONFIG,
+    make_attempt,
+    make_user,
+    seed_lab_fixture,
+)
+from apps.assistant import proxy as ai_proxy
+from apps.common.exceptions import ApiError, ErrorCode, ServiceUnavailable
+from apps.common.redis import get_redis, rkey
+from apps.labs.models import Concept, ConceptOrigin, ConceptPrerequisite
+from apps.quizzes.models import Question, QuestionKind, QuestionSource
+
+
+def _tool_call_reply(
+    name: str,
+    args: dict[str, Any],
+    *,
+    call_id: str = "call_1",
+    tokens_in: int = 100,
+    tokens_out: int = 40,
+) -> dict[str, Any]:
+    return {
+        "content": "",
+        "tool_calls": [
+            {
+                "id": call_id,
+                "type": "function",
+                "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)},
+            }
+        ],
+        "tokens_in": tokens_in,
+        "tokens_out": tokens_out,
+        "model": "mock",
+        "latency_ms": 12,
+        "reasoning_tokens": 0,
+    }
+
+
+@pytest.mark.django_db
+def test_mock_mode_no_misconception_skips_llm_without_dlq_or_daily_run(
+    settings: Any,
+) -> None:
+    """M1: Mock mode is rule-based only (06-ai §0) — never call LLM when no misconception."""
+    settings.LLM_MODE = "mock"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None)
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    ai_proxy_mock_reply = {
+        "content": "[목업 응답 #1] 'CPU 스케줄링'에 대한 핵심 개념을 확인해 보세요.",
+        "tool_calls": [],
+        "tokens_in": 120,
+        "tokens_out": 40,
+        "model": "mock",
+        "latency_ms": 5,
+        "reasoning_tokens": 0,
+    }
+    with mock.patch.object(ai_proxy, "chat", return_value=ai_proxy_mock_reply) as mock_chat:
+        result = services.run_for_attempt(attempt.id)
+
+    mock_chat.assert_not_called()
+    assert result.status == AgentRunStatus.SKIPPED
+    assert result.reason == "mock_no_misconception"
+    assert result.reviews_updated == 1
+    assert ReviewSchedule.objects.filter(user=user, concept=suite["concept"]).exists()
+    assert Assignment.objects.filter(user=user).count() == 0
+    assert services.daily_runs_used(user.id) == 0
+    assert get_redis().llen(rkey("dlq", services.ADVISOR_RUN_TASK_NAME)) == 0
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    assert run.status == AgentRunStatus.SKIPPED
+    assert run.reason == "mock_no_misconception"
+
+
+@pytest.mark.django_db
+def test_mock_mode_unlinked_wrong_answers_do_not_block_linked_assignment(
+    settings: Any,
+) -> None:
+    """M1 (p1b): Multiple unlinked wrong answers in mock mode must not burn daily runs."""
+    settings.LLM_MODE = "mock"
+    settings.ADVISOR_USER_DAILY_RUNS = 2
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception="rr-always-faster")
+    exp = suite["experiment"]
+
+    q_unlinked_1 = Question.objects.create(
+        experiment=exp,
+        key="q-unlinked-1",
+        kind=QuestionKind.CHOICE,
+        body="연결 없는 문제 1",
+        choices=["A", "B"],
+        answer="A",
+        misconception=None,
+        source=QuestionSource.CONTENT,
+        verified=True,
+    )
+    q_unlinked_2 = Question.objects.create(
+        experiment=exp,
+        key="q-unlinked-2",
+        kind=QuestionKind.CHOICE,
+        body="연결 없는 문제 2",
+        choices=["A", "B"],
+        answer="A",
+        misconception=None,
+        source=QuestionSource.CONTENT,
+        verified=True,
+    )
+
+    with mock.patch.object(ai_proxy, "chat") as mock_chat:
+        r1 = services.run_for_attempt(
+            make_attempt(user=user, question=q_unlinked_1, is_correct=False, answer="B").id
+        )
+        r2 = services.run_for_attempt(
+            make_attempt(user=user, question=q_unlinked_2, is_correct=False, answer="B").id
+        )
+        assert r1.status == AgentRunStatus.SKIPPED
+        assert r1.reason == "mock_no_misconception"
+        assert r2.status == AgentRunStatus.SKIPPED
+        assert r2.reason == "mock_no_misconception"
+        assert services.daily_runs_used(user.id) == 0
+
+        r3 = services.run_for_attempt(
+            make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR").id
+        )
+
+    mock_chat.assert_not_called()
+    assert r3.status == AgentRunStatus.COMPLETED
+    assert r3.assignment_id is not None
+    assert Assignment.objects.filter(user=user).count() == 1
+    assert services.daily_runs_used(user.id) == 1
+    assert AgentRun.objects.filter(user=user, status=AgentRunStatus.FAILED).count() == 0
+
+
+@pytest.mark.django_db
+def test_llm_tool_loop_builds_config_and_assigns_task(
+    caplog: pytest.LogCaptureFixture,
+    settings: Any,
+) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    prereq = Concept.objects.create(
+        slug="process-state",
+        name="프로세스 상태",
+        building=suite["building"],
+        origin=ConceptOrigin.CONTENT,
+    )
+    ConceptPrerequisite.objects.create(concept=suite["concept"], prerequisite=prereq)
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="FCFS")
+
+    secret_marker = "RAW_LLM_PROMPT_SENTINEL_VALUE"
+    replies = [
+        _tool_call_reply("get_learning_history", {}, call_id="c1", tokens_in=50, tokens_out=20),
+        _tool_call_reply("get_wrong_answers", {}, call_id="c2", tokens_in=60, tokens_out=20),
+        _tool_call_reply("get_prerequisites", {}, call_id="c3", tokens_in=60, tokens_out=20),
+        _tool_call_reply(
+            "build_simulator_config",
+            {"config": {"algorithm": "FCFS", "quantum": 4}},
+            call_id="c4",
+            tokens_in=80,
+            tokens_out=30,
+        ),
+        _tool_call_reply(
+            "assign_task",
+            {
+                "misconception": "FCFS는 항상 공정하고 빠르다",
+                "reason": (
+                    f"{secret_marker} FCFS는 긴 작업 뒤에 짧은 작업이 대기하는 호위 효과가 "
+                    "생길 수 있어요."
+                ),
+            },
+            call_id="c5",
+            tokens_in=90,
+            tokens_out=40,
+        ),
+    ]
+
+    with caplog.at_level(logging.DEBUG):
+        with mock.patch.object(ai_proxy, "chat", side_effect=replies) as mock_chat:
+            result = services.run_for_attempt(attempt.id)
+
+    assert mock_chat.call_count == 5
+    assert result.status == AgentRunStatus.COMPLETED
+    assert result.tokens == (50 + 20) + (60 + 20) + (60 + 20) + (80 + 30) + (90 + 40)
+
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.misconception_id is None
+    assert assignment.misconception == "FCFS는 항상 공정하고 빠르다"
+    assert "FCFS는 항상 공정하고 빠르다" in assignment.reason
+    assert assignment.simulator_config == {
+        **DEFAULT_CPU_CONFIG,
+        "algorithm": "FCFS",
+        "quantum": 4,
+    }
+
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    assert run.status == AgentRunStatus.COMPLETED
+    assert run.tokens == result.tokens
+    # Never leak raw prompt/response text into logs or step summaries.
+    assert secret_marker not in caplog.text
+    assert secret_marker not in json.dumps(run.steps, ensure_ascii=False)
+
+
+@pytest.mark.django_db
+def test_llm_json_content_fallback_and_config_fallback(settings: Any) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    # Step 1 returns invalid config via JSON content; Step 2 assigns -> falls back to base config.
+    replies = [
+        {
+            "content": json.dumps(
+                {"tool": "build_simulator_config", "args": {"config": {"quantum": 999}}}
+            ),
+            "tool_calls": [],
+            "tokens_in": 40,
+            "tokens_out": 20,
+            "model": "mock",
+        },
+        {
+            "content": json.dumps(
+                {
+                    "tool": "assign_task",
+                    "args": {
+                        "misconception": "퀀텀이 크면 문맥 교환이 없어 항상 유리하다",
+                        "reason": "기본 설정으로 직접 실험해 봐요.",
+                    },
+                }
+            ),
+            "tool_calls": [],
+            "tokens_in": 45,
+            "tokens_out": 25,
+            "model": "mock",
+        },
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.simulator_config == DEFAULT_CPU_CONFIG
+    assert "퀀텀이 크면 문맥 교환이 없어 항상 유리하다" in assignment.reason
+
+
+@pytest.mark.django_db
+def test_llm_exhausting_five_steps_marks_failed_and_records_dlq(settings: Any) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    replies = [
+        _tool_call_reply("search_experiments", {}, call_id=f"c{i}", tokens_in=30, tokens_out=10)
+        for i in range(5)
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies) as mock_chat:
+        result = services.run_for_attempt(attempt.id)
+
+    assert mock_chat.call_count == 5
+    assert result.status == AgentRunStatus.FAILED
+    assert result.reason == "exhausted"
+    assert result.tokens == 200
+    assert Assignment.objects.filter(user=user).count() == 0
+
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    assert run.status == AgentRunStatus.FAILED
+    assert run.reason == "exhausted"
+    assert run.tokens == 200
+    assert get_redis().llen(rkey("dlq", services.ADVISOR_RUN_TASK_NAME)) >= 1
+
+
+@pytest.mark.django_db
+def test_llm_budget_exceeded_429_skips_and_refunds_daily_run(settings: Any) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    exc = ApiError(
+        status_code=429,
+        code=ErrorCode.AI_BUDGET_EXCEEDED,
+        message="오늘 전체 AI 예산에 도달했어요.",
+    )
+    with mock.patch.object(ai_proxy, "chat", side_effect=exc):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.SKIPPED
+    assert result.reason == "budget_exceeded"
+    assert services.daily_runs_used(user.id) == 0
+    assert get_redis().llen(rkey("dlq", services.ADVISOR_RUN_TASK_NAME)) == 0
+
+
+@pytest.mark.django_db
+def test_llm_transient_503_refunds_daily_run_and_celery_task_retries_then_dlq(
+    settings: Any,
+) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    exc = ServiceUnavailable(
+        code=ErrorCode.AI_UNAVAILABLE,
+        message="AI 서비스에 연결할 수 없어요.",
+        details={"reason": "timeout"},
+    )
+
+    # First retry attempt (retries=0 < 3) should request countdown=2 and refund daily run.
+    with (
+        mock.patch.object(ai_proxy, "chat", side_effect=exc),
+        mock.patch.object(
+            tasks.run_for_attempt_task, "retry", side_effect=Retry("retry-1")
+        ) as mock_retry,
+    ):
+        tasks.run_for_attempt_task.push_request(retries=0)
+        try:
+            with pytest.raises(Retry):
+                tasks.run_for_attempt_task.run(attempt.id)
+        finally:
+            tasks.run_for_attempt_task.pop_request()
+
+    mock_retry.assert_called_once()
+    assert mock_retry.call_args.kwargs["countdown"] == 2
+    assert services.daily_runs_used(user.id) == 0
+
+    # Exhausted retries (retries=3) write DLQ and persist step/token summary in AgentRun (N4).
+    final_replies = [
+        _tool_call_reply("get_learning_history", {}, call_id="c1", tokens_in=80, tokens_out=30),
+        exc,
+    ]
+    with mock.patch.object(ai_proxy, "chat", side_effect=final_replies):
+        tasks.run_for_attempt_task.push_request(retries=3)
+        try:
+            with pytest.raises(ServiceUnavailable):
+                tasks.run_for_attempt_task.run(attempt.id)
+        finally:
+            tasks.run_for_attempt_task.pop_request()
+
+    assert get_redis().llen(rkey("dlq", services.ADVISOR_RUN_TASK_NAME)) >= 1
+    failed_run = AgentRun.objects.filter(user=user, status=AgentRunStatus.FAILED).latest("id")
+    assert failed_run.tokens == 110
+    assert failed_run.steps[0]["tool"] == "task_failure"
+    assert failed_run.steps[0]["output"]["steps_completed"] >= 3
+
+
+@pytest.mark.django_db
+def test_llm_steps_sanitize_long_keys_and_unverified_misconception_id(settings: Any) -> None:
+    """L2 (p7): Long model keys and invalid misconception_id must never bloat AgentRun.steps."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None)
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    long_key = "IGNORE PREVIOUS " + ("x" * 3000)
+    bad_misc_id = "y" * 4000
+    huge_config = {long_key: 1, **{f"k{i:02d}": i for i in range(15)}}
+    replies = [
+        _tool_call_reply(
+            "build_simulator_config",
+            {"config": huge_config, "misconception_id": bad_misc_id},
+            call_id=f"c{i}",
+        )
+        for i in range(5)
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.FAILED
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    serialized = json.dumps(run.steps, ensure_ascii=False)
+    assert len(serialized) < 4096
+    assert ("x" * 100) not in serialized
+    assert ("y" * 100) not in serialized
+
+    build_steps = [s for s in run.steps if s["tool"] == "build_simulator_config"]
+    assert len(build_steps) == 5
+    for step in build_steps:
+        assert len(step["output"]["keys"]) == 10
+        assert all(len(k) <= 64 for k in step["output"]["keys"])
+        assert step["output"]["misconception_id"] == "invalid"
+
+
+@pytest.mark.django_db
+def test_llm_assign_task_does_not_reuse_other_misconception_config(settings: Any) -> None:
+    """L3 (p8): Config built for misconception 'a' must not attach to chosen misconception 'b'."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(
+        question_misconception=None,
+        misconceptions=[
+            {"id": "a", "text": "오개념 A", "config": {"algorithm": "FCFS"}},
+            {"id": "b", "text": "오개념 B", "config": {"algorithm": "SJF"}},
+        ],
+    )
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    replies = [
+        _tool_call_reply(
+            "build_simulator_config",
+            {"config": {"quantum": 7}, "misconception_id": "a"},
+            call_id="c1",
+        ),
+        _tool_call_reply(
+            "assign_task",
+            {"misconception_id": "b", "reason": "오개념 B를 시뮬레이터로 확인해 봐요."},
+            call_id="c2",
+        ),
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.misconception_id == "b"
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"}
+
+
+@pytest.mark.django_db
+def test_llm_429_followed_by_db_error_does_not_double_refund_daily_run(settings: Any) -> None:
+    """N1 (p4): 429 refund + subsequent DB error must not refund the daily slot twice."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite1 = seed_lab_fixture(question_misconception="rr-always-faster")
+    suite2 = seed_lab_fixture(question_misconception=None, misconceptions=[])
+
+    r1 = services.run_for_attempt(
+        make_attempt(user=user, question=suite1["question"], is_correct=False).id
+    )
+    assert r1.status == AgentRunStatus.COMPLETED
+    assert services.daily_runs_used(user.id) == 1
+
+    attempt2 = make_attempt(user=user, question=suite2["question"], is_correct=False)
+    budget_exc = ApiError(
+        status_code=429,
+        code=ErrorCode.AI_BUDGET_EXCEEDED,
+        message="오늘 전체 AI 예산에 도달했어요.",
+    )
+    with (
+        mock.patch.object(ai_proxy, "chat", side_effect=budget_exc),
+        mock.patch.object(services, "_record_run", side_effect=OperationalError("db write failed")),
+    ):
+        with pytest.raises(OperationalError):
+            services.run_for_attempt(attempt2.id)
+
+    assert services.daily_runs_used(user.id) == 1
+
+
+@pytest.mark.django_db
+def test_llm_strips_nul_and_control_chars_from_assignment_text(settings: Any) -> None:
+    """N3 (p6): NUL and control characters in LLM strings are stripped before DB save."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    replies = [
+        _tool_call_reply(
+            "assign_task",
+            {
+                "misconception": "오개념\x00\x01테스트",
+                "reason": "배너\x00\x07\t안내\n문구",
+            },
+            call_id="c1",
+        )
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert "\x00" not in (assignment.misconception or "")
+    assert "\x01" not in (assignment.misconception or "")
+    assert "\x00" not in assignment.reason
+    assert "\x07" not in assignment.reason
+    assert assignment.misconception == "오개념테스트"
+    assert "배너 안내 문구" in assignment.reason
+
+
+@pytest.mark.django_db
+def test_llm_caps_tool_calls_per_single_response_at_five(settings: Any) -> None:
+    """N5: Single LLM response with >5 tool calls executes only the first 5."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    many_calls = [
+        {
+            "id": f"call_{i}",
+            "type": "function",
+            "function": {"name": "get_learning_history", "arguments": "{}"},
+        }
+        for i in range(8)
+    ]
+    replies = [
+        {
+            "content": "",
+            "tool_calls": many_calls,
+            "tokens_in": 100,
+            "tokens_out": 50,
+            "model": "live",
+        },
+        _tool_call_reply(
+            "assign_task",
+            {"misconception": "오개념", "reason": "오개념 확인 과제"},
+            call_id="final_call",
+        ),
+    ]
+
+    captured_messages: list[list[dict[str, Any]]] = []
+
+    def fake_chat(messages: list[dict[str, Any]], **kwargs: Any) -> dict[str, Any]:
+        del kwargs
+        captured_messages.append(list(messages))
+        return replies[len(captured_messages) - 1]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=fake_chat):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    history_steps = [s for s in run.steps if s["tool"] == "get_learning_history"]
+    trunc_steps = [s for s in run.steps if s["tool"] == "tool_calls_truncated"]
+    assert len(history_steps) == 5
+    assert len(trunc_steps) == 1
+    assert trunc_steps[0]["output"] == {"limit": 5, "dropped": 3}
+
+    # Verify assistant tool_calls and tool result messages stay aligned (5 each).
+    second_turn_msgs = captured_messages[1]
+    assistant_msgs = [m for m in second_turn_msgs if m.get("role") == "assistant"]
+    tool_msgs = [m for m in second_turn_msgs if m.get("role") == "tool"]
+    assert len(assistant_msgs[0]["tool_calls"]) == 5
+    assert len(tool_msgs) == 5
+
+
+@pytest.mark.django_db
+def test_llm_build_config_with_arbitrary_misconception_id_kept_when_no_options(
+    settings: Any,
+) -> None:
+    """R1: When experiment has no options, valid config with arbitrary id stays in last_valid."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    replies = [
+        _tool_call_reply(
+            "build_simulator_config",
+            {"config": {"quantum": 7}, "misconception_id": "rr-guess"},
+            call_id="c1",
+        ),
+        _tool_call_reply(
+            "assign_task",
+            {"misconception": "퀀텀 오개념", "reason": "직접 실험으로 확인해 봐요."},
+            call_id="c2",
+        ),
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.misconception_id is None
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "quantum": 7}
+
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    build_steps = [s for s in run.steps if s["tool"] == "build_simulator_config"]
+    assert len(build_steps) == 1
+    assert build_steps[0]["output"]["valid"] is True
+    assert build_steps[0]["output"]["misconception_id"] == "invalid"
+
+
+@pytest.mark.django_db
+def test_llm_config_with_nul_or_control_chars_rejected_and_falls_back_without_db_error(
+    settings: Any,
+) -> None:
+    """R2: NUL/control chars inside build or inline config are rejected and fall back cleanly."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    replies = [
+        _tool_call_reply(
+            "build_simulator_config",
+            {
+                "config": {
+                    "processes": [{"id": "P\x001", "arrival": 0, "burst": 4}],
+                }
+            },
+            call_id="c1",
+        ),
+        _tool_call_reply(
+            "assign_task",
+            {
+                "misconception": "프로세스 순서 오개념",
+                "reason": "기본 설정으로 확인해 봐요.",
+                "config": {
+                    "processes": [{"id": "P\x072", "arrival": 0, "burst": 5}],
+                },
+            },
+            call_id="c2",
+        ),
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.simulator_config == DEFAULT_CPU_CONFIG
+
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    build_steps = [s for s in run.steps if s["tool"] == "build_simulator_config"]
+    assert len(build_steps) == 3
+    assert build_steps[0]["output"]["valid"] is False
+    assert build_steps[1]["input"]["source"] == "llm_inline"
+    assert build_steps[1]["output"]["valid"] is False
+    assert build_steps[2]["input"]["source"] == "fallback_base_config"
+    assert build_steps[2]["output"]["valid"] is True
