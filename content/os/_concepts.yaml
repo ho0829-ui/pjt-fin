@@ -42,3 +42,12 @@
 - slug: file-system-journaling
   name: 파일 시스템 저널링
   prerequisites: [inode-structure]
+- slug: kernel-user-mode
+  name: 커널 모드와 사용자 모드
+  prerequisites: []
+- slug: syscall-mechanism
+  name: 시스템 콜 동작 원리
+  prerequisites: [kernel-user-mode, process]
+- slug: hardware-interrupt
+  name: 하드웨어 인터럽트와 예외
+  prerequisites: [kernel-user-mode]
