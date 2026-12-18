@@ -40,10 +40,11 @@ _SKIP_SUBCAT_KEYWORDS_KO = (
     "학회",
     "대회",
     "올림피아드",
-    "서비스",
+    "인터넷 서비스",
+    "온라인 서비스",
+    "소셜 네트워크 서비스",
     "배포판",
     "법률",
-    "비교",
     "점유율",
     "목록",
     "역사",
@@ -133,7 +134,13 @@ def _parse_retry_after(header_value: str | None) -> float | None:
 def _should_skip_subcategory(lang: str, category_title: str) -> bool:
     lowered = category_title.lower()
     keywords = _SKIP_SUBCAT_KEYWORDS_KO if lang == "ko" else _SKIP_SUBCAT_KEYWORDS_EN
-    return any(kw in lowered for kw in keywords)
+    if any(kw in lowered for kw in keywords):
+        return True
+    if lang == "ko":
+        stripped = category_title.removeprefix("분류:").strip()
+        if stripped.endswith("비교"):
+            return True
+    return False
 
 
 def build_wiki_url(lang: str, title: str) -> str:

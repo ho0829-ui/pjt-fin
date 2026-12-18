@@ -33,6 +33,11 @@ DEFAULT_MAX_PREREQS = 3
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _DISAMBIG_PARENS_RE = re.compile(r"\s*\(동음이의\)")
 _EMPTY_PARENS_RE = re.compile(r"\s*\(\s*\)")
+# Strip hanja-reading removal artifacts like `( - 優先探索, ...)` or `(-縱斷文字列, ...)`
+# without touching normal punctuation/math parens like `(,)` or `(-1)`.
+_HANJA_DASH_PARENS_RE = re.compile(
+    r"\(\s*-\s*(?=[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff])|\(\s+-\s+"
+)
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"[ \t]+([,.;:!?])")
 _SENTENCE_END_RE = re.compile(r"[.!?。](?=\s|$)")
@@ -78,7 +83,6 @@ _PERSON_COMPANY_PRODUCT_KO = (
     "학회",
     "협의회",
     "위원회",
-    "재단",
     "단체",
     "기관",
     "대회",
@@ -94,10 +98,8 @@ _PERSON_COMPANY_PRODUCT_KO = (
     "제조사",
     "비디오 게임",
     "웹사이트",
-    "웹 서비스",
     "인터넷 서비스",
     "온라인 서비스",
-    "클라우드 서비스",
     "모바일 앱",
     "스마트폰",
     "휴대 전화",
@@ -112,13 +114,10 @@ _PERSON_COMPANY_PRODUCT_KO = (
     "대학교",
     "잡지",
     "저널",
-    "도서",
     "서적",
     "법률",
     "법학",
-    "권리",
     "저작권",
-    "라이선스",
     "체스",
     "마케팅",
     "방공",
@@ -146,7 +145,6 @@ _PERSON_COMPANY_PRODUCT_EN = (
     "brands",
     "video games",
     "websites",
-    "web services",
     "online services",
     "mobile apps",
     "proprietary software",
@@ -158,8 +156,6 @@ _PERSON_COMPANY_PRODUCT_EN = (
     "universities",
     "books",
     "law",
-    "rights",
-    "licenses",
     "chess",
     "marketing",
     "military",
@@ -198,12 +194,13 @@ class CollectionResult:
 
 
 def clean_summary(text: str) -> str:
-    """Normalize whitespace and strip template artifacts like `( )` and `(동음이의)`."""
+    """Normalize whitespace and strip template artifacts like `( )`, `(동음이의)`, `( - 漢字`."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     cleaned_lines: list[str] = []
     for raw_line in normalized.split("\n"):
         line = _DISAMBIG_PARENS_RE.sub("", raw_line)
         line = _EMPTY_PARENS_RE.sub("", line)
+        line = _HANJA_DASH_PARENS_RE.sub("(", line)
         line = _MULTI_SPACE_RE.sub(" ", line)
         line = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", line)
         cleaned_lines.append(line.strip())
@@ -274,11 +271,30 @@ def allocate_unique_slug(base_slug: str, used_slugs: set[str], max_length: int =
         suffix_num += 1
 
 
+def _ko_cat_name(category: str) -> str:
+    return category.removeprefix("분류:").strip()
+
+
 def _is_award_category_ko(category: str) -> bool:
-    name = category.removeprefix("분류:").strip()
-    if name.endswith("상") and not name.endswith(_AWARD_SAFE_SUFFIXES_KO) and len(name) >= 2:
+    name = _ko_cat_name(category)
+    return name.endswith("상") and not name.endswith(_AWARD_SAFE_SUFFIXES_KO) and len(name) >= 2
+
+
+def _is_narrow_excluded_category_ko(category: str) -> bool:
+    """Check narrowed Korean category rules (M1'): award, suffix-only license, non-library book."""
+    name = _ko_cat_name(category)
+    if _is_award_category_ko(category):
         return True
-    return " 상" in name
+    if name.endswith("라이선스"):
+        return True
+    if "도서" in name and "도서관" not in name:
+        return True
+    return False
+
+
+def _is_comparison_category_ko(category: str) -> bool:
+    """Match comparison categories only when ending with `비교` (excludes `비교 정렬`)."""
+    return _ko_cat_name(category).endswith("비교")
 
 
 def _is_service_title_ko(title: str) -> bool:
@@ -291,8 +307,14 @@ def classify_exclusion(
     base_slug: str,
     overrides: ConceptOverrides,
     min_summary_chars: int = DEFAULT_MIN_SUMMARY_CHARS,
+    is_explicit_seed: bool = False,
 ) -> str | None:
-    """Return an exclusion reason key if the page should be skipped, else None."""
+    """Return an exclusion reason key if the page should be skipped, else None.
+
+    When `is_explicit_seed` is True (titles explicitly listed in `concept_seeds.yaml`),
+    category/title keyword filters are skipped; only `overrides.exclude`, disambiguation,
+    and minimum summary length apply (M1').
+    """
     if page.title in overrides.exclude_titles or base_slug in overrides.exclude_slugs:
         return "override_exclude"
 
@@ -307,22 +329,26 @@ def classify_exclusion(
     ):
         return "disambiguation"
 
-    if (
-        page.title.endswith(_LIST_SUFFIXES_KO)
-        or "시장 점유율" in page.title
-        or lower_title.startswith(_LIST_PREFIXES_EN)
-        or any("목록" in c or "lists of" in c or "비교" in c for c in lower_cats)
-    ):
-        return "list_page"
+    if not is_explicit_seed:
+        if (
+            page.title.endswith(_LIST_SUFFIXES_KO)
+            or "시장 점유율" in page.title
+            or lower_title.startswith(_LIST_PREFIXES_EN)
+            or any(
+                "목록" in c or "lists of" in c or _is_comparison_category_ko(cat)
+                for cat, c in zip(page.categories, lower_cats, strict=True)
+            )
+        ):
+            return "list_page"
 
-    keywords = _PERSON_COMPANY_PRODUCT_KO if page.lang == "ko" else _PERSON_COMPANY_PRODUCT_EN
-    if any(kw in cat for cat in lower_cats for kw in keywords):
-        return "person_company_product"
-    if page.lang == "ko" and (
-        _is_service_title_ko(page.title)
-        or any(_is_award_category_ko(cat) for cat in page.categories)
-    ):
-        return "person_company_product"
+        keywords = _PERSON_COMPANY_PRODUCT_KO if page.lang == "ko" else _PERSON_COMPANY_PRODUCT_EN
+        if any(kw in cat for cat in lower_cats for kw in keywords):
+            return "person_company_product"
+        if page.lang == "ko" and (
+            _is_service_title_ko(page.title)
+            or any(_is_narrow_excluded_category_ko(cat) for cat in page.categories)
+        ):
+            return "person_company_product"
 
     summary = clean_summary(page.extract)
     if len(summary) < min_summary_chars:
@@ -442,6 +468,11 @@ def collect_concepts(
             return alias_norm_to_slug[norm]
         return None
 
+    explicit_seed_titles: dict[str, set[str]] = {"ko": set(), "en": set()}
+    for group in seeds.groups:
+        explicit_seed_titles["ko"].update(group.titles_ko)
+        explicit_seed_titles["en"].update(group.titles_en)
+
     def _process_language(lang: str) -> None:
         nonlocal skipped_content
         if len(collected_meta) >= target:
@@ -450,6 +481,8 @@ def collect_concepts(
         candidates = _gather_candidates_for_lang(mw, seeds, lang)
         if not candidates:
             return
+
+        lang_explicit = explicit_seed_titles[lang]
 
         # Fetch in batches of PAGE_BATCH_SIZE (50) and stop once target is reached.
         for start in range(0, len(candidates), PAGE_BATCH_SIZE):
@@ -464,10 +497,12 @@ def collect_concepts(
                 excluded_counter["missing_or_invalid"] += batch_res.missing_count
 
             redirects_by_lang[lang].update(batch_res.redirects)
-            # Propagate building assignment across redirects.
+            # Propagate building assignment and explicit-seed status across redirects.
             for src, dst in batch_res.redirects.items():
                 if src in building_by_requested and dst not in building_by_requested:
                     building_by_requested[dst] = building_by_requested[src]
+                if src in lang_explicit:
+                    lang_explicit.add(dst)
 
             for page in batch_res.pages:
                 if len(collected_meta) >= target:
@@ -505,6 +540,7 @@ def collect_concepts(
                     base_slug=base_slug,
                     overrides=overrides,
                     min_summary_chars=min_summary_chars,
+                    is_explicit_seed=page.title in lang_explicit,
                 )
                 if reason is not None:
                     excluded_counter[reason] += 1

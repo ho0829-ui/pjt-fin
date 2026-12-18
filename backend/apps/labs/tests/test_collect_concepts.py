@@ -26,6 +26,7 @@ from apps.labs.collectors.mediawiki import (
     MediaWikiClient,
     MediaWikiError,
     WikiPage,
+    _should_skip_subcategory,
 )
 
 
@@ -67,13 +68,25 @@ def test_slug_generation_and_collision_suffix() -> None:
     assert allocate_unique_slug("deadlock", used) == "deadlock-3"
 
 
-def test_clean_summary_strips_empty_parens_and_disambig_marker() -> None:
-    raw = "네츠쿠쿠는 P2P (동음이의) 기반 메시 프로토콜이다.\nCSV ( )는 쉼표로 구분된 형식이다."
+def test_clean_summary_strips_empty_parens_disambig_and_hanja_dash() -> None:
+    raw = (
+        "네츠쿠쿠는 P2P (동음이의) 기반 메시 프로토콜이다.\n"
+        "CSV ( )는 쉼표(,)로 구분된 형식이다.\n"
+        "깊이 우선 탐색( - 優先探索, 영어: depth-first search, DFS)은 그래프 탐색이다.\n"
+        "널 종단 문자열(-縱斷文字列, null-terminated string)은 (-1)과 무관하다."
+    )
     cleaned = clean_summary(raw)
     assert "(동음이의)" not in cleaned
     assert "( )" not in cleaned
     assert "()" not in cleaned
-    assert cleaned == "네츠쿠쿠는 P2P 기반 메시 프로토콜이다.\nCSV는 쉼표로 구분된 형식이다."
+    assert "( - " not in cleaned
+    assert "(-縱" not in cleaned
+    assert cleaned == (
+        "네츠쿠쿠는 P2P 기반 메시 프로토콜이다.\n"
+        "CSV는 쉼표(,)로 구분된 형식이다.\n"
+        "깊이 우선 탐색(優先探索, 영어: depth-first search, DFS)은 그래프 탐색이다.\n"
+        "널 종단 문자열(縱斷文字列, null-terminated string)은 (-1)과 무관하다."
+    )
 
 
 def test_exclusion_filters_institutions_awards_comparison_and_keeps_valid_cs() -> None:
@@ -83,7 +96,7 @@ def test_exclusion_filters_institutions_awards_comparison_and_keeps_valid_cs() -
     )
     overrides = ConceptOverrides()
 
-    # Institution / society / award / service / law -> person_company_product
+    # Institution / society / award / service / law / suffix-only license / non-library book
     for title, cats in [
         ("한국데이터산업진흥원", ("분류:대한민국의 기관",)),
         ("전기전자공학자협회", ("분류:전문 협회",)),
@@ -91,31 +104,108 @@ def test_exclusion_filters_institutions_awards_comparison_and_keeps_valid_cs() -
         ("국제 정보 올림피아드", ("분류:프로그래밍 대회",)),
         ("코넷 (서비스)", ("분류:대한민국의 인터넷",)),
         ("설명 요구권", ("분류:정보 법률",)),
+        ("자유 라이선스", ("분류:자유 라이선스",)),
+        ("컴퓨터 서적", ("분류:컴퓨터 과학 도서",)),
     ]:
         page = WikiPage(pageid=1, title=title, lang="ko", extract=long_text, categories=cats)
         assert classify_exclusion(page, base_slug="x", overrides=overrides) == (
             "person_company_product"
         )
 
-    # Comparison / history / market share / outline titles -> list_page
-    for title in [
-        "운영 체제 비교",
-        "운영체제의 역사",
-        "운영체제 시장 점유율",
-        "데이터베이스 개요",
+    # Comparison / history / market share / outline titles + suffix-only comparison category
+    for title, cats in [
+        ("운영 체제 비교", ("분류:운영체제",)),
+        ("운영체제의 역사", ("분류:운영체제",)),
+        ("운영체제 시장 점유율", ("분류:운영체제",)),
+        ("데이터베이스 개요", ("분류:데이터베이스",)),
+        ("파일 시스템 대조", ("분류:소프트웨어 비교",)),
     ]:
-        page = WikiPage(
-            pageid=2, title=title, lang="ko", extract=long_text, categories=("분류:운영체제",)
-        )
+        page = WikiPage(pageid=2, title=title, lang="ko", extract=long_text, categories=cats)
         assert classify_exclusion(page, base_slug="x", overrides=overrides) == "list_page"
 
-    # Valid CS concepts with "가상", "동적 계획법", "영상" must NOT be false-positively excluded
+    # M1': valid core CS concepts must NOT be false-positively excluded
     for title, cats in [
         ("가상 메모리", ("분류:가상 메모리", "분류:메모리 관리")),
         ("동적 계획법", ("분류:동적 계획법", "분류:알고리즘")),
+        ("퀵 정렬", ("분류:비교 정렬", "분류:정렬 알고리즘")),
+        (
+            "도커 (소프트웨어)",
+            ("분류:아파치 라이선스를 사용하는 소프트웨어", "분류:운영체제 기술"),
+        ),
+        ("유한 상태 기계", ("분류:유한 상태 기계",)),
+        ("REST", ("분류:웹 서비스",)),
+        ("카산드라", ("분류:아파치 소프트웨어 재단 프로젝트",)),
+        ("메타데이터", ("분류:도서관학",)),
+        ("디지털 권리 관리", ("분류:디지털 권리 관리",)),
     ]:
         page = WikiPage(pageid=3, title=title, lang="ko", extract=long_text, categories=cats)
-        assert classify_exclusion(page, base_slug="x", overrides=overrides) is None
+        assert classify_exclusion(page, base_slug="x", overrides=overrides) is None, title
+
+
+def test_explicit_seed_skips_category_filters_but_keeps_override_and_disambig() -> None:
+    long_text = (
+        "운영체제와 데이터베이스의 핵심 개념을 설명하는 충분한 길이의 테스트용 도입부 문장입니다. "
+        "시드에서 직접 지정한 문서가 분류 키워드 필터를 건너뛰면서도 "
+        "최소 요약 길이 기준을 충족하는지 검증합니다."
+    )
+    overrides = ConceptOverrides(exclude_titles=frozenset({"강제 제외 시드"}))
+
+    # Explicit seed skips category/title keyword filters
+    seed_page = WikiPage(
+        pageid=10,
+        title="MySQL",
+        lang="ko",
+        extract=long_text,
+        categories=("분류:상용 소프트웨어", "분류:기업"),
+    )
+    assert (
+        classify_exclusion(seed_page, base_slug="mysql", overrides=overrides, is_explicit_seed=True)
+        is None
+    )
+    # Without explicit seed flag, same categories would be excluded
+    assert (
+        classify_exclusion(
+            seed_page, base_slug="mysql", overrides=overrides, is_explicit_seed=False
+        )
+        == "person_company_product"
+    )
+
+    # Overrides exclude still wins even for explicit seed
+    override_page = WikiPage(
+        pageid=11, title="강제 제외 시드", lang="ko", extract=long_text, categories=()
+    )
+    assert (
+        classify_exclusion(
+            override_page, base_slug="excluded", overrides=overrides, is_explicit_seed=True
+        )
+        == "override_exclude"
+    )
+
+    # Disambiguation still excluded even for explicit seed
+    disambig_page = WikiPage(
+        pageid=12,
+        title="스택 (동음이의)",
+        lang="ko",
+        extract=long_text,
+        is_disambiguation=True,
+    )
+    assert (
+        classify_exclusion(
+            disambig_page, base_slug="stack", overrides=overrides, is_explicit_seed=True
+        )
+        == "disambiguation"
+    )
+
+
+def test_subcategory_skip_narrowed_for_comparison_and_service() -> None:
+    # Nit 2: valid CS subcategories must NOT be skipped
+    assert _should_skip_subcategory("ko", "분류:비교 정렬") is False
+    assert _should_skip_subcategory("ko", "분류:서비스 지향 아키텍처") is False
+    assert _should_skip_subcategory("ko", "분류:네트워크 서비스") is False
+
+    # Non-CS comparison / internet service subcategories ARE skipped
+    assert _should_skip_subcategory("ko", "분류:소프트웨어 비교") is True
+    assert _should_skip_subcategory("ko", "분류:인터넷 서비스") is True
 
 
 def test_truncate_summary_at_sentence_boundary() -> None:
@@ -610,3 +700,92 @@ def test_collect_concepts_dry_run_writes_no_files(
     )
 
     assert not out_dir.exists()
+
+
+def test_collect_concepts_explicit_seed_bypasses_category_filter_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seeds_path = tmp_path / "seeds.yaml"
+    seeds_path.write_text(
+        """
+depth: 0
+buildings:
+  db:
+    ko_categories: [데이터베이스]
+    titles_ko: [시드별칭]
+""".strip()
+        + "\n",
+        encoding="utf-8",
+    )
+    overrides_path = tmp_path / "overrides.yaml"
+    overrides_path.write_text("exclude: {titles: [], slugs: []}\n", encoding="utf-8")
+    content_dir = tmp_path / "content"
+    content_dir.mkdir()
+
+    long_summary = (
+        "MySQL은 전 세계적으로 가장 널리 쓰이는 오픈소스 관계형 데이터베이스 관리 시스템으로 "
+        "SQL 표준과 트랜잭션, 인덱싱 등 데이터베이스 핵심 개념을 학습하는 데 대표적으로 활용됩니다."
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        qs = parse_qs(request.url.query.decode("utf-8"))
+        action = qs.get("action", [""])[0]
+        if action == "query" and qs.get("list") == ["categorymembers"]:
+            return httpx.Response(
+                200,
+                json={
+                    "query": {"categorymembers": [{"ns": 0, "title": "일반상용제품", "pageid": 2}]}
+                },
+            )
+        if action == "query" and "titles" in qs:
+            return httpx.Response(
+                200,
+                json={
+                    "query": {
+                        "redirects": [{"from": "시드별칭", "to": "MySQL"}],
+                        "pages": [
+                            {
+                                "pageid": 1,
+                                "ns": 0,
+                                "title": "MySQL",
+                                "extract": long_summary,
+                                "categories": [{"title": "분류:상용 소프트웨어"}],
+                                "langlinks": [{"lang": "en", "title": "MySQL"}],
+                                "fullurl": "https://ko.wikipedia.org/wiki/MySQL",
+                            },
+                            {
+                                "pageid": 2,
+                                "ns": 0,
+                                "title": "일반상용제품",
+                                "extract": long_summary,
+                                "categories": [{"title": "분류:상용 소프트웨어"}],
+                                "langlinks": [{"lang": "en", "title": "Commercial Tool"}],
+                                "fullurl": "https://ko.wikipedia.org/wiki/Commercial",
+                            },
+                        ],
+                    }
+                },
+            )
+        if action == "parse":
+            return httpx.Response(200, json={"parse": {"links": []}})
+        raise AssertionError(f"Unexpected request: {request.url}")
+
+    _patch_wiki_transport(monkeypatch, handler)
+    out_dir = tmp_path / "out_seed"
+    call_command(
+        "collect_concepts",
+        target=5,
+        min_concepts=1,
+        seeds=str(seeds_path),
+        overrides=str(overrides_path),
+        content_dir=str(content_dir),
+        out=str(out_dir),
+        delay=0.0,
+        fetched_at="2026-12-18T00:00:00Z",
+    )
+
+    records = json.loads((out_dir / "concepts.json").read_text(encoding="utf-8"))
+    slugs = {r["fields"]["slug"] for r in records if r["model"] == "labs.concept"}
+    # Seed-specified (even via redirect!) kept; category-discovered commercial product excluded
+    assert slugs == {"mysql"}
