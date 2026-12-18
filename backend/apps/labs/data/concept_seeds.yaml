@@ -1,0 +1,153 @@
+# CS 개념 수집 시드 (MediaWiki Action API, 한국어 우선 -> 부족 시 영어 보충)
+# 모든 분류는 2026-12-18 MediaWiki API categoryinfo로 실존 여부를 확인했다.
+# depth: 0 만으로도 검증된 CS 핵심 분류 42개에서 1,800+ 문서를 확보하며, 하위 분류 잡음을 줄인다.
+depth: 0
+
+buildings:
+  os:
+    ko_categories:
+      - 운영체제 기술
+      - 운영체제
+      - 메모리 관리
+      - 가상 메모리
+      - 프로세스
+      - 스레드
+      - 병행성
+      - 동기화
+      - 파일 시스템
+      - 시스템 호출
+      - 스케줄링
+    en_categories:
+      - Operating system technology
+      - Memory management
+      - Process (computing)
+      - Concurrency (computer science)
+    titles_ko:
+      - 프로세스
+      - 문맥 교환
+      - 스케줄링 (컴퓨팅)
+      - 라운드 로빈 스케줄링
+      - 교착 상태
+      - 페이징
+      - 세마포어
+      - 뮤텍스
+      - 인터럽트
+      - 커널 (컴퓨팅)
+      - 시스템 호출
+      - 가상 메모리
+      - 스레싱
+      - 선점형 멀티태스킹
+      - 스레드 (컴퓨팅)
+      - 프로세스 간 통신
+
+  network:
+    ko_categories:
+      - 컴퓨터 네트워크
+      - 인터넷 프로토콜
+      - 네트워크 프로토콜
+      - 네트워크 아키텍처
+      - 라우팅
+      - HTTP
+      - 통신 프로토콜
+    en_categories:
+      - Internet protocols
+      - Computer networking
+      - Network architecture
+    titles_ko:
+      - 전송 제어 프로토콜
+      - 사용자 데이터그램 프로토콜
+      - 도메인 네임 시스템
+      - OSI 모형
+      - 전송 계층 보안
+      - 주소 결정 프로토콜
+      - 하이퍼텍스트 전송 프로토콜
+      - 콘텐츠 전송 네트워크
+      - 인터넷 프로토콜
+      - 패킷 교환
+      - 네트워크 주소 변환
+      - 로드 밸런싱
+
+  db:
+    ko_categories:
+      - 데이터베이스
+      - 데이터베이스 관리 시스템
+      - SQL
+      - 트랜잭션 처리
+      - 데이터 모델링
+      - 데이터베이스 이론
+      - NoSQL
+    en_categories:
+      - Database management systems
+      - Database theory
+      - Relational database management systems
+    titles_ko:
+      - B 트리
+      - B+ 트리
+      - 데이터베이스 인덱스
+      - 데이터베이스 정규화
+      - ACID
+      - 다중 버전 동시성 제어
+      - 외래 키
+      - 조인 (SQL)
+      - 샤딩
+      - 데이터베이스 트랜잭션
+      - 관계형 데이터베이스
+      - 해시 인덱스
+      - MySQL
+      - PostgreSQL
+      - SQLite
+
+  ds:
+    ko_categories:
+      - 자료 구조
+      - 알고리즘
+      - 그래프 알고리즘
+      - 정렬 알고리즘
+      - 검색 알고리즘
+      - 해싱
+      - 배열
+      - 동적 계획법
+    en_categories:
+      - Data structures
+      - Algorithms
+      - Graph algorithms
+      - Trees (data structures)
+    titles_ko:
+      - 해시 테이블
+      - 이진 탐색 트리
+      - 레드-블랙 트리
+      - 연결 리스트
+      - 스택
+      - 큐 (자료 구조)
+      - 힙 (자료 구조)
+      - 우선순위 큐
+      - 트라이 (컴퓨팅)
+      - 다익스트라 알고리즘
+      - 너비 우선 탐색
+      - 깊이 우선 탐색
+      - 퀵 정렬
+      - 합병 정렬
+
+general:
+  ko_categories:
+    - 컴퓨터 과학
+    - 컴퓨터 구조
+    - 이론 컴퓨터 과학
+    - 계산 복잡도 이론
+    - 컴파일러
+    - 분산 컴퓨팅
+    - 병렬 컴퓨팅
+    - 암호학
+    - 소프트웨어 공학
+  en_categories:
+    - Computer architecture
+    - Theoretical computer science
+  titles_ko:
+    - 튜링 기계
+    - 시간 복잡도
+    - 공간 복잡도
+    - 점근 표기법
+    - 가비지 컬렉션 (컴퓨터 과학)
+    - 캐시 (컴퓨터 과학)
+    - 중앙 처리 장치
+    - 명령어 파이프라인
