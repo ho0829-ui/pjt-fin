@@ -12,3 +12,42 @@
 - slug: round-robin
   name: 라운드 로빈
   prerequisites: [cpu-scheduling, context-switch]
+- slug: pcb-state
+  name: PCB와 프로세스 상태 전이
+  prerequisites: [process]
+- slug: thread-model
+  name: 스레드와 메모리 공유 모델
+  prerequisites: [process]
+- slug: mutex-and-semaphore
+  name: 뮤텍스와 세마포어
+  prerequisites: [thread-model]
+- slug: deadlock-conditions
+  name: 교착 상태의 4가지 조건
+  prerequisites: [mutex-and-semaphore]
+- slug: virtual-memory-paging
+  name: 가상 메모리와 페이징
+  prerequisites: [process]
+- slug: page-replacement
+  name: 페이지 교체 알고리즘
+  prerequisites: [virtual-memory-paging]
+- slug: tlb-and-thrashing
+  name: TLB와 스레싱
+  prerequisites: [virtual-memory-paging, page-replacement]
+- slug: inode-structure
+  name: 아이노드와 디렉토리 구조
+  prerequisites: []
+- slug: file-allocation
+  name: 디스크 블록 할당 방식
+  prerequisites: [inode-structure]
+- slug: file-system-journaling
+  name: 파일 시스템 저널링
+  prerequisites: [inode-structure]
+- slug: kernel-user-mode
+  name: 커널 모드와 사용자 모드
+  prerequisites: []
+- slug: syscall-mechanism
+  name: 시스템 콜 동작 원리
+  prerequisites: [kernel-user-mode, process]
+- slug: hardware-interrupt
+  name: 하드웨어 인터럽트와 예외
+  prerequisites: [kernel-user-mode]

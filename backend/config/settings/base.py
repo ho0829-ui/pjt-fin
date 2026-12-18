@@ -362,6 +362,11 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 API_DOCS_ENABLED = os.environ.get("API_DOCS_ENABLED", "0") == "1"
 
+# Control room (F-CTRL, D64): cache toggle only in demo environments; Redis request /
+# cache-hit counters (apps.common.metrics) on by default.
+CONTROL_ROOM_DEMO = os.environ.get("CONTROL_ROOM_DEMO", "0") == "1"
+REQUEST_METRICS_ENABLED = os.environ.get("REQUEST_METRICS_ENABLED", "1") == "1"
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "apps.common.authentication.BearerAuthentication",
@@ -388,6 +393,7 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
     "ENUM_NAME_OVERRIDES": {
         "GbRoleEnum": [("player", "player"), ("host", "host")],
+        "LlmModeEnum": [("mock", "mock"), ("live", "live")],
     },
 }
 
