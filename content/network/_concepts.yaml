@@ -27,3 +27,9 @@
 - slug: tcp-congestion-window
   name: TCP 혼잡 제어와 cwnd
   prerequisites: [tcp-flow-control]
+- slug: dns-hierarchy
+  name: DNS 계층 구조와 재귀·반복 질의
+  prerequisites: [dns-resolution]
+- slug: dns-ttl-cache
+  name: DNS 레코드와 TTL 캐싱
+  prerequisites: [dns-resolution, dns-hierarchy]
