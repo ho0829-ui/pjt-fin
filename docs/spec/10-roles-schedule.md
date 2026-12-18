@@ -25,7 +25,7 @@
 | F-ADV | 지도교수 (F1312) | `advisor` 앱(Celery 에이전트·SM-2 복습·과제), T3 | **A** |
 | F-RT | 실시간 공통 (F1307) | 공용 WS 모듈 `apps.common.ws`·커스텀 실행기 `config.daphne_server`(SIGTERM 드레이닝 503/1012·slow consumer 4503·캠퍼스/골든벨 합산 IP 상한 — D60), `/ws/campus/`(`apps/campus/{consumers,presence,routing}.py` 예외 소유 — D53·D60) | **A** |
 | F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels 그룹 `gb.{id}` + Redis Lua 즉시 채점 + `GbQuestion` 스냅샷·`QuestionSource` 어댑터·`gb_create_demo` + Celery `finalize_event`·Beat `refinalize_stale`·`gb_finalize` — D51·D59), G1~G7, A1 | **A** |
-| F-CTRL | 관제실 (F1317) | `control_room` 앱, 지표·캐시 끄기, S24, `cache_toggle` | **A** |
+| F-CTRL | 관제실 (F1317) | `control_room` 앱(1단계 백엔드: `redis_only` 지표·캐시 끄기, 공용 `apps.common.metrics` 요청·캐시 카운터 — D64), S24, `cache_toggle` | **A** |
 | F-LIB | 도서관 (F1316) | `library` 앱(하이브리드 검색·문서·YouTube 연계), S21 | **A** |
 | F-LOUNGE | 라운지 (F1303 필수) | `lounge` 앱(1단계: 글·댓글·대댓글·좋아요·채택, 조회수 Celery `lounge.flush_view_counts`, `create_discussion_post` — D63 / 2단계: `PostTag`·`?tag=` — F-LAB 뒤), S22, S26, S27 | **A** |
 | F-SHELL | Vue 셸·디자인 시스템 (NF1304) | `frontend/` 초기화, Vue Router(43화면 사전 등록), Pinia, Axios, Bootstrap 5.3 + 디자인 토큰, 공용 컴포넌트, 단말기 프레임, OpenAPI 타입 생성, E01~E03 | **B** |

@@ -201,6 +201,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 |---|---|---|---|
 | GET | `/control-room/metrics` | 요약 지표(S24): ASGI·Celery 서버 수, 요청 수·p95·5xx, 접속자(캠퍼스·골든벨), 캐시 상태·적중률, AI 모드·오늘 토큰, 작업 대기·DLQ. 5초 캐시. Prometheus 미연결 시 `source=redis_only` | 공개 |
 | PUT | `/control-room/cache` | `{cache_enabled, duration_sec 10~120(기본 30)}` → 공개 GET 응답 캐시 끄기(Redis `control:cache_off`). 검사 순서: 인증(401) → admin(403) → `CONTROL_ROOM_DEMO=1`(아니면 403 `demo_only`). 변경 시 `metrics` 캐시도 삭제 | admin + 시연 환경 |
+- **(D64)** `metrics` 응답: `{generated_at, source:"redis_only", servers{asgi, celery_workers}, traffic{window_sec:60, requests, rps, p95_ms, error_rate}, realtime{campus_online, golden_bell_online}, cache{enabled, disabled_until, hit_rate, toggle_available}, ai{mode, tokens_today, budget_tokens}, queues{pending, dlq{task:n}, dlq_total}|null, golden_bell{live_event_id, online, answers_per_sec, servers}}` — 읽지 못한 값은 null. `p95_ms`는 히스토그램 구간 상한값이며 10000ms 초과 구간(`le:inf`)에 걸리면 하한값 `10000`을 반환한다. `cache` 응답: `{enabled, disabled_until, changed_at}`. `cache_enabled`는 JSON boolean만(문자열·숫자 400).
 - `control:cache_off` 대상(D45·D54 allow-list **9개**): `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos`, `/library/docs`, `/library/docs/{slug}`.
 
 ### 관리자 (`role=admin`)
