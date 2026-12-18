@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import time
 from datetime import timedelta
 from typing import Any
@@ -30,8 +31,13 @@ from apps.common.time import utc_now
 logger = logging.getLogger(__name__)
 
 METRICS_CACHE_TTL_SEC = 5
+METRICS_STALE_TTL_SEC = 30
+METRICS_LOCK_TTL_MS = 2000
+METRICS_LOCK_WAIT_SEC = 0.05
+METRICS_LOCK_WAIT_ATTEMPTS = 4
 PRESENCE_WINDOW_MS = 10_000
 CELERY_PING_TIMEOUT_SEC = 0.5
+CELERY_PING_LIMIT = 1
 CELERY_QUEUE = "celery"
 # Celery tasks that may write ``dlq:{task}`` (record_dlq). DLQ lengths are read by name:
 # no KEYS / SCAN on the shared Redis.
@@ -42,14 +48,24 @@ DLQ_TASKS: tuple[str, ...] = (
     "lounge.flush_view_counts",
 )
 
-# KEYS: metrics cache, generation. ARGV: generation read before computing, JSON, TTL.
+# KEYS: metrics cache, stale copy, generation.
+# ARGV: generation read before computing, JSON, fresh TTL, stale TTL.
 _STORE_IF_SAME_GEN = """
-local gen = redis.call('GET', KEYS[2]) or ''
+local gen = redis.call('GET', KEYS[3]) or ''
 if gen ~= ARGV[1] then
   return 0
 end
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[4])
 return 1
+"""
+
+# KEYS: metrics lock. ARGV: lock token.
+_RELEASE_LOCK = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('DEL', KEYS[1])
+end
+return 0
 """
 
 
@@ -57,8 +73,16 @@ def metrics_cache_key() -> str:
     return rkey("control", "metrics")
 
 
+def metrics_stale_key() -> str:
+    return rkey("control", "metrics_stale")
+
+
 def metrics_gen_key() -> str:
     return rkey("control", "metrics_gen")
+
+
+def metrics_lock_key() -> str:
+    return rkey("control", "metrics_lock")
 
 
 class _FailureLog:
@@ -130,7 +154,13 @@ def _golden_bell(client: Any, event_id: int, now_ms: int) -> dict[str, Any]:
 def _celery_workers() -> int:
     from config.celery import app as celery_app
 
-    replies = celery_app.control.ping(timeout=CELERY_PING_TIMEOUT_SEC) or []
+    replies = (
+        celery_app.control.ping(
+            timeout=CELERY_PING_TIMEOUT_SEC,
+            limit=CELERY_PING_LIMIT,
+        )
+        or []
+    )
     return len(replies)
 
 
@@ -186,7 +216,8 @@ def compute_metrics(client: Any, *, redis_ok: bool = True) -> dict[str, Any]:
         else None
     )
     campus = attempt("campus_presence", lambda: _campus_online(client, now_ms))
-    workers = attempt("celery_workers", _celery_workers, uses_redis=False)
+    # Celery uses the same Redis broker: skip ping when Redis is down (M1).
+    workers = attempt("celery_workers", _celery_workers)
     queues = attempt("queues", lambda: _queues(client))
     tokens_today = attempt("ai_budget", lambda: _ai_tokens_today(client))
     _failure_log.update(failures)
@@ -231,38 +262,101 @@ def compute_metrics(client: Any, *, redis_ok: bool = True) -> dict[str, Any]:
     }
 
 
+def _parse_cached_json(raw: Any) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def _store_metrics(client: Any, *, generation: Any, data: dict[str, Any]) -> None:
+    try:
+        client.eval(
+            _STORE_IF_SAME_GEN,
+            3,
+            metrics_cache_key(),
+            metrics_stale_key(),
+            metrics_gen_key(),
+            generation or "",
+            json.dumps(data, ensure_ascii=False),
+            str(METRICS_CACHE_TTL_SEC),
+            str(METRICS_STALE_TTL_SEC),
+        )
+    except (RedisError, OSError):
+        pass
+
+
+def _release_lock(client: Any, token: str) -> None:
+    try:
+        client.eval(_RELEASE_LOCK, 1, metrics_lock_key(), token)
+    except (RedisError, OSError):
+        pass
+
+
 def get_metrics(*, serialize: Any) -> dict[str, Any]:
     """Return the shared 5-second copy, computing and storing it on a miss.
 
     ``serialize`` turns the computed dict into the JSON-ready response shape; the cached
-    copy is that serialized shape.
+    copy is that serialized shape. Only the caller that acquires
+    ``SET control:metrics_lock NX PX 2000`` recomputes on expiry; concurrent callers
+    receive the stale copy immediately (or wait briefly when cold / after a toggle).
     """
     client = get_redis()
     try:
-        raw, generation = client.mget(metrics_cache_key(), metrics_gen_key())
+        raw, stale_raw, generation = client.mget(
+            metrics_cache_key(),
+            metrics_stale_key(),
+            metrics_gen_key(),
+        )
         redis_ok = True
     except (RedisError, OSError):
         # Redis is down: one failed read per poll, nothing else is sent to Redis.
-        raw, generation, redis_ok = None, None, False
-    if raw:
+        raw, stale_raw, generation, redis_ok = None, None, None, False
+
+    fresh = _parse_cached_json(raw)
+    if fresh is not None:
+        return fresh
+
+    if not redis_ok:
+        return serialize(compute_metrics(client, redis_ok=False))
+
+    stale = _parse_cached_json(stale_raw)
+    lock_token = secrets.token_hex(8)
+    try:
+        acquired = bool(client.set(metrics_lock_key(), lock_token, nx=True, px=METRICS_LOCK_TTL_MS))
+    except (RedisError, OSError):
+        if stale is not None:
+            return stale
+        return serialize(compute_metrics(client, redis_ok=False))
+
+    if acquired:
         try:
-            return json.loads(raw)
-        except ValueError:
-            pass
+            data = serialize(compute_metrics(client, redis_ok=True))
+            _store_metrics(client, generation=generation, data=data)
+            return data
+        finally:
+            _release_lock(client, lock_token)
+
+    if stale is not None:
+        return stale
+
+    for _ in range(METRICS_LOCK_WAIT_ATTEMPTS):
+        time.sleep(METRICS_LOCK_WAIT_SEC)
+        try:
+            refreshed = client.get(metrics_cache_key())
+        except (RedisError, OSError):
+            redis_ok = False
+            break
+        parsed = _parse_cached_json(refreshed)
+        if parsed is not None:
+            return parsed
+
     data = serialize(compute_metrics(client, redis_ok=redis_ok))
     if redis_ok:
-        try:
-            client.eval(
-                _STORE_IF_SAME_GEN,
-                2,
-                metrics_cache_key(),
-                metrics_gen_key(),
-                generation or "",
-                json.dumps(data, ensure_ascii=False),
-                str(METRICS_CACHE_TTL_SEC),
-            )
-        except (RedisError, OSError):
-            pass
+        _store_metrics(client, generation=generation, data=data)
     return data
 
 
@@ -278,7 +372,12 @@ def ensure_demo_enabled() -> None:
         )
 
 
-def toggle_cache(*, enabled: bool, duration_sec: int) -> dict[str, Any]:
+def toggle_cache(
+    *,
+    enabled: bool,
+    duration_sec: int,
+    user_id: int | None = None,
+) -> dict[str, Any]:
     changed_at = utc_now()
     pipe = get_redis().pipeline(transaction=True)
     if enabled:
@@ -286,9 +385,13 @@ def toggle_cache(*, enabled: bool, duration_sec: int) -> dict[str, Any]:
     else:
         pipe.set(cache_off_key(), changed_at.isoformat(), ex=duration_sec)
     pipe.delete(metrics_cache_key())
+    pipe.delete(metrics_stale_key())
     pipe.incr(metrics_gen_key())  # a poll computing right now must not store its result
     pipe.execute()
-    logger.info("control room cache %s (duration_sec=%s)", "on" if enabled else "off", duration_sec)
+    if enabled:
+        logger.info("control room cache on (user_id=%s)", user_id)
+    else:
+        logger.info("control room cache off (user_id=%s, duration_sec=%s)", user_id, duration_sec)
     return {
         "enabled": enabled,
         "disabled_until": None if enabled else changed_at + timedelta(seconds=duration_sec),

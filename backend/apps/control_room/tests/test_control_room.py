@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import logging
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -7,8 +9,10 @@ from unittest import mock
 
 import pytest
 import redis as redis_lib
-from django.conf import settings
+from django.conf import settings as django_settings
 from django.test import override_settings
+from django.utils.dateparse import parse_datetime
+from drf_spectacular.generators import SchemaGenerator
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -35,7 +39,9 @@ VALID_PW = "CampusPass123"
 
 
 @pytest.fixture(autouse=True)
-def _clean(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def _clean(monkeypatch: pytest.MonkeyPatch, settings: Any) -> Iterator[None]:
+    settings.CONTROL_ROOM_DEMO = False
+    settings.REQUEST_METRICS_ENABLED = True
     prefix = settings.REDIS_KEY_PREFIX
     assert prefix.startswith("test:")
     delete_by_prefix(prefix)
@@ -113,16 +119,42 @@ def test_middleware_records_api_requests(client: APIClient) -> None:
     assert sum(int(h.get("n", 0)) for h in hashes) == 2
     assert all("e5xx" not in h for h in hashes)
     assert any(r.sismember(metrics.inst_key(w), ws_runtime.instance_id) for w in windows)
-    assert 0 < r.ttl(metrics.http_key(window)) <= metrics.WINDOW_TTL_SEC
+    populated_windows = [w for w, h in zip(windows, hashes, strict=True) if h]
+    assert populated_windows
+    for w in populated_windows:
+        assert 0 < r.ttl(metrics.http_key(w)) <= metrics.WINDOW_TTL_SEC
 
 
 def test_recording_pauses_after_redis_error() -> None:
     broken = mock.MagicMock()
     broken.pipeline.side_effect = redis_lib.exceptions.ConnectionError("down")
-    with mock.patch("apps.common.metrics.get_redis", return_value=broken):
+    with mock.patch("apps.common.metrics._get_metrics_redis", return_value=broken):
         metrics.record_http("/api/v1/posts", 200, 3.0)
         metrics.record_http("/api/v1/posts", 200, 3.0)
     assert broken.pipeline.call_count == 1  # second call skipped during the pause window
+
+
+@pytest.mark.django_db
+def test_excluded_paths_record_instance_without_counting_requests(client: APIClient) -> None:
+    assert client.get(METRICS_URL).status_code == 200
+    assert client.get("/api/v1/health").status_code == 200
+
+    window = metrics.window_of(time.time())
+    r = get_redis()
+    windows = (window, window - metrics.WINDOW_SEC)
+    hashes = [r.hgetall(metrics.http_key(w)) for w in windows]
+    assert sum(int(h.get("n", 0)) for h in hashes) == 0
+
+    inst_windows = [w for w in windows if r.sismember(metrics.inst_key(w), ws_runtime.instance_id)]
+    assert inst_windows
+    for w in inst_windows:
+        assert 0 < r.ttl(metrics.inst_key(w)) <= metrics.WINDOW_TTL_SEC
+
+    # Next uncached poll sees this ASGI instance without counting poll traffic.
+    r.delete(services.metrics_cache_key(), services.metrics_stale_key())
+    data = client.get(METRICS_URL).json()["data"]
+    assert data["servers"]["asgi"] == 1
+    assert data["traffic"]["requests"] == 0
 
 
 class _CachedView(APIView):
@@ -167,7 +199,7 @@ def test_metrics_empty_shape(client: APIClient) -> None:
     assert data["cache"]["enabled"] is True
     assert data["cache"]["hit_rate"] is None
     assert data["cache"]["toggle_available"] is False
-    assert data["ai"]["mode"] == settings.LLM_MODE
+    assert data["ai"]["mode"] == django_settings.LLM_MODE
     assert data["ai"]["tokens_today"] == 0
     assert data["golden_bell"]["live_event_id"] is None
 
@@ -244,14 +276,128 @@ def test_toggle_during_compute_is_not_cached(client: APIClient) -> None:
         stale = client.get(METRICS_URL).json()["data"]
     assert stale["cache"]["enabled"] is True
     assert get_redis().get(services.metrics_cache_key()) is None
+    assert get_redis().get(services.metrics_stale_key()) is None
     assert client.get(METRICS_URL).json()["data"]["cache"]["enabled"] is False
+
+
+@pytest.mark.django_db
+def test_metrics_lock_returns_stale_copy_without_recomputing(client: APIClient) -> None:
+    first = client.get(METRICS_URL).json()["data"]
+    r = get_redis()
+    assert r.exists(services.metrics_lock_key()) == 0
+
+    # Expire only the fresh 5s copy while another worker holds the recompute lock.
+    r.delete(services.metrics_cache_key())
+    r.set(services.metrics_lock_key(), "other-worker", nx=True, px=2000)
+
+    with mock.patch.object(
+        services, "compute_metrics", side_effect=AssertionError("must not recompute")
+    ):
+        second = client.get(METRICS_URL).json()["data"]
+
+    assert second["generated_at"] == first["generated_at"]
+
+
+@pytest.mark.django_db
+def test_metrics_lock_waits_for_holder_when_no_stale_copy(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = get_redis()
+    r.set(services.metrics_lock_key(), "other-worker", nx=True, px=2000)
+    expected = {
+        "generated_at": "2026-12-18T00:00:00Z",
+        "source": "redis_only",
+        "servers": {"asgi": 1, "celery_workers": 1},
+        "traffic": {
+            "window_sec": 60,
+            "requests": 5,
+            "rps": 0.08,
+            "p95_ms": 25,
+            "error_rate": 0.0,
+        },
+        "realtime": {"campus_online": 0, "golden_bell_online": None},
+        "cache": {
+            "enabled": True,
+            "disabled_until": None,
+            "hit_rate": None,
+            "toggle_available": False,
+        },
+        "ai": {"mode": "mock", "tokens_today": 0, "budget_tokens": None},
+        "queues": {"pending": 0, "dlq": {}, "dlq_total": 0},
+        "golden_bell": {
+            "live_event_id": None,
+            "online": None,
+            "answers_per_sec": None,
+            "servers": None,
+        },
+    }
+    sleeps = 0
+
+    def _fake_sleep(_sec: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps == 2:
+            r.set(services.metrics_cache_key(), json.dumps(expected), ex=5)
+
+    monkeypatch.setattr(services.time, "sleep", _fake_sleep)
+    with mock.patch.object(
+        services, "compute_metrics", side_effect=AssertionError("must use holder's copy")
+    ):
+        res = client.get(METRICS_URL)
+
+    assert res.status_code == 200
+    assert res.json()["data"]["generated_at"] == expected["generated_at"]
+    assert sleeps == 2
+
+
+@pytest.mark.django_db
+def test_metrics_lock_falls_back_to_compute_after_short_wait(
+    client: APIClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r = get_redis()
+    r.set(services.metrics_lock_key(), "other-worker", nx=True, px=2000)
+    monkeypatch.setattr(services.time, "sleep", lambda _sec: None)
+
+    res = client.get(METRICS_URL)
+    assert res.status_code == 200
+    assert res.json()["data"]["source"] == "redis_only"
+
+
+@pytest.mark.django_db
+def test_metrics_lock_released_on_compute_error() -> None:
+    with (
+        mock.patch.object(services, "compute_metrics", side_effect=RuntimeError("boom")),
+        pytest.raises(RuntimeError, match="boom"),
+    ):
+        services.get_metrics(serialize=lambda d: d)
+    assert get_redis().exists(services.metrics_lock_key()) == 0
+
+
+def test_celery_workers_passes_timeout_and_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from config.celery import app as celery_app
+
+    # Undo _clean's stub to exercise the real _celery_workers wrapper.
+    monkeypatch.undo()
+    ping_mock = mock.MagicMock(return_value=[{"celery@node1": {"ok": "pong"}}])
+    with mock.patch.object(celery_app.control, "ping", ping_mock):
+        count = services._celery_workers()
+
+    assert count == 1
+    ping_mock.assert_called_once_with(
+        timeout=services.CELERY_PING_TIMEOUT_SEC,
+        limit=services.CELERY_PING_LIMIT,
+    )
 
 
 @pytest.mark.django_db
 def test_metrics_when_redis_down(client: APIClient) -> None:
     broken = mock.MagicMock()
     broken.mget.side_effect = redis_lib.exceptions.ConnectionError("down")
-    with mock.patch("apps.control_room.services.get_redis", return_value=broken):
+    celery_mock = mock.MagicMock(return_value=2)
+    with (
+        mock.patch("apps.control_room.services.get_redis", return_value=broken),
+        mock.patch.object(services, "_celery_workers", celery_mock),
+    ):
         res = client.get(METRICS_URL)
     assert res.status_code == 200
     data = res.json()["data"]
@@ -259,7 +405,9 @@ def test_metrics_when_redis_down(client: APIClient) -> None:
     assert data["cache"]["enabled"] is None
     assert data["realtime"]["campus_online"] is None
     assert data["queues"] is None
-    assert data["servers"]["celery_workers"] == 2
+    assert data["servers"]["celery_workers"] is None
+    celery_mock.assert_not_called()
+    broken.set.assert_not_called()
     broken.pipeline.assert_not_called()
     broken.eval.assert_not_called()
 
@@ -309,14 +457,55 @@ def test_cache_toggle_off_and_on(client: APIClient) -> None:
 
     res = client.put(CACHE_URL, {"cache_enabled": True}, format="json", **admin)
     assert res.status_code == 200
-    assert res.json()["data"] == {
+    on_state = res.json()["data"]
+    assert on_state == {
         "enabled": True,
         "disabled_until": None,
-        "changed_at": res.json()["data"]["changed_at"],
+        "changed_at": on_state["changed_at"],
     }
     assert get_redis().exists(cache_off_key()) == 0
     assert client.get(METRICS_URL).json()["data"]["cache"]["enabled"] is True
-    assert before <= utc_now()
+    off_changed_at = parse_datetime(state["changed_at"])
+    on_changed_at = parse_datetime(on_state["changed_at"])
+    assert off_changed_at is not None and off_changed_at >= before
+    assert on_changed_at is not None and on_changed_at >= off_changed_at
+
+
+@pytest.mark.django_db
+@override_settings(CONTROL_ROOM_DEMO=True)
+def test_cache_toggle_audit_log_includes_user_id_and_only_off_duration(
+    client: APIClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    admin_user = _user(UserRole.ADMIN)
+    admin = _auth(admin_user)
+    with caplog.at_level(logging.INFO, logger="apps.control_room.services"):
+        res_off = client.put(
+            CACHE_URL, {"cache_enabled": False, "duration_sec": 45}, format="json", **admin
+        )
+        res_on = client.put(CACHE_URL, {"cache_enabled": True}, format="json", **admin)
+
+    assert res_off.status_code == 200
+    assert res_on.status_code == 200
+    messages = [
+        rec.getMessage() for rec in caplog.records if rec.name == "apps.control_room.services"
+    ]
+    assert len(messages) == 2
+    assert f"user_id={admin_user.id}" in messages[0]
+    assert "duration_sec=45" in messages[0]
+    assert admin_user.email not in messages[0]
+    assert f"user_id={admin_user.id}" in messages[1]
+    assert "duration_sec" not in messages[1]
+    assert admin_user.email not in messages[1]
+
+
+def test_openapi_schema_uses_control_room_source_enum() -> None:
+    schema = SchemaGenerator().get_schema(request=None, public=True)
+    schemas = schema["components"]["schemas"]
+    assert "ControlRoomSourceEnum" in schemas
+    assert "SourceEnum" not in schemas
+    assert schemas["ControlRoomSourceEnum"]["enum"] == ["prometheus", "redis_only"]
+    metrics_props = schemas["ControlRoomMetrics"]["properties"]
+    assert metrics_props["source"]["$ref"] == "#/components/schemas/ControlRoomSourceEnum"
 
 
 @pytest.mark.django_db
@@ -331,13 +520,8 @@ async def test_async_middleware_records_requests() -> None:
     inner chain needs; with sync-only inner middleware that is the sync branch in a thread)."""
     from django.test import AsyncClient
 
-    from apps.common.redis import close_async_redis
-
-    try:
-        res = await AsyncClient().get("/api/v1/does-not-exist")
-        assert res.status_code == 404
-    finally:
-        await close_async_redis()
+    res = await AsyncClient().get("/api/v1/does-not-exist")
+    assert res.status_code == 404
     window = metrics.window_of(time.time())
     r = get_redis()
     total = sum(

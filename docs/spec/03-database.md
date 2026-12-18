@@ -30,7 +30,7 @@
 | `lounge` | `Post`, `Comment`, `PostLike`, `PostTag` | `posts`, `comments`, `post_likes`, `post_tags` | A | F1303. 대댓글(`parent_id`), 질문 답변 채택(`accepted_comment_id`) |
 | `conference` | `Submission`, **`SubmissionLike`**, **`Follow`** | `conference_submissions`, `submission_likes`, `follows` | B | F1303. 학회장 공유·좋아요 + 연구원 프로필·팔로우(D53) |
 | `library` | *(자체 모델 없음)* | — | A | `labs.Experiment`·`labs.Concept`·`labs.Video`·`assistant.RagChunk` 조회 |
-| `control_room` | *(자체 모델 없음)* | — | A | Redis 지표·캐시 스위치·Prometheus 조회 |
+| `control_room` | *(자체 모델 없음)* | — | A | Redis 지표·캐시 스위치·Prometheus 조회 (`gb_events` `status=live` 1행 읽기 포함) |
 
 > **굵은 글씨** = v2에서 새로 추가하는 모델.
 

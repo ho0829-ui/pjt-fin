@@ -52,6 +52,7 @@ class ControlRoomCacheView(APIView):
         state = services.toggle_cache(
             enabled=payload.validated_data["cache_enabled"],
             duration_sec=payload.validated_data["duration_sec"],
+            user_id=request.user.id,
         )
         response = Response(s.CacheToggleStateSerializer(state).data)
         response["Cache-Control"] = "no-store"

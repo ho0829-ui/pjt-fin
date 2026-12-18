@@ -1,6 +1,37 @@
 from __future__ import annotations
 
+from typing import Any
+
+from drf_spectacular.extensions import OpenApiSerializerFieldExtension
+from drf_spectacular.plumbing import ResolvedComponent
 from rest_framework import serializers
+
+CONTROL_ROOM_SOURCE_CHOICES = ("prometheus", "redis_only")
+
+
+class ControlRoomSourceField(serializers.ChoiceField):
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(choices=CONTROL_ROOM_SOURCE_CHOICES, **kwargs)
+
+
+class ControlRoomSourceFieldExtension(OpenApiSerializerFieldExtension):
+    target_class = ControlRoomSourceField
+
+    def map_serializer_field(self, auto_schema: Any, direction: str) -> dict[str, Any]:
+        component = ResolvedComponent(
+            name="ControlRoomSourceEnum",
+            type=ResolvedComponent.SCHEMA,
+            object="ControlRoomSourceEnum",
+            schema={
+                "type": "string",
+                "enum": list(CONTROL_ROOM_SOURCE_CHOICES),
+                "description": "\n".join(
+                    f"* `{choice}` - {choice}" for choice in CONTROL_ROOM_SOURCE_CHOICES
+                ),
+            },
+        )
+        auto_schema.registry.register_on_missing(component)
+        return component.ref
 
 
 class ServersSerializer(serializers.Serializer):
@@ -15,7 +46,11 @@ class TrafficSerializer(serializers.Serializer):
     requests = serializers.IntegerField(allow_null=True)
     rps = serializers.FloatField(allow_null=True)
     p95_ms = serializers.IntegerField(
-        allow_null=True, help_text="히스토그램 구간 상한값(ms). 요청이 없으면 null"
+        allow_null=True,
+        help_text=(
+            "히스토그램 구간 상한값(ms). 10000ms 초과 구간(le:inf)에 걸리면 "
+            "하한값 10000을 반환하며 요청이 없으면 null"
+        ),
     )
     error_rate = serializers.FloatField(allow_null=True)
 
@@ -53,7 +88,7 @@ class GoldenBellStatsSerializer(serializers.Serializer):
 
 class ControlRoomMetricsSerializer(serializers.Serializer):
     generated_at = serializers.DateTimeField()
-    source = serializers.ChoiceField(choices=["prometheus", "redis_only"])
+    source = ControlRoomSourceField()
     servers = ServersSerializer()
     traffic = TrafficSerializer()
     realtime = RealtimeSerializer()
