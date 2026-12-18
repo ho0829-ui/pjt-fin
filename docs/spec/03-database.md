@@ -223,7 +223,7 @@
 
 ## 10. 라운지 (`lounge` · F1303)
 - **`Post` (`posts`)**: id PK, user_id FK, category(`question`/`free`/`conference`), title, body(원문 저장, 프론트 마크다운 렌더 후 DOMPurify 정화), simulator_state jsonb NULL(조교와 같은 검증: `type` 필수, 4KB, `11-experiment-types.md` 형식), accepted_comment_id FK NULL → `comments`(`on_delete=SET_NULL`, 같은 글 댓글만 400 검증, `category=question`만 409 검증), view_count, like_count, comment_count, deleted_at NULL
-- **`PostTag` (`post_tags`)**: id PK, post_id FK, concept_id FK NULL, experiment_id FK NULL — `CHECK(concept_id IS NOT NULL OR experiment_id IS NOT NULL)`
+- **`PostTag` (`post_tags`)**: id PK, post_id FK, concept_id FK NULL, experiment_id FK NULL — `CHECK(concept_id IS NOT NULL OR experiment_id IS NOT NULL)` — **2단계(D63)**: `labs` 모델이 생긴 F-LAB 병합 뒤 추가한다. 1단계 `posts`·`comments`·`post_likes`는 `TimeStampedModel`(D62)이며 제목 100자·카테고리 CHECK·살아 있는 글 부분 인덱스(`category`, `user`)를 둔다.
 - **`Comment` (`comments`)**: id PK, post_id FK, user_id FK, parent_id FK NULL(대댓글), body, deleted_at NULL
 - **`PostLike` (`post_likes`)**: id PK, post_id FK, user_id FK (`UniqueConstraint(post_id, user_id)`)
 
