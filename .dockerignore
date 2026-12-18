@@ -41,6 +41,7 @@ frontend
 
 # Non-runtime directories & files
 docs
+!docs/openapi/schemas/experiment-types
 infra
 loadtest
 scripts
