@@ -83,6 +83,28 @@
 - [x] (v1) `.gitignore`, `.env.example`, `docker-compose.yml`(`name: campus`, `campus-postgres`), pre-commit(`ruff`·`gitleaks`)
 - [x] (v1) `docs/openapi/schemas/experiment-types/*.json` (v2에서도 공용 계약으로 유지)
 
+### 운영 데이터 적재 순서 (F-TA-2 · D53)
+새 DB(또는 운영 초기화)에 콘텐츠와 실데이터 fixture를 적재할 때는 반드시 아래 순서를 따른다.
+1. **콘텐츠 동기화** (`buildings`, `experiment_types`, `origin=content` 개념, 실험, 콘텐츠 퀴즈):
+   ```bash
+   cd backend
+   uv run python manage.py sync_content --dry-run
+   uv run python manage.py sync_content
+   ```
+2. **실데이터 fixture 적재** (`backend/fixtures/concepts.json`, `backend/fixtures/concept_links.json`, `backend/fixtures/videos.json` — 자연 키 `slug` 참조이므로 `sync_content` 이후 실행):
+   ```bash
+   cd backend
+   uv run python manage.py loaddata \
+     fixtures/concepts.json \
+     fixtures/concept_links.json \
+     fixtures/videos.json
+   ```
+3. **RAG 임베딩** (`ai-proxy` 기동 상태에서 published 실험 청크 + `collected` 개념 summary 청크 조정):
+   ```bash
+   cd backend
+   uv run python manage.py embed_content
+   ```
+
 ---
 
 ## 4. Orca·병렬 개발에서 조심할 것
