@@ -34,10 +34,11 @@ METRICS_CACHE_TTL_SEC = 5
 METRICS_STALE_TTL_SEC = 30
 METRICS_LOCK_TTL_MS = 2000
 METRICS_LOCK_WAIT_SEC = 0.05
-METRICS_LOCK_WAIT_ATTEMPTS = 4
 PRESENCE_WINDOW_MS = 10_000
 CELERY_PING_TIMEOUT_SEC = 0.5
-CELERY_PING_LIMIT = 1
+# Cold start / right after cache toggle has no stale copy: wait longer than
+# CELERY_PING_TIMEOUT_SEC + 0.3 s (0.9 s total) so concurrent polls reuse the lock holder's copy.
+METRICS_LOCK_WAIT_ATTEMPTS = 18
 CELERY_QUEUE = "celery"
 # Celery tasks that may write ``dlq:{task}`` (record_dlq). DLQ lengths are read by name:
 # no KEYS / SCAN on the shared Redis.
@@ -154,13 +155,7 @@ def _golden_bell(client: Any, event_id: int, now_ms: int) -> dict[str, Any]:
 def _celery_workers() -> int:
     from config.celery import app as celery_app
 
-    replies = (
-        celery_app.control.ping(
-            timeout=CELERY_PING_TIMEOUT_SEC,
-            limit=CELERY_PING_LIMIT,
-        )
-        or []
-    )
+    replies = celery_app.control.ping(timeout=CELERY_PING_TIMEOUT_SEC) or []
     return len(replies)
 
 

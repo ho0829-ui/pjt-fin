@@ -21,6 +21,7 @@ import logging
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from queue import Empty, LifoQueue
 from threading import Lock
 from typing import Any
 
@@ -36,7 +37,10 @@ WINDOW_SEC = 10
 WINDOW_TTL_SEC = 180
 SUMMARY_WINDOWS = 6  # 60 seconds of completed windows
 REDIS_BYPASS_SEC = 5.0
-METRICS_REDIS_TIMEOUT_SEC = 0.2
+METRICS_REDIS_CONNECT_TIMEOUT_SEC = 1.0
+METRICS_REDIS_SOCKET_TIMEOUT_SEC = 0.2
+METRICS_REDIS_MAX_CONNECTIONS = 16
+METRICS_REDIS_POOL_TIMEOUT_SEC = 0.05
 LATENCY_BUCKETS_MS: tuple[int, ...] = (
     5,
     10,
@@ -69,18 +73,34 @@ _client_lock = Lock()
 _metrics_clients: dict[str, redis.Redis] = {}
 
 
+class _PoolExhaustedError(RedisError):
+    """Raised when the bounded metrics Redis pool is full (not a Redis outage)."""
+
+
+class _MetricsPoolQueue(LifoQueue):  # type: ignore[type-arg]
+    def get(self, block: bool = True, timeout: float | None = None) -> Any:
+        try:
+            return super().get(block=block, timeout=timeout)
+        except Empty as exc:
+            raise _PoolExhaustedError("metrics redis connection pool exhausted") from exc
+
+
 def _get_metrics_redis() -> redis.Redis:
-    """Return a dedicated short-timeout Redis client pool for metrics writes."""
+    """Return a dedicated bounded, short-timeout Redis client pool for metrics writes."""
     target_url = settings.REDIS_URL.strip()
     with _client_lock:
         client = _metrics_clients.get(target_url)
         if client is None:
-            client = redis.Redis.from_url(
+            pool = redis.BlockingConnectionPool.from_url(
                 target_url,
-                socket_connect_timeout=METRICS_REDIS_TIMEOUT_SEC,
-                socket_timeout=METRICS_REDIS_TIMEOUT_SEC,
+                max_connections=METRICS_REDIS_MAX_CONNECTIONS,
+                timeout=METRICS_REDIS_POOL_TIMEOUT_SEC,
+                queue_class=_MetricsPoolQueue,
+                socket_connect_timeout=METRICS_REDIS_CONNECT_TIMEOUT_SEC,
+                socket_timeout=METRICS_REDIS_SOCKET_TIMEOUT_SEC,
                 decode_responses=True,
             )
+            client = redis.Redis(connection_pool=pool)
             _metrics_clients[target_url] = client
         return client
 
@@ -222,6 +242,9 @@ def record_http(path: str, status_code: int, latency_ms: float) -> None:
             _queue_instance(pipe, now=now)
         pipe.execute()
         _mark_ok()
+    except _PoolExhaustedError:
+        # Bounded pool full under burst load: drop this sample without tripping outage pause.
+        return
     except (RedisError, OSError) as exc:
         _mark_failed(exc)
 
@@ -238,6 +261,8 @@ def record_cache(event: str, client: Any | None = None) -> None:
         pipe.expire(key, WINDOW_TTL_SEC)
         pipe.execute()
         _mark_ok()
+    except _PoolExhaustedError:
+        return
     except (RedisError, OSError) as exc:
         _mark_failed(exc)
 

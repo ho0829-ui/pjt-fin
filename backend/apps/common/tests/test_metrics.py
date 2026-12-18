@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from typing import Any
 from unittest import mock
@@ -22,13 +23,52 @@ def _reset_metrics(settings: Any) -> Iterator[None]:
 
 
 def test_metrics_redis_client_uses_short_timeout_separate_pool() -> None:
-    assert metrics.METRICS_REDIS_TIMEOUT_SEC <= 0.25
+    assert metrics.METRICS_REDIS_CONNECT_TIMEOUT_SEC == 1.0
+    assert metrics.METRICS_REDIS_SOCKET_TIMEOUT_SEC == 0.2
+    assert metrics.METRICS_REDIS_MAX_CONNECTIONS == 16
+    assert metrics.METRICS_REDIS_POOL_TIMEOUT_SEC == 0.05
+
     metrics_client = metrics._get_metrics_redis()
     shared_client = get_redis()
     assert metrics_client is not shared_client
-    conn_kwargs = metrics_client.connection_pool.connection_kwargs
-    assert conn_kwargs["socket_connect_timeout"] == metrics.METRICS_REDIS_TIMEOUT_SEC
-    assert conn_kwargs["socket_timeout"] == metrics.METRICS_REDIS_TIMEOUT_SEC
+
+    pool = metrics_client.connection_pool
+    assert isinstance(pool, redis_lib.BlockingConnectionPool)
+    assert pool.max_connections == metrics.METRICS_REDIS_MAX_CONNECTIONS
+    assert pool.timeout == metrics.METRICS_REDIS_POOL_TIMEOUT_SEC
+    conn_kwargs = pool.connection_kwargs
+    assert conn_kwargs["socket_connect_timeout"] == metrics.METRICS_REDIS_CONNECT_TIMEOUT_SEC
+    assert conn_kwargs["socket_timeout"] == metrics.METRICS_REDIS_SOCKET_TIMEOUT_SEC
+
+
+def test_pool_exhaustion_skips_sample_without_pausing() -> None:
+    metrics_client = metrics._get_metrics_redis()
+    pool = metrics_client.connection_pool
+    assert isinstance(pool, redis_lib.BlockingConnectionPool)
+
+    r = get_redis()
+    before_window = metrics.window_of(time.time())
+    for w in (before_window, before_window - metrics.WINDOW_SEC):
+        r.delete(metrics.http_key(w), metrics.inst_key(w))
+
+    held = [pool.get_connection() for _ in range(pool.max_connections)]
+    try:
+        # Pool is full: sample is skipped after pool timeout without tripping outage pause.
+        metrics.record_http("/api/v1/posts", 200, 3.0)
+        assert not metrics._failing
+        assert metrics._bypass_until == 0.0
+    finally:
+        for conn in held:
+            pool.release(conn)
+
+    # Once connections are free, the very next call records immediately (not paused).
+    metrics.record_http("/api/v1/posts", 200, 3.0)
+    after_window = metrics.window_of(time.time())
+    windows = (after_window, after_window - metrics.WINDOW_SEC)
+    total = sum(int(r.hget(metrics.http_key(w), "n") or 0) for w in windows)
+    assert total == 1
+    for w in set((before_window, after_window, after_window - metrics.WINDOW_SEC)):
+        r.delete(metrics.http_key(w), metrics.inst_key(w))
 
 
 def test_only_one_thread_probes_redis_after_failure(monkeypatch: pytest.MonkeyPatch) -> None:

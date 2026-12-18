@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -10,6 +11,7 @@ from unittest import mock
 import pytest
 import redis as redis_lib
 from django.conf import settings as django_settings
+from django.db import connections
 from django.test import override_settings
 from django.utils.dateparse import parse_datetime
 from drf_spectacular.generators import SchemaGenerator
@@ -373,20 +375,82 @@ def test_metrics_lock_released_on_compute_error() -> None:
     assert get_redis().exists(services.metrics_lock_key()) == 0
 
 
-def test_celery_workers_passes_timeout_and_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_cold_polls_compute_once_with_slow_ping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.control_room.serializers import ControlRoomMetricsSerializer
+
+    assert (
+        services.METRICS_LOCK_WAIT_SEC * services.METRICS_LOCK_WAIT_ATTEMPTS
+        >= services.CELERY_PING_TIMEOUT_SEC + 0.3
+    )
+
+    def _slow_ping() -> int:
+        time.sleep(0.5)
+        return 2
+
+    monkeypatch.setattr(services, "_celery_workers", _slow_ping)
+
+    real_compute = services.compute_metrics
+    count_lock = threading.Lock()
+    compute_calls = 0
+
+    def _counted_compute(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        nonlocal compute_calls
+        with count_lock:
+            compute_calls += 1
+        return real_compute(*args, **kwargs)
+
+    workers = 6
+    barrier = threading.Barrier(workers)
+    results: list[dict[str, Any]] = []
+    errors: list[BaseException] = []
+
+    def _poll() -> None:
+        try:
+            barrier.wait(timeout=5.0)
+            data = services.get_metrics(serialize=lambda d: ControlRoomMetricsSerializer(d).data)
+            with count_lock:
+                results.append(data)
+        except BaseException as exc:  # pragma: no cover - surfaced below
+            with count_lock:
+                errors.append(exc)
+        finally:
+            connections.close_all()
+
+    with mock.patch.object(services, "compute_metrics", side_effect=_counted_compute):
+        threads = [threading.Thread(target=_poll) for _ in range(workers)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10.0)
+            assert not t.is_alive()
+
+    assert not errors
+    assert len(results) == workers
+    assert compute_calls == 1
+    assert len({r["generated_at"] for r in results}) == 1
+    assert all(r["servers"]["celery_workers"] == 2 for r in results)
+
+
+def test_celery_workers_counts_all_replies(monkeypatch: pytest.MonkeyPatch) -> None:
     from config.celery import app as celery_app
 
     # Undo _clean's stub to exercise the real _celery_workers wrapper.
     monkeypatch.undo()
-    ping_mock = mock.MagicMock(return_value=[{"celery@node1": {"ok": "pong"}}])
+    ping_mock = mock.MagicMock(
+        return_value=[
+            {"celery@node1": {"ok": "pong"}},
+            {"celery@node2": {"ok": "pong"}},
+        ]
+    )
     with mock.patch.object(celery_app.control, "ping", ping_mock):
         count = services._celery_workers()
 
-    assert count == 1
-    ping_mock.assert_called_once_with(
-        timeout=services.CELERY_PING_TIMEOUT_SEC,
-        limit=services.CELERY_PING_LIMIT,
-    )
+    assert count == 2
+    ping_mock.assert_called_once_with(timeout=services.CELERY_PING_TIMEOUT_SEC)
+    assert "limit" not in ping_mock.call_args.kwargs
 
 
 @pytest.mark.django_db
