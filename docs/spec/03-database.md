@@ -30,7 +30,7 @@
 | `lounge` | `Post`, `Comment`, `PostLike`, `PostTag` | `posts`, `comments`, `post_likes`, `post_tags` | A | F1303. 대댓글(`parent_id`), 질문 답변 채택(`accepted_comment_id`) |
 | `conference` | `Submission`, **`SubmissionLike`**, **`Follow`** | `conference_submissions`, `submission_likes`, `follows` | B | F1303. 학회장 공유·좋아요 + 연구원 프로필·팔로우(D53) |
 | `library` | *(자체 모델 없음)* | — | A | `labs.Experiment`·`labs.Concept`·`labs.Video`·`assistant.RagChunk` 조회 |
-| `control_room` | *(자체 모델 없음)* | — | A | Redis 지표·캐시 스위치·Prometheus 조회 |
+| `control_room` | *(자체 모델 없음)* | — | A | Redis 지표·캐시 스위치·Prometheus 조회 (`gb_events` `status=live` 1행 읽기 포함) |
 
 > **굵은 글씨** = v2에서 새로 추가하는 모델.
 
@@ -265,6 +265,10 @@
 | `rl:gb_join:u:{user_id}`, `rl:gb_join:g:{guest_id}`, `rl:library_search:{ip}` | Counter | 1분 | 골든벨 join 주체당 30회(IP 아님), 도서관 검색 IP당 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`(기본 30) |
 | `advisor:runs:{user}:{date}` | Counter | 2일 | 사용자별 하루 지도교수 과제 단계 실행 수(`ADVISOR_USER_DAILY_RUNS`, 기본 20, KST). 복습 갱신은 미포함 |
 | `advisor:reviewed:{attempt_id}` | String | 2일 | 해당 풀이의 복습 간격 반영 완료 표시 → 재시도에도 1회만 실행 |
+| `control:metrics`, `control:metrics_gen` | String / Counter | 5초 / — | **(D64)** 관제실 지표 5초 공유 사본(JSON)과 세대 번호. 캐시 토글이 사본·직전 사본을 지우고 세대를 올리며, 폴링은 계산 전 세대와 같을 때만 Lua로 저장 |
+| `control:metrics_stale` | String | 30초 | **(D64)** 관제실 지표 직전 사본(JSON). `control:metrics` 만료 시 잠금을 못 얻은 동시 폴링에 즉시 반환(캐시 토글 시 삭제) |
+| `control:metrics_lock` | String | 2초 (`NX PX 2000`) | **(D64)** 관제실 지표 단일 재계산 잠금. 획득자만 재계산하고 완료 시 토큰 비교 Lua로 해제 |
+| `metrics:http:{window}`, `metrics:inst:{window}`, `metrics:cache:{window}` | Hash / Set / Hash | 180초 | **(D64)** 10초 창(`window` = epoch초를 10으로 내림) 요청 지표: `n`·`e5xx`·지연 히스토그램 `le:{ms}`, 요청을 처리한 프로세스 id(제외 `/api/` 경로도 `SADD`, `n`은 미증가), 공개 캐시 `hit`·`miss`·`bypass`. 관제실이 최근 완료된 창 6개를 합산 |
 | `control:cache_off` | String | `duration_sec`(10~120초) | 존재하면 공개 GET **9개** 응답 캐시 읽기·쓰기 모두 우회(키 작성은 `CONTROL_ROOM_DEMO=1`일 때만 F-CTRL이 허용, 캐시 도구는 키 존재만 확인 — D62). TTL 만료 시 자동 복구 |
 | `content:sync:last` | Hash | — | 마지막 콘텐츠 동기화 결과 → A3. 9필드 고정(`message_id`=Celery task id, `status`, `finished_at`, `only`, `force`, `requested_by`, `total_changes`, `warnings`, `errors`, 모두 문자열 — D56) |
 | `presence:inst:{instance}` | Hash | 10초 (1초마다 Lua 교체) | 서버별 `{building_slug: 인원, _total: 캠퍼스 전체 연결 수}`. 인원 0인 건물은 제외. 연결 0이 되거나 SIGTERM 드레이닝 완료(연결 종료 또는 제한 시간 만료) 시 삭제(D42·D60) |
