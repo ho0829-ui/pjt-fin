@@ -29,6 +29,7 @@ WORKDIR /app/backend
 COPY --from=builder /app/backend/.venv /app/backend/.venv
 COPY backend /app/backend
 COPY content /app/content
+COPY docs/openapi/schemas/experiment-types /app/docs/openapi/schemas/experiment-types
 
 RUN DJANGO_SETTINGS_MODULE=config.settings.prod \
     DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" \

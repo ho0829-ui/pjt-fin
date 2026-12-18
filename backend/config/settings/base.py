@@ -289,6 +289,10 @@ RT_SEND_BUFFER_LIMIT_BYTES = _parse_int_range(
 CAMPUS_BUILDINGS_YAML = os.environ.get("CAMPUS_BUILDINGS_YAML", "").strip() or str(
     REPO_ROOT / "content" / "_buildings.yaml"
 )
+CONTENT_ROOT = os.environ.get("CONTENT_ROOT", "").strip() or str(REPO_ROOT / "content")
+EXPERIMENT_TYPE_SCHEMAS_DIR = os.environ.get("EXPERIMENT_TYPE_SCHEMAS_DIR", "").strip() or str(
+    REPO_ROOT / "docs" / "openapi" / "schemas" / "experiment-types"
+)
 GB_ANSWER_GRACE_MS = _parse_int_range("GB_ANSWER_GRACE_MS", "500", min_value=0, max_value=5000)
 GB_TICKET_TTL_SEC = _parse_int_range("GB_TICKET_TTL_SEC", "30", min_value=5, max_value=300)
 PUBLIC_CACHE_TTL_SEC = _parse_int_range("PUBLIC_CACHE_TTL_SEC", "60", min_value=1, max_value=3600)
@@ -321,6 +325,9 @@ AI_DAILY_BUDGET_TOKENS = _parse_optional_positive_int("AI_DAILY_BUDGET_TOKENS")
 # llm-check 45 s, stream first token 25 s; 06-ai §4) so ai-proxy always answers first (L5).
 AI_PROXY_TIMEOUT_SEC = _parse_int_range(
     "AI_PROXY_TIMEOUT_SEC", "50", min_value=1, max_value=120, blank_as_default=True
+)
+EMBED_DIM = _parse_int_range(
+    "EMBED_DIM", "1536", min_value=1, max_value=2000, blank_as_default=True
 )
 
 _MAIL_BACKENDS = {
