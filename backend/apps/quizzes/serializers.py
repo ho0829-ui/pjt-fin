@@ -4,7 +4,7 @@ from typing import Any
 
 from rest_framework import serializers
 
-from apps.quizzes.models import AttemptContext, Question
+from apps.quizzes.models import AttemptContext, ExperimentProgress, Question, QuizAttempt
 
 
 class StrictIntegerField(serializers.IntegerField):
@@ -84,3 +84,60 @@ class QuestionHintResponseSerializer(serializers.Serializer[dict[str, Any]]):
     hint = serializers.CharField()
     max_level = serializers.IntegerField(min_value=1, max_value=3)
     has_next = serializers.BooleanField()
+
+
+class MyProgressItemSerializer(serializers.ModelSerializer[ExperimentProgress]):
+    experiment_id = serializers.IntegerField(read_only=True)
+    experiment_slug = serializers.CharField(source="experiment.slug", read_only=True)
+    building_slug = serializers.CharField(source="experiment.building.slug", read_only=True)
+    status = serializers.CharField(
+        read_only=True,
+        help_text="not_started | in_progress | completed",
+    )
+
+    class Meta:
+        model = ExperimentProgress
+        fields = (
+            "experiment_id",
+            "experiment_slug",
+            "building_slug",
+            "status",
+            "best_score",
+            "attempts",
+            "last_visited_at",
+        )
+
+
+class MyProgressResponseSerializer(serializers.Serializer[dict[str, Any]]):
+    progress = MyProgressItemSerializer(many=True)
+
+
+class MyAttemptItemSerializer(serializers.ModelSerializer[QuizAttempt]):
+    question_id = serializers.IntegerField(read_only=True)
+    question_key = serializers.CharField(source="question.key", read_only=True)
+    question_body = serializers.CharField(source="question.body", read_only=True)
+    experiment_slug = serializers.CharField(source="question.experiment.slug", read_only=True)
+    experiment_title = serializers.CharField(source="question.experiment.title", read_only=True)
+    building_slug = serializers.CharField(
+        source="question.experiment.building.slug",
+        read_only=True,
+    )
+    context = serializers.ChoiceField(choices=AttemptContext.values, read_only=True)
+
+    class Meta:
+        model = QuizAttempt
+        fields = (
+            "id",
+            "question_id",
+            "question_key",
+            "question_body",
+            "experiment_slug",
+            "experiment_title",
+            "building_slug",
+            "context",
+            "answer",
+            "is_correct",
+            "hint_level",
+            "elapsed_ms",
+            "created_at",
+        )

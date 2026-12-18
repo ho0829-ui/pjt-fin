@@ -1,7 +1,14 @@
 from __future__ import annotations
 
 from django.conf import settings
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from django.db.models import QuerySet
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
+from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -9,16 +16,20 @@ from rest_framework.views import APIView
 
 from apps.common.authentication import BearerAuthentication
 from apps.common.cache import cached_public_get
-from apps.common.exceptions import NotFound
+from apps.common.exceptions import NotFound, ValidationFailed
+from apps.common.pagination import DomainCursorPagination
 from apps.common.ratelimit import attach_rate_limit_header, enforce_ip_rate_limit
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
 from apps.labs.models import Experiment, ExperimentStatus
 from apps.quizzes import services as quiz_services
-from apps.quizzes.models import Question, QuestionSource
+from apps.quizzes.models import ExperimentProgress, Question, QuestionSource, QuizAttempt
 from apps.quizzes.serializers import (
     ExperimentProgressSerializer,
     ExperimentProgressUpdateSerializer,
     ExperimentQuestionsResponseSerializer,
+    MyAttemptItemSerializer,
+    MyProgressItemSerializer,
+    MyProgressResponseSerializer,
     QuestionAttemptRequestSerializer,
     QuestionAttemptResultSerializer,
     QuestionHintResponseSerializer,
@@ -267,3 +278,124 @@ class QuestionHintView(APIView):
         payload = quiz_services.get_question_hint(question_id=question_id, level=level)
         response = Response(QuestionHintResponseSerializer(payload).data)
         return attach_rate_limit_header(response, rl_result)
+
+
+class MyProgressListView(APIView):
+    """GET /api/v1/me/progress — Lightweight per-experiment progress list (excludes last_state)."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(
+        operation_id="quizzes_me_progress_list",
+        tags=["my_lab"],
+        summary="List my experiment progress",
+        description=(
+            "로그인한 사용자의 실험별 진행 상태 목록을 `last_state` 없이 반환합니다. "
+            "`building_slug` 쿼리로 특정 연구동만 필터링할 수 있습니다."
+        ),
+        parameters=[
+            OpenApiParameter(
+                name="building_slug",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description="Optional building slug filter",
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                response=MyProgressResponseSerializer,
+                description="Per-experiment progress list",
+            ),
+            400: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Invalid query parameter (`VALIDATION_FAILED`)",
+            ),
+            401: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`)",
+            ),
+        },
+    )
+    def get(self, request: Request) -> Response:
+        qs = ExperimentProgress.objects.select_related("experiment__building").filter(
+            user=request.user
+        )
+        if "building_slug" in request.query_params:
+            building_slug = request.query_params.get("building_slug", "").strip()
+            if not building_slug:
+                raise ValidationFailed(details={"building_slug": ["건물 slug를 입력해 주세요."]})
+            qs = qs.filter(experiment__building__slug=building_slug)
+
+        items = list(qs.order_by("-last_visited_at", "-id"))
+        return Response({"progress": MyProgressItemSerializer(items, many=True).data})
+
+
+def _parse_bool_query_param(raw: str, *, field_name: str) -> bool:
+    normalized = raw.strip().lower()
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise ValidationFailed(details={field_name: ["true 또는 false만 입력할 수 있어요."]})
+
+
+@extend_schema_view(
+    get=extend_schema(
+        operation_id="quizzes_me_attempts_list",
+        tags=["my_lab"],
+        summary="List my quiz attempts (cursor paginated)",
+        description=(
+            "로그인한 사용자의 퀴즈 풀이 기록을 최신순 커서 페이지네이션으로 반환합니다. "
+            "`experiment_slug`, `is_correct` 쿼리 필터를 지원합니다."
+        ),
+        parameters=[
+            OpenApiParameter(
+                name="experiment_slug",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description="Optional experiment slug filter",
+            ),
+            OpenApiParameter(
+                name="is_correct",
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                required=False,
+                description="Optional correctness filter (true/false)",
+            ),
+        ],
+    )
+)
+class MyAttemptListView(ListAPIView):
+    """GET /api/v1/me/attempts — Cursor-paginated newest-first quiz attempt history."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "head", "options"]
+    pagination_class = DomainCursorPagination
+    pagination_domain_key = "attempts"
+    cursor_ordering = ("-created_at", "-id")
+    serializer_class = MyAttemptItemSerializer
+
+    def get_queryset(self) -> QuerySet[QuizAttempt]:
+        if getattr(self, "swagger_fake_view", False):
+            return QuizAttempt.objects.none()
+
+        qs = QuizAttempt.objects.select_related("question__experiment__building").filter(
+            user=self.request.user
+        )
+        if "experiment_slug" in self.request.query_params:
+            experiment_slug = self.request.query_params.get("experiment_slug", "").strip()
+            if not experiment_slug:
+                raise ValidationFailed(details={"experiment_slug": ["실험 slug를 입력해 주세요."]})
+            qs = qs.filter(question__experiment__slug=experiment_slug)
+
+        if "is_correct" in self.request.query_params:
+            raw_correct = self.request.query_params.get("is_correct", "")
+            is_correct = _parse_bool_query_param(raw_correct, field_name="is_correct")
+            qs = qs.filter(is_correct=is_correct)
+
+        return qs

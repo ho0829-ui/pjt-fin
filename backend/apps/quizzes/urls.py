@@ -5,6 +5,8 @@ from django.urls import path
 from apps.quizzes.views import (
     ExperimentProgressView,
     ExperimentQuestionListView,
+    MyAttemptListView,
+    MyProgressListView,
     QuestionAttemptView,
     QuestionHintView,
 )
@@ -32,4 +34,6 @@ urlpatterns = [
         QuestionHintView.as_view(),
         name="question-hints",
     ),
+    path("me/progress", MyProgressListView.as_view(), name="me-progress"),
+    path("me/attempts", MyAttemptListView.as_view(), name="me-attempts"),
 ]
