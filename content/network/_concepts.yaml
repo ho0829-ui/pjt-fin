@@ -1,0 +1,14 @@
+# 네트워크 연구동 개념 → DB concepts, concept_prerequisites (연구동 = 이 폴더)
+# slug는 모든 연구동을 통틀어 고유. prerequisites는 다른 연구동 개념도 slug로 참조할 수 있다
+- slug: dns-resolution
+  name: DNS 이름 해석
+  prerequisites: []
+- slug: tcp-handshake
+  name: TCP 3-way 핸드셰이크
+  prerequisites: []
+- slug: tls-handshake
+  name: TLS 핸드셰이크
+  prerequisites: [tcp-handshake]
+- slug: http-keep-alive
+  name: HTTP Keep-Alive 연결 재사용
+  prerequisites: [tcp-handshake]
