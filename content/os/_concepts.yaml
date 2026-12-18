@@ -18,3 +18,9 @@
 - slug: thread-model
   name: 스레드와 메모리 공유 모델
   prerequisites: [process]
+- slug: mutex-and-semaphore
+  name: 뮤텍스와 세마포어
+  prerequisites: [thread-model]
+- slug: deadlock-conditions
+  name: 교착 상태의 4가지 조건
+  prerequisites: [mutex-and-semaphore]
