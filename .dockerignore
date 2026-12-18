@@ -44,7 +44,6 @@ docs
 infra
 loadtest
 scripts
-content
 backend/apps/*/tests
 backend/conftest.py
 backend/README.md

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
+from typing import Any
+from unittest import mock
 
 import pytest
 from django.test import override_settings
@@ -10,13 +13,28 @@ from apps.accounts.models import User, UserRole
 from apps.accounts.tokens import issue_access_token
 from apps.common.redis import get_redis
 from apps.common.time import utc_now
+from apps.goldenbell import question_source as question_source_mod
 from apps.goldenbell import redis_lua as gb
 from apps.goldenbell import services
 from apps.goldenbell.models import GbEventStatus
-from apps.goldenbell.question_source import InMemoryQuestionSource
+from apps.goldenbell.question_source import DjangoQuizzesQuestionSource, InMemoryQuestionSource
 from apps.goldenbell.tests.conftest import sample_snapshots
 
 VALID_PW = "CampusPass123"
+
+
+def _without_quizzes_question(real_get_model: Callable[..., Any]) -> Callable[..., Any]:
+    def _wrapped(
+        app_label: str,
+        model_name: str | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        if app_label == "quizzes" and (model_name or "").lower() == "question":
+            raise LookupError("quizzes.Question not installed")
+        return real_get_model(app_label, model_name, *args, **kwargs)
+
+    return _wrapped
 
 
 def _auth(user: User) -> dict[str, str]:
@@ -278,23 +296,29 @@ def test_admin_auth_question_source_503_and_in_memory_source_crud(api_client: AP
     assert api_client.get("/api/v1/admin/golden-bell/events").status_code == 401
     assert api_client.get("/api/v1/admin/golden-bell/events", **_auth(normal)).status_code == 403
 
-    # Default DjangoQuizzesQuestionSource returns 503 while quizzes.Question is absent (D59)
-    r_pool_503 = api_client.get("/api/v1/admin/golden-bell/questions", **_auth(admin))
-    assert r_pool_503.status_code == 503
-    assert r_pool_503.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    # Default DjangoQuizzesQuestionSource returns 503 while quizzes.Question is absent (D59, D62)
+    real_get_model = question_source_mod.django_apps.get_model
+    with mock.patch.object(
+        question_source_mod.django_apps,
+        "get_model",
+        side_effect=_without_quizzes_question(real_get_model),
+    ):
+        r_pool_503 = api_client.get("/api/v1/admin/golden-bell/questions", **_auth(admin))
+        assert r_pool_503.status_code == 503
+        assert r_pool_503.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
 
-    r_create_503 = api_client.post(
-        "/api/v1/admin/golden-bell/events",
-        {
-            "title": "준비전",
-            "scheduled_at": sched,
-            "time_limit_sec": 15,
-            "question_ids": [101],
-        },
-        format="json",
-        **_auth(admin),
-    )
-    assert r_create_503.status_code == 503
+        r_create_503 = api_client.post(
+            "/api/v1/admin/golden-bell/events",
+            {
+                "title": "준비전",
+                "scheduled_at": sched,
+                "time_limit_sec": 15,
+                "question_ids": [101],
+            },
+            format="json",
+            **_auth(admin),
+        )
+        assert r_create_503.status_code == 503
 
     # With InMemoryQuestionSource: pool, validation boundaries, snapshot creation, admin detail
     InMemoryQuestionSource.configure(sample_snapshots())
@@ -364,3 +388,33 @@ def test_admin_auth_question_source_503_and_in_memory_source_crud(api_client: AP
         )
         assert admin_detail.status_code == 200
         assert admin_detail.json()["data"]["live"]["status"] == "scheduled"
+
+
+@pytest.mark.django_db
+def test_admin_question_source_test_stays_green_when_quizzes_question_exists(
+    api_client: APIClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D62 (M2): existing 503 test still passes even after B introduces quizzes.Question."""
+    fake_question_model = mock.MagicMock(name="FakeQuizzesQuestion")
+    real_get_model = question_source_mod.django_apps.get_model
+
+    def _with_fake_quizzes_question(
+        app_label: str,
+        model_name: str | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        if app_label == "quizzes" and (model_name or "").lower() == "question":
+            return fake_question_model
+        return real_get_model(app_label, model_name, *args, **kwargs)
+
+    monkeypatch.setattr(
+        question_source_mod.django_apps,
+        "get_model",
+        _with_fake_quizzes_question,
+    )
+    # Confirm quizzes.Question resolves to the simulated model before running the existing test.
+    assert DjangoQuizzesQuestionSource()._get_question_model() is fake_question_model
+
+    test_admin_auth_question_source_503_and_in_memory_source_crud(api_client)

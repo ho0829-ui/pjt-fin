@@ -3,7 +3,7 @@ import os
 from django.core.exceptions import ImproperlyConfigured
 
 from config.settings.base import *  # noqa: F403
-from config.settings.base import _build_origins, _split_csv
+from config.settings.base import _build_origins, _parse_choice, _split_csv
 
 DEBUG = False
 IS_PRODUCTION = True
@@ -20,6 +20,11 @@ if len(JWT_SECRET.encode("utf-8")) < 32:
 if os.environ.get("AUTH_TEST_TOKEN_ENABLED", "0") == "1":
     raise ImproperlyConfigured("AUTH_TEST_TOKEN_ENABLED cannot be enabled in production.")
 AUTH_TEST_TOKEN_ENABLED = False
+
+LLM_MODE = _parse_choice("LLM_MODE", "mock", ("mock", "live"))
+INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "").strip()
+if LLM_MODE == "live" and not INTERNAL_API_TOKEN:
+    raise ImproperlyConfigured("INTERNAL_API_TOKEN must be set when LLM_MODE=live in production.")
 
 SIMPLE_JWT = {  # noqa: F405
     **SIMPLE_JWT,  # noqa: F405

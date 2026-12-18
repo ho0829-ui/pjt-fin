@@ -21,9 +21,9 @@
 | F-BASE | 공용 뼈대 | `backend/config/`, `backend/apps/common/`, 13앱 초기 구조·마이그레이션, `uv`+`requirements.txt`, `docker-compose.yml`, CI, pre-commit | **A** |
 | F-INFRA | 인프라·배포 (F1305) | AWS(ECS Fargate 또는 EC2, RDS, ElastiCache, CloudFront + S3), Terraform, CD, 비용 관리 | **A** |
 | F-AUTH | 인증 (F1306) | `accounts`(인증·`/me`만 — D53·D58, `users.deleted_at`·`SocialAccount` 추가), `simplejwt`(Access 전용)·Redis 불투명 refresh·Google PKCE·Argon2id, S01~S06 | **A** |
-| F-TA | 조교·콘텐츠 파이프라인 (F1311) | `assistant` 앱(조교 + 콘텐츠 동기화·임베딩 `sync_content`/`embed_content` — D53), `ai-proxy/`(FastAPI), T2, A3, A4 | **A** |
+| F-TA | 조교·콘텐츠 파이프라인 (F1311) | **1단계(D61)**: `ai-proxy/`(FastAPI 내부 GMS 프록시·예산·목업·점검 CLI) + Django `apps.assistant.{proxy,guards}`·`/me/ai-usage`·`/admin/ai/check` / **2단계(F-LAB 후)**: 콘텐츠 동기화·임베딩(`sync_content`/`embed_content` — D53), RRF RAG·의미 캐시·`/ta/chat` SSE·대화 저장, T2, A3, A4 | **A** |
 | F-ADV | 지도교수 (F1312) | `advisor` 앱(Celery 에이전트·SM-2 복습·과제), T3 | **A** |
-| F-RT | 실시간 공통 (F1307) | Channels·`channels-redis`·Daphne 뼈대, `/ws/campus/`(`campus/consumers.py` 예외 소유 — D53), 골든벨 consumer 포함(1012 드레이닝·4503 slow consumer·종료 중 503) | **A** |
+| F-RT | 실시간 공통 (F1307) | 공용 WS 모듈 `apps.common.ws`·커스텀 실행기 `config.daphne_server`(SIGTERM 드레이닝 503/1012·slow consumer 4503·캠퍼스/골든벨 합산 IP 상한 — D60), `/ws/campus/`(`apps/campus/{consumers,presence,routing}.py` 예외 소유 — D53·D60) | **A** |
 | F-GB | 골든벨 (F1313) | `goldenbell` 앱(REST + Channels 그룹 `gb.{id}` + Redis Lua 즉시 채점 + `GbQuestion` 스냅샷·`QuestionSource` 어댑터·`gb_create_demo` + Celery `finalize_event`·Beat `refinalize_stale`·`gb_finalize` — D51·D59), G1~G7, A1 | **A** |
 | F-CTRL | 관제실 (F1317) | `control_room` 앱, 지표·캐시 끄기, S24, `cache_toggle` | **A** |
 | F-LIB | 도서관 (F1316) | `library` 앱(하이브리드 검색·문서·YouTube 연계), S21 | **A** |
@@ -36,7 +36,7 @@
 | F-MYLAB | 내 연구실 (F1315) | `/me/lab`, `/me/submissions`, S20 | **B** |
 | F-CONF | 학회장·팔로우 (F1303 필수) | `conference` 앱(학회장 + 연구원 프로필·팔로우 `Follow` — D53), S23, S28, S29, S30, A2 | **B** |
 | **F-REC** | **실험 추천 (F1301 필수)** | `recommendations` 앱(4신호 추천·관심사 문답 `InterestProfile`·Celery 유사도 갱신·클릭 로그 — D53), T7 + S14·T1·S26 추천 위젯 | **B** |
-| **F-DATA** | **학습 데이터 수집 (NF1303 필수)** | `collect_concepts`(위키백과 500+, `origin=collected`), `collect_videos`(YouTube — 실험 연계 개념 약 60~100개당 1개 필수·나머지 선택, D57 **B 확인 필요**), `backend/fixtures/` (`concepts`, `concept_links`, `videos`, `questions` — `source=ai_generated`·검수 후 `verified=true`·`golden_bell_ok`만, 실험 예측 퀴즈는 `content/**/*.md`로만 추가 **B 확인 필요**, `community` JSON, 자연 키) | **B** |
+| **F-DATA** | **학습 데이터 수집 (NF1303 필수)** | `collect_concepts`(위키백과 500+, `origin=collected`), `collect_videos`(YouTube — 실험 연계 개념 약 60~100개당 1개 필수·나머지 선택, D57), `backend/fixtures/` (`concepts`, `concept_links`, `videos`, `questions` — `source=ai_generated`·검수 후 `verified=true`·`golden_bell_ok`만, 실험 예측 퀴즈는 `content/**/*.md`로만 추가, `community` JSON, 자연 키) | **B** |
 | **F-ADMIN** | **관리자 (F1318)** | A1(골든벨)·A3(콘텐츠)·A4(AI 상태) = **A** / A2(학회 검수) = **B** | A·B |
 | F-ASSET | 디자인 에셋 | 생성: A / 압축·화면 적용: B | A·B |
 | F-CONTENT | 실험 콘텐츠 24개 | 초안 작성 / 검수: A = os·network, B = db·ds | A·B |
@@ -69,6 +69,7 @@
 | 12/21(월)~23(수) | AWS 배포·안정화(F-INFRA), 시연 백업 영상 | README(제출 항목)·ERD(`graph_models`)·스크린샷·발표 자료 | 전체 리허설 |
 | 12/24(목) 오전 | 발표 준비 완료 · 최종 제출 | | |
 
+- **선행 의존 (D62)**: A의 F-TA 2단계·F-ADV·F-LOUNGE는 `labs` FK가 필요하므로 B의 F-DATA·F-LAB 병합 뒤에 시작한다.
 - **GMS 키 수령 즉시 (A)**: `ai-proxy/` `LLM_MODE=live` 전환 → `/api/v1/admin/ai/check` 점검 → 콘텐츠 재임베딩 → 조교·지도교수 실제 모델 전환(`06-ai.md` §0).
 - **일정 지연 시 범위 축소 순서**: 모의 면접장 → D42 WS 종료 드레이닝 → 골든벨 `host_stats` 서버별 지표 → 관제실 Prometheus(Redis 지표만) → 3D 연구실(2D 목록 대체) → 관제실 캐시 끄기 → 지도 접속자 캐릭터. 필수 요구사항(F1301~F1304, NF1301~NF1304)은 내리지 않는다.
 
