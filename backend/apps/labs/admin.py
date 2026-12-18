@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-from django.contrib import admin
+from typing import Any
 
+from django.contrib import admin
+from django.db import transaction
+
+from apps.common.cache import invalidate as invalidate_public_cache
 from apps.labs.models import (
     Concept,
     ConceptPrerequisite,
@@ -13,8 +17,28 @@ from apps.labs.models import (
 )
 
 
+class PublicCacheInvalidatingAdminMixin:
+    """Invalidate the shared public GET response cache on commit after admin mutations."""
+
+    def save_model(self, request: Any, obj: Any, form: Any, change: bool) -> None:
+        super().save_model(request, obj, form, change)  # type: ignore[misc]
+        transaction.on_commit(invalidate_public_cache)
+
+    def delete_model(self, request: Any, obj: Any) -> None:
+        super().delete_model(request, obj)  # type: ignore[misc]
+        transaction.on_commit(invalidate_public_cache)
+
+    def delete_queryset(self, request: Any, queryset: Any) -> None:
+        super().delete_queryset(request, queryset)  # type: ignore[misc]
+        transaction.on_commit(invalidate_public_cache)
+
+    def save_related(self, request: Any, form: Any, formsets: Any, change: bool) -> None:
+        super().save_related(request, form, formsets, change)  # type: ignore[misc]
+        transaction.on_commit(invalidate_public_cache)
+
+
 @admin.register(Concept)
-class ConceptAdmin(admin.ModelAdmin):
+class ConceptAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = ("id", "slug", "name", "building", "origin", "updated_at")
     list_filter = ("origin", "building")
     search_fields = ("slug", "name")
@@ -22,14 +46,14 @@ class ConceptAdmin(admin.ModelAdmin):
 
 
 @admin.register(ConceptPrerequisite)
-class ConceptPrerequisiteAdmin(admin.ModelAdmin):
+class ConceptPrerequisiteAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = ("id", "concept", "prerequisite", "created_at")
     raw_id_fields = ("concept", "prerequisite")
     ordering = ("concept__slug", "prerequisite__slug")
 
 
 @admin.register(ConceptSource)
-class ConceptSourceAdmin(admin.ModelAdmin):
+class ConceptSourceAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = ("id", "concept", "language", "license", "source_url", "fetched_at")
     list_filter = ("language", "license")
     search_fields = ("concept__slug", "source_url")
@@ -38,7 +62,7 @@ class ConceptSourceAdmin(admin.ModelAdmin):
 
 
 @admin.register(Video)
-class VideoAdmin(admin.ModelAdmin):
+class VideoAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = ("id", "concept", "youtube_id", "title", "channel", "published_at")
     search_fields = ("concept__slug", "youtube_id", "title", "channel")
     raw_id_fields = ("concept",)
@@ -46,14 +70,14 @@ class VideoAdmin(admin.ModelAdmin):
 
 
 @admin.register(ExperimentType)
-class ExperimentTypeAdmin(admin.ModelAdmin):
+class ExperimentTypeAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = ("key", "name", "version", "updated_at")
     search_fields = ("key", "name")
     ordering = ("key",)
 
 
 @admin.register(Experiment)
-class ExperimentAdmin(admin.ModelAdmin):
+class ExperimentAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = (
         "id",
         "slug",
@@ -72,7 +96,7 @@ class ExperimentAdmin(admin.ModelAdmin):
 
 
 @admin.register(ExperimentConcept)
-class ExperimentConceptAdmin(admin.ModelAdmin):
+class ExperimentConceptAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = ("id", "experiment", "concept", "created_at")
     raw_id_fields = ("experiment", "concept")
     ordering = ("experiment__slug", "concept__slug")

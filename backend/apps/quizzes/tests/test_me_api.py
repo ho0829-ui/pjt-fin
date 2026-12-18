@@ -309,3 +309,54 @@ def test_me_attempts_cursor_pagination_filters_and_user_isolation() -> None:
 
     # Method restriction 405
     assert client.post("/api/v1/me/attempts", {}, format="json", **headers).status_code == 405
+
+
+@pytest.mark.django_db
+def test_me_progress_excludes_draft_experiments_and_restores_on_republish() -> None:
+    s = _seed_two_buildings_and_users()
+    exp_os: Experiment = s["exp_os"]
+    exp_net: Experiment = s["exp_net"]
+    now = timezone.now()
+
+    ExperimentProgress.objects.create(
+        user=s["alice"],
+        experiment=exp_os,
+        status=ProgressStatus.COMPLETED,
+        best_score=100,
+        attempts=2,
+        last_visited_at=now,
+    )
+    ExperimentProgress.objects.create(
+        user=s["alice"],
+        experiment=exp_net,
+        status=ProgressStatus.IN_PROGRESS,
+        best_score=50,
+        attempts=1,
+        last_visited_at=now - timedelta(minutes=1),
+    )
+
+    client = APIClient()
+    headers = _auth_headers(s["alice"])
+
+    res_pub = client.get("/api/v1/me/progress", **headers)
+    assert res_pub.status_code == 200
+    assert [i["experiment_slug"] for i in res_pub.json()["data"]["progress"]] == [
+        "cpu-scheduling",
+        "url-journey",
+    ]
+
+    # Demote to draft -> hidden from /me/progress (consistent with /experiments/{slug}/progress 404)
+    Experiment.objects.filter(pk=exp_os.pk).update(status=ExperimentStatus.DRAFT)
+    res_draft = client.get("/api/v1/me/progress", **headers)
+    assert res_draft.status_code == 200
+    assert [i["experiment_slug"] for i in res_draft.json()["data"]["progress"]] == ["url-journey"]
+
+    # Re-publish -> preserved progress row reappears intact
+    Experiment.objects.filter(pk=exp_os.pk).update(status=ExperimentStatus.PUBLISHED)
+    res_restored = client.get("/api/v1/me/progress", **headers)
+    assert res_restored.status_code == 200
+    items = res_restored.json()["data"]["progress"]
+    assert [i["experiment_slug"] for i in items] == ["cpu-scheduling", "url-journey"]
+    assert items[0]["status"] == "completed"
+    assert items[0]["best_score"] == 100
+    assert items[0]["attempts"] == 2
