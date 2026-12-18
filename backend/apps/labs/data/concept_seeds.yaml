@@ -93,6 +93,9 @@ buildings:
       - 데이터베이스 트랜잭션
       - 관계형 데이터베이스
       - 해시 인덱스
+      - MySQL
+      - PostgreSQL
+      - SQLite
 
   ds:
     ko_categories:

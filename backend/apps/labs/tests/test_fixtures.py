@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -90,8 +91,27 @@ def test_committed_fixtures_have_timestamps_and_no_content_slug_overlap() -> Non
     # L2: B+ tree uses semantic `-plus` slug instead of collision suffix `b-tree-2`
     assert "b-plus-tree" in fixture_slugs
     assert "b-tree-2" not in fixture_slugs
+    # M1' + seed enhancement: restored core concepts and major RDBMS must be present
+    expected_core = {
+        "quicksort",
+        "merge-sort",
+        "redblack-tree",
+        "trie",
+        "transport-layer-security",
+        "disjoint-set-data-structure",
+        "docker-software",
+        "tor-network",
+        "i2p",
+        "mysql",
+        "postgresql",
+        "sqlite",
+    }
+    assert expected_core <= fixture_slugs, f"Missing core slugs: {expected_core - fixture_slugs}"
+    # Every slug matches Django `<slug:slug>` regex
+    for slug in fixture_slugs:
+        assert re.fullmatch(r"[-a-zA-Z0-9_]+", slug), f"Invalid slug format: {slug}"
 
-    # Nit 3: no empty parentheses or `(동음이의)` markers left in summaries
+    # Nit 3: no empty parentheses, `(동음이의)`, or hanja-dash artifacts left in summaries
     concepts_records = json.loads((FIXTURES_DIR / "concepts.json").read_text(encoding="utf-8"))
     for record in concepts_records:
         if record["model"] == "labs.concept":
@@ -100,6 +120,10 @@ def test_committed_fixtures_have_timestamps_and_no_content_slug_overlap() -> Non
             assert "( )" not in summary and "()" not in summary, (
                 f"Empty parens in {record['fields']['slug']}"
             )
+            assert not re.search(
+                r"\(\s*-\s*(?=[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff])|\(\s+-\s+",
+                summary,
+            ), f"Hanja-dash paren artifact in {record['fields']['slug']}"
 
 
 @pytest.mark.django_db
