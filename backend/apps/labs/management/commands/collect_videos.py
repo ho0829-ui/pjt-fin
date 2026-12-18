@@ -19,7 +19,10 @@ from apps.labs.collectors.youtube import (
 
 
 class Command(BaseCommand):
-    help = "Collect YouTube lecture video metadata for CS concepts (D57) into videos.json."
+    help = (
+        "Collect YouTube lecture video metadata for CS concepts (D57) into videos.json. "
+        "Run at most once per day: the 90-call quota guard applies per invocation."
+    )
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
@@ -44,7 +47,10 @@ class Command(BaseCommand):
             "--max-calls",
             type=int,
             default=MAX_DAILY_SEARCH_CALLS,
-            help=f"Maximum YouTube search.list calls per run (default: {MAX_DAILY_SEARCH_CALLS}).",
+            help=(
+                f"Max YouTube search.list calls per single run (default: "
+                f"{MAX_DAILY_SEARCH_CALLS}; run once per day to stay within the 10k/day quota)."
+            ),
         )
         parser.add_argument(
             "--fetched-at",

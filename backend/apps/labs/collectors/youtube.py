@@ -225,7 +225,11 @@ def collect_videos(
     fetched_at: str | None = None,
     client: httpx.Client | None = None,
 ) -> VideoCollectionResult:
-    """Collect YouTube metadata for targets while skipping existing concepts & enforcing quota."""
+    """Collect YouTube metadata for targets while skipping existing concepts.
+
+    Note: `max_calls` (default 90 = 9,000 quota units) is enforced per invocation,
+    not persisted across invocations. Run `collect_videos` at most once per day.
+    """
     timestamp = fetched_at or default_fetched_at()
     existing_by_concept = {v.concept_slug for v in existing_videos}
     merged: list[VideoRecord] = list(existing_videos)

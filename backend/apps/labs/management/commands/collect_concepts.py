@@ -31,7 +31,10 @@ def _resolve_path(raw: str) -> Path:
 
 
 class Command(BaseCommand):
-    help = "Collect CS concepts (500+) from Wikipedia (CC BY-SA 4.0) and write fixture JSON files."
+    help = (
+        "Collect CS concepts (500+) from Wikipedia (CC BY-SA 4.0) and write fixture JSON files. "
+        "When re-collecting across dates, pass --fetched-at to fix timestamps deterministically."
+    )
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
@@ -75,7 +78,10 @@ class Command(BaseCommand):
             "--fetched-at",
             type=str,
             default="",
-            help="Optional fixed UTC ISO 8601 timestamp for deterministic output.",
+            help=(
+                "Fixed UTC ISO 8601 timestamp (default: execution-date UTC midnight). "
+                "Fix this value when re-collecting to avoid churning fixture timestamps."
+            ),
         )
         parser.add_argument(
             "--delay",

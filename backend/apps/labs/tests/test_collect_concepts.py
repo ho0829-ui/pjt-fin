@@ -14,11 +14,19 @@ from django.core.management.base import CommandError
 from apps.labs.collectors import mediawiki
 from apps.labs.collectors.concepts import (
     allocate_unique_slug,
+    classify_exclusion,
+    clean_summary,
     make_base_slug,
     truncate_summary,
 )
+from apps.labs.collectors.content import ConceptOverrides
 from apps.labs.collectors.graph import build_prerequisite_graph, has_cycle
-from apps.labs.collectors.mediawiki import WIKI_USER_AGENT, MediaWikiClient, MediaWikiError
+from apps.labs.collectors.mediawiki import (
+    WIKI_USER_AGENT,
+    MediaWikiClient,
+    MediaWikiError,
+    WikiPage,
+)
 
 
 def _patch_wiki_transport(
@@ -43,13 +51,71 @@ def _patch_wiki_transport(
 def test_slug_generation_and_collision_suffix() -> None:
     assert make_base_slug("ko", 123, "Round-robin scheduling") == "round-robin-scheduling"
     assert make_base_slug("ko", 456, None) == "ko-456"
+    # L2: general `+` -> `-plus` and `#` -> `-sharp` rules
+    assert make_base_slug("ko", 700, "B+ tree") == "b-plus-tree"
+    assert make_base_slug("ko", 701, "B-tree") == "b-tree"
+    assert make_base_slug("ko", 702, "R+ tree") == "r-plus-tree"
+    assert make_base_slug("ko", 703, "F#") == "f-sharp"
+    assert make_base_slug("ko", 704, "Kdb+") == "kdb-plus"
     assert make_base_slug("ko", 789, "C++") == "c-plus-plus"
+    assert make_base_slug("ko", 790, "C#") == "c-sharp"
 
     used = {"deadlock"}
     first = allocate_unique_slug("deadlock", used)
     assert first == "deadlock-2"
     used.add(first)
     assert allocate_unique_slug("deadlock", used) == "deadlock-3"
+
+
+def test_clean_summary_strips_empty_parens_and_disambig_marker() -> None:
+    raw = "네츠쿠쿠는 P2P (동음이의) 기반 메시 프로토콜이다.\nCSV ( )는 쉼표로 구분된 형식이다."
+    cleaned = clean_summary(raw)
+    assert "(동음이의)" not in cleaned
+    assert "( )" not in cleaned
+    assert "()" not in cleaned
+    assert cleaned == "네츠쿠쿠는 P2P 기반 메시 프로토콜이다.\nCSV는 쉼표로 구분된 형식이다."
+
+
+def test_exclusion_filters_institutions_awards_comparison_and_keeps_valid_cs() -> None:
+    long_text = (
+        "운영체제와 컴퓨터 과학의 핵심 개념을 설명하는 충분한 길이의 테스트용 도입부 문장입니다. "
+        "분류 키워드와 제목 접미 규칙이 정확히 동작하는지 검증하며 최소 요약 길이 기준을 넘깁니다."
+    )
+    overrides = ConceptOverrides()
+
+    # Institution / society / award / service / law -> person_company_product
+    for title, cats in [
+        ("한국데이터산업진흥원", ("분류:대한민국의 기관",)),
+        ("전기전자공학자협회", ("분류:전문 협회",)),
+        ("괴델상", ("분류:컴퓨터 과학상",)),
+        ("국제 정보 올림피아드", ("분류:프로그래밍 대회",)),
+        ("코넷 (서비스)", ("분류:대한민국의 인터넷",)),
+        ("설명 요구권", ("분류:정보 법률",)),
+    ]:
+        page = WikiPage(pageid=1, title=title, lang="ko", extract=long_text, categories=cats)
+        assert classify_exclusion(page, base_slug="x", overrides=overrides) == (
+            "person_company_product"
+        )
+
+    # Comparison / history / market share / outline titles -> list_page
+    for title in [
+        "운영 체제 비교",
+        "운영체제의 역사",
+        "운영체제 시장 점유율",
+        "데이터베이스 개요",
+    ]:
+        page = WikiPage(
+            pageid=2, title=title, lang="ko", extract=long_text, categories=("분류:운영체제",)
+        )
+        assert classify_exclusion(page, base_slug="x", overrides=overrides) == "list_page"
+
+    # Valid CS concepts with "가상", "동적 계획법", "영상" must NOT be false-positively excluded
+    for title, cats in [
+        ("가상 메모리", ("분류:가상 메모리", "분류:메모리 관리")),
+        ("동적 계획법", ("분류:동적 계획법", "분류:알고리즘")),
+    ]:
+        page = WikiPage(pageid=3, title=title, lang="ko", extract=long_text, categories=cats)
+        assert classify_exclusion(page, base_slug="x", overrides=overrides) is None
 
 
 def test_truncate_summary_at_sentence_boundary() -> None:
@@ -196,6 +262,8 @@ general:
 exclude:
   titles: [제외 문서]
   slugs: []
+content_alias:
+  스케줄링 (컴퓨팅): cpu-scheduling
 building: {}
 prerequisites:
   add: []
@@ -212,6 +280,9 @@ prerequisites:
 - slug: process
   name: 프로세스
   prerequisites: []
+- slug: cpu-scheduling
+  name: CPU 스케줄링
+  prerequisites: [process]
 """.strip()
         + "\n",
         encoding="utf-8",
@@ -255,6 +326,15 @@ def _build_mock_wiki_handler() -> Callable[[httpx.Request], httpx.Response]:
             "categories": [{"title": "분류:운영체제"}],
             "langlinks": [{"lang": "en", "title": "Process (computing)"}],
             "fullurl": "https://ko.wikipedia.org/wiki/%ED%94%84%EB%A1%9C%EC%84%B8%EC%8A%A4",
+        },
+        "스케줄링 (컴퓨팅)": {
+            "pageid": 110,
+            "ns": 0,
+            "title": "스케줄링 (컴퓨팅)",
+            "extract": long_ko,
+            "categories": [{"title": "분류:운영체제"}],
+            "langlinks": [{"lang": "en", "title": "Scheduling (computing)"}],
+            "fullurl": "https://ko.wikipedia.org/wiki/Scheduling",
         },
         "교착 상태": {
             "pageid": 101,
@@ -356,6 +436,7 @@ def _build_mock_wiki_handler() -> Callable[[httpx.Request], httpx.Response]:
     ko_links: dict[str, list[dict[str, Any]]] = {
         "교착 상태": [
             {"ns": 0, "title": "프로세스", "exists": True},
+            {"ns": 0, "title": "스케줄링 (컴퓨팅)", "exists": True},
             {"ns": 0, "title": "한국어 전용 개념", "exists": True},
         ],
         "한국어 전용 개념": [{"ns": 0, "title": "프로세스", "exists": True}],
@@ -374,7 +455,12 @@ def _build_mock_wiki_handler() -> Callable[[httpx.Request], httpx.Response]:
         if action == "query" and qs.get("list") == ["categorymembers"]:
             cmtitle = qs["cmtitle"][0]
             if is_ko and cmtitle == "분류:운영체제":
-                titles = ["교착 상태", "한국어 전용 개념", "동음이의 (동음이의)"]
+                titles = [
+                    "교착 상태",
+                    "스케줄링 (컴퓨팅)",
+                    "한국어 전용 개념",
+                    "동음이의 (동음이의)",
+                ]
             elif is_ko and cmtitle == "분류:컴퓨터 과학":
                 titles = [
                     "충돌 개념 하나",
@@ -455,6 +541,8 @@ def test_collect_concepts_command_filtering_fallback_and_byte_determinism(
     # Excludes: process (content), Deadlock (duplicate_of_ko), disambig/list/short/person/override
     assert slugs == {"deadlock", "ko-102", "same-topic", "same-topic-2", "virtual-memory"}
     assert "process" not in slugs
+    assert "scheduling-computing" not in slugs
+    assert "cpu-scheduling" not in slugs
 
     # Timestamps present on all records
     for item in concepts_data + links_data:
@@ -473,6 +561,7 @@ def test_collect_concepts_command_filtering_fallback_and_byte_determinism(
         (item["fields"]["concept"][0], item["fields"]["prerequisite"][0]) for item in links_data
     }
     assert ("deadlock", "process") in edges
+    assert ("deadlock", "cpu-scheduling") in edges
     assert ("virtual-memory", "deadlock") in edges
 
 

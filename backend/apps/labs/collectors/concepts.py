@@ -31,10 +31,36 @@ DEFAULT_MAX_SUMMARY_CHARS = 1000
 DEFAULT_MAX_PREREQS = 3
 
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
+_DISAMBIG_PARENS_RE = re.compile(r"\s*\(동음이의\)")
+_EMPTY_PARENS_RE = re.compile(r"\s*\(\s*\)")
+_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"[ \t]+([,.;:!?])")
 _SENTENCE_END_RE = re.compile(r"[.!?。](?=\s|$)")
 _NON_SLUG_RE = re.compile(r"[^a-z0-9]+")
 
-_LIST_PREFIXES_EN = ("list of ", "index of ", "outline of ", "glossary of ")
+_LIST_SUFFIXES_KO = (
+    "목록",
+    "목록)",
+    "비교",
+    "비교)",
+    "의 역사",
+    "의 역사)",
+    "시장 점유율",
+    "시장 점유율)",
+    "개요",
+    "개요)",
+)
+_LIST_PREFIXES_EN = (
+    "list of ",
+    "index of ",
+    "outline of ",
+    "glossary of ",
+    "comparison of ",
+    "history of ",
+    "usage share of ",
+    "market share of ",
+)
+_AWARD_SAFE_SUFFIXES_KO = ("영상", "현상", "대상", "위상", "추상", "형상", "가상", "이상", "정상")
 _PERSON_COMPANY_PRODUCT_KO = (
     "태어남",
     "죽음",
@@ -47,10 +73,31 @@ _PERSON_COMPANY_PRODUCT_KO = (
     "기업",
     "회사",
     "주식회사",
+    "협회",
+    "연구소",
+    "학회",
+    "협의회",
+    "위원회",
+    "재단",
+    "단체",
+    "기관",
+    "대회",
+    "올림피아드",
+    "시상식",
+    "학술상",
+    "과학상",
+    "수상",
+    "학술 대회",
+    "콘퍼런스",
+    "심포지엄",
     "브랜드",
     "제조사",
     "비디오 게임",
     "웹사이트",
+    "웹 서비스",
+    "인터넷 서비스",
+    "온라인 서비스",
+    "클라우드 서비스",
     "모바일 앱",
     "스마트폰",
     "휴대 전화",
@@ -60,9 +107,22 @@ _PERSON_COMPANY_PRODUCT_KO = (
     "마이크로소프트의 제품",
     "애플의 제품",
     "구글의 제품",
+    "안드로이드 기반",
+    "리눅스 배포판",
     "대학교",
     "잡지",
     "저널",
+    "도서",
+    "서적",
+    "법률",
+    "법학",
+    "권리",
+    "저작권",
+    "라이선스",
+    "체스",
+    "마케팅",
+    "방공",
+    "카메라",
     "출시된 소프트웨어",
     "도입된 소프트웨어",
 )
@@ -74,15 +134,35 @@ _PERSON_COMPANY_PRODUCT_EN = (
     "programmers",
     "companies",
     "corporations",
+    "associations",
+    "institutes",
+    "societies",
+    "organizations",
+    "awards",
+    "prizes",
+    "competitions",
+    "conferences",
+    "symposia",
     "brands",
     "video games",
     "websites",
+    "web services",
+    "online services",
     "mobile apps",
     "proprietary software",
     "commercial software",
     "software companies",
     "technology companies",
+    "linux distributions",
+    "android (operating system)",
     "universities",
+    "books",
+    "law",
+    "rights",
+    "licenses",
+    "chess",
+    "marketing",
+    "military",
     "products introduced",
 )
 
@@ -118,10 +198,16 @@ class CollectionResult:
 
 
 def clean_summary(text: str) -> str:
-    """Normalize whitespace in a MediaWiki plain-text extract."""
+    """Normalize whitespace and strip template artifacts like `( )` and `(동음이의)`."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    lines = [line.strip() for line in normalized.split("\n")]
-    joined = "\n".join(lines)
+    cleaned_lines: list[str] = []
+    for raw_line in normalized.split("\n"):
+        line = _DISAMBIG_PARENS_RE.sub("", raw_line)
+        line = _EMPTY_PARENS_RE.sub("", line)
+        line = _MULTI_SPACE_RE.sub(" ", line)
+        line = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", line)
+        cleaned_lines.append(line.strip())
+    joined = "\n".join(cleaned_lines)
     return _MULTI_NEWLINE_RE.sub("\n\n", joined).strip()
 
 
@@ -145,11 +231,13 @@ def truncate_summary(text: str, max_chars: int = DEFAULT_MAX_SUMMARY_CHARS) -> s
 
 
 def slugify_en_title(en_title: str, max_length: int = 100) -> str:
-    """Convert an English Wikipedia title to an ASCII lowercase hyphenated slug."""
+    """Convert an English Wikipedia title to an ASCII lowercase hyphenated slug.
+
+    Applies general `+` -> `-plus` and `#` -> `-sharp` replacements so titles like
+    `B+ tree`, `R+ tree`, `C++`, `C#`, `F#`, and `Kdb+` preserve meaning (L2).
+    """
     text = unicodedata.normalize("NFKD", en_title)
-    # Preserve well-known language tokens before stripping non-alphanumerics.
-    text = text.replace("C++", "c-plus-plus").replace("c++", "c-plus-plus")
-    text = text.replace("C#", "c-sharp").replace("c#", "c-sharp")
+    text = text.replace("+", "-plus-").replace("#", "-sharp-")
     ascii_text = text.encode("ascii", "ignore").decode("ascii").lower()
     slug = _NON_SLUG_RE.sub("-", ascii_text).strip("-")
     if len(slug) > max_length:
@@ -186,6 +274,17 @@ def allocate_unique_slug(base_slug: str, used_slugs: set[str], max_length: int =
         suffix_num += 1
 
 
+def _is_award_category_ko(category: str) -> bool:
+    name = category.removeprefix("분류:").strip()
+    if name.endswith("상") and not name.endswith(_AWARD_SAFE_SUFFIXES_KO) and len(name) >= 2:
+        return True
+    return " 상" in name
+
+
+def _is_service_title_ko(title: str) -> bool:
+    return "(서비스)" in title or "(웹사이트)" in title or "(기업)" in title
+
+
 def classify_exclusion(
     page: WikiPage,
     *,
@@ -209,14 +308,20 @@ def classify_exclusion(
         return "disambiguation"
 
     if (
-        page.title.endswith(("목록", "목록)"))
+        page.title.endswith(_LIST_SUFFIXES_KO)
+        or "시장 점유율" in page.title
         or lower_title.startswith(_LIST_PREFIXES_EN)
-        or any("목록" in c or "lists of" in c for c in lower_cats)
+        or any("목록" in c or "lists of" in c or "비교" in c for c in lower_cats)
     ):
         return "list_page"
 
     keywords = _PERSON_COMPANY_PRODUCT_KO if page.lang == "ko" else _PERSON_COMPANY_PRODUCT_EN
     if any(kw in cat for cat in lower_cats for kw in keywords):
+        return "person_company_product"
+    if page.lang == "ko" and (
+        _is_service_title_ko(page.title)
+        or any(_is_award_category_ko(cat) for cat in page.categories)
+    ):
         return "person_company_product"
 
     summary = clean_summary(page.extract)
@@ -298,6 +403,14 @@ def collect_concepts(
 
     content_slugs = {c.slug for c in content_concepts}
     content_name_to_slug = {normalize_title(c.name): c.slug for c in content_concepts}
+    alias_title_to_slug = {
+        title: target_slug
+        for title, target_slug in overrides.content_alias.items()
+        if target_slug in content_slugs
+    }
+    alias_norm_to_slug = {
+        normalize_title(title): target_slug for title, target_slug in alias_title_to_slug.items()
+    }
 
     used_slugs: set[str] = set(content_slugs)
     seen_page_ids: set[tuple[str, int]] = set()
@@ -305,8 +418,12 @@ def collect_concepts(
     seen_base_slugs_from_ko: dict[str, str] = {}
 
     # Mapping tables for prerequisite link resolution.
-    title_to_slug: dict[tuple[str, str], str] = {}
-    norm_title_to_slug: dict[tuple[str, str], str] = {}
+    title_to_slug: dict[tuple[str, str], str] = {
+        ("ko", title): slug for title, slug in alias_title_to_slug.items()
+    }
+    norm_title_to_slug: dict[tuple[str, str], str] = {
+        ("ko", norm): slug for norm, slug in alias_norm_to_slug.items()
+    }
     redirects_by_lang: dict[str, dict[str, str]] = {"ko": {}, "en": {}}
 
     collected_meta: list[tuple[ConceptRecord, ConceptSourceRecord, str, str]] = []
@@ -314,11 +431,15 @@ def collect_concepts(
     skipped_content = 0
 
     def _match_content_slug(page: WikiPage, base_slug: str) -> str | None:
+        if page.title in alias_title_to_slug:
+            return alias_title_to_slug[page.title]
         if base_slug in content_slugs:
             return base_slug
         norm = normalize_title(page.title)
         if norm in content_name_to_slug:
             return content_name_to_slug[norm]
+        if norm in alias_norm_to_slug:
+            return alias_norm_to_slug[norm]
         return None
 
     def _process_language(lang: str) -> None:

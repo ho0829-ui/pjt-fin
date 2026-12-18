@@ -40,6 +40,7 @@ class ConceptSeeds:
 class ConceptOverrides:
     exclude_titles: frozenset[str] = field(default_factory=frozenset)
     exclude_slugs: frozenset[str] = field(default_factory=frozenset)
+    content_alias: dict[str, str] = field(default_factory=dict)
     building: dict[str, str | None] = field(default_factory=dict)
     prereqs_add: tuple[tuple[str, str], ...] = ()
     prereqs_remove: tuple[tuple[str, str], ...] = ()
@@ -151,6 +152,16 @@ def load_overrides(path: Path | None) -> ConceptOverrides:
     else:
         raise ValueError(f"Invalid `exclude` in {path}")
 
+    alias_raw = raw.get("content_alias") or {}
+    if not isinstance(alias_raw, dict):
+        raise ValueError(f"Invalid `content_alias` in {path}")
+    content_alias: dict[str, str] = {}
+    for wiki_title, target_slug in alias_raw.items():
+        title_str = str(wiki_title).strip()
+        slug_str = str(target_slug).strip()
+        if title_str and slug_str:
+            content_alias[title_str] = slug_str
+
     building_raw = raw.get("building") or {}
     if not isinstance(building_raw, dict):
         raise ValueError(f"Invalid `building` in {path}")
@@ -176,6 +187,7 @@ def load_overrides(path: Path | None) -> ConceptOverrides:
     return ConceptOverrides(
         exclude_titles=exclude_titles,
         exclude_slugs=exclude_slugs,
+        content_alias=content_alias,
         building=building_map,
         prereqs_add=_parse_edges(prereqs_raw.get("add")),
         prereqs_remove=_parse_edges(prereqs_raw.get("remove")),
