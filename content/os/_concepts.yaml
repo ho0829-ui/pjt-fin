@@ -12,3 +12,9 @@
 - slug: round-robin
   name: 라운드 로빈
   prerequisites: [cpu-scheduling, context-switch]
+- slug: pcb-state
+  name: PCB와 프로세스 상태 전이
+  prerequisites: [process]
+- slug: thread-model
+  name: 스레드와 메모리 공유 모델
+  prerequisites: [process]
