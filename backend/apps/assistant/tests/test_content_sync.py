@@ -477,16 +477,21 @@ def test_admin_content_sync_api_permissions_and_flow(
 
     # Run service directly and verify GET reflects 9-field content:sync:last + DLQ
     content_dir, schemas_dir = _build_temp_content(tmp_path)
-    with override_settings(
-        CONTENT_ROOT=str(content_dir),
-        EXPERIMENT_TYPE_SCHEMAS_DIR=str(schemas_dir),
+    with (
+        override_settings(
+            CONTENT_ROOT=str(content_dir),
+            EXPERIMENT_TYPE_SCHEMAS_DIR=str(schemas_dir),
+        ),
+        patch("apps.assistant.tasks.reconcile_rag_chunks") as mock_embed,
     ):
+        mock_embed.return_value.to_dict.return_value = {"chunks_created": 2}
         run_sync_and_embed(
             message_id=post_data["message_id"],
             only="os",
             force=True,
             requested_by="admin",
         )
+    assert mock_embed.call_count == 1
 
     raw_hash = get_redis().hgetall(content_sync_last_key())
     assert set(raw_hash.keys()) == {

@@ -19,6 +19,7 @@ from apps.assistant.content_sync import (
     record_sync_last_result,
     sync_content,
 )
+from apps.assistant.embed import reconcile_rag_chunks
 from apps.common.exceptions import ServiceUnavailable
 from apps.common.tasks import record_dlq
 
@@ -73,6 +74,12 @@ def run_sync_and_embed(
         )
         return result
 
+    embed_report = reconcile_rag_chunks(
+        only=only,
+        all_rebuild=force,
+        dry_run=False,
+    )
+    result["embed"] = embed_report.to_dict()
     return result
 
 
