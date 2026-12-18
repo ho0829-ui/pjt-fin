@@ -128,3 +128,32 @@ def test_sm2_releases_redis_claim_on_db_error_for_retry() -> None:
     retry_result = services.run_for_attempt(attempt.id)
     assert retry_result.reviews_updated == 1
     assert ReviewSchedule.objects.filter(user=user, concept=suite["concept"]).exists()
+
+
+@pytest.mark.django_db
+def test_sm2_claim_key_short_ttl_on_base_exception_and_2day_ttl_on_success() -> None:
+    user = make_user(verified=True)
+    suite = seed_lab_fixture()
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=True)
+    key = services.reviewed_key(attempt.id)
+
+    # Worker death (BaseException, e.g. SystemExit) leaves only a short claim TTL (<= 600s).
+    with mock.patch.object(
+        ReviewSchedule.objects,
+        "create",
+        side_effect=SystemExit(1),
+    ):
+        with pytest.raises(SystemExit):
+            services.run_for_attempt(attempt.id)
+
+    claim_ttl = get_redis().ttl(key)
+    assert 0 < claim_ttl <= services.REVIEWED_CLAIM_TTL_SEC
+    assert ReviewSchedule.objects.filter(user=user, concept=suite["concept"]).count() == 0
+
+    # Once the short claim expires, redelivery applies SM-2 and extends TTL to 2 days.
+    get_redis().delete(key)
+    recovered = services.run_for_attempt(attempt.id)
+    assert recovered.reviews_updated == 1
+    assert ReviewSchedule.objects.filter(user=user, concept=suite["concept"]).count() == 1
+    done_ttl = get_redis().ttl(key)
+    assert services.REVIEWED_TTL_SEC - 60 <= done_ttl <= services.REVIEWED_TTL_SEC

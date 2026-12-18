@@ -25,6 +25,7 @@ from apps.common.authentication import BearerAuthentication
 from apps.common.exceptions import ValidationFailed
 from apps.common.pagination import DomainCursorPagination
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
+from apps.labs.models import ExperimentStatus
 
 _VALID_ASSIGNMENT_STATUSES = frozenset(AssignmentStatus.values)
 
@@ -78,10 +79,16 @@ class AdvisorAssignmentListView(ListAPIView):
             return Assignment.objects.none()
 
         qs = Assignment.objects.select_related("experiment", "experiment__building").filter(
-            user=self.request.user
+            user=self.request.user,
+            experiment__status=ExperimentStatus.PUBLISHED,
         )
-        if "status" in self.request.query_params:
-            raw_status = self.request.query_params.get("status", "").strip()
+        status_values = self.request.query_params.getlist("status")
+        if len(status_values) > 1:
+            raise ValidationFailed(
+                details={"status": ["status 파라미터는 한 번만 입력할 수 있어요."]}
+            )
+        if len(status_values) == 1:
+            raw_status = status_values[0].strip()
             if raw_status not in _VALID_ASSIGNMENT_STATUSES:
                 raise ValidationFailed(
                     details={"status": ["status는 'assigned', 'done', 'expired' 중 하나여야 해요."]}

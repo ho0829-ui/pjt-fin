@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import secrets
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -23,6 +24,9 @@ from apps.labs.models import ConceptPrerequisite, Experiment, ExperimentConcept,
 from apps.quizzes.models import ExperimentProgress, Question, QuizAttempt
 
 MAX_STEPS = 5
+MAX_TOOL_CALLS_PER_RESPONSE = 5
+MAX_STEP_KEYS = 10
+MAX_STEP_KEY_CHARS = 64
 STEP_MAX_TOKENS = 600
 TEMPERATURE = 0.2
 REASON_MAX_CHARS = 300
@@ -197,15 +201,36 @@ def _safe_dumps(data: Any) -> str:
     return _escape_fences(json.dumps(data, ensure_ascii=False, default=str))
 
 
+def _strip_control_chars(text: str) -> str:
+    """Remove NUL and Unicode control characters (Cc) except tab and newline."""
+    return "".join(ch for ch in text if ch in ("\t", "\n") or unicodedata.category(ch) != "Cc")
+
+
 def _clean_text(raw: Any, *, max_chars: int) -> str | None:
     if not isinstance(raw, str):
         return None
-    normalized = " ".join(raw.split())
+    cleaned = _strip_control_chars(raw)
+    normalized = " ".join(cleaned.split())
     if not normalized:
         return None
     if len(normalized) <= max_chars:
         return normalized
     return normalized[: max_chars - 1] + "…"
+
+
+def _sanitize_step_key(key: Any) -> str:
+    return _strip_control_chars(str(key))[:MAX_STEP_KEY_CHARS]
+
+
+def _sanitize_step_misconception_id(raw: Any, valid_ids: set[str]) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        return "invalid"
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    return stripped if stripped in valid_ids else "invalid"
 
 
 def _ensure_reason_contains_misconception(
@@ -304,11 +329,12 @@ def parse_json_tool_reply(text: str) -> tuple[str, dict[str, Any]] | None:
 
 def _extract_tool_calls(
     response: dict[str, Any],
-) -> tuple[list[tuple[str | None, str, dict[str, Any]]], bool]:
-    """Return ``(calls, used_native_tool_calls)`` from ``proxy.chat`` response."""
+) -> tuple[list[tuple[str | None, str, dict[str, Any]]], list[dict[str, Any]], bool]:
+    """Return ``(calls, raw_tool_calls, used_native_tool_calls)`` from ``proxy.chat`` response."""
     raw_tool_calls = response.get("tool_calls")
     if isinstance(raw_tool_calls, list) and raw_tool_calls:
         extracted: list[tuple[str | None, str, dict[str, Any]]] = []
+        matched_raw: list[dict[str, Any]] = []
         for item in raw_tool_calls:
             if not isinstance(item, dict):
                 continue
@@ -329,21 +355,24 @@ def _extract_tool_calls(
                     loaded = None
                 if not isinstance(loaded, dict):
                     extracted.append((call_id, INVALID_TOOL, {}))
+                    matched_raw.append(item)
                     continue
                 args = loaded
             else:
                 extracted.append((call_id, INVALID_TOOL, {}))
+                matched_raw.append(item)
                 continue
             extracted.append((call_id, name, args))
+            matched_raw.append(item)
         if extracted:
-            return extracted, True
+            return extracted, matched_raw, True
 
     content = response.get("content")
     if isinstance(content, str) and content.strip():
         parsed = parse_json_tool_reply(content)
         if parsed is not None:
-            return [(None, parsed[0], parsed[1])], False
-    return [], False
+            return [(None, parsed[0], parsed[1])], [], False
+    return [], [], False
 
 
 def _tool_get_learning_history(ctx: AgentContext) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -467,30 +496,37 @@ def _handle_build_simulator_config(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     override = args.get("config")
     misc_id = args.get("misconception_id")
+    valid_misc_ids = {m.id for m in state.ctx.available_misconceptions}
+    safe_misc_id = _sanitize_step_misconception_id(misc_id, valid_misc_ids)
+
     if misc_id is not None and not isinstance(misc_id, str):
         return (
             {"ok": False, "errors": ["misconception_id는 문자열이어야 합니다."]},
-            {"valid": False, "errors": 1, "source": "llm"},
+            {"valid": False, "errors": 1, "source": "llm", "misconception_id": "invalid"},
         )
     if not isinstance(override, dict):
+        summary_err: dict[str, Any] = {"valid": False, "errors": 1, "source": "llm"}
+        if safe_misc_id is not None:
+            summary_err["misconception_id"] = safe_misc_id
         return (
             {"ok": False, "errors": ["config는 JSON 객체여야 합니다."]},
-            {"valid": False, "errors": 1, "source": "llm"},
+            summary_err,
         )
     merged = merge_config(state.ctx.experiment.config, override)
     errors = validate_config(state.ctx.config_schema, merged)
     if not errors:
-        state.last_valid_config = merged
-        if misc_id:
-            state.candidates_by_misc[misc_id] = merged
+        if safe_misc_id is not None and safe_misc_id != "invalid":
+            state.candidates_by_misc[safe_misc_id] = merged
+        elif safe_misc_id is None:
+            state.last_valid_config = merged
     summary: dict[str, Any] = {
         "source": "llm",
-        "keys": sorted(str(k) for k in override)[:10],
+        "keys": [_sanitize_step_key(k) for k in sorted(str(k) for k in override)[:MAX_STEP_KEYS]],
         "valid": not errors,
         "errors": len(errors),
     }
-    if misc_id:
-        summary["misconception_id"] = misc_id
+    if safe_misc_id is not None:
+        summary["misconception_id"] = safe_misc_id
     return {"ok": not errors, "errors": errors}, summary
 
 
@@ -528,6 +564,8 @@ def _handle_assign_task(
         question_key=ctx.question.key,
     )
 
+    verified_misc_id = chosen_option.id if chosen_option is not None else None
+
     # 1) Direct config supplied in assign_task
     inline_override = args.get("config")
     if isinstance(inline_override, dict):
@@ -536,28 +574,30 @@ def _handle_assign_task(
         errors = validate_config(ctx.config_schema, merged)
         state.steps.add(
             "build_simulator_config",
-            {"source": "llm_inline", "misconception_id": raw_misc_id},
+            {"source": "llm_inline", "misconception_id": verified_misc_id},
             {"valid": not errors, "errors": len(errors)},
             started=started,
         )
         if not errors:
             return AgentOutcome(
                 status="assign",
-                misconception_id=chosen_option.id if chosen_option else None,
+                misconception_id=verified_misc_id,
                 misconception_text=misc_text,
                 reason=reason,
                 config=merged,
                 config_source="llm",
             )
 
-    # 2) Previously validated candidate config from build_simulator_config
-    candidate = (
-        state.candidates_by_misc.get(chosen_option.id) if chosen_option is not None else None
-    ) or state.last_valid_config
+    # 2) Previously validated candidate config from build_simulator_config.
+    # When a predefined misconception is chosen, never attach a config built for another option.
+    if chosen_option is not None:
+        candidate = state.candidates_by_misc.get(chosen_option.id)
+    else:
+        candidate = state.last_valid_config
     if candidate is not None:
         return AgentOutcome(
             status="assign",
-            misconception_id=chosen_option.id if chosen_option else None,
+            misconception_id=verified_misc_id,
             misconception_text=misc_text,
             reason=reason,
             config=candidate,
@@ -595,14 +635,14 @@ def _handle_assign_task(
     base_errors = validate_config(ctx.config_schema, base_config)
     state.steps.add(
         "build_simulator_config",
-        {"source": "fallback_base_config", "misconception_id": raw_misc_id},
+        {"source": "fallback_base_config", "misconception_id": verified_misc_id},
         {"valid": not base_errors, "errors": len(base_errors)},
         started=started,
     )
     if not base_errors:
         return AgentOutcome(
             status="assign",
-            misconception_id=chosen_option.id if chosen_option else None,
+            misconception_id=verified_misc_id,
             misconception_text=misc_text,
             reason=reason,
             config=base_config,
@@ -611,7 +651,7 @@ def _handle_assign_task(
 
     return AgentOutcome(
         status="invalid_config",
-        misconception_id=chosen_option.id if chosen_option else None,
+        misconception_id=verified_misc_id,
         misconception_text=misc_text,
     )
 
@@ -645,7 +685,7 @@ def run_agent_loop(
         tokens = int(response.get("tokens_in") or 0) + int(response.get("tokens_out") or 0)
         remaining = max_steps - step_idx - 1
 
-        calls, used_native_tools = _extract_tool_calls(response)
+        calls, matched_raw_calls, used_native_tools = _extract_tool_calls(response)
         if not calls:
             content_str = str(response.get("content") or "")
             steps.add(
@@ -668,12 +708,22 @@ def run_agent_loop(
             )
             continue
 
+        if len(calls) > MAX_TOOL_CALLS_PER_RESPONSE:
+            dropped = len(calls) - MAX_TOOL_CALLS_PER_RESPONSE
+            calls = calls[:MAX_TOOL_CALLS_PER_RESPONSE]
+            matched_raw_calls = matched_raw_calls[:MAX_TOOL_CALLS_PER_RESPONSE]
+            steps.add(
+                "tool_calls_truncated",
+                {},
+                {"limit": MAX_TOOL_CALLS_PER_RESPONSE, "dropped": dropped},
+            )
+
         if used_native_tools:
             messages.append(
                 {
                     "role": "assistant",
                     "content": str(response.get("content") or "")[:ASSISTANT_ECHO_MAX_CHARS],
-                    "tool_calls": response.get("tool_calls", []),
+                    "tool_calls": matched_raw_calls,
                 }
             )
         else:

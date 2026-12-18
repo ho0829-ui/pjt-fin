@@ -162,6 +162,13 @@ def test_assignments_list_cursor_pagination_status_filter_and_isolation() -> Non
     assert res_bad_status.status_code == 400
     assert res_bad_status.json()["error"]["code"] == "VALIDATION_FAILED"
 
+    # Repeated status parameter -> 400 (N7)
+    res_dup_status = client.get(
+        "/api/v1/advisor/assignments?status=done&status=assigned", **auth_headers(owner)
+    )
+    assert res_dup_status.status_code == 400
+    assert res_dup_status.json()["error"]["code"] == "VALIDATION_FAILED"
+
     # Invalid cursor -> 400
     res_bad_cursor = client.get("/api/v1/advisor/assignments?cursor=!!!bad", **auth_headers(owner))
     assert res_bad_cursor.status_code == 400
@@ -237,12 +244,28 @@ def test_assignment_detail_questions_isolation_and_draft_handling() -> None:
     res_missing = client.get("/api/v1/advisor/assignments/9999999", **auth_headers(owner))
     assert res_missing.status_code == 404
 
-    # If experiment reverts to draft, confirmation questions must be empty.
+    # If experiment reverts to draft, it is excluded from list and returns 404 on detail/PATCH (N7).
     exp.status = ExperimentStatus.DRAFT
     exp.save(update_fields=["status", "updated_at"])
-    res_draft = client.get(f"/api/v1/advisor/assignments/{assignment.id}", **auth_headers(owner))
-    assert res_draft.status_code == 200
-    assert res_draft.json()["data"]["questions"] == []
+
+    res_draft_list = client.get("/api/v1/advisor/assignments", **auth_headers(owner))
+    assert res_draft_list.status_code == 200
+    assert res_draft_list.json()["data"]["assignments"] == []
+
+    res_draft_detail = client.get(
+        f"/api/v1/advisor/assignments/{assignment.id}", **auth_headers(owner)
+    )
+    assert res_draft_detail.status_code == 404
+    assert res_draft_detail.json()["error"]["code"] == "NOT_FOUND"
+
+    res_draft_patch = client.patch(
+        f"/api/v1/advisor/assignments/{assignment.id}",
+        {"status": "done"},
+        format="json",
+        **auth_headers(owner),
+    )
+    assert res_draft_patch.status_code == 404
+    assert res_draft_patch.json()["error"]["code"] == "NOT_FOUND"
 
 
 @pytest.mark.django_db

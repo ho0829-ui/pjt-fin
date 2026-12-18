@@ -46,6 +46,7 @@ logger = logging.getLogger(__name__)
 ADVISOR_RUN_TASK_NAME = "advisor.run_for_attempt"
 ADVISOR_DAILY_MAINTENANCE_TASK_NAME = "advisor.daily_maintenance"
 
+REVIEWED_CLAIM_TTL_SEC = 10 * 60
 REVIEWED_TTL_SEC = 2 * 24 * 60 * 60
 DAILY_RUNS_TTL_SEC = 2 * 24 * 60 * 60
 MISCONCEPTION_DUE_DAYS = 3
@@ -215,7 +216,7 @@ def _update_reviews_for_attempt(
 
     redis_client = get_redis()
     key = reviewed_key(attempt.id)
-    claimed = bool(redis_client.set(key, "1", nx=True, ex=REVIEWED_TTL_SEC))
+    claimed = bool(redis_client.set(key, "1", nx=True, ex=REVIEWED_CLAIM_TTL_SEC))
     if not claimed:
         steps.add(
             "schedule_review",
@@ -289,6 +290,9 @@ def _update_reviews_for_attempt(
         with contextlib.suppress(Exception):
             redis_client.delete(key)
         raise
+
+    # Extend claim key to 2-day completion marker after DB commit succeeds (03-database §Redis).
+    redis_client.set(key, "1", ex=REVIEWED_TTL_SEC)
 
     steps.add(
         "schedule_review",
@@ -433,7 +437,11 @@ def _persist_assignment(
         )
 
 
-def run_for_attempt(attempt_id: int) -> AttemptRunResult:
+def run_for_attempt(
+    attempt_id: int,
+    *,
+    failure_info: dict[str, int] | None = None,
+) -> AttemptRunResult:
     """Process one quiz attempt per 06-ai.md §2 and D45/D62."""
     attempt = (
         QuizAttempt.objects.select_related(
@@ -598,6 +606,21 @@ def run_for_attempt(attempt_id: int) -> AttemptRunResult:
         },
     )
 
+    # Mock mode is rule-based only (06-ai.md §0): skip before consuming a daily slot or calling LLM.
+    if linked_misc is None and settings.LLM_MODE == "mock":
+        run = _record_run(
+            user_id=user.id,
+            status=AgentRunStatus.SKIPPED,
+            reason="mock_no_misconception",
+            steps=steps,
+        )
+        return AttemptRunResult(
+            status=AgentRunStatus.SKIPPED,
+            reason="mock_no_misconception",
+            agent_run_id=run.id,
+            reviews_updated=reviews_updated,
+        )
+
     today = service_date()
     if is_budget_exceeded(day=today):
         run = _record_run(
@@ -703,6 +726,7 @@ def run_for_attempt(attempt_id: int) -> AttemptRunResult:
         except ApiError as exc:
             if exc.code == ErrorCode.AI_BUDGET_EXCEEDED:
                 refund_daily_run(user.id, day=taken_day)
+                taken_day = None
                 run = _record_run(
                     user_id=user.id,
                     status=AgentRunStatus.SKIPPED,
@@ -750,23 +774,45 @@ def run_for_attempt(attempt_id: int) -> AttemptRunResult:
             reviews_updated=reviews_updated,
         )
     except Exception:
-        with contextlib.suppress(Exception):
-            refund_daily_run(user.id, day=taken_day)
+        if failure_info is not None:
+            failure_info["step_count"] = len(steps.steps)
+            failure_info["tokens"] = steps.tokens
+        if taken_day is not None:
+            with contextlib.suppress(Exception):
+                refund_daily_run(user.id, day=taken_day)
         raise
 
 
-def record_attempt_task_failure(attempt_id: int, error_reason: str) -> None:
+def record_attempt_task_failure(
+    attempt_id: int,
+    error_reason: str,
+    *,
+    step_count: int = 0,
+    tokens: int = 0,
+) -> None:
     """Best-effort AgentRun failure record when Celery retries are exhausted."""
     attempt = QuizAttempt.objects.only("user_id").filter(pk=attempt_id).first()
     if attempt is None:
         return
+    safe_reason = error_reason[:64]
+    safe_steps = max(0, int(step_count))
+    safe_tokens = max(0, int(tokens))
     AgentRun.objects.create(
         user_id=attempt.user_id,
         trigger=AgentRunTrigger.ATTEMPT,
-        steps=[],
+        steps=[
+            {
+                "step": 1,
+                "tool": "task_failure",
+                "input": {},
+                "output": {"steps_completed": safe_steps, "reason": safe_reason},
+                "tokens": safe_tokens,
+                "ms": 0,
+            }
+        ],
         status=AgentRunStatus.FAILED,
-        reason=error_reason[:64],
-        tokens=0,
+        reason=safe_reason,
+        tokens=safe_tokens,
     )
 
 
@@ -834,7 +880,7 @@ def _assignment_questions(assignment: Assignment) -> list[Question]:
 def get_assignment_detail(*, user: User, assignment_id: int) -> dict[str, Any]:
     assignment = (
         Assignment.objects.select_related("experiment", "experiment__building")
-        .filter(pk=assignment_id, user=user)
+        .filter(pk=assignment_id, user=user, experiment__status=ExperimentStatus.PUBLISHED)
         .first()
     )
     if assignment is None:
@@ -861,7 +907,7 @@ def mark_assignment_done(*, user: User, assignment_id: int) -> Assignment:
         assignment = (
             Assignment.objects.select_for_update()
             .select_related("experiment", "experiment__building")
-            .filter(pk=assignment_id, user=user)
+            .filter(pk=assignment_id, user=user, experiment__status=ExperimentStatus.PUBLISHED)
             .first()
         )
         if assignment is None:

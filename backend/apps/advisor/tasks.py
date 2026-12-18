@@ -40,8 +40,9 @@ def run_for_attempt_task(self: Any, attempt_id: int) -> dict[str, Any]:
     """Thin Celery wrapper around services.run_for_attempt with transient retry + DLQ (D56, D62)."""
     from apps.advisor.services import record_attempt_task_failure, run_for_attempt
 
+    failure_info: dict[str, int] = {}
     try:
-        result = run_for_attempt(attempt_id)
+        result = run_for_attempt(attempt_id, failure_info=failure_info)
         return {
             "status": result.status,
             "reason": result.reason,
@@ -69,7 +70,12 @@ def run_for_attempt_task(self: Any, attempt_id: int) -> dict[str, Any]:
         )
         record_dlq(ADVISOR_RUN_TASK_NAME, {"attempt_id": attempt_id}, exc)
         with contextlib.suppress(Exception):
-            record_attempt_task_failure(attempt_id, f"transient:{type(exc).__name__}")
+            record_attempt_task_failure(
+                attempt_id,
+                f"transient:{type(exc).__name__}",
+                step_count=failure_info.get("step_count", 0),
+                tokens=failure_info.get("tokens", 0),
+            )
         raise
     except Exception as exc:
         logger.error(
@@ -79,7 +85,12 @@ def run_for_attempt_task(self: Any, attempt_id: int) -> dict[str, Any]:
         )
         record_dlq(ADVISOR_RUN_TASK_NAME, {"attempt_id": attempt_id}, exc)
         with contextlib.suppress(Exception):
-            record_attempt_task_failure(attempt_id, f"error:{type(exc).__name__}")
+            record_attempt_task_failure(
+                attempt_id,
+                f"error:{type(exc).__name__}",
+                step_count=failure_info.get("step_count", 0),
+                tokens=failure_info.get("tokens", 0),
+            )
         raise
 
 
