@@ -169,7 +169,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
 | GET / POST | `/posts` | 게시글 목록(커서, `?category=&tag=&q=&author={nickname\|me}` — D54) / 작성(`201`, `simulator_state` 첨부 시 4KB·11번 형식 검증) | 조회 공개, 쓰기 로그인 |
-| GET / PATCH / DELETE | `/posts/{id}` | 게시글 상세(조회수는 Redis `views:post:{id}` 증가 + `views:dirty` 등록) / 수정(`200`) / 소프트 삭제(`204`) | 조회 공개, 변경 작성자 |
+| GET / PATCH / DELETE | `/posts/{id}` | 게시글 상세(조회수는 Redis `views:post:{id}` 증가 + `views:dirty` 등록) / 수정(`200`) / 소프트 삭제(`204`, 단 학회 토론 글 `category=conference`은 작성자도 삭제 불가 `403 FORBIDDEN`) | 조회 공개, 변경 작성자 |
 | GET / POST | `/posts/{id}/comments` | 댓글·대댓글 목록 / 작성(`201`, `parent_id` 선택) | 조회 공개, 쓰기 로그인 |
 | PATCH / DELETE | `/comments/{id}` | 댓글 수정(`200`) / 소프트 삭제(`204`) | 작성자 |
 | POST / DELETE | `/posts/{id}/like` | 게시글 좋아요(최초 `201`, 재요청 `200` 멱등) / 취소(`204`) | 로그인 |
