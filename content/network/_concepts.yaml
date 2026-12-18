@@ -39,3 +39,12 @@
 - slug: digital-certificate
   name: 디지털 인증서와 공개키 기반 구조
   prerequisites: [tls-handshake]
+- slug: cidr-subnetting
+  name: CIDR과 서브넷 마스크
+  prerequisites: [tcp-ip-stack]
+- slug: ip-routing-table
+  name: 라우팅 테이블과 최장 접두사 일치
+  prerequisites: [cidr-subnetting]
+- slug: nat-translation
+  name: 사설 IP와 NAT 주소 변환
+  prerequisites: [cidr-subnetting]
