@@ -13,7 +13,7 @@ from django.db.models import F, FloatField, Func, Lookup, Q, QuerySet, Value
 from pgvector.django import CosineDistance
 
 from apps.assistant import guards, proxy
-from apps.assistant.models import RagChunk
+from apps.assistant.models import EMBEDDING_DIMENSIONS, RagChunk
 from apps.common.exceptions import ApiError, ErrorCode, ServiceUnavailable, ValidationFailed
 from apps.labs.models import Experiment, ExperimentStatus
 
@@ -184,7 +184,7 @@ def search(
     embed_tokens = 0
     budget_exceeded = False
     is_mock_mode = str(getattr(settings, "LLM_MODE", "mock")) == "mock"
-    expected_dim = int(getattr(settings, "EMBED_DIM", 1536))
+    expected_dim = EMBEDDING_DIMENSIONS
 
     if is_mock_mode:
         mode: Literal["hybrid", "keyword"] = "keyword"

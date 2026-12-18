@@ -20,7 +20,13 @@ from django.db.models import F
 from pgvector.django import CosineDistance
 
 from apps.assistant import guards, proxy, rag
-from apps.assistant.models import Conversation, Message, MessageRole, SemanticCache
+from apps.assistant.models import (
+    EMBEDDING_DIMENSIONS,
+    Conversation,
+    Message,
+    MessageRole,
+    SemanticCache,
+)
 from apps.common.exceptions import (
     ApiError,
     ErrorCode,
@@ -431,7 +437,7 @@ def prepare_ta_chat(
 
     # Step 5: Question embedding via ai-proxy (checks/reserves global budget on purpose="query")
     normalized_q = normalize_question(message)
-    expected_dim = int(getattr(settings, "EMBED_DIM", 1536))
+    expected_dim = EMBEDDING_DIMENSIONS
     query_embedding: list[float] | None = None
     embed_model: str | None = None
     try:

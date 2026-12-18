@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from django.conf import settings
 from django.db import connection, transaction
 
 from apps.assistant import proxy
@@ -18,7 +17,7 @@ from apps.assistant.chunking import (
     chunk_collected_concept,
     chunk_experiment,
 )
-from apps.assistant.models import RagChunk
+from apps.assistant.models import EMBEDDING_DIMENSIONS, RagChunk
 from apps.common.exceptions import ErrorCode, ServiceUnavailable
 from apps.labs.models import Concept, ConceptOrigin, ConceptSource, Experiment, ExperimentStatus
 
@@ -288,7 +287,7 @@ def reconcile_rag_chunks(
         model_info = proxy.get_embed_model(transport=transport)
         embed_model = str(model_info.get("model") or "").strip()
         embed_dim = int(model_info.get("dim") or 0)
-        expected_dim = int(getattr(settings, "EMBED_DIM", 1536))
+        expected_dim = EMBEDDING_DIMENSIONS
         if not embed_model:
             raise ServiceUnavailable(
                 code=ErrorCode.AI_UNAVAILABLE,

@@ -297,3 +297,31 @@ def test_celery_sync_and_embed_task_retries_transient_and_records_dlq(tmp_path: 
     assert entry["task_name"] == CONTENT_SYNC_TASK_NAME
     assert entry["payload"]["only"] == "os"
     assert "proxy down" in entry["error"]
+
+
+@pytest.mark.django_db
+def test_embed_dim_pinned_to_schema_and_system_check_l4(tmp_path: Path) -> None:
+    from django.core.checks import run_checks
+
+    # System check passes at 1536 and fails with migration guidance when EMBED_DIM != 1536
+    with override_settings(EMBED_DIM=1536):
+        assert not [e for e in run_checks() if e.id == "assistant.E001"]
+
+    with override_settings(EMBED_DIM=1024):
+        errors = [e for e in run_checks() if e.id == "assistant.E001"]
+        assert len(errors) == 1
+        assert "1536" in errors[0].msg
+        assert "migration" in (errors[0].hint or "").lower()
+
+        # Even if EMBED_DIM=1024 and proxy returns 1024, reconcile fails with dimension_mismatch
+        # instead of crashing on DB bulk_create DataError
+        content_dir, schemas_dir = _build_temp_content(tmp_path)
+        assert sync_content(content_dir=content_dir, schemas_dir=schemas_dir).status == "ok"
+        with pytest.raises(ServiceUnavailable) as exc_info:
+            reconcile_rag_chunks(transport=_make_embed_transport(model="mock", dim=1024))
+        assert exc_info.value.code == ErrorCode.AI_UNAVAILABLE
+        assert exc_info.value.details == {
+            "reason": "dimension_mismatch",
+            "expected_dimensions": 1536,
+            "actual_dimensions": 1024,
+        }
