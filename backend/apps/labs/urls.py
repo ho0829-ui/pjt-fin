@@ -12,8 +12,8 @@ from apps.labs.views import (
 app_name = "labs"
 
 urlpatterns = [
-    path("experiments/<str:slug>", ExperimentDetailView.as_view(), name="experiment-detail"),
+    path("experiments/<slug:slug>", ExperimentDetailView.as_view(), name="experiment-detail"),
     path("concepts", ConceptListView.as_view(), name="concept-list"),
-    path("concepts/<str:slug>", ConceptDetailView.as_view(), name="concept-detail"),
-    path("concepts/<str:slug>/videos", ConceptVideoListView.as_view(), name="concept-videos"),
+    path("concepts/<slug:slug>", ConceptDetailView.as_view(), name="concept-detail"),
+    path("concepts/<slug:slug>/videos", ConceptVideoListView.as_view(), name="concept-videos"),
 ]

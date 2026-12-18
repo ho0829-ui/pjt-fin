@@ -28,6 +28,7 @@ from apps.labs.serializers import (
     ConceptVideoListResponseSerializer,
     ExperimentDetailSerializer,
 )
+from apps.labs.validators import parse_slug_query_param
 
 
 class ExperimentDetailView(APIView):
@@ -122,13 +123,12 @@ class ConceptListView(APIView):
             )
         )
 
-        if "building_slug" in request.query_params:
-            values = request.query_params.getlist("building_slug")
-            if len(values) != 1 or not values[0].strip():
-                raise ValidationFailed(
-                    details={"building_slug": ["유효한 건물 slug를 입력해 주세요."]}
-                )
-            building_slug = values[0]
+        building_slug = parse_slug_query_param(
+            request.query_params,
+            "building_slug",
+            label="건물 slug",
+        )
+        if building_slug is not None:
             if not Building.objects.filter(slug=building_slug).exists():
                 raise ValidationFailed(details={"building_slug": ["존재하지 않는 건물 slug예요."]})
             qs = qs.filter(building__slug=building_slug)

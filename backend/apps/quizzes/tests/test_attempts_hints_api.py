@@ -344,6 +344,66 @@ def test_logged_in_best_score_distinct_questions_and_review_context_isolation() 
 
 
 @pytest.mark.django_db
+def test_best_score_numerator_excludes_review_correct_attempts_after_experiment_recalc() -> None:
+    suite = _seed_quiz_suite()
+    user = _create_user(email="scorectx@example.com", nickname="scorectx", verified=False)
+    headers = _auth_headers(user)
+    client = APIClient()
+
+    exp: Experiment = suite["exp"]
+    q1: Question = suite["q1"]
+    q2: Question = suite["q2"]
+    q3: Question = suite["q3"]
+
+    assert (
+        client.post(
+            f"/api/v1/questions/{q1.id}/attempts",
+            {"answer": "RR", "context": "experiment", "hint_level": 0},
+            format="json",
+            **headers,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/v1/questions/{q2.id}/attempts",
+            {"answer": "SRTF", "context": "experiment", "hint_level": 0},
+            format="json",
+            **headers,
+        ).status_code
+        == 200
+    )
+    prog = ExperimentProgress.objects.get(user=user, experiment=exp)
+    assert prog.best_score == 67
+
+    # Answer q3 correctly in review context (must NOT count in experiment best_score numerator)
+    assert (
+        client.post(
+            f"/api/v1/questions/{q3.id}/attempts",
+            {"answer": True, "context": "review", "hint_level": 0},
+            format="json",
+            **headers,
+        ).status_code
+        == 200
+    )
+
+    # Trigger recalculation by submitting a WRONG experiment attempt for q3
+    res_wrong = client.post(
+        f"/api/v1/questions/{q3.id}/attempts",
+        {"answer": False, "context": "experiment", "hint_level": 0},
+        format="json",
+        **headers,
+    )
+    assert res_wrong.status_code == 200
+    assert res_wrong.json()["data"]["is_correct"] is False
+
+    prog.refresh_from_db()
+    assert prog.attempts == 3
+    # Would become 100 if the numerator omitted context=AttemptContext.EXPERIMENT
+    assert prog.best_score == 67
+
+
+@pytest.mark.django_db
 def test_advisor_task_published_only_for_email_verified_users_on_commit(
     django_capture_on_commit_callbacks: Any,
 ) -> None:
@@ -383,7 +443,8 @@ def test_advisor_task_published_only_for_email_verified_users_on_commit(
 
 
 @pytest.mark.django_db
-def test_anonymous_attempt_not_saved_and_rate_limited_on_31st_request() -> None:
+def test_anonymous_attempt_not_saved_and_rate_limited_on_31st_request(settings: Any) -> None:
+    settings.QUIZ_ANON_RATE_LIMIT_PER_MIN = 30
     suite = _seed_quiz_suite()
     q1: Question = suite["q1"]
     client = APIClient()
@@ -421,7 +482,8 @@ def test_anonymous_attempt_not_saved_and_rate_limited_on_31st_request() -> None:
 
 
 @pytest.mark.django_db
-def test_hints_levels_1_to_3_out_of_range_400_and_anon_rate_limit() -> None:
+def test_hints_levels_1_to_3_out_of_range_400_and_anon_rate_limit(settings: Any) -> None:
+    settings.QUIZ_ANON_RATE_LIMIT_PER_MIN = 30
     suite = _seed_quiz_suite()
     q1: Question = suite["q1"]
     user = _create_user(email="hintusr@example.com", nickname="hintusr", verified=False)

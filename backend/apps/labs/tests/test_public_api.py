@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import secrets
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
+from django.contrib.admin.sites import AdminSite
 from django.db import transaction
+from django.test import RequestFactory
 from rest_framework.test import APIClient
 
+from apps.accounts.models import User
+from apps.accounts.tokens import issue_access_token
 from apps.campus.models import Building, BuildingKind, BuildingStatus
-from apps.common.cache import cache_off_key, invalidate
+from apps.common.cache import build_cache_key, cache_off_key, invalidate
 from apps.common.redis import get_redis
+from apps.labs.admin import ExperimentAdmin
 from apps.labs.models import (
     Concept,
     ConceptOrigin,
@@ -322,3 +328,129 @@ def test_labs_public_endpoints_cache_hit_cache_off_and_invalidation(
     fresh = client.get("/api/v1/experiments/cpu-scheduling")
     assert fresh.status_code == 200
     assert fresh.json()["data"]["title"] == "새 제목 v3"
+
+
+@pytest.mark.django_db
+def test_nul_slug_paths_return_404_and_nul_queries_return_400_without_caching() -> None:
+    _seed_labs_fixture()
+    user = User.objects.create_user(
+        email="slugcheck@example.com",
+        password=secrets.token_urlsafe(12),
+        nickname="slugcheck",
+    )
+    token, _ = issue_access_token(user)
+    auth_headers = {"HTTP_AUTHORIZATION": f"Bearer {token}"}
+    client = APIClient()
+
+    # 6 path endpoints with %00 must return 404 (not 500)
+    nul_paths = [
+        "/api/v1/experiments/a%00b",
+        "/api/v1/experiments/a%00b/questions",
+        "/api/v1/experiments/a%00b/progress",
+        "/api/v1/buildings/a%00b",
+        "/api/v1/concepts/a%00b",
+        "/api/v1/concepts/a%00b/videos",
+    ]
+    for path in nul_paths:
+        res = client.get(path, **auth_headers)
+        assert res.status_code == 404, f"Expected 404 for {path}, got {res.status_code}"
+        assert res.json()["error"]["code"] == "NOT_FOUND"
+
+    # 4 query endpoints with %00 must return 400 VALIDATION_FAILED (not 500)
+    nul_queries = [
+        ("/api/v1/concepts?building_slug=%00", "building_slug", {}),
+        ("/api/v1/concepts?building_slug=os%00", "building_slug", {}),
+        ("/api/v1/me/progress?building_slug=%00", "building_slug", auth_headers),
+        ("/api/v1/me/attempts?experiment_slug=%00", "experiment_slug", auth_headers),
+    ]
+    for url, field_name, headers in nul_queries:
+        res = client.get(url, **headers)
+        assert res.status_code == 400, f"Expected 400 for {url}, got {res.status_code}"
+        assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+        assert field_name in res.json()["error"]["details"]
+
+    # Confirm 400 responses for /concepts were NOT stored in Redis cache
+    for bad_val in ("\x00", "os\x00"):
+
+        class _FakeReq:
+            path = "/api/v1/concepts"
+            query_params = {"building_slug": bad_val}
+
+        key = build_cache_key(_FakeReq(), "labs", ("building_slug",))
+        assert key is not None
+        assert get_redis().get(key) is None
+
+    # Valid slugs with hyphens, underscores, and digits pass on both paths and queries
+    b_mix = Building.objects.create(
+        slug="lab_01-os",
+        kind=BuildingKind.LAB,
+        name="복합 슬러그 연구동",
+        status=BuildingStatus.OPEN,
+        map_slot="lab-9",
+        color="#123456",
+        sort_order=9,
+    )
+    exp_type = ExperimentType.objects.get(key=ExperimentTypeKey.CPU_SCHEDULER)
+    exp_mix = Experiment.objects.create(
+        slug="exp_01-cpu",
+        building=b_mix,
+        type=exp_type,
+        title="복합 슬러그 실험",
+        difficulty=1,
+        status=ExperimentStatus.PUBLISHED,
+    )
+    c_mix = Concept.objects.create(
+        slug="concept_01-proc",
+        name="복합 슬러그 개념",
+        building=b_mix,
+        origin=ConceptOrigin.CONTENT,
+    )
+    assert client.get(f"/api/v1/buildings/{b_mix.slug}").status_code == 200
+    assert client.get(f"/api/v1/experiments/{exp_mix.slug}").status_code == 200
+    assert client.get(f"/api/v1/experiments/{exp_mix.slug}/questions").status_code == 200
+    assert (
+        client.get(f"/api/v1/experiments/{exp_mix.slug}/progress", **auth_headers).status_code
+        == 200
+    )
+    assert client.get(f"/api/v1/concepts?building_slug={b_mix.slug}").status_code == 200
+    assert client.get(f"/api/v1/concepts/{c_mix.slug}").status_code == 200
+    assert client.get(f"/api/v1/concepts/{c_mix.slug}/videos").status_code == 200
+    assert (
+        client.get(f"/api/v1/me/progress?building_slug={b_mix.slug}", **auth_headers).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            f"/api/v1/me/attempts?experiment_slug={exp_mix.slug}", **auth_headers
+        ).status_code
+        == 200
+    )
+
+
+@pytest.mark.django_db
+def test_admin_save_invalidates_public_cache_on_commit(
+    django_assert_num_queries: Any,
+    django_capture_on_commit_callbacks: Any,
+) -> None:
+    seeded = _seed_labs_fixture()
+    exp: Experiment = seeded["exp_pub"]
+    client = APIClient()
+
+    first = client.get("/api/v1/experiments/cpu-scheduling")
+    assert first.status_code == 200
+    assert first.json()["data"]["title"] == "CPU 스케줄링 실험실"
+
+    with django_assert_num_queries(0):
+        cached = client.get("/api/v1/experiments/cpu-scheduling")
+    assert cached.json()["data"]["title"] == "CPU 스케줄링 실험실"
+
+    model_admin = ExperimentAdmin(Experiment, AdminSite())
+    req = RequestFactory().post("/django-admin/labs/experiment/")
+    with django_capture_on_commit_callbacks(execute=True):
+        with transaction.atomic():
+            exp.title = "관리자 수정 제목"
+            model_admin.save_model(req, exp, form=None, change=True)
+
+    refreshed = client.get("/api/v1/experiments/cpu-scheduling")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["data"]["title"] == "관리자 수정 제목"

@@ -98,6 +98,17 @@ def test_building_detail_returns_published_experiments_ordered_and_identical_for
     _seed_building_with_experiments()
     client = APIClient()
 
+    # Logged-in request runs FIRST (before cache is populated) so comparison proves
+    # non-personalization rather than reading an anonymous cache entry.
+    user = User.objects.create_user(
+        email="bldgviewer@example.com",
+        password=secrets.token_urlsafe(12),
+        nickname="bldgviewer",
+    )
+    token, _ = issue_access_token(user)
+    res_auth = client.get("/api/v1/buildings/os", HTTP_AUTHORIZATION=f"Bearer {token}")
+    assert res_auth.status_code == 200
+
     res = client.get("/api/v1/buildings/os")
     assert res.status_code == 200
     body = res.json()
@@ -119,16 +130,6 @@ def test_building_detail_returns_published_experiments_ordered_and_identical_for
     assert first["concepts"] == [
         {"id": first["concepts"][0]["id"], "slug": "process", "name": "프로세스"}
     ]
-
-    # Logged-in users receive the exact same non-personalized payload
-    user = User.objects.create_user(
-        email="bldgviewer@example.com",
-        password=secrets.token_urlsafe(12),
-        nickname="bldgviewer",
-    )
-    token, _ = issue_access_token(user)
-    res_auth = client.get("/api/v1/buildings/os", HTTP_AUTHORIZATION=f"Bearer {token}")
-    assert res_auth.status_code == 200
     assert res_auth.json()["data"] == data
 
 

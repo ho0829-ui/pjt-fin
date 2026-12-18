@@ -7,5 +7,5 @@ from apps.campus.views import BuildingDetailView
 app_name = "campus"
 
 urlpatterns = [
-    path("buildings/<str:slug>", BuildingDetailView.as_view(), name="building-detail"),
+    path("buildings/<slug:slug>", BuildingDetailView.as_view(), name="building-detail"),
 ]

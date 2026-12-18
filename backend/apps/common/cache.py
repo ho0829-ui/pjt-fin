@@ -24,6 +24,8 @@ Rules:
   stored; such requests may still read entries that anonymous requests stored.
 - If ``rkey("control", "cache_off")`` exists in Redis, both cache reads and writes
   are bypassed regardless of ``CONTROL_ROOM_DEMO`` (F-CTRL enforces demo-only writes).
+- Each lookup counts ``hit`` / ``miss`` / ``bypass`` (cache-off) for the control room
+  hit rate (``apps.common.metrics``, D64).
 - On Redis failure, returns ``builder()`` and skips Redis for ``REDIS_BYPASS_SEC``
   seconds (no per-request timeout while Redis is down); logs only on state changes.
 - Writers (e.g. ``sync_content``) call ``invalidate()`` after the DB commit
@@ -51,6 +53,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.utils.encoders import JSONEncoder as DRFJSONEncoder
 
+from apps.common.metrics import record_cache
 from apps.common.redis import delete_by_prefix, get_redis, rkey
 from apps.common.renderers import Envelope
 
@@ -272,6 +275,7 @@ def cached_response(
         client = get_redis()
         if client.exists(cache_off_key()):
             _mark_redis_recovered()
+            record_cache("bypass", client)
             return builder()
         cached_raw = client.get(key)
         _mark_redis_recovered()
@@ -282,7 +286,9 @@ def cached_response(
     if cached_raw is not None:
         restored = _deserialize_response(cached_raw)
         if restored is not None:
+            record_cache("hit", client)
             return restored
+    record_cache("miss", client)
 
     response = builder()
     if not (isinstance(response, Response) and 200 <= response.status_code < 300):

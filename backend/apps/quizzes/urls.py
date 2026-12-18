@@ -15,12 +15,12 @@ app_name = "quizzes"
 
 urlpatterns = [
     path(
-        "experiments/<str:slug>/questions",
+        "experiments/<slug:slug>/questions",
         ExperimentQuestionListView.as_view(),
         name="experiment-questions",
     ),
     path(
-        "experiments/<str:slug>/progress",
+        "experiments/<slug:slug>/progress",
         ExperimentProgressView.as_view(),
         name="experiment-progress",
     ),

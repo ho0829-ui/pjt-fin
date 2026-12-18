@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from django.contrib import admin
 
+from apps.labs.admin import PublicCacheInvalidatingAdminMixin
 from apps.quizzes.models import ExperimentProgress, Question, QuestionConcept, QuizAttempt
 
 
 @admin.register(Question)
-class QuestionAdmin(admin.ModelAdmin):
+class QuestionAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = (
         "id",
         "experiment",
@@ -24,7 +25,7 @@ class QuestionAdmin(admin.ModelAdmin):
 
 
 @admin.register(QuestionConcept)
-class QuestionConceptAdmin(admin.ModelAdmin):
+class QuestionConceptAdmin(PublicCacheInvalidatingAdminMixin, admin.ModelAdmin):
     list_display = ("id", "question", "concept", "created_at")
     raw_id_fields = ("question", "concept")
     ordering = ("question_id", "concept__slug")
@@ -59,5 +60,6 @@ class QuizAttemptAdmin(admin.ModelAdmin):
         "created_at",
     )
     list_filter = ("context", "is_correct", "hint_level")
+    list_select_related = ("user", "question__experiment")
     raw_id_fields = ("user", "question")
     ordering = ("-created_at", "-id")
