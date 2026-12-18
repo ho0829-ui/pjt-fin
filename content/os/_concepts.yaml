@@ -24,3 +24,12 @@
 - slug: deadlock-conditions
   name: 교착 상태의 4가지 조건
   prerequisites: [mutex-and-semaphore]
+- slug: virtual-memory-paging
+  name: 가상 메모리와 페이징
+  prerequisites: [process]
+- slug: page-replacement
+  name: 페이지 교체 알고리즘
+  prerequisites: [virtual-memory-paging]
+- slug: tlb-and-thrashing
+  name: TLB와 스레싱
+  prerequisites: [virtual-memory-paging, page-replacement]
