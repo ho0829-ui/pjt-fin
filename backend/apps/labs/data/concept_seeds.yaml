@@ -1,6 +1,7 @@
 # CS 개념 수집 시드 (MediaWiki Action API, 한국어 우선 -> 부족 시 영어 보충)
 # 모든 분류는 2026-12-18 MediaWiki API categoryinfo로 실존 여부를 확인했다.
-depth: 1
+# depth: 0 만으로도 검증된 CS 핵심 분류 42개에서 1,800+ 문서를 확보하며, 하위 분류 잡음을 줄인다.
+depth: 0
 
 buildings:
   os:
