@@ -266,7 +266,7 @@ class AdminContentSyncView(APIView):
                     "only": only,
                     "force": force,
                     "ref": None,
-                    "requested_by": "admin",
+                    "requested_by": f"user:{request.user.id}",
                 },
                 headers=headers,
             )

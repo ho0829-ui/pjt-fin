@@ -26,6 +26,7 @@ from apps.labs.models import (
     Concept,
     ConceptOrigin,
     ConceptPrerequisite,
+    ConceptSource,
     Experiment,
     ExperimentConcept,
     ExperimentStatus,
@@ -75,6 +76,7 @@ class SyncReport:
     concepts_created: int = 0
     concepts_updated: int = 0
     concepts_deleted: int = 0
+    concept_prerequisites_changed: int = 0
     experiments_created: int = 0
     experiments_updated: int = 0
     experiments_skipped: int = 0
@@ -88,6 +90,8 @@ class SyncReport:
 
     @property
     def total_changes(self) -> int:
+        if self.status != "ok":
+            return 0
         return (
             self.buildings_created
             + self.buildings_updated
@@ -118,6 +122,7 @@ class SyncReport:
             "concepts_created": self.concepts_created,
             "concepts_updated": self.concepts_updated,
             "concepts_deleted": self.concepts_deleted,
+            "concept_prerequisites_changed": self.concept_prerequisites_changed,
             "experiments_created": self.experiments_created,
             "experiments_updated": self.experiments_updated,
             "experiments_skipped": self.experiments_skipped,
@@ -912,12 +917,23 @@ def _parse_experiments(
                             )
                         else:
                             q_choices = [str(c) for c in q_choices_raw]
-                            if not isinstance(q_answer, str) or q_answer not in q_choices:
+                            if len(set(q_choices)) != len(q_choices):
+                                errors.append(
+                                    SyncIssue(
+                                        rel_file,
+                                        f"{q_prefix}.choices",
+                                        "선택지에 중복된 항목이 없어야 해요.",
+                                    )
+                                )
+                            if not isinstance(q_answer, str) or q_choices.count(q_answer) != 1:
                                 errors.append(
                                     SyncIssue(
                                         rel_file,
                                         f"{q_prefix}.answer",
-                                        "선택지(choices) 중 하나의 문자열이어야 해요.",
+                                        (
+                                            "선택지(choices) 중 정확히 한 번 등장하는 "
+                                            "문자열이어야 해요."
+                                        ),
                                     )
                                 )
                     elif q_kind == QuestionKind.OX.value:
@@ -1081,6 +1097,15 @@ def _concept_has_external_references(concept: Concept) -> list[str]:
         reasons.append("experiment_concepts")
     if QuestionConcept.objects.filter(concept_id=concept.id).exists():
         reasons.append("question_concepts")
+    if (
+        ConceptPrerequisite.objects.filter(prerequisite_id=concept.id)
+        .exclude(concept__origin=ConceptOrigin.CONTENT)
+        .exists()
+        or ConceptPrerequisite.objects.filter(concept_id=concept.id)
+        .exclude(prerequisite__origin=ConceptOrigin.CONTENT)
+        .exists()
+    ):
+        reasons.append("concept_prerequisites")
 
     # Dynamically check reverse relations from other apps (e.g., review_schedules, post_tags)
     # without importing apps that may not have models yet.
@@ -1299,7 +1324,7 @@ def sync_content(
                 ConceptPrerequisite.objects.filter(
                     concept=c_obj, prerequisite_id__in=to_remove
                 ).delete()
-                report.concepts_updated += 1
+                report.concept_prerequisites_changed += len(to_remove)
             if to_add:
                 ConceptPrerequisite.objects.bulk_create(
                     [
@@ -1307,7 +1332,7 @@ def sync_content(
                         for pid in sorted(to_add)
                     ]
                 )
-                report.concepts_updated += 1
+                report.concept_prerequisites_changed += len(to_add)
 
         # 4. Experiments, ExperimentConcept, Question(source=content), QuestionConcept
         existing_exp_qs = Experiment.objects.select_related("building", "type")
@@ -1492,16 +1517,31 @@ def sync_content(
                 report.experiments_demoted += 1
                 report.changed_experiments.append(slug)
 
-        # 6. Retire missing origin=content concepts (keep with warning if still referenced)
+        # 6. Retire missing origin=content concepts (preserve collected sources & external refs)
         retire_qs = Concept.objects.filter(origin=ConceptOrigin.CONTENT)
         if only is not None:
             retire_qs = retire_qs.filter(building__slug=only)
         for db_concept in retire_qs.order_by("slug"):
             if db_concept.slug in concepts:
                 continue
+            bldg_label = db_concept.building.slug if db_concept.building else "_root"
+            if ConceptSource.objects.filter(concept_id=db_concept.id).exists():
+                db_concept.origin = ConceptOrigin.COLLECTED
+                db_concept.save(update_fields=["origin", "updated_at"])
+                report.concepts_updated += 1
+                report.warnings.append(
+                    SyncIssue(
+                        f"{bldg_label}/_concepts.yaml",
+                        f"concepts.{db_concept.slug}",
+                        (
+                            "파일에서 빠졌지만 수집 출처(ConceptSource)가 있어 "
+                            "origin=collected로 되돌렸어요."
+                        ),
+                    )
+                )
+                continue
             refs = _concept_has_external_references(db_concept)
             if refs:
-                bldg_label = db_concept.building.slug if db_concept.building else "_root"
                 report.warnings.append(
                     SyncIssue(
                         f"{bldg_label}/_concepts.yaml",

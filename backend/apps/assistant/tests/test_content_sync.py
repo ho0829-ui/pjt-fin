@@ -33,6 +33,7 @@ from apps.labs.models import (
     Concept,
     ConceptOrigin,
     ConceptPrerequisite,
+    ConceptSource,
     Experiment,
     ExperimentConcept,
     ExperimentStatus,
@@ -426,7 +427,7 @@ def test_admin_content_sync_api_permissions_and_flow(
     )
 
     # Admin
-    _admin, admin_token = _create_user(
+    admin, admin_token = _create_user(
         email="sync-admin@example.com",
         nickname="syncadmin",
         role=UserRole.ADMIN,
@@ -472,7 +473,7 @@ def test_admin_content_sync_api_permissions_and_flow(
         "only": "os",
         "force": True,
         "ref": None,
-        "requested_by": "admin",
+        "requested_by": f"user:{admin.id}",
     }
 
     # Run service directly and verify GET reflects 9-field content:sync:last + DLQ
@@ -489,7 +490,7 @@ def test_admin_content_sync_api_permissions_and_flow(
             message_id=post_data["message_id"],
             only="os",
             force=True,
-            requested_by="admin",
+            requested_by=f"user:{admin.id}",
         )
     assert mock_embed.call_count == 1
 
@@ -522,7 +523,7 @@ def test_admin_content_sync_api_permissions_and_flow(
     assert status_data["last_result"]["status"] == "ok"
     assert status_data["last_result"]["only"] == "os"
     assert status_data["last_result"]["force"] is True
-    assert status_data["last_result"]["requested_by"] == "admin"
+    assert status_data["last_result"]["requested_by"] == f"user:{admin.id}"
     assert status_data["last_result"]["total_changes"] > 0
     assert len(status_data["recent_failures"]) == 1
     assert status_data["recent_failures"][0]["message_id"] == "dlq-1"
@@ -536,3 +537,144 @@ def test_admin_content_sync_api_permissions_and_flow(
     )
     assert res2.json()["data"]["last_result"]["only"] is None
     assert res2.json()["data"]["last_result"]["requested_by"] is None
+
+
+@pytest.mark.django_db
+def test_sync_content_rejects_duplicate_choices_l1(tmp_path: Path) -> None:
+    content_dir, schemas_dir = _build_temp_content(tmp_path)
+    dup_md = SAMPLE_CPU_MD.replace(
+        'choices: ["RR", "SJF", "같다"]', 'choices: ["RR", "RR", "같다"]'
+    )
+    (content_dir / "os" / "cpu-scheduling.md").write_text(dup_md, encoding="utf-8")
+
+    report = sync_content(content_dir=content_dir, schemas_dir=schemas_dir)
+    assert report.status == "invalid"
+    assert any(err.field == "quizzes[0].choices" for err in report.errors)
+    assert any(err.field == "quizzes[0].answer" for err in report.errors)
+    assert Experiment.objects.count() == 0
+    assert Question.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_sync_content_retire_preserves_collected_prereq_and_concept_source_l5(
+    tmp_path: Path,
+) -> None:
+    content_dir, schemas_dir = _build_temp_content(tmp_path)
+
+    # Pre-seed a collected concept with ConceptSource that collides with content `round-robin`
+    promoted = Concept.objects.create(
+        slug="round-robin",
+        name="라운드 로빈(수집)",
+        summary="수집 요약",
+        origin=ConceptOrigin.COLLECTED,
+    )
+    ConceptSource.objects.create(
+        concept=promoted,
+        source_url="https://en.wikipedia.org/wiki/Round-robin_scheduling",
+        license="CC BY-SA 4.0",
+        fetched_at=utc_now(),
+    )
+    # Sync -> `round-robin` promoted to origin=content, `process` created as origin=content
+    assert sync_content(content_dir=content_dir, schemas_dir=schemas_dir).status == "ok"
+    promoted.refresh_from_db()
+    assert promoted.origin == ConceptOrigin.CONTENT
+
+    # Create a collected concept whose prerequisite is content concept `process`
+    process_concept = Concept.objects.get(slug="process")
+    collected_dep = Concept.objects.create(
+        slug="deadlock-cs",
+        name="교착 상태",
+        summary="수집된 교착 상태 설명",
+        origin=ConceptOrigin.COLLECTED,
+    )
+    link = ConceptPrerequisite.objects.create(concept=collected_dep, prerequisite=process_concept)
+
+    # Remove the experiment file and retire `process` and `round-robin` from _concepts.yaml
+    (content_dir / "os" / "cpu-scheduling.md").unlink()
+    # Delete the draft experiment so ExperimentConcept doesn't mask the prereq/source checks
+    assert sync_content(content_dir=content_dir, schemas_dir=schemas_dir).status == "ok"
+    ExperimentConcept.objects.all().delete()
+    QuestionConcept.objects.all().delete()
+
+    (content_dir / "os" / "_concepts.yaml").write_text(
+        "- slug: cpu-scheduling\n  name: CPU 스케줄링\n  prerequisites: []\n",
+        encoding="utf-8",
+    )
+    report = sync_content(content_dir=content_dir, schemas_dir=schemas_dir)
+    assert report.status == "ok"
+
+    # (a) `process` is kept with warning because collected concept `deadlock-cs` depends on it
+    assert Concept.objects.filter(pk=process_concept.pk).exists()
+    assert ConceptPrerequisite.objects.filter(pk=link.pk).exists()
+    assert any(
+        w.field == "concepts.process" and "concept_prerequisites" in w.message
+        for w in report.warnings
+    )
+
+    # (b) `round-robin` has ConceptSource -> NOT deleted, reverted to origin=collected
+    promoted.refresh_from_db()
+    assert promoted.origin == ConceptOrigin.COLLECTED
+    assert ConceptSource.objects.filter(concept=promoted).count() == 1
+    assert any(
+        w.field == "concepts.round-robin" and "origin=collected" in w.message
+        for w in report.warnings
+    )
+
+
+@pytest.mark.django_db
+def test_sync_content_counters_and_invalid_dlq_locations_n1_n4(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    content_dir, schemas_dir = _build_temp_content(tmp_path)
+
+    # N1: fresh sync counts prerequisite links separately, NOT in concepts_updated
+    first = sync_content(content_dir=content_dir, schemas_dir=schemas_dir)
+    assert first.status == "ok"
+    assert first.concepts_created == 3
+    assert first.concepts_updated == 0
+    assert first.concept_prerequisites_changed == 2
+
+    # N1: conflict rollback reports total_changes == 0
+    user, _ = _create_user(email="n1-owner@example.com", nickname="n1owner")
+    q2 = Question.objects.get(experiment__slug="cpu-scheduling", key="q2")
+    QuizAttempt.objects.create(user=user, question=q2, answer=True, is_correct=True, hint_level=0)
+    without_q2 = SAMPLE_CPU_MD.split("  - id: q2")[0] + "---\n\n## 개념 소개\n수정\n"
+    (content_dir / "os" / "cpu-scheduling.md").write_text(without_q2, encoding="utf-8")
+    conflict = sync_content(content_dir=content_dir, schemas_dir=schemas_dir)
+    assert conflict.status == "conflict"
+    assert conflict.total_changes == 0
+
+    # N4: invalid sync records only file:field locations (max 20, no raw content) in DLQ & log
+    secret_marker = "SECRET_BODY_TEXT_DO_NOT_LOG"
+    bad_md = SAMPLE_CPU_MD.replace("quantum: 2", "quantum: 999").replace(
+        "CPU 스케줄링은 준비 큐의 프로세스에 CPU를 배분하는 기법입니다.",
+        secret_marker,
+    )
+    (content_dir / "os" / "cpu-scheduling.md").write_text(bad_md, encoding="utf-8")
+    with (
+        override_settings(
+            CONTENT_ROOT=str(content_dir),
+            EXPERIMENT_TYPE_SCHEMAS_DIR=str(schemas_dir),
+        ),
+        caplog.at_level("WARNING", logger="apps.assistant.tasks"),
+    ):
+        run_sync_and_embed(
+            message_id="invalid-n4",
+            only="os",
+            force=False,
+            requested_by="user:1",
+        )
+
+    raw_dlq = get_redis().lrange(rkey("dlq", CONTENT_SYNC_TASK_NAME), 0, 0)
+    assert len(raw_dlq) == 1
+    entry = json.loads(raw_dlq[0])
+    locations = entry["payload"]["error_locations"]
+    assert locations == [
+        "os/cpu-scheduling.md: config.quantum",
+        "os/cpu-scheduling.md: misconceptions[0].config.quantum",
+    ]
+    assert len(locations) <= 20
+    assert secret_marker not in raw_dlq[0]
+    assert "os/cpu-scheduling.md: config.quantum" in caplog.text
+    assert secret_marker not in caplog.text

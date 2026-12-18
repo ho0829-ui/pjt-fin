@@ -61,6 +61,13 @@ def run_sync_and_embed(
     )
     result: dict[str, Any] = {"sync": report.to_dict(), "embed": None}
     if report.status != "ok":
+        error_locations = [f"{issue.file}: {issue.field}" for issue in report.errors[:20]]
+        logger.warning(
+            "Content sync finished with status=%s errors=%s locations=%s",
+            report.status,
+            len(report.errors),
+            error_locations,
+        )
         record_dlq(
             CONTENT_SYNC_TASK_NAME,
             {
@@ -69,6 +76,7 @@ def run_sync_and_embed(
                 "force": force,
                 "ref": ref,
                 "requested_by": requested_by,
+                "error_locations": error_locations,
             },
             f"{report.status}: errors={len(report.errors)}",
         )
