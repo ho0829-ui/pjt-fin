@@ -4,6 +4,7 @@ import logging
 import uuid
 from typing import Any
 
+from django.core.handlers.asgi import ASGIRequest
 from django.http import StreamingHttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiExample, OpenApiResponse, extend_schema
@@ -27,7 +28,7 @@ from apps.assistant.serializers import (
 )
 from apps.assistant.tasks import sync_and_embed_content_task
 from apps.common.authentication import AssistantBearerAuthentication, BearerAuthentication
-from apps.common.exceptions import ErrorCode, NotFound, ServiceUnavailable, ValidationFailed
+from apps.common.exceptions import ErrorCode, NotFound, ServiceUnavailable
 from apps.common.logging import get_trace_id
 from apps.common.permissions import IsAdminRole, IsEmailVerified
 from apps.common.renderers import EnvelopeJSONRenderer
@@ -349,6 +350,9 @@ class TaChatView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
+        raw_request = getattr(request, "_request", request)
+        is_async = isinstance(raw_request, ASGIRequest)
+
         prepared = chat.prepare_ta_chat(
             user=request.user,
             experiment_slug=data["experiment_slug"],
@@ -356,6 +360,7 @@ class TaChatView(APIView):
             message=data["message"],
             hint_level=data["hint_level"],
             simulator_state=data["simulator_state"],
+            is_async=is_async,
         )
 
         response = StreamingHttpResponse(
@@ -390,10 +395,6 @@ class TaConversationDetailView(APIView):
                 response=TaConversationSerializer,
                 description="Conversation history (up to 200 most recent messages)",
             ),
-            400: OpenApiResponse(
-                response=ErrorEnvelopeSchemaSerializer,
-                description="Invalid conversation UUID (`VALIDATION_FAILED`)",
-            ),
             401: OpenApiResponse(
                 response=ErrorEnvelopeSchemaSerializer,
                 description="Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`)",
@@ -412,10 +413,7 @@ class TaConversationDetailView(APIView):
         try:
             parsed_id = uuid.UUID(conversation_id)
         except ValueError:
-            raise ValidationFailed(
-                message="유효하지 않은 대화 ID 형식이에요.",
-                details={"id": ["올바른 UUID 형식이어야 해요."]},
-            ) from None
+            raise NotFound(message="대화를 찾을 수 없어요.") from None
 
         conv = (
             Conversation.objects.select_related("experiment")

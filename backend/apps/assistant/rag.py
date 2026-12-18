@@ -153,6 +153,7 @@ def search(
     limit: int = DEFAULT_SEARCH_LIMIT,
     query_embedding: list[float] | None = None,
     embed_model: str | None = None,
+    allow_embed: bool = True,
     transport: httpx.BaseTransport | None = None,
 ) -> SearchResult:
     """Run hybrid (pgvector + pg_trgm + RRF) or keyword-only search over `rag_chunks`.
@@ -191,7 +192,9 @@ def search(
     elif resolved_embedding is not None and resolved_model and resolved_model != "mock":
         mode = "hybrid"
     elif resolved_embedding is None:
-        if guards.is_budget_exceeded():
+        if not allow_embed:
+            mode = "keyword"
+        elif guards.is_budget_exceeded():
             budget_exceeded = True
             mode = "keyword"
         else:

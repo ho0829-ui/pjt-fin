@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import secrets
+import time
 import uuid
+import warnings
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
@@ -11,6 +14,9 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from asgiref.sync import sync_to_async
+from django.core.handlers.asgi import ASGIHandler
+from django.db import connections
 from django.test import override_settings
 from rest_framework.test import APIClient
 
@@ -746,13 +752,13 @@ def test_ta_conversation_history_api(api_client: APIClient, tmp_path: Path) -> N
         ).status_code
         == 404
     )
-    # Invalid UUID -> 400
+    # Invalid UUID -> 404 (04-api.md N5: "없는 id 404")
     assert (
         api_client.get(
             "/api/v1/ta/conversations/not-a-uuid",
             HTTP_AUTHORIZATION=f"Bearer {token}",
         ).status_code
-        == 400
+        == 404
     )
     # Anonymous -> 401
     assert api_client.get(f"/api/v1/ta/conversations/{conv.id}").status_code == 401
@@ -763,3 +769,345 @@ def test_ta_conversation_history_api(api_client: APIClient, tmp_path: Path) -> N
     )
     assert res_guest.status_code == 403
     assert res_guest.json()["error"]["code"] == ErrorCode.GUEST_NOT_ALLOWED.value
+
+
+@pytest.mark.django_db
+def test_ta_chat_prestream_server_error_refunds_daily_quota_l2(
+    api_client: APIClient,
+    tmp_path: Path,
+) -> None:
+    exp = _seed_experiment_and_chunk(tmp_path)
+    user, token = _create_user(email="ta-l2@example.com", nickname="tal2user")
+
+    with (
+        override_settings(LLM_MODE="mock", AI_USER_DAILY_LIMIT=30),
+        patch("apps.assistant.proxy.embed", side_effect=_fake_embed),
+        patch("apps.assistant.rag.search", side_effect=RuntimeError("db glitch")),
+    ):
+        res = api_client.post(
+            "/api/v1/ta/chat",
+            data={"experiment_slug": exp.slug, "message": "라운드 로빈", "hint_level": 1},
+            format="json",
+            HTTP_AUTHORIZATION=f"Bearer {token}",
+        )
+
+    assert res.status_code == 500
+    assert guards.used_today(user.id) == 0
+
+
+@pytest.mark.django_db
+def test_ta_chat_malformed_query_embedding_does_not_re_embed_l3(
+    api_client: APIClient,
+    tmp_path: Path,
+) -> None:
+    exp = _seed_experiment_and_chunk(tmp_path)
+    _user, token = _create_user(email="ta-l3@example.com", nickname="tal3user")
+
+    embed_calls: list[str] = []
+
+    def _malformed_embed(
+        texts: list[str], *, purpose: str = "content", **kwargs: Any
+    ) -> dict[str, Any]:
+        del texts, kwargs
+        embed_calls.append(purpose)
+        return {"vectors": [[0.1] * 8], "model": "text-embedding-3-large", "dim": 8, "tokens": 3}
+
+    upstream_events = [
+        proxy.ProxyStreamEvent("meta", {"model": "live-model", "ai_mode": "live"}),
+        proxy.ProxyStreamEvent("token", {"text": "키워드 검색 기반 힌트"}),
+        proxy.ProxyStreamEvent("done", {"tokens_in": 40, "tokens_out": 12}),
+    ]
+
+    with (
+        override_settings(
+            LLM_MODE="live",
+            INTERNAL_API_TOKEN=secrets.token_urlsafe(16),
+            AI_PROXY_URL="http://proxy.local",
+        ),
+        patch("apps.assistant.proxy.embed", side_effect=_malformed_embed),
+        patch(
+            "apps.assistant.proxy.stream_chat", side_effect=_fake_stream_factory(upstream_events)
+        ),
+    ):
+        res = api_client.post(
+            "/api/v1/ta/chat",
+            data={"experiment_slug": exp.slug, "message": "라운드 로빈", "hint_level": 1},
+            format="json",
+            HTTP_AUTHORIZATION=f"Bearer {token}",
+        )
+        assert res.status_code == 200
+        events = _read_stream(res)
+
+    assert embed_calls == ["query"]
+    assert [name for name, _ in events] == ["meta", "token", "sources", "done"]
+
+
+@pytest.mark.django_db
+def test_ta_chat_midstream_errors_unified_to_ai_unavailable_n2(
+    api_client: APIClient,
+    tmp_path: Path,
+) -> None:
+    exp = _seed_experiment_and_chunk(tmp_path)
+    user, token = _create_user(email="ta-n2@example.com", nickname="tan2user")
+
+    # 1) Upstream error event with INTERNAL_ERROR -> mapped to AI_UNAVAILABLE
+    upstream_internal = [
+        proxy.ProxyStreamEvent("meta", {"model": "mock", "ai_mode": "mock"}),
+        proxy.ProxyStreamEvent("error", {"code": "INTERNAL_ERROR", "message": "boom"}),
+    ]
+    with (
+        override_settings(LLM_MODE="mock", AI_USER_DAILY_LIMIT=30),
+        patch("apps.assistant.proxy.embed", side_effect=_fake_embed),
+        patch(
+            "apps.assistant.proxy.stream_chat",
+            side_effect=_fake_stream_factory(upstream_internal),
+        ),
+    ):
+        r1 = api_client.post(
+            "/api/v1/ta/chat",
+            data={"experiment_slug": exp.slug, "message": "라운드 로빈", "hint_level": 1},
+            format="json",
+            HTTP_AUTHORIZATION=f"Bearer {token}",
+        )
+        ev1 = _read_stream(r1)
+    assert [name for name, _ in ev1] == ["meta", "error"]
+    assert ev1[1][1]["code"] == ErrorCode.AI_UNAVAILABLE.value
+    assert guards.used_today(user.id) == 0
+
+    # 2) Unexpected runtime exception mid-stream -> AI_UNAVAILABLE + refund
+    upstream_crash = [
+        proxy.ProxyStreamEvent("meta", {"model": "mock", "ai_mode": "mock"}),
+        proxy.ProxyStreamEvent("token", {"text": "일부"}),
+    ]
+    with (
+        override_settings(LLM_MODE="mock", AI_USER_DAILY_LIMIT=30),
+        patch("apps.assistant.proxy.embed", side_effect=_fake_embed),
+        patch(
+            "apps.assistant.proxy.stream_chat",
+            side_effect=_fake_stream_factory(upstream_crash, raise_after=RuntimeError("boom")),
+        ),
+    ):
+        r2 = api_client.post(
+            "/api/v1/ta/chat",
+            data={"experiment_slug": exp.slug, "message": "라운드 로빈", "hint_level": 1},
+            format="json",
+            HTTP_AUTHORIZATION=f"Bearer {token}",
+        )
+        ev2 = _read_stream(r2)
+    assert [name for name, _ in ev2] == ["meta", "token", "error"]
+    assert ev2[-1][1]["code"] == ErrorCode.AI_UNAVAILABLE.value
+    assert guards.used_today(user.id) == 0
+
+
+def _make_asgi_post_scope(path: str, *, token: str, body: bytes) -> dict[str, Any]:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"content-type", b"application/json"),
+            (b"accept", b"text/event-stream"),
+            (b"authorization", f"Bearer {token}".encode("ascii")),
+            (b"content-length", str(len(body)).encode("ascii")),
+        ],
+        "client": ("127.0.0.1", 12345),
+        "server": ("testserver", 80),
+    }
+
+
+@pytest.fixture
+async def _close_async_db_connections() -> AsyncIterator[None]:
+    yield
+    await sync_to_async(connections.close_all, thread_sensitive=True)()
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_ta_chat_asgi_streams_incrementally_without_sync_warning_m1(
+    tmp_path: Path,
+    _close_async_db_connections: None,
+) -> None:
+    exp = await sync_to_async(_seed_experiment_and_chunk, thread_sensitive=True)(tmp_path)
+    user, token = await sync_to_async(_create_user, thread_sensitive=True)(
+        email="ta-asgi-ok@example.com",
+        nickname="taasgiok",
+    )
+
+    body_bytes = json.dumps(
+        {
+            "experiment_slug": exp.slug,
+            "conversation_id": None,
+            "message": "라운드 로빈 ASGI 스트림 확인",
+            "hint_level": 1,
+            "simulator_state": None,
+        }
+    ).encode("utf-8")
+
+    async def _paced_stream(*args: Any, **kwargs: Any) -> AsyncIterator[proxy.ProxyStreamEvent]:
+        del args, kwargs
+        yield proxy.ProxyStreamEvent("meta", {"model": "mock", "ai_mode": "mock"})
+        for piece in ("첫째 ", "둘째 ", "셋째"):
+            await asyncio.sleep(0.25)
+            yield proxy.ProxyStreamEvent("token", {"text": piece})
+        yield proxy.ProxyStreamEvent("done", {"tokens_in": 60, "tokens_out": 18})
+
+    started = time.perf_counter()
+    sent_start: dict[str, Any] = {}
+    body_arrivals: list[tuple[float, bytes]] = []
+    request_sent = False
+    done_event = asyncio.Event()
+
+    async def receive() -> dict[str, Any]:
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+        await done_event.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        elapsed = time.perf_counter() - started
+        if message["type"] == "http.response.start":
+            sent_start.update(message)
+        elif message["type"] == "http.response.body":
+            chunk = message.get("body", b"")
+            if chunk:
+                body_arrivals.append((elapsed, chunk))
+            if not message.get("more_body", False):
+                done_event.set()
+
+    handler = ASGIHandler()
+    scope = _make_asgi_post_scope("/api/v1/ta/chat", token=token, body=body_bytes)
+
+    with (
+        warnings.catch_warnings(record=True) as caught_warnings,
+        override_settings(LLM_MODE="mock", AI_USER_RPM=10, AI_USER_DAILY_LIMIT=30),
+        patch("apps.assistant.proxy.embed", side_effect=_fake_embed),
+        patch("apps.assistant.proxy.stream_chat", side_effect=_paced_stream),
+    ):
+        warnings.simplefilter("always")
+        await handler(scope, receive, send)
+
+    assert sent_start["status"] == 200
+    # Zero Django synchronous-iterator buffering warnings
+    sync_warnings = [
+        str(w.message) for w in caught_warnings if "synchronous iterators" in str(w.message).lower()
+    ]
+    assert sync_warnings == []
+
+    # First body chunk must arrive well before the final token chunk (real incremental streaming)
+    assert len(body_arrivals) >= 5
+    first_ts = body_arrivals[0][0]
+    token_arrivals = [ts for ts, chunk in body_arrivals if b"event: token" in chunk]
+    assert len(token_arrivals) == 3
+    last_token_ts = token_arrivals[-1]
+    assert last_token_ts - first_ts >= 0.45
+
+    raw = b"".join(chunk for _, chunk in body_arrivals)
+    parsed = _parse_sse(raw)
+    assert [name for name, _ in parsed] == ["meta", "token", "token", "token", "sources", "done"]
+    assert "".join(d["text"] for n, d in parsed if n == "token") == "첫째 둘째 셋째"
+    assert parsed[-1][1] == {"tokens_in": 60, "tokens_out": 18}
+
+    conv_id = parsed[0][1]["conversation_id"]
+    msgs = await sync_to_async(
+        lambda: list(Message.objects.filter(conversation_id=conv_id).order_by("created_at", "id")),
+        thread_sensitive=True,
+    )()
+    assert [m.role for m in msgs] == [MessageRole.USER, MessageRole.ASSISTANT]
+    assert msgs[1].content == "첫째 둘째 셋째"
+    assert await sync_to_async(SemanticCache.objects.count, thread_sensitive=True)() == 1
+    assert await sync_to_async(guards.used_today, thread_sensitive=True)(user.id) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.django_db(transaction=True)
+async def test_ta_chat_asgi_disconnect_closes_upstream_immediately_m1(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    _close_async_db_connections: None,
+) -> None:
+    exp = await sync_to_async(_seed_experiment_and_chunk, thread_sensitive=True)(tmp_path)
+    user, token = await sync_to_async(_create_user, thread_sensitive=True)(
+        email="ta-asgi-disc@example.com",
+        nickname="taasgidisc",
+    )
+
+    body_bytes = json.dumps(
+        {
+            "experiment_slug": exp.slug,
+            "conversation_id": None,
+            "message": "라운드 로빈 끊김 테스트",
+            "hint_level": 1,
+            "simulator_state": None,
+        }
+    ).encode("utf-8")
+
+    tokens_yielded = 0
+    reached_done = False
+    upstream_closed = False
+
+    async def _slow_stream(*args: Any, **kwargs: Any) -> AsyncIterator[proxy.ProxyStreamEvent]:
+        nonlocal tokens_yielded, reached_done, upstream_closed
+        del args, kwargs
+        try:
+            yield proxy.ProxyStreamEvent("meta", {"model": "mock", "ai_mode": "mock"})
+            for piece in ("t1", "t2", "t3"):
+                await asyncio.sleep(0.35)
+                tokens_yielded += 1
+                yield proxy.ProxyStreamEvent("token", {"text": piece})
+            reached_done = True
+            yield proxy.ProxyStreamEvent("done", {"tokens_in": 50, "tokens_out": 15})
+        finally:
+            upstream_closed = True
+
+    first_chunk_seen = asyncio.Event()
+    request_sent = False
+
+    async def receive() -> dict[str, Any]:
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+        await first_chunk_seen.wait()
+        await asyncio.sleep(0.05)
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.body" and message.get("body"):
+            first_chunk_seen.set()
+
+    handler = ASGIHandler()
+    scope = _make_asgi_post_scope("/api/v1/ta/chat", token=token, body=body_bytes)
+
+    with (
+        warnings.catch_warnings(record=True) as caught_warnings,
+        caplog.at_level("INFO", logger="apps.assistant.chat"),
+        override_settings(LLM_MODE="mock", AI_USER_RPM=10, AI_USER_DAILY_LIMIT=30),
+        patch("apps.assistant.proxy.embed", side_effect=_fake_embed),
+        patch("apps.assistant.proxy.stream_chat", side_effect=_slow_stream),
+    ):
+        warnings.simplefilter("always")
+        await handler(scope, receive, send)
+
+    sync_warnings = [
+        str(w.message) for w in caught_warnings if "synchronous iterators" in str(w.message).lower()
+    ]
+    assert sync_warnings == []
+    assert upstream_closed is True
+    assert tokens_yielded == 0
+    assert reached_done is False
+
+    roles = await sync_to_async(
+        lambda: list(Message.objects.filter(user=user).values_list("role", flat=True)),
+        thread_sensitive=True,
+    )()
+    assert roles == [MessageRole.USER]
+    assert await sync_to_async(guards.used_today, thread_sensitive=True)(user.id) == 1
+    assert "result=disconnected" in caplog.text
