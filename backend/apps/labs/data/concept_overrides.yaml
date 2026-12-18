@@ -1,20 +1,130 @@
-# 사람 검수 오버라이드 (제외 문서, 연구동 강제 지정, 선행 관계 추가·삭제)
-# exclude:
-#   titles: ["제외할 문서 제목"]
-#   slugs: ["exclude-slug"]
-# building:
-#   concept-slug: os  # 또는 null
-# prerequisites:
-#   add:
-#     - { concept: child-slug, prerequisite: parent-slug }
-#   remove:
-#     - { concept: child-slug, prerequisite: wrong-parent-slug }
+# 사람 검수 오버라이드 (제외 문서, content 별칭, 연구동 강제 지정, 선행 관계 추가·삭제)
+#
+# 남길 제품 기준 (D 후보):
+# - 유지: CS 교과·실무 전반에서 핵심 개념을 대표하거나 교육적·아키텍처적 가치가 큰 범용 OS·인프라·표준 기술
+#   (예: 리눅스, 마이크로소프트 윈도우, 도커, 플랜 9 등).
+# - 제외: 기관·학회·상·대회, 기업 서비스·웹사이트, 특정 기업·개인의 상용/국산/취미 OS 및 제품,
+#   CS와 무관하거나 부적절한 문서, 비교·역사·점유율·개요 문서.
 
 exclude:
-  titles: []
+  titles:
+    # 기관·단체
+    - 한국데이터산업진흥원
+    - 전기전자공학자협회
+    - 프랑스 컴퓨터 과학 및 자동화 연구소
+    - 학술전산망협의회
+    - NORSAR
+    - PACCOM 프로젝트
+    - 정부 보안 인트라넷
+    - 방위 정보 인프라
+    - EmuLab
+    # 학회·상·대회
+    - ISCA
+    - ASPLOS
+    - 괴델상
+    - 국제 정보 올림피아드
+    # 기업 서비스·웹사이트
+    - GlobalTrade.net
+    - 코넷 (서비스)
+    - 구글 웨이브
+    - 위키스캐너
+    - 에듀롬
+    - 프리디비
+    - 덱스트업로드
+    - 마이크로데이터 통합서비스
+    - 구글 툴바
+    # 특정 회사·개인 제품 / 국산·취미 OS / 비범용 도구
+    - XOS (운영체제)
+    - 하이OS
+    - 티맥스 윈도
+    - 한컴 구름
+    - 벨로나 2
+    - 나노 큐플러스
+    - 모르프OS
+    - Cosmoe
+    - OSASK
+    - 아미가OS
+    - Whonix
+    - XAMPP
+    - IP 카메라
+    - Kdb+
+    - ADOdb
+    - 파이어버드 (데이터베이스)
+    - IDMS
+    - Flatpak
+    - LILO
+    - UCSD 파스칼
+    - 스피네이커
+    - 아젠스그래프
+    - 오션베이스
+    - Navicat
+    - 오라클 엑사데이터
+    - 라자루스 (소프트웨어)
+    - DMD 컴파일러
+    - GHDL
+    - 그누코볼
+    - C--
+    # 중복 한국어 문서 (정규 개념 문서 존재)
+    - SDN (네트워크)
+    # CS가 아니거나 부적절 / 도서·법률·라이선스·사회/자연과학
+    - 가디언 (데이터베이스)
+    - 설명 요구권
+    - 데이터베이스 마케팅
+    - 엔드게임 테이블베이스
+    - 체르노프 얼굴
+    - 이미지넷
+    - 반자동식 방공조직
+    - 디벨로퍼 릴레이션
+    - 아이리시 로그
+    - 마스터 알고리즘
+    - 자유 라이선스
+    - 오픈 데이터베이스 라이선스
+    - 세계모델
+    - 물리학에서의 기계 학습
+    - 매직 상태 증류
+    - 알고리즘 경매
+    - 알고리즘 규제
+    - 알고리즘 투명성
+    - 알고리즘 관리
+    - 알고리즘에 의한 교육
+    - 의료 알고리즘
+    - 위키 설문조사
+    - 주석 G
+    - 장제법
+    - 카-파리넬로 분자동역학
+    - 최소제곱 스펙트럼 분석
+    - 약한 안정성 경계
+    - 운전자 스케줄링 문제
+    # 비교·역사·통계·개요 문서 (목록 성격)
+    - 운영 체제 비교
+    - 명령어 집합 비교
+    - 운영체제의 역사
+    - 운영체제 시장 점유율
+    - 데이터베이스 개요
   slugs: []
 
-building: {}
+# 위키 문서 제목 -> content/*/_concepts.yaml 의 content 개념 slug 매핑 (L1)
+# 별칭 문서는 fixture(concepts.json)에서 제외하고, 선행 관계 계산에서는 content slug로 연결한다.
+content_alias:
+  스케줄링 (컴퓨팅): cpu-scheduling
+  라운드 로빈 스케줄링: round-robin
+
+# 연구동 오배정 교정 (L3)
+building:
+  mutual-exclusion: os
+  process-environment-block: os
+  system-service-descriptor-table: os
+  run-to-completion-scheduling: os
+  control-block: os
+  interrupt-vector: os
+  address-space: os
+  unix-architecture: os
+  termcap: os
+  terminfo: os
+  analysis-of-algorithms: ds
+  web-3-0: network
+  remote-procedure-call: network
+  whitelist: null
 
 prerequisites:
   add: []

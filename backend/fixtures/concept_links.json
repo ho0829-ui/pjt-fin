@@ -133,6 +133,97 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "adaboost"
+      ],
+      "prerequisite": [
+        "curriculum-learning"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "adaboost"
+      ],
+      "prerequisite": [
+        "occam-learning"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "adaboost"
+      ],
+      "prerequisite": [
+        "probably-approximately-correct-learning"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "adaptive-algorithm"
+      ],
+      "prerequisite": [
+        "adaboost"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "adaptive-algorithm"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "adaptive-algorithm"
+      ],
+      "prerequisite": [
+        "mathematical-optimization"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "address-resolution-protocol"
+      ],
+      "prerequisite": [
+        "http"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "address-resolution-protocol"
       ],
       "prerequisite": [
@@ -149,7 +240,7 @@
         "address-resolution-protocol"
       ],
       "prerequisite": [
-        "ipv4"
+        "ipv6"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -159,10 +250,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "address-resolution-protocol"
+        "address-space"
       ],
       "prerequisite": [
-        "ipv6"
+        "physical-address"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -189,6 +280,19 @@
       ],
       "prerequisite": [
         "central-processing-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "addressing-mode"
+      ],
+      "prerequisite": [
+        "compiler"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -228,6 +332,45 @@
       ],
       "prerequisite": [
         "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "ahead-of-time-compilation"
+      ],
+      "prerequisite": [
+        "compile-time"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "ahead-of-time-compilation"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "ahead-of-time-compilation"
+      ],
+      "prerequisite": [
+        "virtual-machine"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -276,10 +419,49 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "algorithm"
+        "algorithm-characterizations"
       ],
       "prerequisite": [
-        "quicksort"
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "algorithm-design"
+      ],
+      "prerequisite": [
+        "algorithm-engineering"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "algorithm-engineering"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "algorithmic-game-theory"
+      ],
+      "prerequisite": [
+        "algorithm-design"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -315,10 +497,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "amigaos"
+        "algorithmic-logic"
       ],
       "prerequisite": [
-        "kernel-operating-system"
+        "algorithm"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -328,10 +510,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "amigaos"
+        "algorithmic-logic"
       ],
       "prerequisite": [
-        "microsoft-windows"
+        "data-structure"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -341,10 +523,101 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "amigaos"
+        "algorithmic-mechanism-design"
       ],
       "prerequisite": [
-        "operating-system"
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "algorithmic-mechanism-design"
+      ],
+      "prerequisite": [
+        "theoretical-computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "algorithmic-mechanism-design"
+      ],
+      "prerequisite": [
+        "time-complexity"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "algorithms-and-combinatorics"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "analysis-of-algorithms"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "analysis-of-algorithms"
+      ],
+      "prerequisite": [
+        "computational-complexity-theory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "analysis-of-algorithms"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "application-binary-interface"
+      ],
+      "prerequisite": [
+        "compiler"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -384,6 +657,19 @@
       ],
       "prerequisite": [
         "load-balancing-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "application-delivery-network"
+      ],
+      "prerequisite": [
+        "wan-optimization"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -445,10 +731,23 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "arpanet"
+        "autoconf"
       ],
       "prerequisite": [
-        "packet-switching"
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "autoconf"
+      ],
+      "prerequisite": [
+        "operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -462,6 +761,45 @@
       ],
       "prerequisite": [
         "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "availability-zone"
+      ],
+      "prerequisite": [
+        "distributed-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "b-plus-tree"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "b-plus-tree"
+      ],
+      "prerequisite": [
+        "database-index"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -497,23 +835,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "b-tree-2"
+        "bank-switching"
       ],
       "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "b-tree-2"
-      ],
-      "prerequisite": [
-        "database-index"
+        "address-space"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -540,6 +865,32 @@
       ],
       "prerequisite": [
         "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "best-worst-and-average-case"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "best-worst-and-average-case"
+      ],
+      "prerequisite": [
+        "time-complexity"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -627,6 +978,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "bisection-software-engineering"
+      ],
+      "prerequisite": [
+        "patch-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "block-swap-algorithms"
       ],
       "prerequisite": [
@@ -640,10 +1004,88 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "blockchain"
+      ],
+      "prerequisite": [
+        "distributed-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "bloom-filter"
       ],
       "prerequisite": [
         "data-structure"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "bootstrapping-compilers"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "bootstrapping-compilers"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "borland-kylix"
+      ],
+      "prerequisite": [
+        "device-driver"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "borland-kylix"
+      ],
+      "prerequisite": [
+        "microsoft-windows"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "borland-kylix"
+      ],
+      "prerequisite": [
+        "operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -731,6 +1173,97 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "bss"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "bss"
+      ],
+      "prerequisite": [
+        "linker-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "bss"
+      ],
+      "prerequisite": [
+        "static-variable"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "bus-error"
+      ],
+      "prerequisite": [
+        "central-processing-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "bus-error"
+      ],
+      "prerequisite": [
+        "interrupt"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "bus-error"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "c-dynamic-memory-allocation"
+      ],
+      "prerequisite": [
+        "dynamic-memory-allocation"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "cache-hierarchy"
       ],
       "prerequisite": [
@@ -744,10 +1277,62 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "call-stack"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "call-stack"
+      ],
+      "prerequisite": [
+        "stack-abstract-data-type"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "canopen"
       ],
       "prerequisite": [
         "can-bus"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "catalytic-computing"
+      ],
+      "prerequisite": [
+        "computational-complexity-theory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "catalytic-computing"
+      ],
+      "prerequisite": [
+        "computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -796,6 +1381,97 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "certifying-algorithm"
+      ],
+      "prerequisite": [
+        "formal-verification"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "certifying-algorithm"
+      ],
+      "prerequisite": [
+        "linear-time"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "certifying-algorithm"
+      ],
+      "prerequisite": [
+        "theoretical-computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "chandymisrahaas-algorithm-resource-model"
+      ],
+      "prerequisite": [
+        "deadlock-computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "chandymisrahaas-algorithm-resource-model"
+      ],
+      "prerequisite": [
+        "distributed-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "circuit-complexity"
+      ],
+      "prerequisite": [
+        "computational-complexity-theory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "circuit-complexity"
+      ],
+      "prerequisite": [
+        "theoretical-computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "collision-problem"
       ],
       "prerequisite": [
@@ -822,10 +1498,62 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "combinatorial-optimization"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "combinatorial-optimization"
+      ],
+      "prerequisite": [
+        "computational-complexity-theory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "comma-separated-values"
       ],
       "prerequisite": [
         "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "commit-sql"
+      ],
+      "prerequisite": [
+        "relational-database-management-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "commit-sql"
+      ],
+      "prerequisite": [
+        "rollback-data-management"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -874,10 +1602,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "comparison-of-instruction-set-architectures"
+        "compile-time"
       ],
       "prerequisite": [
-        "addressing-mode"
+        "compiler"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -887,10 +1615,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "comparison-of-instruction-set-architectures"
+        "compile-time"
       ],
       "prerequisite": [
-        "computer-architecture"
+        "llvm"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -900,20 +1628,7 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "comparison-of-instruction-set-architectures"
-      ],
-      "prerequisite": [
-        "processor-register"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "comparison-of-operating-systems"
+        "compiler"
       ],
       "prerequisite": [
         "operating-system"
@@ -1007,7 +1722,7 @@
         "computational-complexity"
       ],
       "prerequisite": [
-        "computer-science"
+        "computational-complexity-theory"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1020,7 +1735,7 @@
         "computational-complexity"
       ],
       "prerequisite": [
-        "time-complexity"
+        "computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1059,7 +1774,7 @@
         "computational-complexity-theory"
       ],
       "prerequisite": [
-        "time-complexity"
+        "space-complexity"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1073,6 +1788,19 @@
       ],
       "prerequisite": [
         "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "computational-geometry"
+      ],
+      "prerequisite": [
+        "analysis-of-algorithms"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1147,6 +1875,45 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "computational-resource"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "computational-resource"
+      ],
+      "prerequisite": [
+        "computational-complexity-theory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "computational-resource"
+      ],
+      "prerequisite": [
+        "time-complexity"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "computer-architecture"
       ],
       "prerequisite": [
@@ -1202,7 +1969,7 @@
         "computer-network"
       ],
       "prerequisite": [
-        "device-driver"
+        "internet-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1215,7 +1982,7 @@
         "computer-network"
       ],
       "prerequisite": [
-        "internet-protocol"
+        "interrupt"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1316,6 +2083,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "constraint-satisfaction-problem"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "constraint-satisfaction-problem"
+      ],
+      "prerequisite": [
+        "combinatorial-optimization"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "control-alt-delete"
       ],
       "prerequisite": [
@@ -1381,6 +2174,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "cooklevin-theorem"
+      ],
+      "prerequisite": [
+        "reduction-complexity"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "correctness-computer-science"
       ],
       "prerequisite": [
@@ -1420,6 +2226,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "cygwin"
+      ],
+      "prerequisite": [
+        "microsoft-windows"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "cygwin"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "data-access-layer"
       ],
       "prerequisite": [
@@ -1437,6 +2269,19 @@
       ],
       "prerequisite": [
         "row-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "data-analysis-expressions"
+      ],
+      "prerequisite": [
+        "relational-model"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1489,6 +2334,71 @@
       ],
       "prerequisite": [
         "sql"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "data-hub"
+      ],
+      "prerequisite": [
+        "data-warehouse"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "data-manipulation-language"
+      ],
+      "prerequisite": [
+        "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "data-manipulation-language"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "data-manipulation-language"
+      ],
+      "prerequisite": [
+        "sql"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "data-mart"
+      ],
+      "prerequisite": [
+        "data-warehouse"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1553,7 +2463,7 @@
         "database"
       ],
       "prerequisite": [
-        "row-database"
+        "distributed-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1654,6 +2564,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "database-engine"
+      ],
+      "prerequisite": [
+        "database-management-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "database-engine"
+      ],
+      "prerequisite": [
+        "database-transaction"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "database-index"
       ],
       "prerequisite": [
@@ -1732,7 +2668,7 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "database-management-system"
+        "database-model"
       ],
       "prerequisite": [
         "database"
@@ -1745,10 +2681,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "database-normalization"
+        "database-model"
       ],
       "prerequisite": [
-        "data-redundancy"
+        "database-management-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1775,6 +2711,19 @@
       ],
       "prerequisite": [
         "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "database-normalization"
+      ],
+      "prerequisite": [
+        "relational-model"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1823,6 +2772,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "database-trigger"
+      ],
+      "prerequisite": [
+        "view-sql"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "dataflow"
       ],
       "prerequisite": [
@@ -1852,7 +2814,33 @@
         "dce-rpc"
       ],
       "prerequisite": [
+        "distributed-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "dce-rpc"
+      ],
+      "prerequisite": [
         "remote-procedure-call"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "deadlock-computer-science"
+      ],
+      "prerequisite": [
+        "distributed-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1888,10 +2876,23 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "deadlock-computer-science"
+        "decompiler"
       ],
       "prerequisite": [
-        "thread-computing"
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "depth-first-search"
+      ],
+      "prerequisite": [
+        "best-worst-and-average-case"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -1930,6 +2931,19 @@
         "device-driver"
       ],
       "prerequisite": [
+        "interrupt"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "device-driver"
+      ],
+      "prerequisite": [
         "kernel-operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -1944,19 +2958,6 @@
       ],
       "prerequisite": [
         "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "device-driver"
-      ],
-      "prerequisite": [
-        "system-call"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2070,10 +3071,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "disjoint-set-data-structure"
+        "distributed-computing"
       ],
       "prerequisite": [
-        "computer-science"
+        "arpanet"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2083,10 +3084,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "disjoint-set-data-structure"
+        "distributed-computing"
       ],
       "prerequisite": [
-        "data-structure"
+        "computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2125,7 +3126,7 @@
         "distributed-concurrency-control"
       ],
       "prerequisite": [
-        "distributed-database"
+        "distributed-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2187,10 +3188,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "docker-software"
+        "document-oriented-database"
       ],
       "prerequisite": [
-        "linux"
+        "nosql"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2200,23 +3201,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "docker-software"
+        "document-oriented-database"
       ],
       "prerequisite": [
-        "microsoft-windows"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "docker-software"
-      ],
-      "prerequisite": [
-        "operating-system"
+        "xml-database"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2255,7 +3243,7 @@
         "domain-name-system"
       ],
       "prerequisite": [
-        "ipv4"
+        "ipv6"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2291,10 +3279,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "domain-name-system-security-extensions"
+        "done"
       ],
       "prerequisite": [
-        "transport-layer-security"
+        "mathematical-optimization"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2304,10 +3292,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "done"
+        "dos-memory-management"
       ],
       "prerequisite": [
-        "mathematical-optimization"
+        "microsoft-windows"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2408,10 +3396,88 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "dynamic-linker"
+      ],
+      "prerequisite": [
+        "library-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "dynamic-linker"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "dynamic-linker"
+      ],
+      "prerequisite": [
+        "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "dynamic-loading"
       ],
       "prerequisite": [
         "library-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "dynamic-memory-allocation"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "dynamic-memory-allocation"
+      ],
+      "prerequisite": [
+        "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "dynamic-memory-allocation"
+      ],
+      "prerequisite": [
+        "stack-abstract-data-type"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2473,6 +3539,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "edgerank"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "embedded-sql"
       ],
       "prerequisite": [
@@ -2486,10 +3565,23 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "endgame-tablebase"
+        "emergent-algorithm"
       ],
       "prerequisite": [
-        "database"
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "emm386"
+      ],
+      "prerequisite": [
+        "device-driver"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2529,6 +3621,32 @@
       ],
       "prerequisite": [
         "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "external-memory-algorithm"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "external-memory-algorithm"
+      ],
+      "prerequisite": [
+        "computer-network"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2642,36 +3760,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "firebird-database-server"
+        "first-normal-form"
       ],
       "prerequisite": [
-        "linux"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "firebird-database-server"
-      ],
-      "prerequisite": [
-        "microsoft-windows"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "firebird-database-server"
-      ],
-      "prerequisite": [
-        "operating-system"
+        "database-normalization"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2684,7 +3776,7 @@
         "first-normal-form"
       ],
       "prerequisite": [
-        "database-normalization"
+        "relation-database"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2759,32 +3851,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "flatpak"
-      ],
-      "prerequisite": [
-        "linux"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "flatpak"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "foreign-key"
       ],
       "prerequisite": [
@@ -2801,7 +3867,7 @@
         "foreign-key"
       ],
       "prerequisite": [
-        "primary-key"
+        "relation-database"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2879,6 +3945,19 @@
         "formal-verification"
       ],
       "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "formal-verification"
+      ],
+      "prerequisite": [
         "correctness-computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -2941,36 +4020,23 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "freedb"
-      ],
-      "prerequisite": [
-        "database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "french-institute-for-research-in-computer-science-and-automation"
-      ],
-      "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "full-text-database"
       ],
       "prerequisite": [
         "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "garbage-collection-computer-science"
+      ],
+      "prerequisite": [
+        "memory-management"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2996,7 +4062,7 @@
         "general-protection-fault"
       ],
       "prerequisite": [
-        "kernel-operating-system"
+        "microsoft-windows"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3061,7 +4127,7 @@
         "global-serializability"
       ],
       "prerequisite": [
-        "database-transaction"
+        "distributed-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3071,10 +4137,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "godel-prize"
+        "gnu-binutils"
       ],
       "prerequisite": [
-        "theoretical-computer-science"
+        "linker-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3084,10 +4150,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "google-wave"
+        "gnu-bison"
       ],
       "prerequisite": [
-        "internet-protocol"
+        "linux"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3097,10 +4163,23 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "government-secure-intranet"
+        "gnu-bison"
       ],
       "prerequisite": [
-        "wide-area-network"
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "gprs-tunnelling-protocol"
+      ],
+      "prerequisite": [
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3114,19 +4193,6 @@
       ],
       "prerequisite": [
         "internet-protocol"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "gprs-tunnelling-protocol"
-      ],
-      "prerequisite": [
-        "ipv4"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3162,6 +4228,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "grid-computing"
+      ],
+      "prerequisite": [
+        "distributed-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "gutmann-method"
       ],
       "prerequisite": [
@@ -3179,6 +4258,19 @@
       ],
       "prerequisite": [
         "central-processing-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "hardware-abstraction"
+      ],
+      "prerequisite": [
+        "compiler"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3240,19 +4332,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "heap-data-structure"
-      ],
-      "prerequisite": [
-        "priority-queue"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "hibernation-computing"
       ],
       "prerequisite": [
@@ -3292,75 +4371,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "hios"
-      ],
-      "prerequisite": [
-        "linux"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "hios"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "history-of-operating-systems"
-      ],
-      "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "history-of-operating-systems"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "http"
       ],
       "prerequisite": [
         "internet-protocol"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "http"
-      ],
-      "prerequisite": [
-        "ipv4"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3422,7 +4436,7 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "http-speed-mobility"
+        "http-speed-plus-mobility"
       ],
       "prerequisite": [
         "http"
@@ -3475,45 +4489,6 @@
     "fields": {
       "concept": [
         "hyphanet"
-      ],
-      "prerequisite": [
-        "guardian-database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "hyphanet"
-      ],
-      "prerequisite": [
-        "i2p"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "hyphanet"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "i2p"
       ],
       "prerequisite": [
         "operating-system"
@@ -3591,32 +4566,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "idms"
-      ],
-      "prerequisite": [
-        "database-management-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "idms"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "implicit-data-structure"
       ],
       "prerequisite": [
@@ -3656,10 +4605,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "initramfs"
+        "in-place-algorithm"
       ],
       "prerequisite": [
-        "device-driver"
+        "algorithm"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3669,10 +4618,49 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "institute-of-electrical-and-electronics-engineers"
+        "in-place-algorithm"
       ],
       "prerequisite": [
         "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "in-place-algorithm"
+      ],
+      "prerequisite": [
+        "data-structure"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "incremental-compiler"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "initramfs"
+      ],
+      "prerequisite": [
+        "device-driver"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3773,45 +4761,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "international-conference-on-architectural-support-for-programming-languages-and-operating-systems"
-      ],
-      "prerequisite": [
-        "computer-architecture"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "international-conference-on-architectural-support-for-programming-languages-and-operating-systems"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "international-symposium-on-computer-architecture"
-      ],
-      "prerequisite": [
-        "computer-architecture"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "internet-exchange-point"
       ],
       "prerequisite": [
@@ -3854,7 +4803,7 @@
         "internet-layer"
       ],
       "prerequisite": [
-        "internet-protocol"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3867,7 +4816,7 @@
         "internet-layer"
       ],
       "prerequisite": [
-        "ipv4"
+        "internet-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3968,6 +4917,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "interrupt-descriptor-table"
+      ],
+      "prerequisite": [
+        "interrupt"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "interrupt-descriptor-table"
+      ],
+      "prerequisite": [
+        "interrupt-vector"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "interrupt-handler"
       ],
       "prerequisite": [
@@ -3984,7 +4959,7 @@
         "interrupt-handler"
       ],
       "prerequisite": [
-        "device-driver"
+        "interrupt"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4218,7 +5193,7 @@
         "ipv4"
       ],
       "prerequisite": [
-        "address-space"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4244,7 +5219,7 @@
         "ipv4"
       ],
       "prerequisite": [
-        "packet-switching"
+        "ipv6"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4267,10 +5242,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ipv6"
+        "irc"
       ],
       "prerequisite": [
-        "ipv4"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4284,19 +5259,6 @@
       ],
       "prerequisite": [
         "internet-protocol"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "irc"
-      ],
-      "prerequisite": [
-        "ipv4"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4336,6 +5298,19 @@
       ],
       "prerequisite": [
         "osi-model"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "jump-and-walk-algorithm"
+      ],
+      "prerequisite": [
+        "algorithm"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4410,10 +5385,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "kdb"
+        "kernel-operating-system"
       ],
       "prerequisite": [
-        "relational-database"
+        "central-processing-unit"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4465,6 +5440,19 @@
         "knapsack-problem"
       ],
       "prerequisite": [
+        "combinatorial-optimization"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "knapsack-problem"
+      ],
+      "prerequisite": [
         "polynomial-time"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -4501,10 +5489,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ko-1243897"
+        "knutheve-algorithm"
       ],
       "prerequisite": [
-        "computer-architecture"
+        "algorithm"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4514,10 +5502,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ko-1243897"
+        "knutheve-algorithm"
       ],
       "prerequisite": [
-        "internet-protocol"
+        "computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4544,6 +5532,19 @@
       ],
       "prerequisite": [
         "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "ko-167232"
+      ],
+      "prerequisite": [
+        "virtual-memory"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4618,32 +5619,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ko-204578"
-      ],
-      "prerequisite": [
-        "firebird-database-server"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-204578"
-      ],
-      "prerequisite": [
-        "open-database-connectivity"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "ko-213680"
       ],
       "prerequisite": [
@@ -4661,45 +5636,6 @@
       ],
       "prerequisite": [
         "foreign-key"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-2865293"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-341605"
-      ],
-      "prerequisite": [
-        "microsoft-windows"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-341605"
-      ],
-      "prerequisite": [
-        "operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4774,49 +5710,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ko-39409"
+        "ko-508298"
       ],
       "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-410553"
-      ],
-      "prerequisite": [
-        "kernel-operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-410553"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-43188"
-      ],
-      "prerequisite": [
-        "operating-system"
+        "address-space"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4842,19 +5739,6 @@
         "ko-508298"
       ],
       "prerequisite": [
-        "computer-architecture"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "ko-508298"
-      ],
-      "prerequisite": [
         "microsoft-windows"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -4865,10 +5749,36 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ko-649118"
+        "ko-520450"
       ],
       "prerequisite": [
-        "operating-system"
+        "ipv6"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "ko-885231"
+      ],
+      "prerequisite": [
+        "address-space"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "kolmogorov-complexity"
+      ],
+      "prerequisite": [
+        "algorithm"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -4917,49 +5827,49 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "language-binding"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "language-binding"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "language-binding"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "lattice-graph"
       ],
       "prerequisite": [
         "graph-abstract-data-type"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "lilo-bootloader"
-      ],
-      "prerequisite": [
-        "kernel-operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "lilo-bootloader"
-      ],
-      "prerequisite": [
-        "linux"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "lilo-bootloader"
-      ],
-      "prerequisite": [
-        "operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5037,7 +5947,7 @@
         "link-layer"
       ],
       "prerequisite": [
-        "internet-protocol"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5050,7 +5960,7 @@
         "link-layer"
       ],
       "prerequisite": [
-        "ipv4"
+        "internet-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5076,7 +5986,7 @@
         "link-local-multicast-name-resolution"
       ],
       "prerequisite": [
-        "internet-protocol"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5089,7 +5999,7 @@
         "link-local-multicast-name-resolution"
       ],
       "prerequisite": [
-        "ipv4"
+        "internet-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5125,10 +6035,62 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "linker-computing"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "linker-computing"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "linker-computing"
+      ],
+      "prerequisite": [
+        "library-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "linux"
       ],
       "prerequisite": [
         "kernel-operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "linux"
+      ],
+      "prerequisite": [
+        "library-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5151,10 +6113,23 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "linux"
+        "llvm"
       ],
       "prerequisite": [
-        "router-computing"
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "llvm"
+      ],
+      "prerequisite": [
+        "operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5281,6 +6256,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "logical-address"
+      ],
+      "prerequisite": [
+        "memory-management-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "logical-address"
+      ],
+      "prerequisite": [
+        "physical-address"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "logical-connective"
       ],
       "prerequisite": [
@@ -5294,10 +6295,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "magic-state-distillation"
+        "longest-increasing-subsequence"
       ],
       "prerequisite": [
-        "polynomial-time"
+        "algorithm"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5372,10 +6373,49 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "memory-leak"
+      ],
+      "prerequisite": [
+        "compile-time"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-leak"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-leak"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "memory-management"
       ],
       "prerequisite": [
-        "device-driver"
+        "interrupt"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5402,6 +6442,71 @@
       ],
       "prerequisite": [
         "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-management-unit"
+      ],
+      "prerequisite": [
+        "cache-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-management-unit"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-mapped-file"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-mapped-file"
+      ],
+      "prerequisite": [
+        "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-mapped-file"
+      ],
+      "prerequisite": [
+        "virtual-memory"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5450,10 +6555,101 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "merge-sort"
+        "memory-pool"
       ],
       "prerequisite": [
-        "divide-and-conquer-algorithm"
+        "real-time-operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-protection"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-protection"
+      ],
+      "prerequisite": [
+        "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-protection-unit"
+      ],
+      "prerequisite": [
+        "central-processing-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-protection-unit"
+      ],
+      "prerequisite": [
+        "memory-management-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-protection-unit"
+      ],
+      "prerequisite": [
+        "virtual-memory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-segmentation"
+      ],
+      "prerequisite": [
+        "memory-paging"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "memory-segmentation"
+      ],
+      "prerequisite": [
+        "memory-protection"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5544,6 +6740,19 @@
         "microkernel"
       ],
       "prerequisite": [
+        "address-space"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "microkernel"
+      ],
+      "prerequisite": [
         "computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -5567,10 +6776,36 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "microkernel"
+        "microsoft-sql-server"
       ],
       "prerequisite": [
-        "thread-computing"
+        "linux"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "microsoft-sql-server"
+      ],
+      "prerequisite": [
+        "microsoft-windows"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "microsoft-sql-server"
+      ],
+      "prerequisite": [
+        "operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5697,45 +6932,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "morphos"
-      ],
-      "prerequisite": [
-        "kernel-operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "morphos"
-      ],
-      "prerequisite": [
-        "microkernel"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "morphos"
-      ],
-      "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "mount-computing"
       ],
       "prerequisite": [
@@ -5765,7 +6961,7 @@
         "mqtt"
       ],
       "prerequisite": [
-        "internet-protocol"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5778,7 +6974,7 @@
         "mqtt"
       ],
       "prerequisite": [
-        "ipv4"
+        "internet-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5843,7 +7039,7 @@
         "multi-model-database"
       ],
       "prerequisite": [
-        "document-oriented-database"
+        "database-model"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -5935,6 +7131,19 @@
       ],
       "prerequisite": [
         "ipv6"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "multiplicative-weight-update-method"
+      ],
+      "prerequisite": [
+        "adaboost"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6191,10 +7400,75 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "netbios"
+      ],
+      "prerequisite": [
+        "internet-protocol"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "netbios"
+      ],
+      "prerequisite": [
+        "ipv6"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "netbios"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "netsukuku"
       ],
       "prerequisite": [
         "central-processing-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "netware-core-protocol"
+      ],
+      "prerequisite": [
+        "linux"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "netware-core-protocol"
+      ],
+      "prerequisite": [
+        "microsoft-windows"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6243,6 +7517,45 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "network-control-protocol-arpanet"
+      ],
+      "prerequisite": [
+        "arpanet"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "network-control-protocol-arpanet"
+      ],
+      "prerequisite": [
+        "computer-network"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "network-control-protocol-arpanet"
+      ],
+      "prerequisite": [
+        "transmission-control-protocol"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "network-operating-system"
       ],
       "prerequisite": [
@@ -6282,6 +7595,97 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "newest-vertex-bisection"
+      ],
+      "prerequisite": [
+        "algorithm"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "newsql"
+      ],
+      "prerequisite": [
+        "database-management-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "newsql"
+      ],
+      "prerequisite": [
+        "database-transaction"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "newsql"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "nosql"
+      ],
+      "prerequisite": [
+        "acid"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "nosql"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "nosql"
+      ],
+      "prerequisite": [
+        "sql"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "null-terminated-string"
       ],
       "prerequisite": [
@@ -6299,6 +7703,71 @@
       ],
       "prerequisite": [
         "time-complexity"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "object-database"
+      ],
+      "prerequisite": [
+        "database-management-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "object-database"
+      ],
+      "prerequisite": [
+        "objectrelational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "object-database"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "object-request-broker"
+      ],
+      "prerequisite": [
+        "common-object-request-broker-architecture"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "object-request-broker"
+      ],
+      "prerequisite": [
+        "distributed-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6347,6 +7816,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "observability-software"
+      ],
+      "prerequisite": [
+        "distributed-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "occam-learning"
+      ],
+      "prerequisite": [
+        "curriculum-learning"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "oftp"
       ],
       "prerequisite": [
@@ -6360,10 +7855,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "oftp"
+        "online-optimization"
       ],
       "prerequisite": [
-        "transport-layer-security"
+        "computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6377,19 +7872,6 @@
       ],
       "prerequisite": [
         "database-transaction"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "onvif"
-      ],
-      "prerequisite": [
-        "ip-camera"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6467,6 +7949,19 @@
         "operating-system-service-management"
       ],
       "prerequisite": [
+        "cygwin"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "operating-system-service-management"
+      ],
+      "prerequisite": [
         "microsoft-windows"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -6519,7 +8014,20 @@
         "os-level-virtualization"
       ],
       "prerequisite": [
-        "user-space-and-kernel-space"
+        "virtual-machine"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "osi-model"
+      ],
+      "prerequisite": [
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6545,19 +8053,6 @@
         "osi-model"
       ],
       "prerequisite": [
-        "ipv4"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "osi-model"
-      ],
-      "prerequisite": [
         "ipv6"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -6568,10 +8063,75 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "outline-of-databases"
+        "out-of-memory"
       ],
       "prerequisite": [
-        "database"
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "p-code-machine"
+      ],
+      "prerequisite": [
+        "central-processing-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "p-code-machine"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "p-code-machine"
+      ],
+      "prerequisite": [
+        "virtual-machine"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "pacelc-design-principle"
+      ],
+      "prerequisite": [
+        "cap-theorem"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "packet-switching"
+      ],
+      "prerequisite": [
+        "arpanet"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6621,6 +8181,58 @@
     "fields": {
       "concept": [
         "page-cache"
+      ],
+      "prerequisite": [
+        "memory-management-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "page-cache"
+      ],
+      "prerequisite": [
+        "virtual-memory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "page-computer-memory"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "page-computer-memory"
+      ],
+      "prerequisite": [
+        "page-table"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "page-computer-memory"
       ],
       "prerequisite": [
         "virtual-memory"
@@ -6815,19 +8427,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "partition-refinement"
-      ],
-      "prerequisite": [
-        "disjoint-set-data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "pattern-language-formal-languages"
       ],
       "prerequisite": [
@@ -6971,19 +8570,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "phy-level-collision-avoidance"
-      ],
-      "prerequisite": [
-        "institute-of-electrical-and-electronics-engineers"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "pipeline-unix"
       ],
       "prerequisite": [
@@ -7062,6 +8648,45 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "position-independent-code"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "position-independent-code"
+      ],
+      "prerequisite": [
+        "linker-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "position-independent-code"
+      ],
+      "prerequisite": [
+        "memory-management-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "postings-list"
       ],
       "prerequisite": [
@@ -7104,7 +8729,7 @@
         "preemption-computing"
       ],
       "prerequisite": [
-        "context-switch"
+        "cpu-scheduling"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7208,7 +8833,7 @@
         "primary-key"
       ],
       "prerequisite": [
-        "row-database"
+        "relation-database"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7261,6 +8886,19 @@
       ],
       "prerequisite": [
         "computational-complexity-theory"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "probably-approximately-correct-learning"
+      ],
+      "prerequisite": [
+        "curriculum-learning"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7416,7 +9054,7 @@
         "processor-register"
       ],
       "prerequisite": [
-        "computer-architecture"
+        "compiler"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7429,7 +9067,7 @@
         "processor-register"
       ],
       "prerequisite": [
-        "loadstore-architecture"
+        "computer-architecture"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7491,6 +9129,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "proof-of-authority"
+      ],
+      "prerequisite": [
+        "blockchain"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "protection-ring"
       ],
       "prerequisite": [
@@ -7533,7 +9184,7 @@
         "quantum-machine-learning"
       ],
       "prerequisite": [
-        "occam-learning"
+        "curriculum-learning"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7611,6 +9262,19 @@
         "race-condition"
       ],
       "prerequisite": [
+        "distributed-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "race-condition"
+      ],
+      "prerequisite": [
         "mutual-exclusion"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -7650,7 +9314,7 @@
         "random-access-memory"
       ],
       "prerequisite": [
-        "memory-paging"
+        "virtual-memory"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7664,6 +9328,19 @@
       ],
       "prerequisite": [
         "process"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "real-time-messaging-protocol"
+      ],
+      "prerequisite": [
+        "transmission-control-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7751,10 +9428,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "redblack-tree"
+        "reduction-complexity"
       ],
       "prerequisite": [
-        "big-o-notation"
+        "computational-complexity-theory"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7855,10 +9532,88 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "relational-database"
+        "relation-database"
       ],
       "prerequisite": [
-        "database"
+        "data-definition-language"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relation-database"
+      ],
+      "prerequisite": [
+        "sql"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-algebra"
+      ],
+      "prerequisite": [
+        "computer-science"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-algebra"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-calculus"
+      ],
+      "prerequisite": [
+        "relation-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-calculus"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-calculus"
+      ],
+      "prerequisite": [
+        "sql"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7881,10 +9636,62 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "relational-database"
+        "relational-database-management-system"
       ],
       "prerequisite": [
-        "row-database"
+        "database-management-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-database-management-system"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-database-management-system"
+      ],
+      "prerequisite": [
+        "relational-model"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-model"
+      ],
+      "prerequisite": [
+        "database-management-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "relational-model"
+      ],
+      "prerequisite": [
+        "relational-database"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7946,10 +9753,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "right-to-explanation"
+        "rollback-data-management"
       ],
       "prerequisite": [
-        "algorithm"
+        "database"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -7959,23 +9766,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "round-robin-scheduling"
+        "rollback-data-management"
       ],
       "prerequisite": [
-        "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "round-robin-scheduling"
-      ],
-      "prerequisite": [
-        "round-robin"
+        "multiversion-concurrency-control"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8066,7 +9860,7 @@
         "rule-based-machine-learning"
       ],
       "prerequisite": [
-        "occam-learning"
+        "curriculum-learning"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8079,7 +9873,7 @@
         "rule-based-machine-learning"
       ],
       "prerequisite": [
-        "probably-approximately-correct-learning"
+        "occam-learning"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8105,7 +9899,7 @@
         "run-to-completion-scheduling"
       ],
       "prerequisite": [
-        "preemption-computing"
+        "cpu-scheduling"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8118,7 +9912,7 @@
         "run-to-completion-scheduling"
       ],
       "prerequisite": [
-        "scheduling-computing"
+        "preemption-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8180,49 +9974,49 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "savepoint"
+      ],
+      "prerequisite": [
+        "concurrency-control"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "savepoint"
+      ],
+      "prerequisite": [
+        "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "savepoint"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "scalability"
       ],
       "prerequisite": [
         "algorithm"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "scheduling-computing"
-      ],
-      "prerequisite": [
-        "central-processing-unit"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "scheduling-computing"
-      ],
-      "prerequisite": [
-        "process"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "scheduling-computing"
-      ],
-      "prerequisite": [
-        "thread-computing"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8271,6 +10065,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "secure-hypertext-transfer-protocol"
+      ],
+      "prerequisite": [
+        "http"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "secure-shell"
+      ],
+      "prerequisite": [
+        "http"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "secure-shell"
       ],
       "prerequisite": [
@@ -8287,7 +10107,7 @@
         "secure-shell"
       ],
       "prerequisite": [
-        "ipv4"
+        "ipv6"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8297,10 +10117,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "secure-shell"
+        "segment-descriptor"
       ],
       "prerequisite": [
-        "ipv6"
+        "logical-address"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8518,6 +10338,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "sorcerer-s-apprentice-syndrome"
+      ],
+      "prerequisite": [
+        "trivial-file-transfer-protocol"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "space-complexity"
       ],
       "prerequisite": [
@@ -8548,32 +10381,6 @@
       ],
       "prerequisite": [
         "time-complexity"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "spinnaker"
-      ],
-      "prerequisite": [
-        "manycore-processor"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "spinnaker"
-      ],
-      "prerequisite": [
-        "random-access-memory"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8622,6 +10429,19 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "sql"
+      ],
+      "prerequisite": [
+        "relational-database-management-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "sql-injection"
       ],
       "prerequisite": [
@@ -8648,10 +10468,62 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "static-variable"
+      ],
+      "prerequisite": [
+        "automatic-variable"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "static-variable"
+      ],
+      "prerequisite": [
+        "call-stack"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "static-variable"
+      ],
+      "prerequisite": [
+        "dynamic-memory-allocation"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "stored-procedure"
       ],
       "prerequisite": [
         "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "stored-procedure"
+      ],
+      "prerequisite": [
+        "relational-database-management-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8700,6 +10572,45 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "stunnel"
+      ],
+      "prerequisite": [
+        "library-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "stunnel"
+      ],
+      "prerequisite": [
+        "microsoft-windows"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "stunnel"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "suffix-array"
       ],
       "prerequisite": [
@@ -8739,6 +10650,45 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "superkey"
+      ],
+      "prerequisite": [
+        "relation-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "superkey"
+      ],
+      "prerequisite": [
+        "relational-algebra"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "superkey"
+      ],
+      "prerequisite": [
+        "relational-model"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "superscalar-processor"
       ],
       "prerequisite": [
@@ -8755,7 +10705,7 @@
         "superscalar-processor"
       ],
       "prerequisite": [
-        "instruction-pipelining"
+        "compile-time"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8769,6 +10719,32 @@
       ],
       "prerequisite": [
         "multi-core-processor"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "surrogate-key"
+      ],
+      "prerequisite": [
+        "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "surrogate-key"
+      ],
+      "prerequisite": [
+        "primary-key"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -8934,6 +10910,45 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "terminfo"
+      ],
+      "prerequisite": [
+        "computer-terminal"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "terminfo"
+      ],
+      "prerequisite": [
+        "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "terminfo"
+      ],
+      "prerequisite": [
+        "library-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "theoretical-computer-science"
       ],
       "prerequisite": [
@@ -9051,6 +11066,32 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "three-address-code"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "three-address-code"
+      ],
+      "prerequisite": [
+        "processor-register"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "time-sharing"
       ],
       "prerequisite": [
@@ -9106,6 +11147,19 @@
         "time-warp-edit-distance"
       ],
       "prerequisite": [
+        "longest-common-subsequence"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "time-warp-edit-distance"
+      ],
+      "prerequisite": [
         "space-complexity"
       ],
       "created_at": "2026-12-18T00:00:00Z",
@@ -9116,49 +11170,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "tls-termination-proxy"
+        "transmission-control-protocol"
       ],
       "prerequisite": [
-        "transport-layer-security"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "tor-network"
-      ],
-      "prerequisite": [
-        "linux"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "tor-network"
-      ],
-      "prerequisite": [
-        "microsoft-windows"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "tor-network"
-      ],
-      "prerequisite": [
-        "operating-system"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9182,58 +11197,6 @@
     "fields": {
       "concept": [
         "transmission-control-protocol"
-      ],
-      "prerequisite": [
-        "ipv4"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "transmission-control-protocol"
-      ],
-      "prerequisite": [
-        "ipv6"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "transport-layer-security"
-      ],
-      "prerequisite": [
-        "internet-protocol"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "transport-layer-security"
-      ],
-      "prerequisite": [
-        "ipv4"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "transport-layer-security"
       ],
       "prerequisite": [
         "ipv6"
@@ -9249,7 +11212,59 @@
         "transport-triggered-architecture"
       ],
       "prerequisite": [
+        "compile-time"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "transport-triggered-architecture"
+      ],
+      "prerequisite": [
         "computer-architecture"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "traversal-using-relays-around-nat"
+      ],
+      "prerequisite": [
+        "ipv6"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "traversal-using-relays-around-nat"
+      ],
+      "prerequisite": [
+        "transmission-control-protocol"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "traversal-using-relays-around-nat"
+      ],
+      "prerequisite": [
+        "user-datagram-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9298,10 +11313,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "trie"
+        "trivial-file-transfer-protocol"
       ],
       "prerequisite": [
-        "computer-science"
+        "internet-protocol"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9311,10 +11326,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "trie"
+        "trivial-file-transfer-protocol"
       ],
       "prerequisite": [
-        "data-structure"
+        "ipv6"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9324,10 +11339,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "trie"
+        "trivial-file-transfer-protocol"
       ],
       "prerequisite": [
-        "string-computer-science"
+        "operating-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9389,10 +11404,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ucsd-pascal"
+        "unipro-protocol-stack"
       ],
       "prerequisite": [
-        "kernel-operating-system"
+        "osi-model"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9402,10 +11417,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ucsd-pascal"
+        "unique-key"
       ],
       "prerequisite": [
-        "operating-system"
+        "primary-key"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9415,10 +11430,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "ucsd-pascal"
+        "unique-key"
       ],
       "prerequisite": [
-        "virtual-machine"
+        "relation-database"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9428,10 +11443,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "unix-architecture"
+        "unique-key"
       ],
       "prerequisite": [
-        "institute-of-electrical-and-electronics-engineers"
+        "relational-database-management-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9480,36 +11495,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "usage-share-of-operating-systems"
+        "user-datagram-protocol"
       ],
       "prerequisite": [
-        "linux"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "usage-share-of-operating-systems"
-      ],
-      "prerequisite": [
-        "microsoft-windows"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "usage-share-of-operating-systems"
-      ],
-      "prerequisite": [
-        "operating-system"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9523,19 +11512,6 @@
       ],
       "prerequisite": [
         "internet-protocol"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "user-datagram-protocol"
-      ],
-      "prerequisite": [
-        "ipv4"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9597,6 +11573,58 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
+        "uucp"
+      ],
+      "prerequisite": [
+        "internet-protocol"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "uucp"
+      ],
+      "prerequisite": [
+        "ipv6"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "uucp"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "vapnikchervonenkis-theory"
+      ],
+      "prerequisite": [
+        "curriculum-learning"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
         "vapnikchervonenkis-theory"
       ],
       "prerequisite": [
@@ -9623,19 +11651,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "vapnikchervonenkis-theory"
-      ],
-      "prerequisite": [
-        "quantum-machine-learning"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "vdso"
       ],
       "prerequisite": [
@@ -9652,7 +11667,46 @@
         "vdso"
       ],
       "prerequisite": [
+        "linker-computing"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "vdso"
+      ],
+      "prerequisite": [
         "system-call"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "view-sql"
+      ],
+      "prerequisite": [
+        "sql"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-address-space"
+      ],
+      "prerequisite": [
+        "address-space"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9688,10 +11742,75 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "virtual-address-space"
+        "virtual-circuit"
       ],
       "prerequisite": [
-        "thread-computing"
+        "packet-switching"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-column"
+      ],
+      "prerequisite": [
+        "column-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-column"
+      ],
+      "prerequisite": [
+        "database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-column"
+      ],
+      "prerequisite": [
+        "relational-database"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-machine"
+      ],
+      "prerequisite": [
+        "compile-time"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-machine"
+      ],
+      "prerequisite": [
+        "compiler"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9718,6 +11837,32 @@
       ],
       "prerequisite": [
         "memory-management"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-memory"
+      ],
+      "prerequisite": [
+        "memory-management-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "virtual-memory"
+      ],
+      "prerequisite": [
+        "physical-address"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9779,10 +11924,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "well-formed-formula"
+        "wan-optimization"
       ],
       "prerequisite": [
-        "string-computer-science"
+        "wide-area-network"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9792,10 +11937,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "whonix"
+        "well-formed-formula"
       ],
       "prerequisite": [
-        "operating-system"
+        "string-computer-science"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9818,36 +11963,10 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "xampp"
+        "xml-rpc"
       ],
       "prerequisite": [
-        "linux"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "xampp"
-      ],
-      "prerequisite": [
-        "microsoft-windows"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "xampp"
-      ],
-      "prerequisite": [
-        "operating-system"
+        "http"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9870,7 +11989,150 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "xos-operating-system"
+        "yacc"
+      ],
+      "prerequisite": [
+        "compiler"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "yacc"
+      ],
+      "prerequisite": [
+        "gnu-bison"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "yacc"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zero-configuration-networking"
+      ],
+      "prerequisite": [
+        "http"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zero-configuration-networking"
+      ],
+      "prerequisite": [
+        "internet-protocol"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zero-configuration-networking"
+      ],
+      "prerequisite": [
+        "ipv6"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zram"
+      ],
+      "prerequisite": [
+        "linux"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zram"
+      ],
+      "prerequisite": [
+        "memory-paging"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zram"
+      ],
+      "prerequisite": [
+        "operating-system"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zswap"
+      ],
+      "prerequisite": [
+        "central-processing-unit"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zswap"
+      ],
+      "prerequisite": [
+        "linux"
+      ],
+      "created_at": "2026-12-18T00:00:00Z",
+      "updated_at": "2026-12-18T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.conceptprerequisite",
+    "fields": {
+      "concept": [
+        "zswap"
       ],
       "prerequisite": [
         "operating-system"

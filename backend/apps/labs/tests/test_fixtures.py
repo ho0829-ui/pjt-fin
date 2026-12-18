@@ -84,6 +84,22 @@ def test_committed_fixtures_have_timestamps_and_no_content_slug_overlap() -> Non
     assert fixture_slugs.isdisjoint(content_slugs), (
         f"Fixture slugs overlap with content concepts: {sorted(fixture_slugs & content_slugs)}"
     )
+    # L1: aliased duplicates of content concepts must not appear in concepts.json
+    assert "scheduling-computing" not in fixture_slugs
+    assert "round-robin-scheduling" not in fixture_slugs
+    # L2: B+ tree uses semantic `-plus` slug instead of collision suffix `b-tree-2`
+    assert "b-plus-tree" in fixture_slugs
+    assert "b-tree-2" not in fixture_slugs
+
+    # Nit 3: no empty parentheses or `(동음이의)` markers left in summaries
+    concepts_records = json.loads((FIXTURES_DIR / "concepts.json").read_text(encoding="utf-8"))
+    for record in concepts_records:
+        if record["model"] == "labs.concept":
+            summary = record["fields"]["summary"]
+            assert "(동음이의)" not in summary, f"Disambig marker in {record['fields']['slug']}"
+            assert "( )" not in summary and "()" not in summary, (
+                f"Empty parens in {record['fields']['slug']}"
+            )
 
 
 @pytest.mark.django_db
