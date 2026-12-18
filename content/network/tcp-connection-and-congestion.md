@@ -17,7 +17,7 @@ config:
     - title: "3단계: 혼잡 제어(Congestion Control) — 네트워크 보호"
       body: "수신자 버퍼가 넉넉해도 중간 라우터 큐가 포화되면 패킷 손실이 일어난다. 송신자는 네트워크 여유 용량을 스스로 추정하기 위해 **혼잡 윈도우(cwnd)**를 유지하고, 실제 전송 상한을 `min(cwnd, rwnd)`로 결정한다."
     - title: "4단계: 느린 시작(Slow Start)과 혼잡 회피"
-      body: "연결 직후 송신자는 작은 `cwnd`에서 출발해 ACK를 받을 때마다 RTT마다 `cwnd`를 **지수적(2배)**으로 늘린다(**느린 시작**). `cwnd`가 임계치(`ssthresh`)에 도달하면 라우터 과부하를 피하기 위해 RTT당 1 MSS씩 **선형적**으로만 늘리는 **혼잡 회피(Congestion Avoidance)** 단계로 전환한다."
+      body: "연결 직후 송신자는 작은 `cwnd`에서 출발해 ACK 하나마다 1 MSS씩 늘려 결과적으로 RTT마다 2배씩 지수적으로 늘린다(**느린 시작**). `cwnd`가 임계치(`ssthresh`)에 도달하면 라우터 과부하를 피하기 위해 RTT당 1 MSS씩 **선형적**으로만 늘리는 **혼잡 회피(Congestion Avoidance)** 단계로 전환한다."
     - title: "5단계: 손실 감지 — 3 중복 ACK vs 타임아웃"
       body: "같은 번호의 ACK가 추가로 3번 들어오는 **3 중복 ACK(3 Duplicate ACK)**는 뒤따르는 패킷들이 도착하고 있다는 뜻이므로 경미한 혼잡으로 보고, TCP Reno 계열은 `cwnd`를 절반으로 줄이는 **빠른 회복(Fast Recovery)**을 수행한다. 반면 **타임아웃(RTO 만료)**은 심각한 정체로 판단해 `ssthresh`를 절반으로 내리고 `cwnd`를 1 MSS로 초기화해 느린 시작부터 다시 출발한다."
 sources:
@@ -56,25 +56,29 @@ quizzes:
     golden_bell_ok: true
   - id: q2
     kind: ox
-    body: "TCP 혼잡 제어의 느린 시작(Slow Start) 단계에서는 혼잡 윈도우(cwnd)가 매 RTT마다 1 MSS씩 선형적으로 증가한다."
-    answer: false
+    body: "TCP 혼잡 제어의 느린 시작(Slow Start) 단계에서는 혼잡 윈도우(cwnd)가 임계치(ssthresh)에 도달할 때까지 매 RTT마다 약 2배씩 지수적으로 증가한다."
+    answer: true
     hints:
-      - "느린 시작(Slow Start)은 `cwnd`가 임계치(`ssthresh`)에 닿기 전 구간입니다. 이때 1, 2, 4, 8…처럼 늘어나나요, 1, 2, 3, 4…처럼 늘어나나요?"
-      - "이름과 달리 느린 시작은 ACK마다 1 MSS씩 늘어 결과적으로 매 RTT마다 2배씩 지수적으로 증가합니다. RTT당 1 MSS 선형 증가는 혼잡 회피 단계입니다."
-      - "정답은 거짓(X)입니다. 느린 시작은 매 RTT마다 2배(지수 증가)이며, `cwnd`가 `ssthresh`에 도달한 뒤 혼잡 회피 단계에서 매 RTT마다 1 MSS씩 선형 증가합니다."
+      - "느린 시작(Slow Start)은 `cwnd`가 임계치(`ssthresh`)에 닿기 전 구간입니다. ACK가 들어올 때마다 `cwnd`가 얼마나 늘어나나요?"
+      - "이름과 달리 느린 시작은 ACK 하나마다 1 MSS씩 늘려 결과적으로 매 RTT마다 2배씩 지수적으로 커집니다. 선형 증가는 혼잡 회피 단계입니다."
+      - "정답은 참(O)입니다. 느린 시작은 작은 `cwnd`에서 출발해 매 RTT마다 2배(지수 증가)로 커지며, `ssthresh`에 도달한 뒤 혼잡 회피 단계에서 매 RTT마다 1 MSS씩 선형 증가합니다."
     explanation: "느린 시작은 처음부터 큰 윈도우로 폭주하지 않고 작은 `cwnd`에서 출발한다는 의미일 뿐, 성장 속도는 ACK 수신마다 1 MSS 증가해 매 RTT마다 2배로 커지는 지수 증가다. 선형 증가(+1 MSS/RTT)는 `cwnd >= ssthresh` 이후의 혼잡 회피 단계에서 일어난다."
     misconception: slow-start-grows-linearly
     concepts: [tcp-congestion-window]
     golden_bell_ok: true
   - id: q3
     kind: choice
-    body: "TCP 연결 종료(4-way 핸드셰이크)에서 마지막 ACK를 전송한 호스트가 소켓을 즉시 닫지 않고 일정 시간 유지하는 `TIME_WAIT` 상태의 주된 목적은?"
-    choices: ["마지막 ACK가 유실돼 상대방이 FIN을 재전송할 때 재응답하고, 네트워크에 남은 지연 패킷이 새 연결과 섞이는 것을 막기 위해", "아직 읽지 못한 HTTP 응답 본문을 추가로 내려받기 위해", "상대방의 DNS 캐시 TTL이 만료될 때까지 기다리기 위해", "다음 연결에서 TCP 3-way 핸드셰이크를 생략하기 위해"]
-    answer: "마지막 ACK가 유실돼 상대방이 FIN을 재전송할 때 재응답하고, 네트워크에 남은 지연 패킷이 새 연결과 섞이는 것을 막기 위해"
+    body: "TCP 연결 종료(4-way 핸드셰이크)에서 마지막 ACK를 전송한 호스트가 소켓을 즉시 닫지 않고 `TIME_WAIT` 상태를 유지하는 주된 목적은?"
+    choices:
+      - "읽지 못한 HTTP 응답 본문을 마저 내려받기 위해"
+      - "상대방의 DNS 캐시 TTL 만료를 기다리기 위해"
+      - "마지막 ACK 유실 대응과 지연 패킷 혼선을 막기 위해"
+      - "다음 연결의 TCP 3-way 핸드셰이크를 생략하기 위해"
+    answer: "마지막 ACK 유실 대응과 지연 패킷 혼선을 막기 위해"
     hints:
       - "내가 마지막 ACK를 보낸 직후 그 패킷이 중간에서 유실되면, 상대방은 어떤 상태에 머물며 무엇을 다시 보낼까요?"
       - "상대방의 재전송 FIN에 다시 ACK를 보내 주고, 이전 연결의 늦은 패킷이 같은 포트 조합의 새 연결로 들어오는 것을 방지해야 합니다."
-      - "정답은 마지막 ACK가 유실돼 상대방이 FIN을 재전송할 때 재응답하고, 네트워크에 남은 지연 패킷이 새 연결과 섞이는 것을 막기 위해입니다."
+      - "정답은 마지막 ACK 유실 대응과 지연 패킷 혼선을 막기 위해입니다."
     explanation: "능동 종료(Active Close) 측이 마지막 ACK를 보낸 뒤 곧바로 소켓을 닫아 버리면, 그 ACK가 유실되어 상대방이 FIN을 재전송했을 때 RST가 나가 정상 종료에 실패한다. 또한 2 MSL 동안 `TIME_WAIT`를 유지함으로써 네트워크에 떠돌던 이전 연결의 지연 세그먼트가 동일한 4-튜플(IP·포트)의 새 연결을 오염시키는 일을 막는다."
     concepts: [tcp-handshake]
     golden_bell_ok: true
