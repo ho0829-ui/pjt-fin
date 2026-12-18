@@ -206,6 +206,20 @@ def _strip_control_chars(text: str) -> str:
     return "".join(ch for ch in text if ch in ("\t", "\n") or unicodedata.category(ch) != "Cc")
 
 
+def _has_forbidden_control_chars(value: Any) -> bool:
+    """Return True if any dict key or string value has NUL or Cc chars (except tab/newline)."""
+    if isinstance(value, str):
+        return any(ch not in ("\t", "\n") and unicodedata.category(ch) == "Cc" for ch in value)
+    if isinstance(value, dict):
+        return any(
+            _has_forbidden_control_chars(k) or _has_forbidden_control_chars(v)
+            for k, v in value.items()
+        )
+    if isinstance(value, (list, tuple)):
+        return any(_has_forbidden_control_chars(item) for item in value)
+    return False
+
+
 def _clean_text(raw: Any, *, max_chars: int) -> str | None:
     if not isinstance(raw, str):
         return None
@@ -512,12 +526,16 @@ def _handle_build_simulator_config(
             {"ok": False, "errors": ["config는 JSON 객체여야 합니다."]},
             summary_err,
         )
-    merged = merge_config(state.ctx.experiment.config, override)
-    errors = validate_config(state.ctx.config_schema, merged)
-    if not errors:
+    if _has_forbidden_control_chars(override):
+        merged: dict[str, Any] | None = None
+        errors = ["설정에 허용되지 않는 제어 문자가 포함되어 있습니다."]
+    else:
+        merged = merge_config(state.ctx.experiment.config, override)
+        errors = validate_config(state.ctx.config_schema, merged)
+    if not errors and merged is not None:
         if safe_misc_id is not None and safe_misc_id != "invalid":
             state.candidates_by_misc[safe_misc_id] = merged
-        elif safe_misc_id is None:
+        else:
             state.last_valid_config = merged
     summary: dict[str, Any] = {
         "source": "llm",
@@ -570,15 +588,19 @@ def _handle_assign_task(
     inline_override = args.get("config")
     if isinstance(inline_override, dict):
         started = time.perf_counter()
-        merged = merge_config(ctx.experiment.config, inline_override)
-        errors = validate_config(ctx.config_schema, merged)
+        if _has_forbidden_control_chars(inline_override):
+            merged = None
+            errors = ["설정에 허용되지 않는 제어 문자가 포함되어 있습니다."]
+        else:
+            merged = merge_config(ctx.experiment.config, inline_override)
+            errors = validate_config(ctx.config_schema, merged)
         state.steps.add(
             "build_simulator_config",
             {"source": "llm_inline", "misconception_id": verified_misc_id},
             {"valid": not errors, "errors": len(errors)},
             started=started,
         )
-        if not errors:
+        if not errors and merged is not None:
             return AgentOutcome(
                 status="assign",
                 misconception_id=verified_misc_id,

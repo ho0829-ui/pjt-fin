@@ -550,3 +550,91 @@ def test_llm_caps_tool_calls_per_single_response_at_five(settings: Any) -> None:
     tool_msgs = [m for m in second_turn_msgs if m.get("role") == "tool"]
     assert len(assistant_msgs[0]["tool_calls"]) == 5
     assert len(tool_msgs) == 5
+
+
+@pytest.mark.django_db
+def test_llm_build_config_with_arbitrary_misconception_id_kept_when_no_options(
+    settings: Any,
+) -> None:
+    """R1: When experiment has no options, valid config with arbitrary id stays in last_valid."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    replies = [
+        _tool_call_reply(
+            "build_simulator_config",
+            {"config": {"quantum": 7}, "misconception_id": "rr-guess"},
+            call_id="c1",
+        ),
+        _tool_call_reply(
+            "assign_task",
+            {"misconception": "퀀텀 오개념", "reason": "직접 실험으로 확인해 봐요."},
+            call_id="c2",
+        ),
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.misconception_id is None
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "quantum": 7}
+
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    build_steps = [s for s in run.steps if s["tool"] == "build_simulator_config"]
+    assert len(build_steps) == 1
+    assert build_steps[0]["output"]["valid"] is True
+    assert build_steps[0]["output"]["misconception_id"] == "invalid"
+
+
+@pytest.mark.django_db
+def test_llm_config_with_nul_or_control_chars_rejected_and_falls_back_without_db_error(
+    settings: Any,
+) -> None:
+    """R2: NUL/control chars inside build or inline config are rejected and fall back cleanly."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+
+    replies = [
+        _tool_call_reply(
+            "build_simulator_config",
+            {
+                "config": {
+                    "processes": [{"id": "P\x001", "arrival": 0, "burst": 4}],
+                }
+            },
+            call_id="c1",
+        ),
+        _tool_call_reply(
+            "assign_task",
+            {
+                "misconception": "프로세스 순서 오개념",
+                "reason": "기본 설정으로 확인해 봐요.",
+                "config": {
+                    "processes": [{"id": "P\x072", "arrival": 0, "burst": 5}],
+                },
+            },
+            call_id="c2",
+        ),
+    ]
+
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+
+    assert result.status == AgentRunStatus.COMPLETED
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.simulator_config == DEFAULT_CPU_CONFIG
+
+    run = AgentRun.objects.get(pk=result.agent_run_id)
+    build_steps = [s for s in run.steps if s["tool"] == "build_simulator_config"]
+    assert len(build_steps) == 3
+    assert build_steps[0]["output"]["valid"] is False
+    assert build_steps[1]["input"]["source"] == "llm_inline"
+    assert build_steps[1]["output"]["valid"] is False
+    assert build_steps[2]["input"]["source"] == "fallback_base_config"
+    assert build_steps[2]["output"]["valid"] is True
