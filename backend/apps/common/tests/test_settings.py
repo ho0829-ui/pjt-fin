@@ -9,7 +9,7 @@ from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
 from apps.common.redis import delete_by_prefix, get_redis, rkey
-from config.settings.base import _normalize_database_url, _test_database_name
+from config.settings.base import _normalize_database_url, _parse_int_range, _test_database_name
 
 
 def _reload_prod() -> object:
@@ -29,6 +29,9 @@ def _set_valid_prod_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DOMAIN", "https://campus.example")
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
     monkeypatch.setenv("AUTH_TEST_TOKEN_ENABLED", "0")
+    # Pin AI proxy settings so a developer .env (e.g. LLM_MODE=live) cannot leak in.
+    monkeypatch.setenv("LLM_MODE", "mock")
+    monkeypatch.setenv("INTERNAL_API_TOKEN", "")
 
 
 def test_prod_settings_requires_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,3 +156,15 @@ def test_redis_key_prefix_isolation_and_cleanup() -> None:
     removed = delete_by_prefix(f"{settings.REDIS_KEY_PREFIX}probe:")
     assert removed == 1
     assert client.get(key) is None
+
+
+def test_public_cache_ttl_sec_default_and_range_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert settings.PUBLIC_CACHE_TTL_SEC == 60
+    assert _parse_int_range("PUBLIC_CACHE_TTL_SEC", "60", min_value=1, max_value=3600) == 60
+
+    for invalid in ("0", "-1", "3601", "not-a-number"):
+        monkeypatch.setenv("PUBLIC_CACHE_TTL_SEC", invalid)
+        with pytest.raises(ImproperlyConfigured, match="PUBLIC_CACHE_TTL_SEC"):
+            _parse_int_range("PUBLIC_CACHE_TTL_SEC", "60", min_value=1, max_value=3600)

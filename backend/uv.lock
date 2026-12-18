@@ -407,9 +407,11 @@ dependencies = [
     { name = "djangorestframework-simplejwt" },
     { name = "drf-spectacular" },
     { name = "httpx" },
+    { name = "jsonschema" },
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary"] },
     { name = "python-dotenv" },
+    { name = "pyyaml" },
     { name = "redis" },
     { name = "whitenoise" },
 ]
@@ -437,9 +439,11 @@ requires-dist = [
     { name = "djangorestframework-simplejwt", specifier = ">=5.5,<6.0" },
     { name = "drf-spectacular", specifier = ">=0.28,<1.0" },
     { name = "httpx", specifier = ">=0.28,<1.0" },
+    { name = "jsonschema", specifier = ">=4.26,<5.0" },
     { name = "pgvector", specifier = ">=0.4,<1.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4.0" },
     { name = "python-dotenv", specifier = ">=1.1,<2.0" },
+    { name = "pyyaml", specifier = ">=6.0,<7.0" },
     { name = "redis", specifier = ">=5.2,<8.0" },
     { name = "whitenoise", specifier = ">=6.8,<7.0" },
 ]

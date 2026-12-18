@@ -25,6 +25,11 @@ class Command(BaseCommand):
             result = finalize_event(event_id, repair=repair)
         except ApiError as exc:
             reason = exc.details.get("reason", exc.code)
+            if reason == "not_started":
+                raise CommandError(
+                    f"Golden Bell event {event_id} has not started yet ({reason}). "
+                    "Scheduled events cannot be finalized or repaired."
+                ) from exc
             raise CommandError(
                 f"Golden Bell event {event_id} cannot be finalized ({reason}). "
                 "Use --repair for a live event."

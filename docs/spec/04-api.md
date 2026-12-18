@@ -45,7 +45,7 @@
   - **RESTful 예외 (상태 전이 컨트롤러 리소스)**: `/golden-bell/events/{id}/join`, `/admin/golden-bell/events/{id}/{start|next|reveal|end}`는 서버 상태 기계 전이이므로 리소스 생성·수정으로 표현하지 않는다. 잘못된 상태 전이는 `409 INVALID_STATE`를 반환한다.
 - **페이지네이션·커서 (F-BASE)**:
   - 커서 (`?cursor=&limit=`, limit 기본 20·최대 100). `next_cursor`는 **URL-safe base64 불투명 토큰**이며(마지막 페이지는 `"next_cursor": null`), 형식이 틀리거나 조작된 커서는 `400 VALIDATION_FAILED`를 반환한다.
-  - 예외(상한이 정해진 짧은 목록, 커서 없음): `/library/search`(기본 10·최대 20), `/golden-bell/events`(최대 20), `/advisor/reviews/today`(최대 100 + `total`), `/recommendations`(기본 6·최대 10).
+  - 예외(커서 없음): 상한이 정해진 짧은 목록 `/library/search`(기본 10·최대 20), `/golden-bell/events`(최대 20), `/advisor/reviews/today`(최대 100 + `total`), `/recommendations`(기본 6·최대 10), 및 T4 전체 개념 그래프 `/concepts`(D62).
   - 목록 응답은 도메인 키로 감싼다: `{ "data": { "attempts": [...] }, "meta": { "next_cursor": "..." } }`.
 - **요청 수 제한 헤더**: `X-RateLimit-Remaining`, `Retry-After`.
 - **추적 ID (F-BASE)**:
@@ -55,7 +55,7 @@
 - **비로그인 허용 API**:
   - **완전 공개·응답 캐시 allow-list 9개 (D36 · D54)**: `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos`, `/library/docs`, `/library/docs/{slug}`
   - 공개(캐시 없음/짧은 캐시): `/golden-bell/events`, `/golden-bell/events/{id}`, `/library/search`(IP당 분당 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`, 기본 30), `/control-room/metrics`(5초 캐시), `/researchers/{nickname}`, `/posts`(목록·상세·댓글 조회), `/submissions`(채택 목록·상세 조회)
-  - 로그인 선택 API: 퀴즈 채점·힌트(비로그인 저장 안 함, IP당 분당 `QUIZ_ANON_RATE_LIMIT_PER_MIN` 기본 30 — D37), `GET /recommendations`(비로그인은 인기·입문 콜드 스타트 — D54), `/golden-bell/events/{id}/results`(`me`), `POST /recommendations/{log_id}/clicks`(비로그인 로그일 때만)
+  - 로그인 선택 API: 퀴즈 채점·힌트(비로그인 저장 안 함, IP당 분당 `QUIZ_ANON_RATE_LIMIT_PER_MIN` 기본 30 — D37), `GET /recommendations`(비로그인은 인기·입문 콜드 스타트, IP당 분당 30회 `rl:recommend_anon` — D54·D62), `/golden-bell/events/{id}/results`(`me`), `POST /recommendations/{log_id}/clicks`(비로그인 로그일 때만)
 - **이메일 미인증 계정**: 로그인·학습 기록·커뮤니티 가능. **AI(조교·지도교수)만 이메일 인증 필요** → 403 `EMAIL_NOT_VERIFIED` (D32).
 
 ## 1. REST API (`/api/v1`)
@@ -116,7 +116,7 @@
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
 | PUT | `/me/interests` | T7 관심사 문답 3문항 저장 → `InterestProfile` 갱신 (`200`) | 로그인 |
-| GET | `/recommendations` | `?context=result\|home\|post&experiment={slug}&post={id}&limit=` (`limit` 기본 **6**·최대 **10**). 다음 실험 추천 목록 + 추천 이유 문구 + `log_id` + `rank`. 로그인 시 4신호(선수 개념 0.35 · 오개념 0.30 · 협업 필터링 0.20 · 팔로우 0.15) 개인화, 완료 실험 제외·다양성 보정. 비로그인·신규 사용자는 관심사/입문/인기 콜드 스타트 | 로그인 선택 |
+| GET | `/recommendations` | `?context=result\|home\|post&experiment={slug}&post={id}&limit=` (`limit` 기본 **6**·최대 **10**). 다음 실험 추천 목록 + 추천 이유 문구 + `log_id` + `rank`. 로그인 시 4신호(선수 개념 0.35 · 오개념 0.30 · 협업 필터링 0.20 · 팔로우 0.15) 개인화, 완료 실험 제외·다양성 보정. 비로그인·신규 사용자는 관심사/입문/인기 콜드 스타트(비로그인 IP당 분당 30회 `rl:recommend_anon` — D62) | 로그인 선택 |
 | POST | `/recommendations/{log_id}/clicks` | 추천 클릭 시각 기록(`RecommendationLog.clicked_at`). 로그의 `user_id`가 있으면 본인만(아니면 404), `user_id`가 NULL이면 로그인 선택. 이미 클릭했으면 `200` 멱등 | 조건부 (본인 / NULL 시 선택) |
 
 ### AI 조교 (`assistant` · v2 통합 `/api/v1`)
@@ -126,7 +126,7 @@
 |---|---|---|---|
 | POST | `/ta/chat` | 조교 질문, **SSE 스트리밍**. 분당 제한(`rl:ai_chat:{user}`)·일일 한도(`ai:usage`)·RAG 검색·의미 캐시·대화 저장은 Django, LLM 스트리밍·일일 토큰 예산은 `ai-proxy` | 로그인 + 이메일 인증 |
 | GET | `/ta/conversations/{id}` | 본인 대화 기록 최근 200개(메시지별 `cache_hit`, 토큰·지연 미노출). 남의 대화·없는 id 404 | 로그인 (게스트 403) |
-| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded` | 로그인 (게스트 403) |
+| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded`(이메일 미인증 로그인 사용자도 조회 200, 게스트 403 `GUEST_NOT_ALLOWED`, 비로그인 401 — D61) | 로그인 (게스트 403) |
 
 요청 (`POST /api/v1/ta/chat`):
 ```json
@@ -215,31 +215,48 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | GET | `/admin/submissions` | **(D54)** 검수 목록 조회(커서, `?status=reviewing\|accepted\|rejected`, A2) |
 | PATCH | `/admin/submissions/{id}` | **(D54)** `{status: "accepted"\|"rejected", review_note}` — `reviewing` 상태가 아니면 `409 INVALID_STATE`. `accepted` 시 라운지 토론 글 1:1 자동 생성 |
 | GET / POST | `/admin/content/sync` | 동기화 상태 조회(A3: 대기 수·최근 실패·`content:sync:last`) / 수동 실행(`{only?, force?}` → `assistant.sync_and_embed_content` Celery 작업 → `202 {message_id}`) |
-| GET | `/admin/ai/check` | GMS 연결 점검(A4 — Django → `ai-proxy` `GET /internal/llm-check`: 설정·연결·채팅·스트리밍·임베딩 차원) |
+| GET | `/admin/ai/check` | GMS 5항목 연결 점검(A4 — Django → `ai-proxy` `GET /internal/llm-check`: 설정·연결·채팅·스트리밍·임베딩 차원, 비밀값·URL 비노출, 프록시 불가 시 503 `AI_UNAVAILABLE` — D61) |
 
 - 골든벨 진행 API(`start`·`next`·`reveal`·`end`)는 같은 요청을 다시 보내도 `409 INVALID_STATE`(멱등 아님). 미확정 회차의 확정 재시도는 Celery Beat `goldenbell.refinalize_stale`와 관리 명령 `gb_finalize <event_id>`가 보장한다(D51).
 
-## 2. AI 프록시 내부 API (`ai-proxy/`, 외부 경로 없음 — D47·D52)
-`ai-proxy/`는 FastAPI로 구현하는 내부 전용 프록시다. DB에 접근하지 않으며 `user_id`를 알지 않는다. GMS(OpenAI 호환) 호출·목업·일일 토큰 예산(`ai:budget:{date}`) 예약·정산·모델 설정·타임아웃/재시도만 담당한다(사용자별 분당 제한은 Django — D52). 모든 엔드포인트는 `X-Internal-Token`(`INTERNAL_API_TOKEN`)을 검증한다(틀리면 403 `FORBIDDEN`).
+## 2. AI 프록시 내부 API (`ai-proxy/`, 외부 경로 없음 — D47·D52·D61)
+`ai-proxy/`는 FastAPI로 구현하는 내부 전용 프록시다. DB에 접근하지 않으며 `user_id`를 알지 않는다. GMS(OpenAI 호환) 호출·목업·일일 토큰 예산(`ai:budget:{YYYYMMDD}` KST, TTL 2일, Django `rkey`와 동일 접두사) 예약·정산·모델 설정·타임아웃/재시도만 담당한다(사용자별 분당 제한은 Django — D52).
+- **내부 인증**: `/internal/*`는 `X-Internal-Token`(`INTERNAL_API_TOKEN`)을 상수 시간 비교한다(없거나 틀리면 403 `FORBIDDEN`; `INTERNAL_API_TOKEN`이 비어 있으면 `ENV=prod`는 기동 거부, 개발은 모든 `/internal/*` 403 + 기동 경고 1회). `/health`는 토큰 없이 공개한다.
+- **응답·오류 형식**: 성공 응답은 평평한 JSON 객체(또는 SSE)다. 오류 응답은 Django와 동일한 `{"error": {"code", "message", "details", "trace_id"}}` + `X-Request-ID`(수신 값 유지, 없으면 서버 생성 `tr_<hex>`).
+  - `400 VALIDATION_FAILED`: 본문 형식·입력 상한 초과
+  - `403 FORBIDDEN`: 내부 토큰 누락·불일치
+  - `429 AI_BUDGET_EXCEEDED`: 일일 전체 토큰 예산 초과(스트림 시작 전)
+  - `503 AI_UNAVAILABLE`: live 설정 누락·GMS 장애·타임아웃·임베딩 차원 불일치. `details.reason`(코드만, 상류 메시지 원문·URL·모델명·비밀값 비노출):
+    - `config_missing`: live 필수 설정 없음
+    - `auth`: 상류 401·403
+    - `model_not_found`: 상류 `error.code=model_not_found`(GMS 래핑 `error.error.code` 포함)
+    - `unsupported_parameter`: 상류 `unsupported_parameter`·`unsupported_value`
+    - `timeout`: 연결·첫 토큰·읽기 시간 초과
+    - `upstream_error`: 그 밖의 상류 오류(연결 실패, 5xx 등)
+    - `dimension_mismatch`: 임베딩 벡터 길이 ≠ `EMBED_DIM`(+`expected_dimensions`, `actual_dimensions`)
+- **추론 모델(D61 보강)**: 채팅·스트림 요청에 `LLM_REASONING_EFFORT`(기본 `none`)를 `reasoning_effort`로 보낸다(빈 값이면 생략, 상류 400 거부 시 프로세스당 1회 로그 후 생략). 실제로 보내는 effort가 `none`이 아니면 `max_completion_tokens = max_tokens + LLM_REASONING_HEADROOM_TOKENS`이고 예산 예약도 이를 포함한다(완료 시 실사용 정산). `reasoning_tokens`는 상류 `usage.completion_tokens_details.reasoning_tokens`(없으면 0)이며 `tokens_out`에 이미 포함된다.
 
-| 메서드 | 내부 경로 (안) | 호출자 | 역할 |
+| 메서드 | 내부 경로 | 호출자 | 요청 / 응답 계약 |
 |---|---|---|---|
-| POST | `/internal/chat/stream` | Django `assistant` | 조교 채팅 스트리밍(SSE) 대리. 일일 토큰 예산 예약/정산·목업 시나리오 처리 |
-| POST | `/internal/chat` | Celery `advisor` | 지도교수 에이전트 단일/도구 호출용 채팅 대리. 일일 토큰 예산 포함 |
-| GET / POST | `/internal/embed` | Django `assistant`·`library` / Celery | 현재 임베딩 모델 조회(`{model, dim, ai_mode}`) 및 배치 임베딩(64개·각 4,000자·합계 100,000자, 초과 400). 콘텐츠·개념 임베딩은 일일 예산 제외, 질문 임베딩은 예산 검사·예약 포함 |
-| GET | `/internal/llm-check` | Django `admin/ai/check` | GMS 5항목 점검(설정·연결·채팅·스트리밍·임베딩 차원) |
-| GET | `/health` | 내부 헬스체크 | 프록시 상태 + `llm_mode` (비밀값 없음) |
+| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?}`. 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms, reasoning_tokens}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). Django 연결 끊김 시 GMS 요청·스트림을 즉시 닫는다: 첫 토큰 전이면 첫 청크 대기를 연결 상태 확인(0.1초 간격)과 경합시켜 취소하고 입력 추정치로 정산, 첫 토큰 후면 상위 스트림을 닫고 입력 추정치 + 받은 출력으로 정산(정리·정산·`result=disconnected` 로그는 취소에서 보호되어 항상 실행). 첫 토큰 전 예산 정산: 상류 거부·연결 실패·5xx는 전액 환불, 타임아웃은 입력 추정치 유지. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
+| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?, reasoning_effort?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms, reasoning_tokens}`. `tools` OpenAI 형식 그대로 전달, `reasoning_effort`(`none`\|`low`\|`medium`\|`high`\|`xhigh`, 생략 시 `LLM_REASONING_EFFORT`)로 지도교수가 호출별 덮어쓰기(목업은 무시), 일일 예산 예약·정산 포함 |
+| GET | `/internal/embed` | Django `assistant`·`library` / Celery | `{model, dim, ai_mode}` (목업 모드 모델명 `mock` — D36) |
+| POST | `/internal/embed` | Django `assistant`·`library` / Celery | 요청 `{texts: string[], purpose: "content" \| "query"}` (상한 64개·각 4,000자·합계 100,000자, 초과 400) → `{vectors, model, dim, tokens}`. `purpose=content`는 예산 제외, `purpose=query`만 예산 검사·예약·정산. live 차원 불일치 시 503 `AI_UNAVAILABLE`(`details.reason=dimension_mismatch`, `expected_dimensions`, `actual_dimensions`) |
+| GET | `/internal/llm-check` | Django `admin/ai/check` | `{ok, ai_mode, checked_at, checks: [{name, ok, latency_ms, detail, skipped, expected_dimensions, actual_dimensions, reasoning_tokens, reason}]}` — GMS 5항목(`config`·`connection`·`chat`·`streaming`·`embedding`) 점검, 비밀값·URL 비노출 |
+| GET | `/health` | 내부 헬스체크 | `{status: "ok", llm_mode, internal_token_configured}` (토큰 불필요, 비밀값 없음) |
 
 ## 3. 실시간 WebSocket (`/ws/`, Django Channels)
 > **세부 계약 위임(M-14)**: 아래 요약에 생략된 세부 필드(`state.me`, `rejected` 사유 상세), 접속 직후 메시지 순서(`state → question → reveal → board → ended`), `board` 전송 시점, 같은 참가자의 다중 연결 전달, 닫기 코드별 재접속 백오프 표, 캠퍼스 `building_slug` 정규식(`[a-z0-9][a-z0-9-]{0,63}`)·없는 slug 처리는 [`docs/v1/spec/04-api.md`](../v1/spec/04-api.md) §3을 경로만 `/ws/`로 바꿔 **그대로 따른다**(단, 골든벨 채점·`host_stats`는 D51이 우선).
 
-### 공통 (F-RT · D42)
+### 공통 (F-RT · D42 · D60)
 - 메시지는 JSON 텍스트 프레임 하나에 평평하게: `{"type": "...", ...필드}` (캠퍼스·골든벨 동일).
-- 수신 제한: 1KiB 이하 텍스트, JSON 객체, 허용된 `type`만.
-- 핸드셰이크: 브라우저 `Origin`이 `DOMAIN` origin과 일치해야 함(아니면 HTTP 403). 종료 중인 서버는 HTTP 503.
-- 연결 상한: 서버(ASGI 인스턴스)마다 클라이언트 IP당 `RT_MAX_CONNECTIONS_PER_IP`개(기본 200, `0` = 무제한).
-- 수신 빈도: 연결당 버스트 10개, 이후 초당 2개. 유휴 타임아웃: 75초 무수신 → 클라이언트는 25초마다 `ping`.
-- 닫기 코드: `1000`(`event_ended`), `1009`(`message_too_big`), `1011`(`internal_error`), `1012`(`server_restart`), `4400`(`bad_message`), `4401`(`invalid_ticket`), `4403`(`forbidden`), `4408`(`idle_timeout`), `4429`(`rate_limited`/`too_many_connections`), `4503`(`slow_consumer`).
+- 수신 제한: 1KiB(UTF-8 1024바이트) 이하 텍스트, JSON 객체(`NaN`/`Infinity` 거부), 허용된 `type`만.
+- 핸드셰이크: 브라우저 `Origin`이 `DOMAIN` + `CORS_ALLOWED_ORIGINS` 목록과 일치해야 함(아니면 HTTP 403). 알 수 없는 WS 경로는 핸드셰이크 403으로 거절한다. 드레이닝 중인 서버는 `/api/v1/health`·`/api/v1/health/ready` 모두 503 `SERVICE_UNAVAILABLE`, 새 WS 핸드셰이크는 `config.daphne_server` 실행기에서 HTTP 503(`ConnectionDeny(503)`)으로 거절한다(드레이닝은 실행기 전용이며 일반 `daphne`·`runserver`에서는 수행되지 않는다).
+- 종료 드레이닝: `config.daphne_server`에서 SIGTERM 시 최대 `RT_DRAIN_TIMEOUT_SEC`(기본 10초, 0~60) 동안 캠퍼스·골든벨 기존 연결을 앞쪽 절반 창에 분산해 `1012 server_restart`로 닫고, 연결이 모두 닫힌 뒤 또는 제한 시간 만료 뒤 서버별 Redis 인스턴스 키(`presence:*`, `gb:*:stats`/`instances`)를 정리한다(정리 훅 예산 최대 2초 포함 최악 `RT_DRAIN_TIMEOUT_SEC + 2초`이므로 컨테이너 정지 유예 `stop_grace_period`·ECS `stopTimeout`은 `RT_DRAIN_TIMEOUT_SEC + 3초` 이상으로 설정).
+- 연결 상한: 서버(ASGI 인스턴스)마다 클라이언트 IP당 `RT_MAX_CONNECTIONS_PER_IP`개(기본 200, `0` = 무제한, **캠퍼스·골든벨 합산**, `TRUSTED_PROXY_HOPS` 반영) → 초과 시 `4429 too_many_connections`.
+- 수신 빈도: 연결당 버스트 10개, 이후 초당 2개 → 초과 시 `4429 rate_limited`. 유휴 타임아웃: 75초 무수신 → `4408 idle_timeout`(클라이언트는 25초마다 `ping`).
+- slow consumer: `config.daphne_server`가 Twisted `IPushProducer` + `transport.bufferSize`로 전송 버퍼가 `RT_SEND_BUFFER_LIMIT_BYTES`(기본 65536, 4096~4194304)를 **5초 연속 초과**하면 `4503 slow_consumer` 닫기를 시도하고 짧은 유예 뒤 소켓을 중단해 앱 자원(IP 슬롯·레지스트리·그룹)을 정리한다(`4503`은 쌓인 전송 데이터 뒤에 붙어 대개 클라이언트에 `1006`으로 보이므로 클라이언트는 `1006` 백오프 규칙을 따른다).
+- 닫기 코드: `1000`(`event_ended`), `1009`(`message_too_big`), `1011`(`internal_error`), `1012`(`server_restart`), `4400`(`bad_message`), `4401`(`invalid_ticket`), `4403`(`forbidden`), `4408`(`idle_timeout`), `4429`(`rate_limited`/`too_many_connections`), `4503`(`slow_consumer`). `1009`·`1011`·`1012`는 `config.daphne_server` 실행기에서만 그대로 전달되고, 일반 `daphne`·`runserver`에서는 `1000`으로 닫힌다.
 
 ### 골든벨 `wss://<domain>/ws/golden-bell/{event_id}/?ticket=<ws_ticket>`
 - 접속: `POST /api/v1/golden-bell/events/{id}/join`이 반환한 `ws_path`. 티켓은 `GETDEL gb:ticket:{ticket}` 1회 소비(30초).
@@ -282,8 +299,9 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | C→S | `move` | `building_slug` — 건물 slug 또는 `null`(건물 밖) |
 | C→S | `ping` | 없음 (25초 주기, 응답 없음, 75초 유휴 종료) |
 | S→C | `presence` | `counts: {os: 34, ...}`, `total` — 접속 직후 1회 + 1초마다 전송 |
-- **인증 없음(공개)**: 비로그인도 지도를 본다(D13). 5초 무수신 시 재접속.
-- 집계: 각 ASGI 서버가 1초마다 `presence:inst:{instance}`(TTL 10초)와 `presence:instances`(점수 = Redis `TIME` ms)를 갱신하고, 최근 10초 내 서버 값을 직접 합산한다(D42).
+- **인증 없음(공개)**: 비로그인도 지도를 본다(D13). 접속 직후 마지막 집계(없으면 현재 서버 로컬 집계)를 1회 즉시 전송하고, 이후 1초마다 전송한다. 5초 무수신 시 재접속.
+- `building_slug`: `move` 메시지에 필수(`null` 허용). 정규식 `[a-z0-9][a-z0-9-]{0,63}`에 맞지 않거나 문자열/`null`이 아니면 `4400 bad_message`. 형식은 맞지만 건물 목록에 없으면 건물 밖(`null`)으로 세고 연결 유지. 목록은 `campus.Building` 모델(미존재 또는 0행 시 `CAMPUS_BUILDINGS_YAML`, 기본 `content/_buildings.yaml` — D60·D62)에서 읽으며, 첫 로드 실패 시 5초 간격 재시도, 성공 뒤 60초마다 갱신한다.
+- 집계: 각 ASGI 서버가 연결이 있는 동안 1초마다 Lua로 `presence:inst:{instance}`(`{slug: n, _total: N}`, TTL 10초)를 교체하고 `presence:instances`(점수 = Redis `TIME` ms)를 갱신·오래된 항목 정리 후 최근 10초 내 서버 값을 파이프라인 합산한다(인원 0인 건물 제외, `KEYS`·`SCAN` 금지, 모든 키 `rkey()`). 서버 비정상 종료 뒤 다른 서버 집계에서 사라지기까지 최대 약 11초, 이동 반영 약 2초. 연결이 0이 되거나 드레이닝 종료(연결이 모두 닫힌 뒤 또는 제한 시간 만료 뒤) 시 자기 키를 삭제하고 루프를 멈춘다. Redis 장애·지연 시에도 연결을 유지하고 1초마다 마지막 스냅샷(없으면 로컬 집계)을 전송한다(D42).
 
 ## 4. 비동기 작업 (v2: Celery + Beat — D51·D56)
 > **Celery 신뢰성 공통 규칙 (D56)**:
@@ -297,7 +315,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 |---|---|---|---|
 | `goldenbell.finalize_event` | `goldenbell` (A) | `POST /admin/golden-bell/events/{id}/end` (DB `status=ended` 저장 후 `on_commit`) | **(D51)** 인자: `event_id`. Redis `gb:{id}:ans:{seq}` → `gb_answers` 일괄 `INSERT ON CONFLICT DO NOTHING`, 최종 점수·누적 시간·경쟁 순위·`eliminated_at_seq`·`finalized_at = COALESCE(finalized_at, now())` 멱등 저장 → 회차 키 TTL 1일. 수동 실행: `python manage.py gb_finalize <event_id>` |
 | `goldenbell.refinalize_stale` | `goldenbell` (A) | **Celery Beat (1분마다)** | **(D51)** `status=ended ∧ finalized_at IS NULL ∧ updated_at < now()−1분`인 회차에 `goldenbell.finalize_event` 재발행(멱등). 확정 재시도 보장(D56 발행 실패 규칙 보완) |
-| `advisor.run_for_attempt` | `advisor` (A) | `POST /questions/{id}/attempts` `on_commit` (이메일 인증 사용자만) | 인자: `attempt_id`, `user_id`, `question_id`, `is_correct`, `context`. 순서(D45): (1) 미인증·탈퇴 건너뜀 → (2) **SM-2 복습 간격 갱신 무조건 실행**(Redis `advisor:reviewed:{attempt_id}`로 1회 보장) → (3) 오답 시 `ADVISOR_USER_DAILY_RUNS`·`ai:budget`·중복(`assigned`) 검사 후 과제 배정. 일시 장애만 재시도, 영구 실패는 `agent_runs`에 `failed` 기록 후 종료 |
+| `advisor.run_for_attempt` | `advisor` (A) | `POST /questions/{id}/attempts` `on_commit` (이메일 인증 사용자만) | **(D62)** 인자: `attempt_id` 하나(작업이 DB에서 시도·사용자·문항·정답 여부를 읽는다). 순서(D45): (1) 미인증·탈퇴 건너뜀 → (2) **SM-2 복습 간격 갱신 무조건 실행**(Redis `advisor:reviewed:{attempt_id}`로 1회 보장) → (3) 오답 시 `ADVISOR_USER_DAILY_RUNS`·`ai:budget`·중복(`assigned`) 검사 후 과제 배정. 일시 장애만 재시도, 영구 실패는 `agent_runs`에 `failed` 기록 후 종료 |
 | `assistant.sync_and_embed_content` | `assistant` (A) | CI / `POST /admin/content/sync` | **(D53)** 인자: `only`, `force`, `ref`, `requested_by`. 단일 트랜잭션 자연 키 갱신(`origin=content` 개념만 관리) → 커밋 후 RAG 청크 조정(실험 청크 + `collected` 개념 summary 청크, 세션 advisory lock, `ai-proxy` `/internal/embed` 호출). 결과 보고서 9필드를 Redis `content:sync:last`에 기록 |
 | `lounge.flush_view_counts` | `lounge` (A) | Celery Beat (주기) | Redis `views:dirty`에서 `SPOP`으로 `post_id`를 꺼내 `views:post:{id}`를 `posts.view_count`에 반영(`KEYS`·`SCAN` 금지 — L-7) |
 | `recommendations.recompute_similarities` | `recommendations` (B) | Celery Beat (1시간마다) | `QuizAttempt`·`ExperimentProgress` 기반 아이템 코사인 유사도 계산 → 기준 실험당 상위 K개(20) `ItemSimilarity` 갱신 (F1301) |
