@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from django.urls import path
 
-from apps.quizzes.views import ExperimentProgressView, ExperimentQuestionListView
+from apps.quizzes.views import (
+    ExperimentProgressView,
+    ExperimentQuestionListView,
+    QuestionAttemptView,
+    QuestionHintView,
+)
 
 app_name = "quizzes"
 
@@ -16,5 +21,15 @@ urlpatterns = [
         "experiments/<str:slug>/progress",
         ExperimentProgressView.as_view(),
         name="experiment-progress",
+    ),
+    path(
+        "questions/<int:question_id>/attempts",
+        QuestionAttemptView.as_view(),
+        name="question-attempts",
+    ),
+    path(
+        "questions/<int:question_id>/hints/<int:level>",
+        QuestionHintView.as_view(),
+        name="question-hints",
     ),
 ]

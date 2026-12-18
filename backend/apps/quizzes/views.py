@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django.conf import settings
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
@@ -9,6 +10,7 @@ from rest_framework.views import APIView
 from apps.common.authentication import BearerAuthentication
 from apps.common.cache import cached_public_get
 from apps.common.exceptions import NotFound
+from apps.common.ratelimit import attach_rate_limit_header, enforce_ip_rate_limit
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
 from apps.labs.models import Experiment, ExperimentStatus
 from apps.quizzes import services as quiz_services
@@ -17,6 +19,9 @@ from apps.quizzes.serializers import (
     ExperimentProgressSerializer,
     ExperimentProgressUpdateSerializer,
     ExperimentQuestionsResponseSerializer,
+    QuestionAttemptRequestSerializer,
+    QuestionAttemptResultSerializer,
+    QuestionHintResponseSerializer,
     QuestionPublicItemSerializer,
 )
 
@@ -142,3 +147,123 @@ class ExperimentProgressView(APIView):
             kwargs["last_state"] = serializer.validated_data["last_state"]
         payload = quiz_services.upsert_experiment_progress(**kwargs)
         return Response(ExperimentProgressSerializer(payload).data)
+
+
+class QuestionAttemptView(APIView):
+    """POST /api/v1/questions/{id}/attempts — Grade answer (optional auth, anon IP rate limit)."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [AllowAny]
+    http_method_names = ["post", "options"]
+
+    @extend_schema(
+        operation_id="quizzes_question_attempt_submit",
+        tags=["questions"],
+        summary="Submit and grade a quiz attempt",
+        description=(
+            "퀴즈 답안을 채점하고 정답·해설·오개념을 반환합니다. "
+            "로그인 시 풀이 기록 저장·진행도 갱신 및 이메일 인증 사용자에 한해 "
+            "지도교수 작업을 발행합니다. 비로그인은 저장 없이 채점만 수행하며 "
+            "IP당 분당 요청 수 제한(`quiz_anon`)이 적용됩니다."
+        ),
+        request=QuestionAttemptRequestSerializer,
+        responses={
+            200: OpenApiResponse(
+                response=QuestionAttemptResultSerializer,
+                description="Grading result and explanation",
+            ),
+            400: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Validation failed (`VALIDATION_FAILED`)",
+            ),
+            401: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Invalid or expired token (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`)",
+            ),
+            404: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Question not found, unverified, or draft experiment (`NOT_FOUND`)",
+            ),
+            429: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Anonymous rate limit exceeded (`RATE_LIMITED`)",
+            ),
+        },
+    )
+    def post(self, request: Request, question_id: int) -> Response:
+        is_logged_in = bool(request.user and request.user.is_authenticated)
+        rl_result = None
+        if not is_logged_in:
+            rl_result = enforce_ip_rate_limit(
+                request,
+                "quiz_anon",
+                settings.QUIZ_ANON_RATE_LIMIT_PER_MIN,
+            )
+
+        serializer = QuestionAttemptRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated = serializer.validated_data
+
+        payload = quiz_services.submit_question_attempt(
+            user=request.user if is_logged_in else None,
+            question_id=question_id,
+            answer=validated["answer"],
+            context=validated["context"],
+            hint_level=validated["hint_level"],
+            elapsed_ms=validated["elapsed_ms"],
+        )
+        response = Response(QuestionAttemptResultSerializer(payload).data)
+        return attach_rate_limit_header(response, rl_result)
+
+
+class QuestionHintView(APIView):
+    """GET /api/v1/questions/{id}/hints/{level} — Static 3-level hint lookup (no DB write)."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [AllowAny]
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(
+        operation_id="quizzes_question_hint_get",
+        tags=["questions"],
+        summary="Get a static hint (level 1-3) for a question",
+        description=(
+            "퀴즈의 정적 힌트(1~3단계)를 반환합니다. 열람 기록은 별도로 저장하지 않으며(D37), "
+            "비로그인 요청에는 IP당 분당 요청 수 제한(`quiz_anon`)이 적용됩니다."
+        ),
+        responses={
+            200: OpenApiResponse(
+                response=QuestionHintResponseSerializer,
+                description="Static hint at requested level",
+            ),
+            400: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Hint level out of range (`VALIDATION_FAILED`)",
+            ),
+            401: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Invalid or expired token (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`)",
+            ),
+            404: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Question or hint level not found (`NOT_FOUND`)",
+            ),
+            429: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Anonymous rate limit exceeded (`RATE_LIMITED`)",
+            ),
+        },
+    )
+    def get(self, request: Request, question_id: int, level: int) -> Response:
+        is_logged_in = bool(request.user and request.user.is_authenticated)
+        rl_result = None
+        if not is_logged_in:
+            rl_result = enforce_ip_rate_limit(
+                request,
+                "quiz_anon",
+                settings.QUIZ_ANON_RATE_LIMIT_PER_MIN,
+            )
+
+        payload = quiz_services.get_question_hint(question_id=question_id, level=level)
+        response = Response(QuestionHintResponseSerializer(payload).data)
+        return attach_rate_limit_header(response, rl_result)

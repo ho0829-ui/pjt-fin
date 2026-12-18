@@ -7,12 +7,24 @@ from django.db import IntegrityError, transaction
 
 from apps.accounts.models import User
 from apps.common.exceptions import NotFound, ValidationFailed
+from apps.common.tasks import publish_on_commit
 from apps.common.time import utc_now
 from apps.labs.models import Experiment, ExperimentStatus
-from apps.quizzes.models import ExperimentProgress, ProgressStatus
+from apps.quizzes.models import (
+    AttemptContext,
+    ExperimentProgress,
+    ProgressStatus,
+    Question,
+    QuestionKind,
+    QuestionSource,
+    QuizAttempt,
+)
+from config import celery_app
 
 LAST_STATE_MAX_BYTES = 4096
 ALLOWED_PUT_PROGRESS_STATUSES = frozenset({ProgressStatus.IN_PROGRESS, ProgressStatus.COMPLETED})
+ADVISOR_ATTEMPT_TASK_NAME = "advisor.run_for_attempt"
+MAX_HINT_LEVEL = 3
 _UNSET = object()
 
 
@@ -145,3 +157,166 @@ def upsert_experiment_progress(
             update_fields.append("last_state")
         progress.save(update_fields=update_fields)
         return serialize_progress_payload(experiment, progress)
+
+
+def get_active_question_or_404(question_id: int) -> Question:
+    question = (
+        Question.objects.select_related("experiment")
+        .filter(
+            pk=question_id,
+            verified=True,
+            experiment__status=ExperimentStatus.PUBLISHED,
+        )
+        .first()
+    )
+    if question is None:
+        raise NotFound(message="퀴즈를 찾을 수 없어요.")
+    return question
+
+
+def _grade_answer(question: Question, answer: Any) -> bool:
+    if question.kind in (QuestionKind.PREDICT, QuestionKind.CHOICE):
+        choices = question.choices if isinstance(question.choices, list) else []
+        if not isinstance(answer, str) or answer not in choices:
+            raise ValidationFailed(details={"answer": ["선택지에 있는 답안을 선택해 주세요."]})
+        return answer == question.answer
+
+    if question.kind == QuestionKind.OX:
+        if not isinstance(answer, bool):
+            raise ValidationFailed(details={"answer": ["OX 문제는 true 또는 false로 답해야 해요."]})
+        return answer is bool(question.answer)
+
+    raise ValidationFailed(details={"answer": ["지원하지 않는 문제 유형이에요."]})
+
+
+def _recalculate_experiment_progress_on_attempt(
+    *,
+    user: User,
+    experiment: Experiment,
+    visited_at: Any,
+) -> None:
+    progress = (
+        ExperimentProgress.objects.select_for_update()
+        .filter(user=user, experiment=experiment)
+        .first()
+    )
+    if progress is None:
+        try:
+            with transaction.atomic():
+                progress = ExperimentProgress.objects.create(
+                    user=user,
+                    experiment=experiment,
+                    status=ProgressStatus.IN_PROGRESS,
+                    attempts=0,
+                    last_visited_at=visited_at,
+                )
+        except IntegrityError:
+            progress = ExperimentProgress.objects.select_for_update().get(
+                user=user, experiment=experiment
+            )
+
+    progress.attempts += 1
+    total_questions = Question.objects.filter(
+        experiment=experiment,
+        source=QuestionSource.CONTENT,
+        verified=True,
+    ).count()
+    if total_questions == 0:
+        progress.best_score = None
+    else:
+        correct_distinct = (
+            QuizAttempt.objects.filter(
+                user=user,
+                question__experiment=experiment,
+                question__source=QuestionSource.CONTENT,
+                question__verified=True,
+                context=AttemptContext.EXPERIMENT,
+                is_correct=True,
+            )
+            .values("question_id")
+            .distinct()
+            .count()
+        )
+        progress.best_score = round(100 * correct_distinct / total_questions)
+
+    if progress.status == ProgressStatus.NOT_STARTED:
+        progress.status = ProgressStatus.IN_PROGRESS
+    progress.last_visited_at = visited_at
+    progress.save(
+        update_fields=["status", "best_score", "attempts", "last_visited_at", "updated_at"]
+    )
+
+
+def submit_question_attempt(
+    *,
+    user: User | None,
+    question_id: int,
+    answer: Any,
+    context: str,
+    hint_level: int,
+    elapsed_ms: int | None,
+) -> dict[str, Any]:
+    question = get_active_question_or_404(question_id)
+    is_correct = _grade_answer(question, answer)
+    misconception = None if is_correct else question.misconception
+
+    if user is None:
+        return {
+            "attempt_id": None,
+            "saved": False,
+            "question_id": question.id,
+            "is_correct": is_correct,
+            "answer": question.answer,
+            "explanation": question.explanation,
+            "misconception": misconception,
+            "created_at": utc_now(),
+        }
+
+    with transaction.atomic():
+        attempt = QuizAttempt.objects.create(
+            user=user,
+            question=question,
+            context=context,
+            answer=answer,
+            is_correct=is_correct,
+            hint_level=hint_level,
+            elapsed_ms=elapsed_ms,
+        )
+        if context == AttemptContext.EXPERIMENT:
+            _recalculate_experiment_progress_on_attempt(
+                user=user,
+                experiment=question.experiment,
+                visited_at=attempt.created_at,
+            )
+        if user.email_verified_at is not None:
+            publish_on_commit(celery_app.signature(ADVISOR_ATTEMPT_TASK_NAME), attempt.id)
+
+    return {
+        "attempt_id": attempt.id,
+        "saved": True,
+        "question_id": question.id,
+        "is_correct": is_correct,
+        "answer": question.answer,
+        "explanation": question.explanation,
+        "misconception": misconception,
+        "created_at": attempt.created_at,
+    }
+
+
+def get_question_hint(*, question_id: int, level: int) -> dict[str, Any]:
+    if level < 1 or level > MAX_HINT_LEVEL:
+        raise ValidationFailed(details={"level": ["힌트 단계는 1에서 3 사이의 정수여야 해요."]})
+
+    question = get_active_question_or_404(question_id)
+    hints = [str(item) for item in question.hints] if isinstance(question.hints, list) else []
+    max_level = min(MAX_HINT_LEVEL, len(hints))
+    if level > max_level:
+        raise NotFound(message="해당 단계의 힌트가 없어요.")
+
+    return {
+        "question_id": question.id,
+        "level": level,
+        "hint": hints[level - 1],
+        "max_level": max_level,
+        "has_next": level < max_level,
+    }
