@@ -1,0 +1,19 @@
+# infra 전용 무시 목록 (루트 .gitignore의 *.tfstate·*.tfvars·.terraform/ 에 더해)
+
+# 백엔드 설정: 계정 ID가 들어간 버킷 이름. 예시(backend.hcl.example)만 커밋
+backend.hcl
+
+# plan 파일에는 변수·리소스 값이 그대로 들어간다
+*.tfplan
+tfplan
+plan.out
+
+# Terraform 크래시·디버그 로그, 로컬 덮어쓰기
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
