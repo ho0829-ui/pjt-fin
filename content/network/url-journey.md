@@ -36,11 +36,15 @@ misconceptions:
     config:
       packet_loss: 0.2
       seed: 1
+  - id: keep-alive-redoes-handshake
+    text: "HTTP Keep-Alive를 켜도 두 번째 요청에서 TCP·TLS 핸드셰이크를 처음부터 다시 수행한다"
+    config:
+      keep_alive: true
 quizzes:
   - id: q1
     kind: predict
     body: "기본 설정(RTT 50ms, HTTPS TLS 1.3, DNS 캐시 꺼짐, Keep-Alive 꺼짐, 손실 0)에서 HTML과 후속 리소스 2회 요청의 총 소요 시간(total_ms)을 더 많이 줄이는 설정은?"
-    choices: ["Keep-Alive 켜기", "DNS 캐시 켜기", "같다"]
+    choices: ["DNS 캐시 켜기", "Keep-Alive 켜기", "같다"]
     answer: "Keep-Alive 켜기"
     hints:
       - "DNS 조회와 TCP·TLS 핸드셰이크 중 두 번째 요청에서도 반복되는 단계는 어느 쪽일까요?"
@@ -86,7 +90,7 @@ quizzes:
       - "TCP 연결과 그 위의 TLS 세션을 닫지 않고 유지하면 다음 HTTP 요청을 바로 실어 보낼 수 있습니다."
       - "정답은 거짓(X)입니다. Keep-Alive는 이미 수립된 TCP(및 HTTPS라면 TLS) 연결을 재사용하므로 두 번째 요청은 핸드셰이크 없이 HTTP 요청·응답 1 RTT만으로 완료됩니다."
     explanation: "HTTP/1.1부터 기본 동작이 된 지속 연결(Keep-Alive)은 첫 요청에서 맺은 TCP 소켓과 TLS 세션을 즉시 닫지 않고 유지한다. 따라서 같은 호스트로 보내는 후속 요청은 TCP·TLS 핸드셰이크를 생략하고 곧바로 HTTP 요청을 전송해 지연을 크게 줄인다."
-    misconception: dns-cache-beats-keep-alive
+    misconception: keep-alive-redoes-handshake
     concepts: [tcp-handshake, http-keep-alive]
     golden_bell_ok: true
 ---
@@ -97,11 +101,11 @@ quizzes:
 
 ## 실험 방법
 
-이 시뮬레이터는 하나의 웹 페이지를 열 때 발생하는 두 번의 요청(1차 HTML 요청과 2차 후속 리소스 요청)을 단계별 타임라인으로 보여 준다. 기본 설정은 왕복 지연(`rtt_ms`) 50ms, HTTPS 켜짐, TLS 1.3, DNS 캐시 꺼짐, Keep-Alive 꺼짐, 패킷 손실률 0이다. 먼저 기본 상태에서 1차 요청과 2차 요청이 각각 어떤 단계를 거치고 총 몇 ms가 걸리는지 확인한다. 다음으로 `dns_cached`만 true로 바꾼 결과와 `keep_alive`만 true로 바꾼 결과를 비교해 어느 쪽이 지연 시간을 더 많이 줄이는지 기록한다. 이어서 `tls_version`을 `"1.3"`에서 `"1.2"`로 바꾸어 TLS 단계 막대 길이가 두 배로 늘어나는 모습을 관찰하고, 마지막으로 `packet_loss`를 `0.2`(시드 1)로 올려 재전송 타임아웃이 전체 시간에 미치는 영향을 실험한다.
+이 시뮬레이터는 하나의 웹 페이지를 열 때 발생하는 두 번의 요청(1차 HTML 요청과 2차 후속 리소스 요청)을 단계별 타임라인으로 보여 준다. 기본 설정은 왕복 지연(`rtt_ms`) 50ms, HTTPS 켜짐, TLS 1.3, DNS 캐시 꺼짐, Keep-Alive 꺼짐, 패킷 손실률 0이다. 먼저 기본 상태에서 1차 요청과 2차 요청이 각각 어떤 단계를 거치고 총 몇 ms가 걸리는지 확인한다. 다음으로 `dns_cached`만 true로 바꾼 결과와 `keep_alive`만 true로 바꾼 결과를 비교해 어느 쪽이 지연 시간을 더 많이 줄이는지 기록한다. 이어서 `tls_version`을 `"1.3"`에서 `"1.2"`로 바꾸어 TLS 단계 막대 길이가 두 배로 늘어나는 모습을 관찰하고, 마지막으로 `packet_loss`를 `0.2`로 올려 재전송 타임아웃이 전체 시간에 미치는 영향을 실험한다.
 
 ## 관찰 포인트
 
-타임라인에서 가장 먼저 확인할 부분은 1차 요청과 2차 요청의 단계 구성 차이다. 1차 요청은 `DNS → TCP → TLS → HTTP` 네 단계를 모두 거치지만, DNS 응답은 한 번 받으면 로컬에 캐시되므로 2차 요청에는 DNS 막대가 나타나지 않는다. 그럼에도 `keep_alive`가 꺼져 있으면 2차 요청마다 `TCP → TLS` 핸드셰이크를 다시 수행해 3 RTT(150ms)가 소모된다. 반대로 `keep_alive`를 켜면 2차 요청이 `HTTP` 단일 단계(50ms)로 줄어드는 것을 한눈에 볼 수 있다. 또한 `packet_loss`를 0.2로 설정하면 패킷 하나가 유실될 때마다 단순 1 RTT가 아니라 재전송 타임아웃(RTO = 2×RTT = 100ms)을 기다린 뒤 다시 보내므로, 재전송이 4번만 일어나도 전체 시간이 350ms에서 750ms로 두 배 이상 급증한다.
+타임라인에서 가장 먼저 확인할 부분은 1차 요청과 2차 요청의 단계 구성 차이다. 1차 요청은 `DNS → TCP → TLS → HTTP` 네 단계를 모두 거치지만, DNS 응답은 한 번 받으면 로컬에 캐시되므로 2차 요청에는 DNS 막대가 나타나지 않는다. 그럼에도 `keep_alive`가 꺼져 있으면 2차 요청이 `TCP → TLS → HTTP` 3 RTT(150ms)를 다시 거친다. 반대로 `keep_alive`를 켜면 2차 요청이 `HTTP` 단일 단계(50ms)로 줄어드는 것을 한눈에 볼 수 있다. 또한 `packet_loss`를 높이면 패킷이 유실될 때마다 단순 1 RTT가 아니라 재전송 타임아웃(RTO = 2×RTT = 100ms)을 기다린 뒤 다시 보내므로, 손실률이 높을수록 전체 지연 시간이 계단식으로 크게 늘어난다.
 
 ## 결과 해석
 
@@ -109,6 +113,6 @@ RTT 50ms·손실 0 기준에서 기본 설정의 총 소요 시간은 1차 요�
 
 ## 자주 하는 오해
 
-- **"DNS 캐시만 켜면 Keep-Alive보다 전체 시간이 더 많이 줄어든다"** → DNS 조회는 같은 도메인에 대해 첫 요청에서 1 RTT(50ms)만 발생한다. 반면 Keep-Alive는 두 번째 요청의 TCP(1 RTT)와 TLS(TLS 1.3은 1 RTT, TLS 1.2는 2 RTT)를 통째로 생략하므로, 기본 설정에서 350ms → 250ms로 DNS 캐시(300ms)보다 절감 폭이 크다.
+- **"DNS 캐시만 켜면 Keep-Alive보다 전체 시간이 더 많이 줄어든다"** → 이 시뮬레이터에서는 DNS 조회가 같은 도메인에 대해 첫 요청에서 1 RTT(50ms)만 발생한다. 반면 Keep-Alive는 두 번째 요청의 TCP(1 RTT)와 TLS(TLS 1.3은 1 RTT, TLS 1.2는 2 RTT)를 통째로 생략하므로, 기본 설정에서 350ms → 250ms로 DNS 캐시(300ms)보다 절감 폭이 크다.
 - **"TLS 1.2와 TLS 1.3은 지연 시간 차이가 없다"** → TLS 1.2는 암호 스위트 협상과 키 교환에 2 RTT가 필요하지만, TLS 1.3은 첫 메시지(`ClientHello`)에 키 공유 값을 함께 보내 1 RTT로 줄였다. RTT 50ms 환경에서 두 번 새 연결을 맺으면 450ms 대 350ms로 100ms 차이가 난다.
-- **"패킷 손실 1회는 1 RTT만 추가한다"** → 송신 측은 패킷이 사라졌는지 즉시 알 수 없어 재전송 타이머(이 시뮬레이터에서는 RTO = 2×RTT)가 만료될 때까지 기다린다. 손실률 0.2(시드 1)에서는 재전송 4회로 총 시간이 350ms에서 750ms로 400ms나 늘어난다.
+- **"패킷 손실 1회는 1 RTT만 추가한다"** → 송신 측은 패킷이 사라졌는지 즉시 알 수 없어 재전송 타이머(이 시뮬레이터에서는 RTO = 2×RTT = 100ms)가 만료될 때까지 기다린다. 패킷이 손실될 때마다 RTO만큼 지연이 더해지므로, 손실률이 높을수록 전체 소요 시간이 계단식으로 크게 늘어난다.
