@@ -292,3 +292,42 @@ def test_progress_validation_4096_vs_4097_bytes_type_mismatch_status_and_404_405
     )
     assert res_415.status_code == 415
     assert res_415.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.django_db
+def test_progress_put_rejects_nul_characters_in_last_state_without_mutating_db() -> None:
+    exp, _ = _seed_experiments()
+    user = _create_user(email="prognul@example.com", nickname="prognul")
+    headers = _auth_headers(user)
+    client = APIClient()
+
+    initial_state = {"type": "cpu_scheduler", "t": 3}
+    res_init = client.put(
+        "/api/v1/experiments/cpu-scheduling/progress",
+        {"status": "in_progress", "last_state": initial_state},
+        format="json",
+        **headers,
+    )
+    assert res_init.status_code == 200
+    before = ExperimentProgress.objects.get(user=user, experiment=exp)
+
+    nul_payloads = [
+        {"type": "cpu_scheduler", "note": "a\x00b"},
+        {"type": "cpu_scheduler", "k\x00": 1},
+        {"type": "cpu_scheduler", "config": {"x": ["\x00"]}},
+    ]
+    for bad_state in nul_payloads:
+        res = client.put(
+            "/api/v1/experiments/cpu-scheduling/progress",
+            {"status": "completed", "last_state": bad_state},
+            format="json",
+            **headers,
+        )
+        assert res.status_code == 400
+        assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+        assert "last_state" in res.json()["error"]["details"]
+
+        after = ExperimentProgress.objects.get(user=user, experiment=exp)
+        assert after.status == before.status
+        assert after.last_state == initial_state
+        assert after.updated_at == before.updated_at

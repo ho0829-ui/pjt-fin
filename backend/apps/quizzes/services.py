@@ -39,6 +39,23 @@ def get_published_experiment_or_404(slug: str) -> Experiment:
     return experiment
 
 
+def _contains_nul(value: Any) -> bool:
+    stack: list[Any] = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if "\x00" in item:
+                return True
+        elif isinstance(item, dict):
+            for key, val in item.items():
+                if isinstance(key, str) and "\x00" in key:
+                    return True
+                stack.append(val)
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+    return False
+
+
 def validate_last_state(last_state: Any, *, expected_type_key: str) -> dict[str, Any] | None:
     if last_state is None:
         return None
@@ -46,6 +63,8 @@ def validate_last_state(last_state: Any, *, expected_type_key: str) -> dict[str,
         raise ValidationFailed(
             details={"last_state": ["last_state는 JSON 객체 또는 null이어야 해요."]}
         )
+    if _contains_nul(last_state):
+        raise ValidationFailed(details={"last_state": ["last_state에 NUL 문자를 쓸 수 없어요."]})
     try:
         serialized = json.dumps(
             last_state,

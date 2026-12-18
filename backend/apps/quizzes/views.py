@@ -21,6 +21,7 @@ from apps.common.pagination import DomainCursorPagination
 from apps.common.ratelimit import attach_rate_limit_header, enforce_ip_rate_limit
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
 from apps.labs.models import Experiment, ExperimentStatus
+from apps.labs.validators import parse_slug_query_param
 from apps.quizzes import services as quiz_services
 from apps.quizzes.models import ExperimentProgress, Question, QuestionSource, QuizAttempt
 from apps.quizzes.serializers import (
@@ -321,12 +322,15 @@ class MyProgressListView(APIView):
     )
     def get(self, request: Request) -> Response:
         qs = ExperimentProgress.objects.select_related("experiment__building").filter(
-            user=request.user
+            user=request.user,
+            experiment__status=ExperimentStatus.PUBLISHED,
         )
-        if "building_slug" in request.query_params:
-            building_slug = request.query_params.get("building_slug", "").strip()
-            if not building_slug:
-                raise ValidationFailed(details={"building_slug": ["건물 slug를 입력해 주세요."]})
+        building_slug = parse_slug_query_param(
+            request.query_params,
+            "building_slug",
+            label="건물 slug",
+        )
+        if building_slug is not None:
             qs = qs.filter(experiment__building__slug=building_slug)
 
         items = list(qs.order_by("-last_visited_at", "-id"))
@@ -367,6 +371,20 @@ def _parse_bool_query_param(raw: str, *, field_name: str) -> bool:
                 description="Optional correctness filter (true/false)",
             ),
         ],
+        responses={
+            200: OpenApiResponse(
+                response=MyAttemptItemSerializer(many=True),
+                description="Cursor-paginated quiz attempts",
+            ),
+            400: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Invalid query or cursor parameter (`VALIDATION_FAILED`)",
+            ),
+            401: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`)",
+            ),
+        },
     )
 )
 class MyAttemptListView(ListAPIView):
@@ -387,10 +405,12 @@ class MyAttemptListView(ListAPIView):
         qs = QuizAttempt.objects.select_related("question__experiment__building").filter(
             user=self.request.user
         )
-        if "experiment_slug" in self.request.query_params:
-            experiment_slug = self.request.query_params.get("experiment_slug", "").strip()
-            if not experiment_slug:
-                raise ValidationFailed(details={"experiment_slug": ["실험 slug를 입력해 주세요."]})
+        experiment_slug = parse_slug_query_param(
+            self.request.query_params,
+            "experiment_slug",
+            label="실험 slug",
+        )
+        if experiment_slug is not None:
             qs = qs.filter(question__experiment__slug=experiment_slug)
 
         if "is_correct" in self.request.query_params:

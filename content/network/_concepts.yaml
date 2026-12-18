@@ -1,0 +1,50 @@
+# 네트워크 연구동 개념 → DB concepts, concept_prerequisites (연구동 = 이 폴더)
+# slug는 모든 연구동을 통틀어 고유. prerequisites는 다른 연구동 개념도 slug로 참조할 수 있다
+- slug: dns-resolution
+  name: DNS 이름 해석
+  prerequisites: []
+- slug: tcp-handshake
+  name: TCP 3-way 핸드셰이크
+  prerequisites: []
+- slug: tls-handshake
+  name: TLS 핸드셰이크
+  prerequisites: [tcp-handshake]
+- slug: http-keep-alive
+  name: HTTP Keep-Alive 연결 재사용
+  prerequisites: [tcp-handshake]
+- slug: network-layering
+  name: 네트워크 계층 모델
+  prerequisites: []
+- slug: packet-encapsulation
+  name: 패킷 캡슐화와 역캡슐화
+  prerequisites: [network-layering]
+- slug: tcp-ip-stack
+  name: TCP/IP 4계층 스택
+  prerequisites: [network-layering]
+- slug: tcp-flow-control
+  name: TCP 흐름 제어와 슬라이딩 윈도우
+  prerequisites: [tcp-handshake]
+- slug: tcp-congestion-window
+  name: TCP 혼잡 제어와 cwnd
+  prerequisites: [tcp-flow-control]
+- slug: dns-hierarchy
+  name: DNS 계층 구조와 재귀·반복 질의
+  prerequisites: [dns-resolution]
+- slug: dns-ttl-cache
+  name: DNS 레코드와 TTL 캐싱
+  prerequisites: [dns-resolution, dns-hierarchy]
+- slug: http-semantics
+  name: HTTP 메서드와 상태 코드
+  prerequisites: [tcp-ip-stack]
+- slug: digital-certificate
+  name: 디지털 인증서와 공개키 기반 구조
+  prerequisites: [tls-handshake]
+- slug: cidr-subnetting
+  name: CIDR과 서브넷 마스크
+  prerequisites: [tcp-ip-stack]
+- slug: ip-routing-table
+  name: 라우팅 테이블과 최장 접두사 일치
+  prerequisites: [cidr-subnetting]
+- slug: nat-translation
+  name: 사설 IP와 NAT 주소 변환
+  prerequisites: [cidr-subnetting]
