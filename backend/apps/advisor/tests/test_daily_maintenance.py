@@ -67,7 +67,8 @@ def test_daily_maintenance_expires_overdue_assigned_only_and_skips_missing_semca
         due_at=now - timedelta(days=1),
     )
 
-    result = services.run_daily_maintenance(now=now)
+    with mock.patch.object(django_apps, "get_model", side_effect=LookupError("missing")):
+        result = services.run_daily_maintenance(now=now)
     assert result.expired_assignments == 1
     assert result.semcache_skipped is True
     assert result.semcache_deleted == 0
@@ -108,7 +109,8 @@ def test_daily_maintenance_task_wrapper_and_beat_schedule() -> None:
     assert schedule["schedule"] == crontab(hour=0, minute=0)
     assert django_settings.CELERY_TIMEZONE == "Asia/Seoul"
 
-    output = tasks.daily_maintenance_task.run()
+    with mock.patch.object(django_apps, "get_model", side_effect=LookupError("missing")):
+        output = tasks.daily_maintenance_task.run()
     assert output["expired_assignments"] == 0
     assert output["semcache_skipped"] is True
 
