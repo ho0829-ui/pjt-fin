@@ -12,3 +12,12 @@
 - slug: http-keep-alive
   name: HTTP Keep-Alive 연결 재사용
   prerequisites: [tcp-handshake]
+- slug: network-layering
+  name: 네트워크 계층 모델
+  prerequisites: []
+- slug: packet-encapsulation
+  name: 패킷 캡슐화와 역캡슐화
+  prerequisites: [network-layering]
+- slug: tcp-ip-stack
+  name: TCP/IP 4계층 스택
+  prerequisites: [network-layering]
