@@ -164,11 +164,12 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 ### 라운지 (`lounge` · v2 · F1303 · D54)
 > 글·댓글 작성은 사용자당 분당 10회(`rl:community_write:{user_id}`) 제한. 본문은 원문 저장, 프론트는 마크다운 렌더 후 DOMPurify로 정화한다.
+> **(D63)** 쓰기는 이메일 인증 사용자만. 사용자가 고를 수 있는 `category`는 `question`·`free`(학회 글은 서버가 생성). `?tag=`는 `PostTag`(F-LAB 뒤) 전까지 400. 목록 항목 `{id, category, title, excerpt(120자), author{nickname}|null, like_count, comment_count, view_count, has_simulator_state, is_answered, created_at}`(도메인 키 `posts`), 상세는 `body`·`simulator_state`·`accepted_comment_id`·`liked_by_me`(비로그인 null)·`is_mine`·`updated_at` 추가. 댓글 목록은 오래된 순(도메인 키 `comments`), 삭제됐지만 답글이 있는 댓글은 `is_deleted: true`·빈 본문. 좋아요 응답 `{liked, like_count}`.
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
 | GET / POST | `/posts` | 게시글 목록(커서, `?category=&tag=&q=&author={nickname\|me}` — D54) / 작성(`201`, `simulator_state` 첨부 시 4KB·11번 형식 검증) | 조회 공개, 쓰기 로그인 |
-| GET / PATCH / DELETE | `/posts/{id}` | 게시글 상세(조회수는 Redis `views:post:{id}` 증가 + `views:dirty` 등록) / 수정(`200`) / 소프트 삭제(`204`) | 조회 공개, 변경 작성자 |
+| GET / PATCH / DELETE | `/posts/{id}` | 게시글 상세(조회수는 Redis `views:post:{id}` 증가 + `views:dirty` 등록) / 수정(`200`) / 소프트 삭제(`204`, 단 학회 토론 글 `category=conference`은 작성자도 삭제 불가 `403 FORBIDDEN`) | 조회 공개, 변경 작성자 |
 | GET / POST | `/posts/{id}/comments` | 댓글·대댓글 목록 / 작성(`201`, `parent_id` 선택) | 조회 공개, 쓰기 로그인 |
 | PATCH / DELETE | `/comments/{id}` | 댓글 수정(`200`) / 소프트 삭제(`204`) | 작성자 |
 | POST / DELETE | `/posts/{id}/like` | 게시글 좋아요(최초 `201`, 재요청 `200` 멱등) / 취소(`204`) | 로그인 |
