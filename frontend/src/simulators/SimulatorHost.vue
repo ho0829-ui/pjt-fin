@@ -2,7 +2,9 @@
 import { computed, ref } from "vue";
 
 import { EmptyState } from "@/components/states";
+import type { SimulatorConfigInput } from "@/simulators";
 import type { PanelConfig } from "@/simulators/config.generated";
+import CpuSchedulerSimulator from "@/simulators/cpu_scheduler/ui/CpuSchedulerSimulator.vue";
 import PanelSimulator from "@/simulators/panel/ui/PanelSimulator.vue";
 import type { SimulatorState } from "@/simulators/simulatorState";
 
@@ -30,10 +32,12 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   stateChange: [state: SimulatorState];
+  activity: [];
   metricsChange: [metrics: SimulatorMetrics | null];
 }>();
 
 const panelRef = ref<InstanceType<typeof PanelSimulator> | null>(null);
+const cpuRef = ref<InstanceType<typeof CpuSchedulerSimulator> | null>(null);
 
 const panelConfig = computed<PanelConfig>(() => {
   const raw = props.config as Partial<PanelConfig> | null | undefined;
@@ -42,11 +46,26 @@ const panelConfig = computed<PanelConfig>(() => {
   };
 });
 
+const cpuConfig = computed<SimulatorConfigInput<"cpu_scheduler">>(() => {
+  const raw = props.config;
+  return typeof raw === "object" && raw !== null
+    ? (raw as SimulatorConfigInput<"cpu_scheduler">)
+    : {};
+});
+
 function getSimulatorState(): SimulatorState | null {
   if (props.typeKey === "panel") {
     return panelRef.value?.getSimulatorState() ?? null;
   }
+  if (props.typeKey === "cpu_scheduler") {
+    return cpuRef.value?.getSimulatorState() ?? null;
+  }
   return null;
+}
+
+function handlePanelStateChange(state: SimulatorState): void {
+  emit("stateChange", state);
+  emit("activity");
 }
 
 defineExpose({
@@ -61,16 +80,18 @@ defineExpose({
       ref="panelRef"
       :config="panelConfig"
       :initial-step="initialPanelStep"
-      @state-change="emit('stateChange', $event)"
+      @state-change="handlePanelStateChange"
     />
 
-    <div
+    <CpuSchedulerSimulator
       v-else-if="typeKey === 'cpu_scheduler'"
-      class="p-3 text-ink-muted"
-      data-testid="cpu-simulator-placeholder"
-    >
-      CPU 스케줄링 시뮬레이터 준비 중
-    </div>
+      ref="cpuRef"
+      :initial-config="cpuConfig"
+      :initial-tick="initialTick"
+      :prediction-summary="predictionSummary"
+      @activity="emit('activity')"
+      @metrics-change="emit('metricsChange', $event)"
+    />
 
     <EmptyState
       v-else

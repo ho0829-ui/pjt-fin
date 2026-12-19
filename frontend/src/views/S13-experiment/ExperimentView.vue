@@ -68,6 +68,7 @@ const lastFailedSavePayload = ref<ExperimentProgressUpdate | null>(null);
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveState: SimulatorState | null = null;
+let pendingSaveFromHost = false;
 
 const slug = computed(() => String(route.params.slug ?? ""));
 
@@ -169,6 +170,7 @@ function scheduleStateSave(state: SimulatorState): void {
   if (!authStore.isAuthenticated || !experiment.value) return;
 
   pendingSaveState = state;
+  pendingSaveFromHost = false;
   clearDebounceTimer();
   debounceTimer = setTimeout(() => {
     const toSave = pendingSaveState;
@@ -180,15 +182,40 @@ function scheduleStateSave(state: SimulatorState): void {
   }, PROGRESS_SAVE_DEBOUNCE_MS);
 }
 
+function handleSimulatorActivity(): void {
+  if (!authStore.isAuthenticated || !experiment.value) return;
+  pendingSaveFromHost = true;
+  clearDebounceTimer();
+  debounceTimer = setTimeout(() => {
+    const shouldRead = pendingSaveFromHost;
+    pendingSaveFromHost = false;
+    debounceTimer = null;
+    const toSave = shouldRead
+      ? (simulatorHostRef.value?.getSimulatorState() ?? null)
+      : pendingSaveState;
+    pendingSaveState = null;
+    if (toSave) {
+      latestSimulatorState.value = toSave;
+      void sendProgressSave({ status: "in_progress", last_state: toSave });
+    }
+  }, PROGRESS_SAVE_DEBOUNCE_MS);
+}
+
 function flushPendingStateSave(): void {
-  if (!pendingSaveState) {
+  if (!pendingSaveState && !pendingSaveFromHost) {
     clearDebounceTimer();
     return;
   }
-  const toSave = pendingSaveState;
+  const toSave = pendingSaveFromHost
+    ? (simulatorHostRef.value?.getSimulatorState() ?? pendingSaveState)
+    : pendingSaveState;
   pendingSaveState = null;
+  pendingSaveFromHost = false;
   clearDebounceTimer();
-  void sendProgressSave({ status: "in_progress", last_state: toSave });
+  if (toSave) {
+    latestSimulatorState.value = toSave;
+    void sendProgressSave({ status: "in_progress", last_state: toSave });
+  }
 }
 
 function retryProgressSave(): void {
@@ -197,9 +224,21 @@ function retryProgressSave(): void {
   }
 }
 
+const firstPredictionSummary = computed<string | null>(() => {
+  const firstQ = questions.value[0];
+  if (!firstQ) return null;
+  const saved = quizAnswers.value[firstQ.id];
+  if (!saved || saved.answer === undefined) return null;
+  if (firstQ.kind === "ox") {
+    return saved.answer ? "O" : "X";
+  }
+  return String(saved.answer);
+});
+
 function handleResultCompleted(): void {
   clearDebounceTimer();
   pendingSaveState = null;
+  pendingSaveFromHost = false;
   if (!authStore.isAuthenticated || !experiment.value) return;
 
   const payload: ExperimentProgressUpdate = { status: "completed" };
@@ -510,7 +549,9 @@ defineExpose({
               :config="startState.config"
               :initial-tick="startState.initialTick"
               :initial-panel-step="startState.initialPanelStep"
+              :prediction-summary="firstPredictionSummary"
               @state-change="scheduleStateSave"
+              @activity="handleSimulatorActivity"
               @metrics-change="simulatorMetrics = $event"
             />
 
