@@ -11,6 +11,10 @@ const emit = defineEmits<{
   next: [];
   skipToOperate: [];
 }>();
+
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
 </script>
 
 <template>
@@ -46,13 +50,17 @@ const emit = defineEmits<{
           class="d-flex flex-wrap align-items-center gap-2"
         >
           <a
-            :href="source.url"
+            v-if="isSafeHttpUrl(source.url)"
+            :href="source.url.trim()"
             target="_blank"
             rel="noopener noreferrer"
             class="source-link touch-target"
           >
             {{ source.title }}
           </a>
+          <span v-else class="text-ink" data-testid="source-plain-text">
+            {{ source.title }}
+          </span>
           <span v-if="source.license" class="badge bg-surface-card text-ink-subtle border">
             {{ source.license }}
           </span>

@@ -82,4 +82,32 @@ describe("experimentHandoff store", () => {
     expect(store2.take()).toBeNull();
     expect(sessionStorage.getItem(S27_HANDOFF_STORAGE_KEY)).toBeNull();
   });
+
+  it("sessionStorage의 simulatorState.type이 미등록 키이거나 4096B를 초과하면 복원을 거부하고 비운다", () => {
+    sessionStorage.setItem(
+      S27_HANDOFF_STORAGE_KEY,
+      JSON.stringify({
+        experimentSlug: "cpu-scheduling",
+        simulatorState: { type: "unknown_sim", t: 0, config: {} },
+      }),
+    );
+    const store = useExperimentHandoffStore();
+    expect(store.take()).toBeNull();
+    expect(sessionStorage.getItem(S27_HANDOFF_STORAGE_KEY)).toBeNull();
+
+    sessionStorage.setItem(
+      S27_HANDOFF_STORAGE_KEY,
+      JSON.stringify({
+        experimentSlug: "cpu-scheduling",
+        simulatorState: {
+          type: "cpu_scheduler",
+          t: 0,
+          config: {},
+          padding: "x".repeat(5000),
+        },
+      }),
+    );
+    expect(store.take()).toBeNull();
+    expect(sessionStorage.getItem(S27_HANDOFF_STORAGE_KEY)).toBeNull();
+  });
 });

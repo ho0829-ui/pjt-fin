@@ -1,58 +1,14 @@
 <script setup lang="ts">
+// 사용자 글에 재사용하면 외부 이미지 차단을 검토한다.
 import { computed } from "vue";
-import DOMPurify from "dompurify";
-import MarkdownIt from "markdown-it";
 
-const md = new MarkdownIt({
-  html: false,
-  linkify: true,
-  breaks: false,
-});
-
-const defaultLinkOpen =
-  md.renderer.rules.link_open ??
-  ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
-
-function isExternalHref(href: string): boolean {
-  return /^https?:\/\//i.test(href) || href.startsWith("//");
-}
-
-md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
-  const token = tokens[idx];
-  const href = String(token?.attrGet("href") ?? "");
-  if (token && isExternalHref(href)) {
-    token.attrSet("target", "_blank");
-    token.attrSet("rel", "noopener noreferrer");
-  }
-  return defaultLinkOpen(tokens, idx, options, env, self);
-};
-
-let hookRegistered = false;
-function ensurePurifyHook(): void {
-  if (hookRegistered || typeof DOMPurify.addHook !== "function") return;
-  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-    if (node.tagName === "A") {
-      const href = node.getAttribute("href") ?? "";
-      if (node.getAttribute("target") === "_blank" || isExternalHref(href)) {
-        node.setAttribute("target", "_blank");
-        node.setAttribute("rel", "noopener noreferrer");
-      }
-    }
-  });
-  hookRegistered = true;
-}
+import { renderSafeMarkdown } from "./renderMarkdown";
 
 const props = defineProps<{
   source: string;
 }>();
 
-const sanitizedHtml = computed(() => {
-  ensurePurifyHook();
-  const rendered = md.render(props.source || "");
-  return DOMPurify.sanitize(rendered, {
-    ADD_ATTR: ["target", "rel"],
-  });
-});
+const sanitizedHtml = computed(() => renderSafeMarkdown(props.source || ""));
 </script>
 
 <template>

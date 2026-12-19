@@ -1,4 +1,5 @@
 import { mount } from "@vue/test-utils";
+import DOMPurify from "dompurify";
 import { describe, expect, it } from "vitest";
 
 import MarkdownView from "./MarkdownView.vue";
@@ -38,5 +39,13 @@ describe("MarkdownView", () => {
 
     expect(links[1]!.attributes("href")).toBe("/labs/os");
     expect(links[1]!.attributes("target")).toBeUndefined();
+  });
+
+  it("전역 DOMPurify 기본 인스턴스의 sanitize 결과를 오염시키지 않는다", () => {
+    mount(MarkdownView, { props: { source: "[외부](https://example.com)" } });
+
+    const otherSanitized = DOMPurify.sanitize('<a href="https://other.example">o</a>');
+    expect(otherSanitized).not.toContain('target="_blank"');
+    expect(otherSanitized).not.toContain('rel="noopener noreferrer"');
   });
 });

@@ -221,6 +221,27 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
       "이 시뮬레이터는 준비 중이에요",
     );
   });
+
+  it("출처 URL이 http/https가 아니면(javascript: 등) 링크가 아닌 텍스트로만 표시한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        sources: [
+          { title: "안전한 출처", url: "https://example.com/doc" },
+          { title: "위험 출처", url: "javascript:alert(1)" },
+        ],
+      }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    const sourcesEl = wrapper.find("[data-testid='experiment-sources']");
+    const links = sourcesEl.findAll("a");
+    expect(links).toHaveLength(1);
+    expect(links[0]!.attributes("href")).toBe("https://example.com/doc");
+    expect(sourcesEl.find("[data-testid='source-plain-text']").text()).toBe("위험 출처");
+  });
 });
 
 describe("S13 퀴즈·힌트·결과 제출", () => {

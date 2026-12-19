@@ -1,7 +1,8 @@
 import { ref } from "vue";
 import { defineStore } from "pinia";
 
-import type { SimulatorState } from "@/simulators/simulatorState";
+import { isSimulatorTypeKey } from "@/simulators";
+import { isStateWithinByteLimit, type SimulatorState } from "@/simulators/simulatorState";
 
 export const S27_HANDOFF_STORAGE_KEY = "cs-campus:experiment-handoff:s27";
 
@@ -34,6 +35,15 @@ function writeSessionAttachment(payload: QuestionAttachmentHandoff): void {
   }
 }
 
+function isValidSimulatorState(value: unknown): value is SimulatorState {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const type = (value as { type?: unknown }).type;
+  if (typeof type !== "string" || (!isSimulatorTypeKey(type) && type !== "panel")) {
+    return false;
+  }
+  return isStateWithinByteLimit(value);
+}
+
 function readSessionAttachment(): QuestionAttachmentHandoff | null {
   try {
     if (typeof sessionStorage === "undefined") return null;
@@ -45,7 +55,17 @@ function readSessionAttachment(): QuestionAttachmentHandoff | null {
       parsed !== null &&
       typeof (parsed as { experimentSlug?: unknown }).experimentSlug === "string"
     ) {
-      return parsed as QuestionAttachmentHandoff;
+      const candidate = parsed as { experimentSlug: string; simulatorState?: unknown };
+      if (candidate.simulatorState === null || candidate.simulatorState === undefined) {
+        return { experimentSlug: candidate.experimentSlug, simulatorState: null };
+      }
+      if (!isValidSimulatorState(candidate.simulatorState)) {
+        return null;
+      }
+      return {
+        experimentSlug: candidate.experimentSlug,
+        simulatorState: candidate.simulatorState,
+      };
     }
     return null;
   } catch {
