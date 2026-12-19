@@ -125,6 +125,8 @@ def build_reason(
         return "다음 단계로 도전해 보기 좋은 실험이에요"
 
     if best_signal == "follow":
+        if scored.follow_count > 0:
+            return f"팔로우한 연구원 {scored.follow_count}명이 한 실험이에요"
         return "팔로우한 연구원들이 최근에 한 실험이에요"
 
     return "다음 단계로 도전해 보기 좋은 실험이에요"

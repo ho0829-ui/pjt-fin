@@ -64,7 +64,20 @@ def cf_signal(candidate_id: int, cf_max_scores: Mapping[int, float]) -> float:
     return max(0.0, min(1.0, raw))
 
 
-def follow_signal(candidate: CandidateExperiment, user_id: int | None = None) -> float:
-    """팔로우 활동 신호 틀 (F-CONF 머지 전 항상 0.0)."""
-    del candidate, user_id
-    return 0.0
+FOLLOW_SATURATION_COUNT = 3
+
+
+def follow_signal(
+    candidate: CandidateExperiment,
+    follow_activity_counts: Mapping[int, int] | None = None,
+    *,
+    user_id: int | None = None,
+) -> float:
+    """팔로잉 연구원의 최근 30일 완료 활동 신호: min(1, 활동 수 / 3)."""
+    del user_id
+    if not follow_activity_counts:
+        return 0.0
+    count = int(follow_activity_counts.get(candidate.id, 0))
+    if count <= 0:
+        return 0.0
+    return min(1.0, count / FOLLOW_SATURATION_COUNT)
