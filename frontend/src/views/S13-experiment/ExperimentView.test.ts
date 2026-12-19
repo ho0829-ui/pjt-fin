@@ -1233,6 +1233,30 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
       elapsed_ms: expect.any(Number),
     });
   });
+
+  it("힌트 1단계 응답의 has_next가 false면 3단계에 도달하지 않아도 다음 힌트 버튼을 즉시 숨긴다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 702, key: "q1", kind: "predict", body: "단일 힌트 문항", choices: ["A", "B"] },
+    ]);
+    vi.mocked(experimentsApi.getQuestionHint).mockResolvedValueOnce({
+      question_id: 702,
+      level: 1,
+      hint: "유일한 1단계 힌트",
+      max_level: 1,
+      has_next: false,
+    });
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='hint-btn']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='hint-item-1']").text()).toContain("유일한 1단계 힌트");
+    expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
+  });
 });
 
 describe("S13 조교 패널·S14/S27 전달 연동", () => {
@@ -1355,6 +1379,48 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
 
       wrapper.unmount();
     } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("모바일에서 조교 시트가 닫혀 있으면 tick이 바뀌어도 toSimulatorState를 호출하지 않고, 열면 계산한다", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    const toStateSpy = vi.spyOn(SIMULATORS.cpu_scheduler, "toSimulatorState");
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+    try {
+      const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: false });
+      await flushPromises();
+
+      await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+      await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+      await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+      await flushPromises();
+
+      // 시트가 닫혀 있으므로 assistantSimulatorState를 조회해도 null이고 toSimulatorState 호출 0회
+      const vm = wrapper.vm as unknown as { assistantSimulatorState: unknown };
+      expect(vm.assistantSimulatorState).toBeNull();
+      expect(toStateSpy).toHaveBeenCalledTimes(0);
+
+      // 시트를 열면 그제야 상태를 계산해 표시한다
+      await wrapper.find("[data-testid='mobile-assistant-open']").trigger("click");
+      await flushPromises();
+      expect(toStateSpy).toHaveBeenCalled();
+      expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toContain("t=2");
+    } finally {
+      toStateSpy.mockRestore();
       window.matchMedia = originalMatchMedia;
     }
   });

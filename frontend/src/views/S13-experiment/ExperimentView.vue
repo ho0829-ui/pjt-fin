@@ -722,6 +722,7 @@ defineExpose({
   scheduleStateSave,
   startState,
   currentProgressStatus,
+  assistantSimulatorState,
 });
 </script>
 

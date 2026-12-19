@@ -3,6 +3,7 @@ import DOMPurify from "dompurify";
 import { describe, expect, it } from "vitest";
 
 import MarkdownView from "./MarkdownView.vue";
+import { sanitizeRenderedHtml } from "./renderMarkdown";
 
 describe("MarkdownView", () => {
   it("마크다운을 렌더링하고 <script> 및 onerror 속성을 실행 불가능하게 제거한다", () => {
@@ -47,5 +48,22 @@ describe("MarkdownView", () => {
     const otherSanitized = DOMPurify.sanitize('<a href="https://other.example">o</a>');
     expect(otherSanitized).not.toContain('target="_blank"');
     expect(otherSanitized).not.toContain('rel="noopener noreferrer"');
+  });
+
+  it("정화 단계(sanitizeRenderedHtml)는 위험한 HTML 원문을 직접 받아도 script·onerror·onload·javascript:를 제거한다", () => {
+    const dirty = [
+      "<p>안전</p>",
+      "<script>window.__pwn = 1</script>",
+      '<img src="x" onerror="alert(1)" />',
+      '<svg onload="alert(2)"></svg>',
+      '<a href="javascript:alert(3)">click</a>',
+    ].join("");
+
+    const clean = sanitizeRenderedHtml(dirty);
+    expect(clean).toContain("<p>안전</p>");
+    expect(clean).not.toContain("<script");
+    expect(clean).not.toContain("onerror");
+    expect(clean).not.toContain("onload");
+    expect(clean).not.toContain("javascript:");
   });
 });
