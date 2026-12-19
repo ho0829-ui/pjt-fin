@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from drf_spectacular.extensions import OpenApiSerializerExtension, OpenApiSerializerFieldExtension
+from drf_spectacular.plumbing import ResolvedComponent
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -39,6 +41,27 @@ class _RequiredTextField(serializers.CharField):
             validators=[_reject_nul, _reject_whitespace_only],
             **kwargs,
         )
+
+
+class _SubmissionStatusField(serializers.CharField):
+    """Read-only submission status field mapped to SubmissionStatusEnum in OpenAPI."""
+
+
+class _SubmissionStatusFieldExtension(OpenApiSerializerFieldExtension):
+    target_class = "apps.conference.serializers._SubmissionStatusField"
+
+    def map_serializer_field(self, auto_schema: Any, direction: str) -> dict[str, Any]:
+        component = ResolvedComponent(
+            name="SubmissionStatusEnum",
+            type=ResolvedComponent.SCHEMA,
+            object="SubmissionStatusEnum",
+            schema={
+                "type": "string",
+                "enum": list(SubmissionStatus.values),
+            },
+        )
+        auto_schema.registry.register_on_missing(component)
+        return dict(component.ref)
 
 
 def _validate_type_key_choice(value: str) -> str:
@@ -134,6 +157,7 @@ class SubmissionGalleryItemSerializer(serializers.ModelSerializer):
     type_key = serializers.CharField(source="type_id", read_only=True)
     abstract = serializers.SerializerMethodField()
     author = serializers.SerializerMethodField()
+    like_count = serializers.IntegerField(read_only=True)
     liked_by_me = serializers.BooleanField(read_only=True)
 
     class Meta:
@@ -164,14 +188,13 @@ class SubmissionLikeResultSerializer(serializers.Serializer):
 
 class SubmissionDetailSerializer(serializers.ModelSerializer):
     type_key = serializers.CharField(source="type_id", read_only=True)
-    status = serializers.CharField(
-        read_only=True,
-        help_text="draft | reviewing | accepted | rejected",
-    )
+    config = serializers.JSONField(read_only=True)
+    status = _SubmissionStatusField(read_only=True)
     author = serializers.SerializerMethodField()
+    like_count = serializers.IntegerField(read_only=True)
     liked_by_me = serializers.SerializerMethodField()
     post_id = serializers.SerializerMethodField()
-    review_note = serializers.CharField(required=False, read_only=True)
+    review_note = serializers.CharField(required=False)
 
     class Meta:
         model = Submission
@@ -211,12 +234,11 @@ class SubmissionDetailSerializer(serializers.ModelSerializer):
 
 class MySubmissionItemSerializer(serializers.ModelSerializer):
     type_key = serializers.CharField(source="type_id", read_only=True)
-    status = serializers.CharField(
-        read_only=True,
-        help_text="draft | reviewing | accepted | rejected",
-    )
+    status = _SubmissionStatusField(read_only=True)
     abstract = serializers.SerializerMethodField()
+    review_note = serializers.CharField(read_only=True)
     post_id = serializers.SerializerMethodField()
+    like_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Submission
@@ -314,6 +336,15 @@ class AdminSubmissionReviewSerializer(serializers.Serializer):
         default=None,
     )
 
+    @property
+    def partial(self) -> bool:
+        # PATCH /admin/submissions/{id} always requires `status`; avoid Patched* schema split.
+        return False
+
+    @partial.setter
+    def partial(self, value: bool) -> None:
+        del value
+
     def validate_status(self, value: str) -> str:
         if value not in _ADMIN_REVIEW_DECISIONS:
             raise serializers.ValidationError("accepted 또는 rejected만 선택할 수 있어요.")
@@ -328,14 +359,56 @@ class AdminSubmissionReviewSerializer(serializers.Serializer):
         return attrs
 
 
+class AdminSubmissionReviewSerializerExtension(OpenApiSerializerExtension):
+    """Emit a dedicated non-Patched request schema with required enum status."""
+
+    target_class = "apps.conference.serializers.AdminSubmissionReviewSerializer"
+
+    def get_name(self, auto_schema: Any, direction: str) -> str:
+        return "AdminSubmissionReviewRequest"
+
+    def map_serializer(self, auto_schema: Any, direction: str) -> dict[str, Any]:
+        status_enum = ResolvedComponent(
+            name="AdminSubmissionReviewStatusEnum",
+            type=ResolvedComponent.SCHEMA,
+            object="AdminSubmissionReviewStatusEnum",
+            schema={
+                "type": "string",
+                "enum": [SubmissionStatus.ACCEPTED.value, SubmissionStatus.REJECTED.value],
+            },
+        )
+        auto_schema.registry.register_on_missing(status_enum)
+        return {
+            "type": "object",
+            "required": ["status"],
+            "properties": {
+                "status": {
+                    **dict(status_enum.ref),
+                    "description": "accepted | rejected",
+                },
+                "review_note": {
+                    "type": "string",
+                    "maxLength": REVIEW_NOTE_MAX_LENGTH,
+                    "description": "반려 시 1자 이상 필수",
+                },
+                "expected_updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": True,
+                    "description": "검수 시작 시 조회한 updated_at (불일치 시 409)",
+                },
+            },
+        }
+
+
 class AdminSubmissionSerializer(serializers.ModelSerializer):
     type_key = serializers.CharField(source="type_id", read_only=True)
-    status = serializers.CharField(
-        read_only=True,
-        help_text="draft | reviewing | accepted | rejected",
-    )
+    config = serializers.JSONField(read_only=True)
+    status = _SubmissionStatusField(read_only=True)
+    review_note = serializers.CharField(read_only=True)
     author = serializers.SerializerMethodField()
     post_id = serializers.SerializerMethodField()
+    like_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Submission
