@@ -54,6 +54,19 @@ def _validate_config_object(value: Any) -> dict[str, Any]:
 # --- requests ------------------------------------------------------------------------------
 
 
+class SubmissionGalleryQuerySerializer(serializers.Serializer):
+    sort = serializers.ChoiceField(
+        choices=[("latest", "latest"), ("likes", "likes")],
+        required=False,
+        default="latest",
+    )
+    type_key = serializers.CharField(
+        max_length=50,
+        required=False,
+        validators=[_validate_type_key_choice],
+    )
+
+
 class SubmissionCreateSerializer(serializers.Serializer):
     title = _RequiredTextField(max_length=SUBMISSION_TITLE_MAX_LENGTH)
     abstract = _RequiredTextField(
@@ -104,6 +117,38 @@ def serialize_author(user: Any) -> dict[str, str] | None:
     if not is_active_user(user):
         return None
     return {"nickname": user.nickname}
+
+
+class SubmissionGalleryItemSerializer(serializers.ModelSerializer):
+    type_key = serializers.CharField(source="type_id", read_only=True)
+    abstract = serializers.SerializerMethodField()
+    author = serializers.SerializerMethodField()
+    liked_by_me = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = Submission
+        fields = [
+            "id",
+            "title",
+            "abstract",
+            "type_key",
+            "author",
+            "like_count",
+            "liked_by_me",
+            "created_at",
+        ]
+
+    def get_abstract(self, obj: Submission) -> str:
+        return obj.abstract[:GALLERY_ABSTRACT_EXCERPT_LENGTH]
+
+    @extend_schema_field(ConferenceAuthorSerializer(allow_null=True))
+    def get_author(self, obj: Submission) -> dict[str, str] | None:
+        return serialize_author(obj.user)
+
+
+class SubmissionLikeResultSerializer(serializers.Serializer):
+    liked = serializers.BooleanField()
+    like_count = serializers.IntegerField()
 
 
 class SubmissionDetailSerializer(serializers.ModelSerializer):

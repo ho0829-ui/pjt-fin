@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from django.db import transaction
-from django.db.models import QuerySet
+from django.db import IntegrityError, transaction
+from django.db.models import BooleanField, Exists, F, OuterRef, QuerySet, Value
 
 from apps.accounts.models import User
 from apps.advisor.configs import validate_config
@@ -162,3 +162,66 @@ def delete_submission(*, user: User, submission_id: int) -> None:
 
 def list_my_submissions(*, user: User) -> QuerySet[Submission]:
     return Submission.objects.filter(user=user)
+
+
+def annotate_liked_by_me(qs: QuerySet[Submission], viewer: Any) -> QuerySet[Submission]:
+    if isinstance(viewer, User):
+        return qs.annotate(
+            liked_by_me=Exists(
+                SubmissionLike.objects.filter(
+                    submission_id=OuterRef("pk"),
+                    user_id=viewer.pk,
+                )
+            )
+        )
+    return qs.annotate(liked_by_me=Value(False, output_field=BooleanField()))
+
+
+def list_gallery_submissions(*, type_key: str | None, viewer: Any) -> QuerySet[Submission]:
+    qs = Submission.objects.select_related("user").filter(
+        status=SubmissionStatus.ACCEPTED,
+        user__is_active=True,
+        user__deleted_at__isnull=True,
+    )
+    if type_key:
+        qs = qs.filter(type_id=type_key)
+    return annotate_liked_by_me(qs, viewer)
+
+
+def _ensure_likeable_submission(submission_id: int) -> None:
+    exists = Submission.objects.filter(
+        pk=submission_id,
+        status=SubmissionStatus.ACCEPTED,
+        user__is_active=True,
+        user__deleted_at__isnull=True,
+    ).exists()
+    if not exists:
+        raise NotFound(message="제출물을 찾을 수 없어요.")
+
+
+def like_submission(*, user: User, submission_id: int) -> tuple[bool, int]:
+    """Like an accepted submission idempotently; returns (created, like_count)."""
+    _ensure_likeable_submission(submission_id)
+    try:
+        with transaction.atomic():
+            SubmissionLike.objects.create(submission_id=submission_id, user=user)
+            Submission.objects.filter(pk=submission_id).update(like_count=F("like_count") + 1)
+            created = True
+    except IntegrityError:
+        created = False
+    like_count = Submission.objects.values_list("like_count", flat=True).get(pk=submission_id)
+    return created, int(like_count)
+
+
+def unlike_submission(*, user: User, submission_id: int) -> None:
+    """Remove like on an accepted submission idempotently (floor at 0)."""
+    _ensure_likeable_submission(submission_id)
+    with transaction.atomic():
+        deleted, _ = SubmissionLike.objects.filter(
+            submission_id=submission_id,
+            user=user,
+        ).delete()
+        if deleted:
+            Submission.objects.filter(pk=submission_id, like_count__gt=0).update(
+                like_count=F("like_count") - 1
+            )

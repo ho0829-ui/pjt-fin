@@ -3,7 +3,12 @@ from __future__ import annotations
 from typing import Any
 
 from django.db.models import QuerySet
-from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import status
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated
@@ -31,12 +36,58 @@ class ConferenceCursorPagination(DomainCursorPagination):
         return super().get_ordering(request, queryset, view)
 
 
-class SubmissionListCreateView(APIView):
-    """POST /api/v1/submissions (GET gallery added in next commit)."""
+@extend_schema_view(
+    get=extend_schema(
+        operation_id="conference_submissions_list",
+        tags=["conference"],
+        summary="List accepted conference submissions (cursor paginated)",
+        parameters=[
+            OpenApiParameter(
+                name="sort",
+                type=str,
+                enum=["latest", "likes"],
+                required=False,
+                description="정렬 기준 (기본 latest)",
+            ),
+            OpenApiParameter(
+                name="type_key",
+                type=str,
+                enum=["cpu_scheduler", "url_journey", "db_index", "hash_table"],
+                required=False,
+                description="시뮬레이터 실험 타입 필터",
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(response=s.SubmissionGalleryItemSerializer(many=True)),
+            400: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    ),
+)
+class SubmissionListCreateView(ListAPIView):
+    """GET / POST /api/v1/submissions — Accepted gallery list & new config submission."""
 
     authentication_classes = [BearerAuthentication]
     permission_classes = [PublicReadAuthenticatedWrite]
-    http_method_names = ["post", "options"]
+    http_method_names = ["get", "post", "head", "options"]
+    pagination_class = ConferenceCursorPagination
+    pagination_domain_key = "submissions"
+    serializer_class = s.SubmissionGalleryItemSerializer
+
+    def get_cursor_ordering(self, request: Request) -> tuple[str, ...]:
+        sort = request.query_params.get("sort", "latest")
+        if sort == "likes":
+            return ("-like_count", "-id")
+        return ("-created_at", "-id")
+
+    def get_queryset(self) -> QuerySet[Submission]:
+        if getattr(self, "swagger_fake_view", False):
+            return Submission.objects.none()
+        query = s.SubmissionGalleryQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        return services.list_gallery_submissions(
+            type_key=query.validated_data.get("type_key"),
+            viewer=self.request.user,
+        )
 
     @extend_schema(
         operation_id="conference_submissions_create",
@@ -60,6 +111,48 @@ class SubmissionListCreateView(APIView):
         ).data
         response = Response(data, status=status.HTTP_201_CREATED)
         return attach_rate_limit_header(response, rl)
+
+
+class SubmissionLikeView(APIView):
+    """POST / DELETE /api/v1/submissions/{submission_id}/like."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["post", "delete", "options"]
+
+    @extend_schema(
+        operation_id="conference_submission_like_create",
+        tags=["conference"],
+        summary="Like an accepted conference submission (201 first time, 200 repeat)",
+        request=None,
+        responses={
+            201: OpenApiResponse(response=s.SubmissionLikeResultSerializer),
+            200: OpenApiResponse(response=s.SubmissionLikeResultSerializer),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            404: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+    def post(self, request: Request, submission_id: int) -> Response:
+        created, like_count = services.like_submission(
+            user=request.user,
+            submission_id=submission_id,
+        )
+        data = s.SubmissionLikeResultSerializer({"liked": True, "like_count": like_count}).data
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @extend_schema(
+        operation_id="conference_submission_like_destroy",
+        tags=["conference"],
+        summary="Unlike an accepted conference submission (idempotent 204)",
+        responses={
+            204: OpenApiResponse(description="취소됨"),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            404: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+    def delete(self, request: Request, submission_id: int) -> Response:
+        services.unlike_submission(user=request.user, submission_id=submission_id)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class SubmissionDetailView(APIView):

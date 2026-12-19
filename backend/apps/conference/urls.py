@@ -13,5 +13,10 @@ urlpatterns = [
         views.SubmissionDetailView.as_view(),
         name="submission-detail",
     ),
+    path(
+        "submissions/<int:submission_id>/like",
+        views.SubmissionLikeView.as_view(),
+        name="submission-like",
+    ),
     path("me/submissions", views.MySubmissionListView.as_view(), name="my-submissions"),
 ]
