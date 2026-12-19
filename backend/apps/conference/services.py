@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from django.db import IntegrityError, transaction
 from django.db.models import BooleanField, Exists, F, OuterRef, QuerySet, Value
 from django.db.models.functions import Lower
+from rest_framework import serializers as drf_serializers
 
 from apps.accounts.models import User
 from apps.advisor.configs import validate_config
@@ -347,6 +349,7 @@ def review_submission(
     submission_id: int,
     decision: str,
     review_note: str,
+    expected_updated_at: datetime | None = None,
 ) -> Submission:
     """Accept or reject a reviewing submission atomically; creates 1:1 lounge post on accept."""
     with transaction.atomic():
@@ -362,6 +365,18 @@ def review_submission(
             raise Conflict(
                 code=ErrorCode.INVALID_STATE,
                 message="검토 중인 제출물만 검수할 수 있어요.",
+            )
+        if expected_updated_at is not None and submission.updated_at != expected_updated_at:
+            current_iso = drf_serializers.DateTimeField().to_representation(submission.updated_at)
+            raise Conflict(
+                code=ErrorCode.INVALID_STATE,
+                message="검수하는 동안 내용이 바뀌었어요. 다시 확인해 주세요.",
+                details={"updated_at": current_iso},
+            )
+        if decision == SubmissionStatus.ACCEPTED and not is_active_user(submission.user):
+            raise Conflict(
+                code=ErrorCode.INVALID_STATE,
+                message="탈퇴한 사용자의 제출물은 채택할 수 없어요.",
             )
 
         submission.status = decision

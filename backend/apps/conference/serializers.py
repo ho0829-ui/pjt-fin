@@ -286,6 +286,11 @@ class AdminSubmissionReviewSerializer(serializers.Serializer):
         trim_whitespace=False,
         validators=[_reject_nul],
     )
+    expected_updated_at = serializers.DateTimeField(
+        required=False,
+        allow_null=True,
+        default=None,
+    )
 
     def validate_status(self, value: str) -> str:
         if value not in _ADMIN_REVIEW_DECISIONS:

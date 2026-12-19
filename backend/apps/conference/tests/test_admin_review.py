@@ -326,3 +326,133 @@ def test_admin_accept_rolls_back_when_discussion_post_creation_fails(
     assert sub.review_note == ""
     assert sub.post_id is None
     assert Post.objects.count() == 0
+
+
+def test_admin_review_expected_updated_at_optimistic_concurrency(
+    api_client,
+    make_user,
+    make_experiment_type,
+) -> None:
+    member = make_user("verowner")
+    admin = make_user("admver", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    # 1. Matching serialized updated_at (microsecond exact) -> 200
+    sub_match = Submission.objects.create(
+        user=member,
+        title="버전 일치 제출",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+    list_res = api_client.get("/api/v1/admin/submissions", **auth_headers(admin))
+    assert list_res.status_code == 200
+    serialized_ts = list_res.json()["data"]["submissions"][0]["updated_at"]
+
+    res_ok = api_client.patch(
+        f"/api/v1/admin/submissions/{sub_match.id}",
+        data={"status": "accepted", "expected_updated_at": serialized_ts},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json()["data"]["status"] == SubmissionStatus.ACCEPTED
+
+    # 2. Author PATCHes after admin read -> stale expected_updated_at -> 409, unchanged
+    sub_stale = Submission.objects.create(
+        user=member,
+        title="초기 제목",
+        abstract="초기 초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+    detail_before = api_client.get(
+        f"/api/v1/submissions/{sub_stale.id}", **auth_headers(admin)
+    ).json()["data"]
+    stale_ts = detail_before["updated_at"]
+
+    patch_res = api_client.patch(
+        f"/api/v1/submissions/{sub_stale.id}",
+        data={"title": "작성자가 바꾼 제목"},
+        format="json",
+        **auth_headers(member),
+    )
+    assert patch_res.status_code == 200
+    latest_ts = patch_res.json()["data"]["updated_at"]
+    assert latest_ts != stale_ts
+
+    posts_before = Post.objects.count()
+    res_conflict = api_client.patch(
+        f"/api/v1/admin/submissions/{sub_stale.id}",
+        data={"status": "accepted", "expected_updated_at": stale_ts},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_conflict.status_code == 409
+    err = res_conflict.json()["error"]
+    assert err["code"] == "INVALID_STATE"
+    assert err["message"] == "검수하는 동안 내용이 바뀌었어요. 다시 확인해 주세요."
+    assert err["details"] == {"updated_at": latest_ts}
+
+    sub_stale.refresh_from_db()
+    assert sub_stale.status == SubmissionStatus.REVIEWING
+    assert sub_stale.post_id is None
+    assert Post.objects.count() == posts_before
+
+    # 3. Omitting expected_updated_at -> 200
+    res_no_ver = api_client.patch(
+        f"/api/v1/admin/submissions/{sub_stale.id}",
+        data={"status": "accepted"},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_no_ver.status_code == 200
+    assert res_no_ver.json()["data"]["status"] == SubmissionStatus.ACCEPTED
+
+
+def test_admin_review_blocks_accept_for_withdrawn_author_but_allows_reject(
+    api_client,
+    make_user,
+    make_experiment_type,
+) -> None:
+    admin = make_user("admwd", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    inactive_author = make_user("wdinact", is_active=False)
+    deleted_author = make_user("wddel", deleted=True)
+
+    for author in (inactive_author, deleted_author):
+        sub = Submission.objects.create(
+            user=author,
+            title="탈퇴 작성자 제출물",
+            abstract="초록",
+            type=exp_type,
+            config=SAMPLE_CONFIG,
+            status=SubmissionStatus.REVIEWING,
+        )
+        res_acc = api_client.patch(
+            f"/api/v1/admin/submissions/{sub.id}",
+            data={"status": "accepted"},
+            format="json",
+            **auth_headers(admin),
+        )
+        assert res_acc.status_code == 409
+        err = res_acc.json()["error"]
+        assert err["code"] == "INVALID_STATE"
+        assert err["message"] == "탈퇴한 사용자의 제출물은 채택할 수 없어요."
+        sub.refresh_from_db()
+        assert sub.status == SubmissionStatus.REVIEWING
+        assert sub.post_id is None
+        assert Post.objects.count() == 0
+
+        res_rej = api_client.patch(
+            f"/api/v1/admin/submissions/{sub.id}",
+            data={"status": "rejected", "review_note": "작성자 탈퇴로 반려합니다."},
+            format="json",
+            **auth_headers(admin),
+        )
+        assert res_rej.status_code == 200
+        assert res_rej.json()["data"]["status"] == SubmissionStatus.REJECTED
+        assert Post.objects.count() == 0

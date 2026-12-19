@@ -453,5 +453,6 @@ class AdminSubmissionReviewView(APIView):
             submission_id=submission_id,
             decision=payload.validated_data["status"],
             review_note=payload.validated_data["review_note"],
+            expected_updated_at=payload.validated_data.get("expected_updated_at"),
         )
         return Response(s.AdminSubmissionSerializer(submission).data)
