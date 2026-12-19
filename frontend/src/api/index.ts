@@ -16,6 +16,7 @@ export {
   ApiError,
   ERROR_CODES,
   fieldErrors,
+  isCanceledError,
   normalizeApiError,
   parseRetryAfter,
   type ApiErrorBody,

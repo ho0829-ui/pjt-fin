@@ -12,12 +12,25 @@ export const useAuthStore = defineStore("auth", () => {
   const me = ref<AuthUser | null>(null);
   const initialized = ref(false);
 
+  let resolveReady: (() => void) | null = null;
+  const ready = new Promise<void>((resolve) => {
+    resolveReady = resolve;
+  });
+
+  function markReady(): void {
+    initialized.value = true;
+    if (resolveReady) {
+      resolveReady();
+      resolveReady = null;
+    }
+  }
+
   const isAuthenticated = computed(() => accessToken.value !== null && me.value !== null);
 
   function setSession(session: AuthSession): void {
     accessToken.value = session.access_token;
     me.value = session.user;
-    initialized.value = true;
+    markReady();
   }
 
   function clear(): void {
@@ -29,7 +42,7 @@ export const useAuthStore = defineStore("auth", () => {
     try {
       return await refreshAuthSession();
     } finally {
-      initialized.value = true;
+      markReady();
     }
   }
 
@@ -40,8 +53,9 @@ export const useAuthStore = defineStore("auth", () => {
       return true;
     } catch {
       clear();
-      initialized.value = true;
       return false;
+    } finally {
+      markReady();
     }
   }
 
@@ -55,6 +69,7 @@ export const useAuthStore = defineStore("auth", () => {
     accessToken,
     me,
     initialized,
+    ready,
     isAuthenticated,
     setSession,
     clear,

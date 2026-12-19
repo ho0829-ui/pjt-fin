@@ -64,6 +64,10 @@ export class ApiError extends Error {
   }
 }
 
+export function isCanceledError(error: unknown): boolean {
+  return axios.isCancel(error) || (axios.isAxiosError(error) && error.code === "ERR_CANCELED");
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -102,6 +106,10 @@ export function parseRetryAfter(headers: unknown): number | undefined {
 }
 
 export function normalizeApiError(error: unknown): ApiError {
+  if (isCanceledError(error)) {
+    throw error;
+  }
+
   if (error instanceof ApiError) {
     return error;
   }
@@ -142,7 +150,7 @@ export function normalizeApiError(error: unknown): ApiError {
 
   return new ApiError({
     status: 0,
-    code: "NETWORK_ERROR",
+    code: "INTERNAL_ERROR",
     message: "요청 처리 중 알 수 없는 오류가 발생했어요.",
   });
 }

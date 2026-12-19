@@ -6,7 +6,7 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios";
 
-import { normalizeApiError } from "./errors";
+import { isCanceledError, normalizeApiError } from "./errors";
 
 export interface AuthUser {
   id: number;
@@ -44,6 +44,7 @@ export interface ApiAuthBridge {
 export interface ApiRequestConfig extends InternalAxiosRequestConfig {
   _skipAuthRefresh?: boolean;
   _retried?: boolean;
+  _sentToken?: string | null;
 }
 
 export interface CreateApiClientOptions {
@@ -125,6 +126,9 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
         return data;
       })
       .catch((err: unknown) => {
+        if (isCanceledError(err)) {
+          throw err;
+        }
         authBridge.clear();
         throw normalizeApiError(err);
       })
@@ -136,10 +140,18 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
     return request;
   }
 
-  client.interceptors.request.use((config) => {
+  client.interceptors.request.use(async (config) => {
     const reqConfig = config as ApiRequestConfig;
     if (reqConfig._skipAuthRefresh || isRefreshRequestUrl(reqConfig.url)) {
       return reqConfig;
+    }
+
+    if (inFlightRefresh && !reqConfig._retried) {
+      try {
+        await inFlightRefresh;
+      } catch {
+        // 진행 중인 갱신이 실패하면 비로그인 상태로 원래 요청을 이어간다.
+      }
     }
 
     const headers = AxiosHeaders.from(reqConfig.headers);
@@ -147,6 +159,9 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
       const token = authBridge.getAccessToken();
       if (token) {
         headers.set("Authorization", `Bearer ${token}`);
+        reqConfig._sentToken = token;
+      } else {
+        reqConfig._sentToken = null;
       }
     }
     reqConfig.headers = headers;
@@ -156,6 +171,10 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
   client.interceptors.response.use(
     (response) => response,
     async (error: unknown) => {
+      if (isCanceledError(error)) {
+        throw error;
+      }
+
       const apiError = normalizeApiError(error);
       const config = axios.isAxiosError(error)
         ? (error.config as ApiRequestConfig | undefined)
@@ -175,16 +194,27 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
 
       config._retried = true;
 
-      try {
-        const session = await refreshSession();
-        const headers = AxiosHeaders.from(config.headers);
-        headers.set("Authorization", `Bearer ${session.access_token}`);
-        config.headers = headers;
-        return await client.request(config);
-      } catch {
-        authBridge.clear();
-        throw apiError;
+      const currentToken = authBridge.getAccessToken();
+      let nextAccessToken: string;
+
+      if (currentToken && config._sentToken && currentToken !== config._sentToken) {
+        nextAccessToken = currentToken;
+      } else {
+        let session: AuthSession;
+        try {
+          session = await refreshSession();
+        } catch {
+          authBridge.clear();
+          throw apiError;
+        }
+        nextAccessToken = session.access_token;
       }
+
+      const headers = AxiosHeaders.from(config.headers);
+      headers.set("Authorization", `Bearer ${nextAccessToken}`);
+      config.headers = headers;
+      config._sentToken = nextAccessToken;
+      return client.request(config);
     },
   );
 

@@ -2,7 +2,7 @@ import { AxiosError, AxiosHeaders, type AxiosAdapter } from "axios";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { apiClient, type AuthSession } from "@/api/client";
+import { apiClient, unwrap, type AuthSession } from "@/api/client";
 import { useAuthStore } from "@/stores/auth";
 
 const sampleSession: AuthSession = {
@@ -49,46 +49,73 @@ describe("useAuthStore", () => {
     expect(store.isAuthenticated).toBe(false);
   });
 
-  it("restores session via refresh() and falls back to logged-out quietly when refresh fails", async () => {
+  it("restores session via refresh(), resolves ready even on failure, and blocks racing GET until restored", async () => {
     let shouldSucceed = true;
+    const seenAuthHeaders: Array<string | undefined> = [];
+
     const adapter: AxiosAdapter = async (config) => {
-      if (config.url === "/auth/token/refresh" && shouldSucceed) {
-        return {
-          status: 200,
-          statusText: "OK",
-          data: { data: sampleSession, meta: {} },
+      if (config.url === "/auth/token/refresh") {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        if (shouldSucceed) {
+          return {
+            status: 200,
+            statusText: "OK",
+            data: { data: sampleSession, meta: {} },
+            headers: new AxiosHeaders(),
+            config,
+          };
+        }
+        throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, null, {
+          status: 401,
+          statusText: "Unauthorized",
+          data: {
+            error: {
+              code: "AUTH_REQUIRED",
+              message: "세션이 없어요.",
+              details: {},
+              trace_id: "tr_none",
+            },
+          },
           headers: new AxiosHeaders(),
           config,
-        };
+        });
       }
-      throw new AxiosError("Unauthorized", "ERR_BAD_REQUEST", config, null, {
-        status: 401,
-        statusText: "Unauthorized",
-        data: {
-          error: {
-            code: "AUTH_REQUIRED",
-            message: "세션이 없어요.",
-            details: {},
-            trace_id: "tr_none",
-          },
-        },
+
+      const authHeader = AxiosHeaders.from(config.headers).get("Authorization");
+      seenAuthHeaders.push(typeof authHeader === "string" ? authHeader : undefined);
+      return {
+        status: 200,
+        statusText: "OK",
+        data: { data: { ok: true }, meta: {} },
         headers: new AxiosHeaders(),
         config,
-      });
+      };
     };
 
     apiClient.defaults.adapter = adapter;
 
     const store = useAuthStore();
-    const ok = await store.restoreSession();
+    const restorePromise = store.restoreSession();
+    const racingGet = apiClient.get("/me/lab");
+
+    const [ok, res] = await Promise.all([restorePromise, racingGet]);
+    await store.ready;
+
     expect(ok).toBe(true);
     expect(store.isAuthenticated).toBe(true);
     expect(store.initialized).toBe(true);
+    expect(unwrap<{ ok: boolean }>(res).data).toEqual({ ok: true });
+    expect(seenAuthHeaders).toEqual(["Bearer memory-only-token"]);
 
+    // 실패하는 새 스토어에서도 ready는 reject하지 않고 resolve된다
+    setActivePinia(createPinia());
     shouldSucceed = false;
-    const failed = await store.restoreSession();
+    const failedStore = useAuthStore();
+    const failed = await failedStore.restoreSession();
+    await failedStore.ready;
     expect(failed).toBe(false);
-    expect(store.isAuthenticated).toBe(false);
-    expect(store.accessToken).toBeNull();
+    expect(failedStore.isAuthenticated).toBe(false);
+    expect(failedStore.accessToken).toBeNull();
+    expect(failedStore.initialized).toBe(true);
   });
 });

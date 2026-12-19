@@ -1,10 +1,17 @@
-import { AxiosError, AxiosHeaders, type AxiosAdapter, type AxiosResponse } from "axios";
+import axios, {
+  AxiosError,
+  AxiosHeaders,
+  CanceledError,
+  type AxiosAdapter,
+  type AxiosResponse,
+} from "axios";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
   createApiClient,
   fieldErrors,
+  normalizeApiError,
   unwrap,
   type AuthSession,
   type AuthUser,
@@ -166,6 +173,30 @@ describe("API client", () => {
     });
   });
 
+  it("rethrows canceled requests without converting to NETWORK_ERROR and maps non-axios errors to INTERNAL_ERROR", async () => {
+    const adapter: AxiosAdapter = async (config) => {
+      throw new CanceledError("canceled", config);
+    };
+
+    const { client } = createApiClient({ adapter });
+
+    let caught: unknown;
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      await client.get("/cancel-me", { signal: controller.signal });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(axios.isCancel(caught)).toBe(true);
+    expect(caught).not.toBeInstanceOf(ApiError);
+
+    const unknownErr = normalizeApiError(new TypeError("unexpected"));
+    expect(unknownErr).toBeInstanceOf(ApiError);
+    expect(unknownErr.code).toBe("INTERNAL_ERROR");
+  });
+
   it("extracts DRF validation details via fieldErrors()", () => {
     const err = new ApiError({
       status: 400,
@@ -242,6 +273,124 @@ describe("API client", () => {
     expect(clear).not.toHaveBeenCalled();
   });
 
+  it("propagates 409 NICKNAME_TAKEN from retry after successful refresh without clearing session", async () => {
+    let accessToken: string | null = "expired-token";
+    const setSession = vi.fn((session: AuthSession) => {
+      accessToken = session.access_token;
+    });
+    const clear = vi.fn(() => {
+      accessToken = null;
+    });
+
+    let refreshCount = 0;
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/token/refresh") {
+        refreshCount += 1;
+        return makeResponse(200, { data: makeSession("fresh-token"), meta: {} }, {}, config);
+      }
+
+      const authHeader = AxiosHeaders.from(config.headers).get("Authorization");
+      if (authHeader === "Bearer expired-token") {
+        throw makeAxiosError(
+          401,
+          {
+            error: {
+              code: "AUTH_TOKEN_EXPIRED",
+              message: "로그인이 만료되었어요.",
+              details: {},
+              trace_id: "tr_exp_409",
+            },
+          },
+          config,
+        );
+      }
+
+      throw makeAxiosError(
+        409,
+        {
+          error: {
+            code: "NICKNAME_TAKEN",
+            message: "이미 사용 중인 닉네임이에요.",
+            details: { nickname: ["이미 사용 중이에요."] },
+            trace_id: "tr_conflict",
+          },
+        },
+        config,
+      );
+    };
+
+    const { client } = createApiClient({
+      adapter,
+      auth: {
+        getAccessToken: () => accessToken,
+        setSession,
+        clear,
+      },
+    });
+
+    await expect(client.patch("/me", { nickname: "중복닉" })).rejects.toMatchObject({
+      status: 409,
+      code: "NICKNAME_TAKEN",
+      message: "이미 사용 중인 닉네임이에요.",
+      traceId: "tr_conflict",
+    });
+
+    expect(refreshCount).toBe(1);
+    expect(clear).not.toHaveBeenCalled();
+    expect(accessToken).toBe("fresh-token");
+  });
+
+  it("propagates NETWORK_ERROR from retry after successful refresh without clearing session", async () => {
+    let accessToken: string | null = "expired-token";
+    const clear = vi.fn(() => {
+      accessToken = null;
+    });
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/token/refresh") {
+        return makeResponse(200, { data: makeSession("fresh-token"), meta: {} }, {}, config);
+      }
+
+      const authHeader = AxiosHeaders.from(config.headers).get("Authorization");
+      if (authHeader === "Bearer expired-token") {
+        throw makeAxiosError(
+          401,
+          {
+            error: {
+              code: "AUTH_TOKEN_EXPIRED",
+              message: "만료",
+              details: {},
+              trace_id: "tr_exp_net",
+            },
+          },
+          config,
+        );
+      }
+
+      throw new AxiosError("Network Error", "ERR_NETWORK", config);
+    };
+
+    const { client } = createApiClient({
+      adapter,
+      auth: {
+        getAccessToken: () => accessToken,
+        setSession: (session) => {
+          accessToken = session.access_token;
+        },
+        clear,
+      },
+    });
+
+    await expect(client.get("/me")).rejects.toMatchObject({
+      status: 0,
+      code: "NETWORK_ERROR",
+    });
+
+    expect(clear).not.toHaveBeenCalled();
+    expect(accessToken).toBe("fresh-token");
+  });
+
   it("deduplicates concurrent refresh calls when two requests expire simultaneously", async () => {
     let accessToken: string | null = "expired-token";
     let refreshCount = 0;
@@ -290,6 +439,95 @@ describe("API client", () => {
     expect(refreshCount).toBe(1);
     expect(unwrap(first).data).toEqual({ path: "/me/lab" });
     expect(unwrap(second).data).toEqual({ path: "/me/progress" });
+  });
+
+  it("retries directly with current token without extra refresh when another request already refreshed", async () => {
+    let accessToken: string | null = "expired-token";
+    let refreshCount = 0;
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/token/refresh") {
+        refreshCount += 1;
+        return makeResponse(200, { data: makeSession("already-fresh"), meta: {} }, {}, config);
+      }
+
+      const authHeader = AxiosHeaders.from(config.headers).get("Authorization");
+      if (authHeader === "Bearer expired-token") {
+        if (config.url === "/slow-401") {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw makeAxiosError(
+          401,
+          {
+            error: {
+              code: "AUTH_TOKEN_EXPIRED",
+              message: "만료",
+              details: {},
+              trace_id: "tr_staggered",
+            },
+          },
+          config,
+        );
+      }
+
+      expect(authHeader).toBe("Bearer already-fresh");
+      return makeResponse(200, { data: { url: config.url }, meta: {} }, {}, config);
+    };
+
+    const { client } = createApiClient({
+      adapter,
+      auth: {
+        getAccessToken: () => accessToken,
+        setSession: (session) => {
+          accessToken = session.access_token;
+        },
+        clear: () => {
+          accessToken = null;
+        },
+      },
+    });
+
+    const [fast, slow] = await Promise.all([client.get("/fast-401"), client.get("/slow-401")]);
+
+    expect(refreshCount).toBe(1);
+    expect(unwrap(fast).data).toEqual({ url: "/fast-401" });
+    expect(unwrap(slow).data).toEqual({ url: "/slow-401" });
+  });
+
+  it("waits for an in-flight refresh before attaching Authorization on outgoing GET requests", async () => {
+    let accessToken: string | null = null;
+    const seenHeaders: Array<string | undefined> = [];
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/token/refresh") {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return makeResponse(200, { data: makeSession("restored-token"), meta: {} }, {}, config);
+      }
+
+      const authHeader = AxiosHeaders.from(config.headers).get("Authorization");
+      seenHeaders.push(typeof authHeader === "string" ? authHeader : undefined);
+      return makeResponse(200, { data: { ok: true }, meta: {} }, {}, config);
+    };
+
+    const { client, refreshSession } = createApiClient({
+      adapter,
+      auth: {
+        getAccessToken: () => accessToken,
+        setSession: (session) => {
+          accessToken = session.access_token;
+        },
+        clear: () => {
+          accessToken = null;
+        },
+      },
+    });
+
+    const refreshPromise = refreshSession();
+    const getPromise = client.get("/me/lab");
+
+    const [, res] = await Promise.all([refreshPromise, getPromise]);
+    expect(unwrap<{ ok: boolean }>(res).data).toEqual({ ok: true });
+    expect(seenHeaders).toEqual(["Bearer restored-token"]);
   });
 
   it("clears auth store and throws original error when refresh fails", async () => {
