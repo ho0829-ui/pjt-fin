@@ -1298,18 +1298,30 @@ export interface components {
             title: string;
             abstract: string;
             readonly type_key: string;
-            config?: unknown;
-            /** @description draft | reviewing | accepted | rejected */
-            readonly status: string;
-            review_note?: string;
+            readonly config: unknown;
+            readonly status: components["schemas"]["SubmissionStatusEnum"];
+            readonly review_note: string;
             readonly post_id: number | null;
             readonly author: components["schemas"]["ConferenceAuthor"] | null;
-            like_count?: number;
+            readonly like_count: number;
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
         };
+        AdminSubmissionReviewRequest: {
+            /** @description accepted | rejected */
+            status: components["schemas"]["AdminSubmissionReviewStatusEnum"];
+            /** @description 반려 시 1자 이상 필수 */
+            review_note?: string;
+            /**
+             * Format: date-time
+             * @description 검수 시작 시 조회한 updated_at (불일치 시 409)
+             */
+            expected_updated_at?: string | null;
+        };
+        /** @enum {string} */
+        AdminSubmissionReviewStatusEnum: "accepted" | "rejected";
         AdvisorAssignmentDetail: {
             id: number;
             experiment_id: number;
@@ -1924,11 +1936,10 @@ export interface components {
             title: string;
             readonly abstract: string;
             readonly type_key: string;
-            /** @description draft | reviewing | accepted | rejected */
-            readonly status: string;
-            review_note?: string;
+            readonly status: components["schemas"]["SubmissionStatusEnum"];
+            readonly review_note: string;
             readonly post_id: number | null;
-            like_count?: number;
+            readonly like_count: number;
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
@@ -2005,12 +2016,6 @@ export interface components {
         };
         PasswordResetResponse: {
             reset: boolean;
-        };
-        PatchedAdminSubmissionReview: {
-            /** @description accepted | rejected */
-            status?: string;
-            /** @default  */
-            review_note: string;
         };
         PatchedAdvisorAssignmentPatch: {
             /** @description Only 'done' is allowed. */
@@ -2199,14 +2204,13 @@ export interface components {
             title: string;
             abstract: string;
             readonly type_key: string;
-            config?: unknown;
-            /** @description draft | reviewing | accepted | rejected */
-            readonly status: string;
+            readonly config: unknown;
+            readonly status: components["schemas"]["SubmissionStatusEnum"];
             readonly author: components["schemas"]["ConferenceAuthor"] | null;
-            like_count?: number;
+            readonly like_count: number;
             readonly liked_by_me: boolean;
             readonly post_id: number | null;
-            readonly review_note: string;
+            review_note?: string;
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
@@ -2218,7 +2222,7 @@ export interface components {
             readonly abstract: string;
             readonly type_key: string;
             readonly author: components["schemas"]["ConferenceAuthor"] | null;
-            like_count?: number;
+            readonly like_count: number;
             readonly liked_by_me: boolean;
             /** Format: date-time */
             readonly created_at: string;
@@ -2227,6 +2231,8 @@ export interface components {
             liked: boolean;
             like_count: number;
         };
+        /** @enum {string} */
+        SubmissionStatusEnum: "draft" | "reviewing" | "accepted" | "rejected";
         TaChatRequest: {
             /** @description 현재 실험 slug (단말기 T2에서 실험 밖 질문 시 null 또는 생략) */
             experiment_slug?: string | null;
@@ -2959,9 +2965,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["PatchedAdminSubmissionReview"];
+                "application/json": components["schemas"]["AdminSubmissionReviewRequest"];
             };
         };
         responses: {
