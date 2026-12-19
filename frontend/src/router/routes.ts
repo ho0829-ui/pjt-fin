@@ -148,7 +148,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/experiments/:slug/result",
     name: "S14",
-    component: placeholderView,
+    component: () => import("@/views/S14-experiment-result/ExperimentResultView.vue"),
     meta: {
       screenIds: ["S14"],
       title: "퀴즈 결과 및 다음 실험 추천",

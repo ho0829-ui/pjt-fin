@@ -924,6 +924,7 @@ defineExpose({
                 :answers="quizAnswers"
                 :attempt-states="attemptStates"
                 :metrics="simulatorMetrics"
+                :assignment-id="assignment?.id ?? null"
                 @submit-pending="submitPendingAttempts"
                 @retry="submitOneAttempt"
               >

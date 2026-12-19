@@ -14,6 +14,18 @@ export type QuestionAttemptRequest = components["schemas"]["QuestionAttemptReque
 export type QuestionAttemptResult = components["schemas"]["QuestionAttemptResult"];
 export type QuizKind = components["schemas"]["KindEnum"];
 export type QuizContext = components["schemas"]["ContextEnum"];
+export type MyAttemptItem = components["schemas"]["MyAttemptItem"];
+
+export interface MyAttemptsQuery {
+  experiment_slug?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface MyAttemptsPage {
+  attempts: MyAttemptItem[];
+  nextCursor: string | null;
+}
 
 export async function getExperimentDetail(slug: string): Promise<ExperimentDetail> {
   const res = await apiClient.get<ApiEnvelope<ExperimentDetail>>(
@@ -66,4 +78,26 @@ export async function submitQuestionAttempt(
     payload,
   );
   return unwrap(res).data;
+}
+
+export async function getMyAttempts(params: MyAttemptsQuery = {}): Promise<MyAttemptsPage> {
+  const query: Record<string, string | number> = {};
+  if (params.experiment_slug) {
+    query.experiment_slug = params.experiment_slug;
+  }
+  if (params.limit !== undefined) {
+    query.limit = params.limit;
+  }
+  if (params.cursor) {
+    query.cursor = params.cursor;
+  }
+  const res = await apiClient.get<ApiEnvelope<{ attempts: MyAttemptItem[] }>>("/me/attempts", {
+    params: query,
+  });
+  const body = unwrap(res);
+  const nextCursor = typeof body.meta?.next_cursor === "string" ? body.meta.next_cursor : null;
+  return {
+    attempts: body.data.attempts,
+    nextCursor,
+  };
 }
