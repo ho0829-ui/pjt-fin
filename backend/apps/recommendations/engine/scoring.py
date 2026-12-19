@@ -41,6 +41,7 @@ class ScoredCandidate:
     contributions: dict[str, float]
     is_cold_start: bool = False
     is_post_mode: bool = False
+    follow_count: int = 0
 
 
 def filter_candidates(
@@ -74,6 +75,7 @@ def score_personalized(
     mastered_concept_ids: Set[int],
     weak_concept_ids: Set[int],
     cf_max_scores: Mapping[int, float],
+    follow_activity_counts: Mapping[int, int] | None = None,
     interest: UserInterest | None = None,
     user_id: int | None = None,
     post_concept_ids: Set[int] | None = None,
@@ -85,7 +87,10 @@ def score_personalized(
     for exp in candidates:
         p = prereq_signal(exp, mastered_concept_ids)
         c = cf_signal(exp.id, cf_max_scores)
-        f = follow_signal(exp, user_id=user_id)
+        follow_count = (
+            max(0, int(follow_activity_counts.get(exp.id, 0))) if follow_activity_counts else 0
+        )
+        f = follow_signal(exp, follow_activity_counts, user_id=user_id)
 
         if use_post and post_concept_ids is not None:
             po = post_signal(exp, post_concept_ids)
@@ -131,6 +136,7 @@ def score_personalized(
                 contributions=contributions,
                 is_cold_start=False,
                 is_post_mode=use_post,
+                follow_count=follow_count,
             )
         )
 

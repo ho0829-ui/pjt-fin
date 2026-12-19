@@ -125,6 +125,8 @@ def build_reason(
         return "다음 단계로 도전해 보기 좋은 실험이에요"
 
     if best_signal == "follow":
-        return "팔로우한 연구원들이 최근에 한 실험이에요"
+        # best_val > 0이므로 follow_signal > 0이며, 따라서 follow_count >= 1이 항상 보장된다.
+        assert scored.follow_count > 0
+        return f"팔로우한 연구원 {scored.follow_count}명이 한 실험이에요"
 
     return "다음 단계로 도전해 보기 좋은 실험이에요"
