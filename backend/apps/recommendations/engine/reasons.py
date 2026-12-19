@@ -39,9 +39,13 @@ def has_batchim(word: str) -> bool:
 
     if ch.isascii() and ch.isalpha():
         lower = ch.lower()
-        # 소문자로 끝나고 앞 글자가 모음이면 영문 단어로 읽어 자음 받침 처리 (예: Lock, Map, Set)
-        if ch.islower() and prev.isascii() and prev.lower() in _ENGLISH_VOWELS:
-            return lower in _ENGLISH_CONSONANT_BATCHIM
+        if ch.islower() and prev.isascii() and prev.isalpha():
+            # 영문 소문자 단어가 -ng/-ck로 끝나면 받침 있음 (예: Lock, Stack, Paging, Hashing)
+            if (prev + ch).lower() in {"ng", "ck"}:
+                return True
+            # 소문자 끝 + 앞 글자가 모음이면 영문 단어 자음 받침 처리 (예: Heap, Map, Set)
+            if prev.lower() in _ENGLISH_VOWELS:
+                return lower in _ENGLISH_CONSONANT_BATCHIM
         # 대문자 약어(CPU, SQL, HTTP, RAM 등)는 알파벳 이름의 한국어 발음 기준
         return lower in _ACRONYM_BATCHIM
 
