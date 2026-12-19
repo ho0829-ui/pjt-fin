@@ -11,7 +11,7 @@ beforeAll(() => {
 });
 
 describe("App", () => {
-  it("switches layout attribute according to route meta.layout", async () => {
+  it("switches layout attribute according to route meta.layout and renders exactly one main landmark", async () => {
     const router = createCampusRouter(createMemoryHistory());
     await router.push("/");
     await router.isReady();
@@ -23,11 +23,15 @@ describe("App", () => {
     });
 
     expect(wrapper.find("[data-layout='default']").exists()).toBe(true);
+    expect(wrapper.findAll("main")).toHaveLength(1);
+    expect(wrapper.find("main#main-content").exists()).toBe(true);
 
     await router.push("/campus/enter/os");
     expect(wrapper.find("[data-layout='fullscreen']").exists()).toBe(true);
+    expect(wrapper.findAll("main")).toHaveLength(1);
 
     await router.push("/campus/terminal/home");
     expect(wrapper.find("[data-layout='terminal']").exists()).toBe(true);
+    expect(wrapper.findAll("main")).toHaveLength(1);
   });
 });

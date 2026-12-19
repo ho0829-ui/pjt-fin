@@ -78,6 +78,14 @@ describe("shared state components", () => {
     });
     const noTraceWrapper = mount(ErrorState, { props: { error: noTraceError } });
     expect(noTraceWrapper.find("[data-testid='error-trace']").exists()).toBe(false);
+
+    const canceledError = new ApiError({
+      status: 0,
+      code: "CANCELED",
+      message: "요청이 취소됐어요.",
+    });
+    const canceledWrapper = mount(ErrorState, { props: { error: canceledError } });
+    expect(canceledWrapper.find("[data-testid='error-state']").exists()).toBe(false);
   });
 });
 
@@ -90,6 +98,7 @@ describe("shared AI components & aiState mapping", () => {
     expect(aiStateFromCode("AI_UNAVAILABLE")).toBe("unavailable");
     expect(aiStateFromCode("RATE_LIMITED")).toBeNull();
     expect(aiStateFromCode("NETWORK_ERROR")).toBeNull();
+    expect(aiStateFromCode("CANCELED")).toBeNull();
     expect(aiStateFromCode("constructor")).toBeNull();
     expect(aiStateFromCode("toString")).toBeNull();
     expect(aiStateFromCode(null)).toBeNull();

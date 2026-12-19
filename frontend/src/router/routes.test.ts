@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 
 import App from "@/App.vue";
@@ -256,11 +256,21 @@ describe("routing & terminal frame behavior", () => {
     expect(router.currentRoute.value.path).toBe("/campus");
 
     // Passing hint via history.state renders static hint
-    await router.push({ name: "E02", state: { hint: "준비 큐 순서를 먼저 살펴보세요." } });
+    await router.push({
+      name: "E02",
+      state: { hint: "준비 큐 순서를 먼저 살펴보세요.", back: "/campus" },
+    });
     await flushPromises();
     expect(wrapper.find("[data-testid='ai-fallback-hint']").text()).toContain(
       "준비 큐 순서를 먼저 살펴보세요.",
     );
+
+    // With in-app back history (/campus -> E02), 돌아가기 calls router.back() to return to /campus
+    const backSpy = vi.spyOn(router, "back");
+    await wrapper.find("[data-testid='e02-back']").trigger("click");
+    await flushPromises();
+    expect(backSpy).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.path).toBe("/campus");
 
     await router.push("/maintenance");
     await flushPromises();

@@ -46,6 +46,7 @@ const description = computed(() => {
 
 <template>
   <div
+    v-if="error.code !== 'CANCELED'"
     role="alert"
     class="d-flex flex-column align-items-start gap-2 p-4"
     data-testid="error-state"

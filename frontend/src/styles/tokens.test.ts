@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const tokensCssPath = resolve(srcDir, "styles", "tokens.css");
+const mainCssPath = resolve(srcDir, "styles", "main.css");
 
 function collectVueFiles(dir: string): string[] {
   const results: string[] = [];
@@ -60,6 +61,13 @@ describe("design tokens", () => {
     expect(css).toContain("--font-heading:");
     expect(css).toContain("--font-body:");
     expect(css).toContain("--font-mono:");
+  });
+
+  it("maps Bootstrap .card variables to design tokens in main.css", () => {
+    const mainCss = readFileSync(mainCssPath, "utf8");
+    expect(mainCss).toMatch(
+      /\.card\s*\{[^}]*--bs-card-bg:\s*var\(--color-card\);[^}]*--bs-card-border-color:\s*var\(--color-line\);[^}]*\}/s,
+    );
   });
 
   it("forbids hardcoded HEX or rgb() colors inside src/**/*.vue files", () => {

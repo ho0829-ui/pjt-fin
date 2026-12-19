@@ -40,7 +40,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleKeydown);
   if (previousFocus && previousFocus.isConnected) {
-    previousFocus.focus();
+    previousFocus.focus({ preventScroll: true });
   }
 });
 </script>

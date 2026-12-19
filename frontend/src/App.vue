@@ -9,7 +9,12 @@ const layout = computed<RouteLayout>(() => route.meta.layout ?? "default");
 </script>
 
 <template>
-  <div class="min-vh-100 d-flex flex-column" :class="`layout-${layout}`" :data-layout="layout">
+  <main
+    id="main-content"
+    class="min-vh-100 d-flex flex-column"
+    :class="`layout-${layout}`"
+    :data-layout="layout"
+  >
     <RouterView />
-  </div>
+  </main>
 </template>

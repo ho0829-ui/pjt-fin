@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import AiBudgetExceeded from "@/components/ai/AiBudgetExceeded.vue";
 import Panel from "@/components/Panel.vue";
 
+const route = useRoute();
 const router = useRouter();
 
 const fallbackHint = computed(() => {
+  void route.fullPath;
   const state = router.options.history.state as { hint?: unknown } | null;
   return typeof state?.hint === "string" && state.hint.trim() !== "" ? state.hint : null;
 });
