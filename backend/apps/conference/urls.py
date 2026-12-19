@@ -1,3 +1,17 @@
+from __future__ import annotations
+
+from django.urls import path
+
+from apps.conference import views
+
 app_name = "conference"
 
-urlpatterns: list = []
+urlpatterns = [
+    path("submissions", views.SubmissionListCreateView.as_view(), name="submission-list"),
+    path(
+        "submissions/<int:submission_id>",
+        views.SubmissionDetailView.as_view(),
+        name="submission-detail",
+    ),
+    path("me/submissions", views.MySubmissionListView.as_view(), name="my-submissions"),
+]

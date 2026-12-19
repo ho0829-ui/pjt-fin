@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+from typing import Any
+
+from drf_spectacular.utils import extend_schema_field
+from rest_framework import serializers
+
+from apps.conference.models import (
+    ALLOWED_SUBMISSION_TYPE_KEYS,
+    GALLERY_ABSTRACT_EXCERPT_LENGTH,
+    SUBMISSION_ABSTRACT_MAX_LENGTH,
+    SUBMISSION_TITLE_MAX_LENGTH,
+    Submission,
+)
+from apps.conference.permissions import is_active_user
+
+
+def _reject_nul(value: str) -> str:
+    if "\x00" in value:
+        raise serializers.ValidationError("NUL 문자는 쓸 수 없어요.")
+    return value
+
+
+def _reject_whitespace_only(value: str) -> str:
+    if not value.strip():
+        raise serializers.ValidationError("내용을 입력해 주세요.")
+    return value
+
+
+class _RequiredTextField(serializers.CharField):
+    def __init__(self, *, max_length: int, trim_whitespace: bool = True, **kwargs: Any) -> None:
+        super().__init__(
+            max_length=max_length,
+            min_length=1,
+            allow_blank=False,
+            trim_whitespace=trim_whitespace,
+            validators=[_reject_nul, _reject_whitespace_only],
+            **kwargs,
+        )
+
+
+def _validate_type_key_choice(value: str) -> str:
+    if value not in ALLOWED_SUBMISSION_TYPE_KEYS:
+        raise serializers.ValidationError("허용된 시뮬레이터 실험 타입이 아니에요.")
+    return value
+
+
+def _validate_config_object(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise serializers.ValidationError("설정은 JSON 객체여야 해요.")
+    return value
+
+
+# --- requests ------------------------------------------------------------------------------
+
+
+class SubmissionCreateSerializer(serializers.Serializer):
+    title = _RequiredTextField(max_length=SUBMISSION_TITLE_MAX_LENGTH)
+    abstract = _RequiredTextField(
+        max_length=SUBMISSION_ABSTRACT_MAX_LENGTH,
+        trim_whitespace=False,
+    )
+    type_key = serializers.CharField(
+        max_length=50,
+        validators=[_validate_type_key_choice],
+    )
+    config = serializers.JSONField(allow_null=False)
+
+    def validate_config(self, value: Any) -> dict[str, Any]:
+        return _validate_config_object(value)
+
+
+class SubmissionUpdateSerializer(serializers.Serializer):
+    title = _RequiredTextField(max_length=SUBMISSION_TITLE_MAX_LENGTH, required=False)
+    abstract = _RequiredTextField(
+        max_length=SUBMISSION_ABSTRACT_MAX_LENGTH,
+        trim_whitespace=False,
+        required=False,
+    )
+    type_key = serializers.CharField(
+        max_length=50,
+        validators=[_validate_type_key_choice],
+        required=False,
+    )
+    config = serializers.JSONField(allow_null=False, required=False)
+
+    def validate_config(self, value: Any) -> dict[str, Any]:
+        return _validate_config_object(value)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if not attrs:
+            raise serializers.ValidationError("바꿀 항목을 하나 이상 보내 주세요.")
+        return attrs
+
+
+# --- responses -----------------------------------------------------------------------------
+
+
+class ConferenceAuthorSerializer(serializers.Serializer):
+    nickname = serializers.CharField()
+
+
+def serialize_author(user: Any) -> dict[str, str] | None:
+    if not is_active_user(user):
+        return None
+    return {"nickname": user.nickname}
+
+
+class SubmissionDetailSerializer(serializers.ModelSerializer):
+    type_key = serializers.CharField(source="type_id", read_only=True)
+    status = serializers.CharField(
+        read_only=True,
+        help_text="draft | reviewing | accepted | rejected",
+    )
+    author = serializers.SerializerMethodField()
+    liked_by_me = serializers.SerializerMethodField()
+    review_note = serializers.CharField(required=False, read_only=True)
+
+    class Meta:
+        model = Submission
+        fields = [
+            "id",
+            "title",
+            "abstract",
+            "type_key",
+            "config",
+            "status",
+            "author",
+            "like_count",
+            "liked_by_me",
+            "post_id",
+            "review_note",
+            "created_at",
+            "updated_at",
+        ]
+
+    @extend_schema_field(ConferenceAuthorSerializer(allow_null=True))
+    def get_author(self, obj: Submission) -> dict[str, str] | None:
+        return serialize_author(obj.user)
+
+    def get_liked_by_me(self, obj: Submission) -> bool:
+        return bool(self.context.get("liked_by_me", False))
+
+    def to_representation(self, instance: Submission) -> dict[str, Any]:
+        data = super().to_representation(instance)
+        if not self.context.get("include_review_note", False):
+            data.pop("review_note", None)
+        return data
+
+
+class MySubmissionItemSerializer(serializers.ModelSerializer):
+    type_key = serializers.CharField(source="type_id", read_only=True)
+    status = serializers.CharField(
+        read_only=True,
+        help_text="draft | reviewing | accepted | rejected",
+    )
+    abstract = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Submission
+        fields = [
+            "id",
+            "title",
+            "abstract",
+            "type_key",
+            "status",
+            "review_note",
+            "post_id",
+            "like_count",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_abstract(self, obj: Submission) -> str:
+        return obj.abstract[:GALLERY_ABSTRACT_EXCERPT_LENGTH]
