@@ -2,8 +2,6 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
-import { AiAccessNotice } from "@/components/ai";
-
 const props = defineProps<{
   wrongCount: number;
   isAuthenticated: boolean;
@@ -64,11 +62,24 @@ const mode = computed<"none" | "advisor_done" | "verified_wrong" | "unverified_w
       </RouterLink>
     </div>
 
-    <div v-else class="d-flex flex-column gap-2" data-testid="advisor-notice-unverified">
-      <AiAccessNotice reason="EMAIL_NOT_VERIFIED" />
-      <p class="small text-ink-muted px-4 pb-2 mb-0">
-        이메일 인증을 마치면 오답 기반 지도교수 복습 과제를 받을 수 있어요.
-      </p>
+    <div
+      v-else
+      class="d-flex flex-wrap align-items-center justify-content-between gap-3"
+      data-testid="advisor-notice-unverified"
+    >
+      <div class="d-flex flex-column gap-1">
+        <h2 class="h6 mb-0 text-ink-strong">이메일 인증이 필요해요</h2>
+        <p class="small text-ink mb-0">
+          이메일 인증을 마치면 지도교수가 오답을 보고 복습 과제를 준비해 줘요.
+        </p>
+      </div>
+      <RouterLink
+        to="/auth/verify-email"
+        class="btn btn-outline-light advisor-cta"
+        data-testid="advisor-verify-link"
+      >
+        이메일 인증하기 →
+      </RouterLink>
     </div>
   </section>
 </template>

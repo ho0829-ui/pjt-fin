@@ -107,6 +107,7 @@ async function mountS14(
       { path: "/labs/:slug", name: "S12", component: { template: "<div />" } },
       { path: "/campus", name: "S10", component: { template: "<div />" } },
       { path: "/campus/terminal/assignments", name: "T3", component: { template: "<div />" } },
+      { path: "/auth/verify-email", name: "S04", component: { template: "<div />" } },
       { path: "/login", name: "S02", component: { template: "<div />" } },
     ],
   });
@@ -364,17 +365,22 @@ describe("S14 ExperimentResultView", () => {
       "/campus/terminal/assignments",
     );
 
-    // 2) 미인증 사용자 + 오답 -> AiAccessNotice (EMAIL_NOT_VERIFIED)
+    // 2) 미인증 사용자 + 오답 -> 지도교수 전용 미인증 안내 + 인증 화면 링크 (AI 조교 문구 없음)
     const unverifiedWrong = await mountS14("/experiments/cpu-scheduling/result", {
       authenticated: true,
       emailVerified: false,
       handoff: wrongHandoff,
     });
     await flushPromises();
-    expect(unverifiedWrong.wrapper.find("[data-testid='advisor-notice-unverified']").exists()).toBe(
-      true,
+    const unverifiedBox = unverifiedWrong.wrapper.find("[data-testid='advisor-notice-unverified']");
+    expect(unverifiedBox.exists()).toBe(true);
+    expect(unverifiedBox.text()).toContain(
+      "이메일 인증을 마치면 지도교수가 오답을 보고 복습 과제를 준비해 줘요",
     );
-    expect(unverifiedWrong.wrapper.find("[data-testid='ai-access-notice']").exists()).toBe(true);
+    expect(unverifiedBox.text()).not.toContain("AI 조교");
+    expect(
+      unverifiedWrong.wrapper.find("[data-testid='advisor-verify-link']").attributes("href"),
+    ).toBe("/auth/verify-email");
 
     // 3) 비로그인 + 오답 -> 안내 숨김
     const anonWrong = await mountS14("/experiments/cpu-scheduling/result", {

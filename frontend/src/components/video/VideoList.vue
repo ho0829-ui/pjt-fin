@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { getConceptVideos } from "@/api/concepts";
+import Panel from "@/components/Panel.vue";
 
 export interface VideoConceptInput {
   slug: string;
@@ -116,8 +117,9 @@ watch(
 </script>
 
 <template>
-  <section
+  <Panel
     v-if="shouldShowSection"
+    as="section"
     class="video-section d-flex flex-column gap-3"
     :aria-label="title"
     data-testid="video-list"
@@ -199,7 +201,7 @@ watch(
         </article>
       </div>
     </div>
-  </section>
+  </Panel>
 </template>
 
 <style scoped>

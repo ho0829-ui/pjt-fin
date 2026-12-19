@@ -173,8 +173,8 @@ watch(
           @click="handleSelect(item)"
           @keydown.enter.prevent="handleSelect(item)"
         >
-          <div class="d-flex flex-column gap-2">
-            <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="d-flex flex-column gap-2">
+            <span class="d-flex flex-wrap align-items-center gap-2">
               <span class="rec-dot" aria-hidden="true" />
               <span class="badge rec-badge font-mono" data-testid="rec-difficulty">
                 {{ difficultyLabel(item.experiment.difficulty) }}
@@ -186,14 +186,14 @@ watch(
               >
                 대표 실험
               </span>
-            </div>
-            <h3 class="h6 mb-0 text-ink-strong" data-testid="rec-title">
+            </span>
+            <span class="h6 mb-0 text-ink-strong d-block" data-testid="rec-title">
               {{ item.experiment.title }}
-            </h3>
-            <p class="small text-ink-muted mb-0" data-testid="rec-reason">
+            </span>
+            <span class="small text-ink-muted mb-0 d-block" data-testid="rec-reason">
               {{ item.reason }}
-            </p>
-          </div>
+            </span>
+          </span>
 
           <span class="small rec-cta" aria-hidden="true">실험 시작하기 →</span>
         </button>

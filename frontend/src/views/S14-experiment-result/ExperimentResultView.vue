@@ -321,8 +321,8 @@ onBeforeUnmount(() => {
             class="score-pill px-3 py-2 d-inline-flex align-items-center gap-2"
             data-testid="result-score-summary"
           >
-            <span class="small text-ink-muted">점수 요약</span>
-            <strong class="font-mono text-ink-strong">
+            <span class="small text-ink-muted" aria-hidden="true">점수 요약</span>
+            <strong class="font-mono text-ink-strong" aria-hidden="true">
               {{ correctCount }} / {{ totalCount }}
             </strong>
             <span class="visually-hidden">
@@ -442,11 +442,7 @@ onBeforeUnmount(() => {
           <RecommendationList context="result" :experiment="experiment.slug" />
         </Panel>
 
-        <div v-if="experiment.concepts.length > 0" class="video-panel-wrap">
-          <Panel as="div">
-            <VideoList :concepts="experiment.concepts" />
-          </Panel>
-        </div>
+        <VideoList v-if="experiment.concepts.length > 0" :concepts="experiment.concepts" />
 
         <footer
           class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3"
@@ -542,9 +538,5 @@ onBeforeUnmount(() => {
   border-color: var(--exp-accent, var(--color-building-os));
   color: var(--color-base);
   font-weight: 700;
-}
-
-.video-panel-wrap:not(:has([data-testid="video-list"])) {
-  display: none;
 }
 </style>
