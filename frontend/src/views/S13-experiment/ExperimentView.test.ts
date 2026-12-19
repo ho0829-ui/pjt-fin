@@ -850,6 +850,159 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect((fromDefault.config as { algorithm: string }).algorithm).toBe("FCFS");
     expect(fromDefault.initialTick).toBe(0);
   });
+
+  it("로그인 상태에서 ③ 자동 저장 응답이 돌아와도 이어하기 배너가 뜨지 않고 진행 중인 tick·재생·설정이 유지된다", async () => {
+    vi.useFakeTimers();
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    const cancelRafSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+
+    let resolveSavePut!: (v: experimentsApi.ExperimentProgress) => void;
+    vi.mocked(experimentsApi.putExperimentProgress)
+      .mockResolvedValueOnce({
+        experiment_id: 1,
+        experiment_slug: "cpu-scheduling",
+        status: "in_progress",
+        best_score: null,
+        attempts: 0,
+        last_state: null,
+        last_visited_at: "2026-12-19T00:00:00Z",
+        updated_at: "2026-12-19T00:00:00Z",
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSavePut = resolve;
+          }),
+      );
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    // ③ 진입 후 t=3까지 한 단계씩 진행 → 3초 뒤 저장 PUT 발송(응답 대기)
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    for (let i = 0; i < 3; i++) {
+      await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    }
+    expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 3");
+
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(2);
+    const sentStateAtT3 = vi.mocked(experimentsApi.putExperimentProgress).mock.calls[1]![1]
+      .last_state;
+
+    // 저장 응답 전에 사용자가 t=5로 진행하고 재생 시작
+    await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 5");
+    await wrapper.find("[data-testid='cpu-play-btn']").trigger("click");
+    expect(wrapper.find("[data-testid='cpu-play-btn']").text()).toBe("일시정지");
+
+    // 이제 저장 응답 도착(t=3 last_state 포함)
+    resolveSavePut({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: sentStateAtT3,
+      last_visited_at: "2026-12-19T00:00:03Z",
+      updated_at: "2026-12-19T00:00:03Z",
+    });
+    await flushPromises();
+
+    // 배너는 나타나지 않고, t=5와 재생 상태가 그대로 유지된다
+    expect(wrapper.find("[data-testid='resume-banner']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 5");
+    expect(wrapper.find("[data-testid='cpu-play-btn']").text()).toBe("일시정지");
+
+    rafSpy.mockRestore();
+    cancelRafSpy.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("저장 응답이 오는 동안 사용자가 바꾼 시뮬레이터 설정값이 덮어써지지 않고 유지된다", async () => {
+    vi.useFakeTimers();
+
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+
+    let resolveSavePut!: (v: experimentsApi.ExperimentProgress) => void;
+    vi.mocked(experimentsApi.putExperimentProgress)
+      .mockResolvedValueOnce({
+        experiment_id: 1,
+        experiment_slug: "cpu-scheduling",
+        status: "in_progress",
+        best_score: null,
+        attempts: 0,
+        last_state: null,
+        last_visited_at: "2026-12-19T00:00:00Z",
+        updated_at: "2026-12-19T00:00:00Z",
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSavePut = resolve;
+          }),
+      );
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(2);
+    const oldFcfsState = vi.mocked(experimentsApi.putExperimentProgress).mock.calls[1]![1]
+      .last_state;
+
+    // 저장 응답 대기 중에 RR + 퀀텀 5로 설정 변경
+    await wrapper.find("[data-testid='algo-btn-RR']").trigger("click");
+    await wrapper.find("[data-testid='quantum-input']").setValue("5");
+
+    // 이전 FCFS 저장 응답 도착
+    resolveSavePut({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: oldFcfsState,
+      last_visited_at: "2026-12-19T00:00:03Z",
+      updated_at: "2026-12-19T00:00:03Z",
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='algo-btn-RR']").attributes("aria-pressed")).toBe("true");
+    expect((wrapper.find("[data-testid='quantum-input']").element as HTMLInputElement).value).toBe(
+      "5",
+    );
+    expect(wrapper.find("[data-testid='resume-banner']").exists()).toBe(false);
+
+    vi.useRealTimers();
+  });
 });
 
 describe("S13 조교 패널·S14/S27 전달 연동", () => {

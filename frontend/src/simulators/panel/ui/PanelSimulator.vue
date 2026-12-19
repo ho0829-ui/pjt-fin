@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 
 import MarkdownView from "@/components/markdown/MarkdownView.vue";
 import { EmptyState } from "@/components/states";
@@ -51,13 +51,6 @@ function goNext(): void {
   currentStep.value += 1;
   emit("stateChange", buildState());
 }
-
-watch(
-  () => [props.config, props.initialStep] as const,
-  ([, nextInitial]) => {
-    currentStep.value = clampStep(nextInitial);
-  },
-);
 
 defineExpose({
   getSimulatorState: buildState,

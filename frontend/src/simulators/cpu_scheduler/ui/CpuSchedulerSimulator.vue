@@ -346,16 +346,6 @@ watch(
   { immediate: true },
 );
 
-watch(
-  () => [props.initialConfig, props.initialTick] as const,
-  ([nextCfg, nextTick]) => {
-    stopPlayback();
-    formConfig.value = cloneConfig(nextCfg);
-    const maxTick = simulationResult.value?.makespan ?? 0;
-    currentTick.value = Math.max(0, Math.min(Math.trunc(nextTick), maxTick));
-  },
-);
-
 defineExpose({
   getSimulatorState,
 });

@@ -53,12 +53,14 @@ const loadError = ref<ApiError | null>(null);
 const notFound = ref(false);
 const experiment = ref<ExperimentDetail | null>(null);
 const questions = ref<ExperimentQuestion[]>([]);
-const progress = ref<ExperimentProgress | null>(null);
+const initialProgress = ref<ExperimentProgress | null>(null);
+const currentProgressStatus = ref<string | null>(null);
 
 const assignment = ref<AdvisorAssignmentDetail | null>(null);
 const assignmentBannerMode = ref<"none" | "loaded" | "unauthenticated" | "error">("none");
 
-const useResumedState = ref(true);
+/** 배너에 답하지 않았을 때 기본은 "처음부터"(false). "이어서 하기" 선택 시에만 true로 전환한다. */
+const useResumedState = ref(false);
 const resumePromptDismissed = ref(false);
 const simulatorResetCounter = ref(0);
 
@@ -124,7 +126,7 @@ const rootStyle = computed(() => ({
 
 const validSavedLastState = computed(() =>
   experiment.value
-    ? extractValidLastState(progress.value?.last_state, experiment.value.type_key)
+    ? extractValidLastState(initialProgress.value?.last_state, experiment.value.type_key)
     : null,
 );
 
@@ -143,7 +145,7 @@ const startState = computed(() => {
   return resolveStartState({
     typeKey: experiment.value.type_key,
     assignmentConfig: assignment.value?.simulator_config,
-    lastState: progress.value?.last_state,
+    lastState: initialProgress.value?.last_state,
     defaultConfig: experiment.value.config,
     useLastState: useResumedState.value,
   });
@@ -207,7 +209,7 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
 
   try {
     const updated = await putExperimentProgress(experiment.value.slug, payload);
-    progress.value = updated;
+    currentProgressStatus.value = updated.status;
     saveError.value = null;
     lastFailedSavePayload.value = null;
   } catch (err: unknown) {
@@ -497,10 +499,11 @@ async function loadExperiment(): Promise<void> {
   notFound.value = false;
   experiment.value = null;
   questions.value = [];
-  progress.value = null;
+  initialProgress.value = null;
+  currentProgressStatus.value = null;
   assignment.value = null;
   assignmentBannerMode.value = "none";
-  useResumedState.value = true;
+  useResumedState.value = false;
   resumePromptDismissed.value = false;
   quizAnswers.value = {};
   attemptStates.value = {};
@@ -551,7 +554,8 @@ async function loadExperiment(): Promise<void> {
       loadAssignmentPromise,
     ]);
 
-    progress.value = loadedProgress;
+    initialProgress.value = loadedProgress;
+    currentProgressStatus.value = loadedProgress?.status ?? null;
     assignment.value = loadedAssignment;
     questions.value = loadedAssignment
       ? normalizeQuestionList(loadedAssignment.questions.slice(0, 5))
@@ -583,6 +587,7 @@ watch(
 defineExpose({
   scheduleStateSave,
   startState,
+  currentProgressStatus,
 });
 </script>
 
