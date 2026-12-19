@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import secrets
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest import mock
 
 import pytest
 from django.apps import apps as django_apps
@@ -31,6 +32,7 @@ from apps.quizzes.models import (
     QuestionKind,
     QuizAttempt,
 )
+from apps.recommendations import services as recommendation_services
 from apps.recommendations.models import (
     InterestGoal,
     InterestLevel,
@@ -615,3 +617,150 @@ def test_follow_signal_fixed_query_count_with_multiple_followings(
         res = client.get("/api/v1/recommendations?context=home&limit=6")
     assert res.status_code == 200
     assert len(res.json()["data"]["recommendations"]) == 6
+
+
+@pytest.mark.django_db
+def test_follow_signal_cold_start_score_and_order_unchanged() -> None:
+    seeded = _seed_campus()
+    c_unmet = Concept.objects.create(slug="cs-unmet", name="선행")
+    exp_followed = _make_gated_experiment(
+        seeded,
+        slug="z-cs-followed",
+        building_key="network",
+        type_key=ExperimentTypeKey.URL_JOURNEY,
+        unmet_prereq=c_unmet,
+        concept_name="팔로우 완료 후보",
+    )
+    exp_plain = _make_gated_experiment(
+        seeded,
+        slug="a-cs-plain",
+        building_key="db",
+        type_key=ExperimentTypeKey.DB_INDEX,
+        unmet_prereq=c_unmet,
+        concept_name="일반 후보",
+    )
+
+    now = timezone.now()
+    newbie_with_follows = _make_user("cswith")
+    newbie_no_follows = _make_user("csnone")
+
+    for i in range(3):
+        peer = _make_user(f"csp{i}")
+        Follow.objects.create(follower=newbie_with_follows, following=peer)
+        ExperimentProgress.objects.create(
+            user=peer,
+            experiment=exp_followed,
+            status=ProgressStatus.COMPLETED,
+            last_visited_at=now - timedelta(hours=1),
+        )
+
+    res_with = _auth_client(newbie_with_follows).get("/api/v1/recommendations?context=home&limit=5")
+    res_none = _auth_client(newbie_no_follows).get("/api/v1/recommendations?context=home&limit=5")
+    assert res_with.status_code == 200
+    assert res_none.status_code == 200
+
+    recs_with = res_with.json()["data"]["recommendations"]
+    recs_none = res_none.json()["data"]["recommendations"]
+    slugs_with = [r["experiment"]["slug"] for r in recs_with]
+    slugs_none = [r["experiment"]["slug"] for r in recs_none]
+    assert slugs_with == slugs_none == [exp_followed.slug, exp_plain.slug]
+
+    scores_with = {
+        r["experiment"]["slug"]: RecommendationLog.objects.get(pk=r["log_id"]).score
+        for r in recs_with
+    }
+    scores_none = {
+        r["experiment"]["slug"]: RecommendationLog.objects.get(pk=r["log_id"]).score
+        for r in recs_none
+    }
+    for slug in slugs_with:
+        assert scores_with[slug] == pytest.approx(scores_none[slug])
+
+
+@pytest.mark.django_db
+def test_follow_signal_post_mode_contributes_to_score_and_order() -> None:
+    seeded = _seed_campus()
+    me, _, c_unmet = _make_personalized_learner(seeded, prefix="postsc")
+    # 두 후보 모두 type=db_index(post=1.0), 서로 다른 연구동(다양성 감쇠 없음),
+    # 알파벳상 a-post-plain < z-post-followed이지만 follow 기여(0.15)로 z-post-followed가 1위
+    exp_followed = _make_gated_experiment(
+        seeded,
+        slug="z-post-followed",
+        building_key="db",
+        type_key=ExperimentTypeKey.DB_INDEX,
+        unmet_prereq=c_unmet,
+        concept_name="B+트리",
+    )
+    exp_plain = _make_gated_experiment(
+        seeded,
+        slug="a-post-plain",
+        building_key="ds",
+        type_key=ExperimentTypeKey.DB_INDEX,
+        unmet_prereq=c_unmet,
+        concept_name="복합 인덱스",
+    )
+
+    now = timezone.now()
+    for i in range(3):
+        peer = _make_user(f"pstp{i}")
+        Follow.objects.create(follower=me, following=peer)
+        ExperimentProgress.objects.create(
+            user=peer,
+            experiment=exp_followed,
+            status=ProgressStatus.COMPLETED,
+            last_visited_at=now - timedelta(hours=1),
+        )
+
+    PostModel = django_apps.get_model("lounge", "Post")
+    post = PostModel.objects.create(
+        user=me,
+        category="question",
+        title="인덱스 질문",
+        body="본문",
+        simulator_state={"type": "db_index", "config": {}},
+    )
+
+    res = _auth_client(me).get(f"/api/v1/recommendations?context=post&post={post.id}&limit=5")
+    assert res.status_code == 200
+    recs = res.json()["data"]["recommendations"]
+    assert [r["experiment"]["slug"] for r in recs] == [exp_followed.slug, exp_plain.slug]
+
+    log_followed = RecommendationLog.objects.get(pk=recs[0]["log_id"])
+    log_plain = RecommendationLog.objects.get(pk=recs[1]["log_id"])
+    assert log_followed.signals == {"prereq": 0.0, "post": 1.0, "cf": 0.0, "follow": 1.0}
+    assert log_followed.score == pytest.approx(0.30 * 1.0 + 0.15 * 1.0)
+    assert log_plain.score == pytest.approx(0.30 * 1.0)
+
+
+@pytest.mark.django_db
+def test_follow_signal_exact_30d_boundary_inclusive() -> None:
+    seeded = _seed_campus()
+    me, _, c_unmet = _make_personalized_learner(seeded, prefix="exact")
+    exp = _make_gated_experiment(
+        seeded,
+        slug="f-exact-30d",
+        building_key="network",
+        type_key=ExperimentTypeKey.URL_JOURNEY,
+        unmet_prereq=c_unmet,
+        concept_name="정각 경계",
+    )
+
+    fixed = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
+    peer = _make_user("expeer")
+    Follow.objects.create(follower=me, following=peer)
+    ExperimentProgress.objects.create(
+        user=peer,
+        experiment=exp,
+        status=ProgressStatus.COMPLETED,
+        last_visited_at=fixed - timedelta(days=30),
+    )
+
+    with mock.patch.object(recommendation_services.timezone, "now", return_value=fixed):
+        res = _auth_client(me).get("/api/v1/recommendations?context=home&limit=3")
+
+    assert res.status_code == 200
+    recs = res.json()["data"]["recommendations"]
+    assert recs[0]["experiment"]["slug"] == exp.slug
+    log = RecommendationLog.objects.get(pk=recs[0]["log_id"])
+    assert log.signals["follow"] == pytest.approx(round(1 / 3, 4))
+    assert recs[0]["reason"] == "팔로우한 연구원 1명이 한 실험이에요"
