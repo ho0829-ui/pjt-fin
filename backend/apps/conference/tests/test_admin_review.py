@@ -5,6 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from apps.accounts.models import UserRole
+from apps.common.time import utc_now
 from apps.conference.models import Submission, SubmissionStatus
 from apps.conference.tests.conftest import auth_headers, guest_headers
 from apps.lounge.models import Post, PostCategory
@@ -86,6 +87,18 @@ def test_admin_submissions_list_auth_ordering_and_filters(
     )
 
     # Default status=reviewing -> oldest first (rev1, rev2) with cursor
+    default_res = api_client.get("/api/v1/admin/submissions", **auth_headers(admin))
+    assert default_res.status_code == 200
+    assert [it["id"] for it in default_res.json()["data"]["submissions"]] == [rev1.id, rev2.id]
+
+    # Empty ?status= must match default reviewing oldest-first ordering
+    empty_status_res = api_client.get("/api/v1/admin/submissions?status=", **auth_headers(admin))
+    assert empty_status_res.status_code == 200
+    assert [it["id"] for it in empty_status_res.json()["data"]["submissions"]] == [
+        rev1.id,
+        rev2.id,
+    ]
+
     p1 = api_client.get("/api/v1/admin/submissions?limit=1", **auth_headers(admin))
     assert p1.status_code == 200
     assert [it["id"] for it in p1.json()["data"]["submissions"]] == [rev1.id]
@@ -456,3 +469,75 @@ def test_admin_review_blocks_accept_for_withdrawn_author_but_allows_reject(
         assert res_rej.status_code == 200
         assert res_rej.json()["data"]["status"] == SubmissionStatus.REJECTED
         assert Post.objects.count() == 0
+
+
+def test_soft_deleted_discussion_post_returns_null_post_id_without_extra_queries(
+    api_client,
+    make_user,
+    make_experiment_type,
+    django_assert_num_queries,
+) -> None:
+    member = make_user("postdel")
+    admin = make_user("admpost", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    sub_deleted_post = Submission.objects.create(
+        user=member,
+        title="삭제될 토론 글 제출물",
+        abstract="초록 1",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+    sub_live_post = Submission.objects.create(
+        user=member,
+        title="유지될 토론 글 제출물",
+        abstract="초록 2",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+
+    r1 = api_client.patch(
+        f"/api/v1/admin/submissions/{sub_deleted_post.id}",
+        data={"status": "accepted"},
+        format="json",
+        **auth_headers(admin),
+    )
+    r2 = api_client.patch(
+        f"/api/v1/admin/submissions/{sub_live_post.id}",
+        data={"status": "accepted"},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert r1.status_code == 200 and r2.status_code == 200
+    deleted_post_id = r1.json()["data"]["post_id"]
+    live_post_id = r2.json()["data"]["post_id"]
+
+    # Soft-delete the first discussion post
+    Post.objects.filter(pk=deleted_post_id).update(deleted_at=utc_now())
+
+    # 1. Detail endpoint -> null for soft-deleted post, live id for live post
+    d_del = api_client.get(f"/api/v1/submissions/{sub_deleted_post.id}")
+    assert d_del.status_code == 200
+    assert d_del.json()["data"]["post_id"] is None
+
+    d_live = api_client.get(f"/api/v1/submissions/{sub_live_post.id}")
+    assert d_live.status_code == 200
+    assert d_live.json()["data"]["post_id"] == live_post_id
+
+    # 2. /me/submissions -> 2 queries (auth + select_related("post"))
+    with django_assert_num_queries(2):
+        my_res = api_client.get("/api/v1/me/submissions", **auth_headers(member))
+    assert my_res.status_code == 200
+    by_id_me = {it["id"]: it["post_id"] for it in my_res.json()["data"]["submissions"]}
+    assert by_id_me[sub_deleted_post.id] is None
+    assert by_id_me[sub_live_post.id] == live_post_id
+
+    # 3. /admin/submissions?status=accepted -> 2 queries (auth + select_related("user", "post"))
+    with django_assert_num_queries(2):
+        adm_res = api_client.get("/api/v1/admin/submissions?status=accepted", **auth_headers(admin))
+    assert adm_res.status_code == 200
+    by_id_adm = {it["id"]: it["post_id"] for it in adm_res.json()["data"]["submissions"]}
+    assert by_id_adm[sub_deleted_post.id] is None
+    assert by_id_adm[sub_live_post.id] == live_post_id

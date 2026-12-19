@@ -81,7 +81,7 @@ def create_submission(
 
 def get_submission_for_viewer(*, submission_id: int, viewer: Any) -> tuple[Submission, bool, bool]:
     """Return (submission, liked_by_me, include_review_note) or raise 404."""
-    submission = Submission.objects.select_related("user").filter(pk=submission_id).first()
+    submission = Submission.objects.select_related("user", "post").filter(pk=submission_id).first()
     if submission is None:
         raise NotFound(message="제출물을 찾을 수 없어요.")
 
@@ -149,7 +149,7 @@ def update_submission(
             ]
         )
 
-    return Submission.objects.select_related("user").get(pk=submission_id)
+    return Submission.objects.select_related("user", "post").get(pk=submission_id)
 
 
 def delete_submission(*, user: User, submission_id: int) -> None:
@@ -166,7 +166,7 @@ def delete_submission(*, user: User, submission_id: int) -> None:
 
 
 def list_my_submissions(*, user: User) -> QuerySet[Submission]:
-    return Submission.objects.filter(user=user)
+    return Submission.objects.select_related("post").filter(user=user)
 
 
 def annotate_liked_by_me(qs: QuerySet[Submission], viewer: Any) -> QuerySet[Submission]:
@@ -341,7 +341,7 @@ def list_my_followers(*, user: User) -> QuerySet[Follow]:
 
 
 def list_admin_submissions(*, status_filter: str) -> QuerySet[Submission]:
-    return Submission.objects.select_related("user").filter(status=status_filter)
+    return Submission.objects.select_related("user", "post").filter(status=status_filter)
 
 
 def review_submission(
@@ -392,4 +392,4 @@ def review_submission(
             submission.post = post
             submission.save(update_fields=["post", "updated_at"])
 
-    return Submission.objects.select_related("user").get(pk=submission_id)
+    return Submission.objects.select_related("user", "post").get(pk=submission_id)

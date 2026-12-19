@@ -412,8 +412,10 @@ class AdminSubmissionListView(ListAPIView):
     serializer_class = s.AdminSubmissionSerializer
 
     def get_cursor_ordering(self, request: Request) -> tuple[str, ...]:
-        status_param = request.query_params.get("status", SubmissionStatus.REVIEWING)
-        if status_param == SubmissionStatus.REVIEWING:
+        resolved_status = getattr(self, "_resolved_status", None)
+        if resolved_status is None:
+            resolved_status = request.query_params.get("status") or SubmissionStatus.REVIEWING
+        if resolved_status == SubmissionStatus.REVIEWING:
             return ("created_at", "id")
         return ("-created_at", "-id")
 
@@ -422,7 +424,9 @@ class AdminSubmissionListView(ListAPIView):
             return Submission.objects.none()
         query = s.AdminSubmissionListQuerySerializer(data=self.request.query_params)
         query.is_valid(raise_exception=True)
-        return services.list_admin_submissions(status_filter=query.validated_data["status"])
+        resolved_status = query.validated_data["status"]
+        self._resolved_status = resolved_status
+        return services.list_admin_submissions(status_filter=resolved_status)
 
 
 class AdminSubmissionReviewView(APIView):

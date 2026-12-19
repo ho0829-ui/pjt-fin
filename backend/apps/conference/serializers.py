@@ -121,6 +121,15 @@ def serialize_author(user: Any) -> dict[str, str] | None:
     return {"nickname": user.nickname}
 
 
+def serialize_live_post_id(obj: Submission) -> int | None:
+    if obj.post_id is None:
+        return None
+    post = obj.post
+    if post is None or post.deleted_at is not None:
+        return None
+    return obj.post_id
+
+
 class SubmissionGalleryItemSerializer(serializers.ModelSerializer):
     type_key = serializers.CharField(source="type_id", read_only=True)
     abstract = serializers.SerializerMethodField()
@@ -161,6 +170,7 @@ class SubmissionDetailSerializer(serializers.ModelSerializer):
     )
     author = serializers.SerializerMethodField()
     liked_by_me = serializers.SerializerMethodField()
+    post_id = serializers.SerializerMethodField()
     review_note = serializers.CharField(required=False, read_only=True)
 
     class Meta:
@@ -188,6 +198,10 @@ class SubmissionDetailSerializer(serializers.ModelSerializer):
     def get_liked_by_me(self, obj: Submission) -> bool:
         return bool(self.context.get("liked_by_me", False))
 
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_post_id(self, obj: Submission) -> int | None:
+        return serialize_live_post_id(obj)
+
     def to_representation(self, instance: Submission) -> dict[str, Any]:
         data = super().to_representation(instance)
         if not self.context.get("include_review_note", False):
@@ -202,6 +216,7 @@ class MySubmissionItemSerializer(serializers.ModelSerializer):
         help_text="draft | reviewing | accepted | rejected",
     )
     abstract = serializers.SerializerMethodField()
+    post_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Submission
@@ -220,6 +235,10 @@ class MySubmissionItemSerializer(serializers.ModelSerializer):
 
     def get_abstract(self, obj: Submission) -> str:
         return obj.abstract[:GALLERY_ABSTRACT_EXCERPT_LENGTH]
+
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_post_id(self, obj: Submission) -> int | None:
+        return serialize_live_post_id(obj)
 
 
 class ResearcherProgressSummarySerializer(serializers.Serializer):
@@ -266,11 +285,14 @@ _ADMIN_REVIEW_DECISIONS = frozenset(
 class AdminSubmissionListQuerySerializer(serializers.Serializer):
     status = serializers.CharField(
         required=False,
+        allow_blank=True,
         default=SubmissionStatus.REVIEWING,
         help_text="reviewing | accepted | rejected",
     )
 
     def validate_status(self, value: str) -> str:
+        if value == "":
+            return SubmissionStatus.REVIEWING
         if value not in _ADMIN_LIST_STATUSES:
             raise serializers.ValidationError("reviewing, accepted, rejected 중 하나여야 해요.")
         return value
@@ -313,6 +335,7 @@ class AdminSubmissionSerializer(serializers.ModelSerializer):
         help_text="draft | reviewing | accepted | rejected",
     )
     author = serializers.SerializerMethodField()
+    post_id = serializers.SerializerMethodField()
 
     class Meta:
         model = Submission
@@ -334,3 +357,7 @@ class AdminSubmissionSerializer(serializers.ModelSerializer):
     @extend_schema_field(ConferenceAuthorSerializer(allow_null=True))
     def get_author(self, obj: Submission) -> dict[str, str] | None:
         return serialize_author(obj.user)
+
+    @extend_schema_field(serializers.IntegerField(allow_null=True))
+    def get_post_id(self, obj: Submission) -> int | None:
+        return serialize_live_post_id(obj)
