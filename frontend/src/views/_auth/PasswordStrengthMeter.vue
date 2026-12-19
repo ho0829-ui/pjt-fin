@@ -5,6 +5,7 @@ import { evaluatePasswordStrength } from "./policy";
 
 interface Props {
   password: string;
+  hintId?: string;
 }
 
 const props = defineProps<Props>();
@@ -43,6 +44,7 @@ const barClass = computed(() => {
     </div>
     <p
       v-if="password && strength.hint"
+      :id="hintId"
       class="small text-ink-muted mt-1 mb-0"
       data-testid="strength-hint"
     >

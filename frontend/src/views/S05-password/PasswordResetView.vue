@@ -1,21 +1,25 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { confirmPasswordReset, requestPasswordReset } from "@/api/auth";
 import { fieldErrors, normalizeApiError } from "@/api/errors";
+import { useAuthStore } from "@/stores/auth";
 import AuthCard from "@/views/_auth/AuthCard.vue";
 import { formatCommonAuthError } from "@/views/_auth/errors";
 import PasswordStrengthMeter from "@/views/_auth/PasswordStrengthMeter.vue";
-import { validateEmail, validatePassword } from "@/views/_auth/policy";
+import { evaluatePasswordStrength, validateEmail, validatePassword } from "@/views/_auth/policy";
 
 type ResetMode = "request" | "confirm";
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 
-const mode = ref<ResetMode>("request");
-const resetToken = ref<string | null>(null);
+// setup 시점에 토큰과 모드를 결정해 첫 렌더부터 확정 모드로 그린다(n1).
+const initialToken = typeof route.query.token === "string" ? route.query.token.trim() : "";
+const mode = ref<ResetMode>(initialToken ? "confirm" : "request");
+const resetToken = ref<string | null>(initialToken || null);
 const tokenExpired = ref(false);
 
 // 요청 모드 상태
@@ -37,6 +41,17 @@ const formError = ref<string | null>(null);
 const emailInputRef = ref<HTMLInputElement | null>(null);
 const newPasswordInputRef = ref<HTMLInputElement | null>(null);
 const confirmPasswordInputRef = ref<HTMLInputElement | null>(null);
+
+const newPasswordDescribedBy = computed(() => {
+  const ids: string[] = [];
+  if (confirmErrors.newPassword) {
+    ids.push("reset-new-password-error");
+  }
+  if (newPassword.value && evaluatePasswordStrength(newPassword.value).hint) {
+    ids.push("reset-new-password-hint");
+  }
+  return ids.length > 0 ? ids.join(" ") : undefined;
+});
 
 function switchToRequestMode(): void {
   mode.value = "request";
@@ -122,6 +137,8 @@ async function handleConfirmSubmit(): Promise<void> {
   submitting.value = true;
   try {
     await confirmPasswordReset(resetToken.value, newPassword.value);
+    // 서버가 모든 기존 세션을 폐기하므로 클라이언트 세션도 비운 뒤 S02로 이동한다(m1).
+    auth.clear();
     await router.replace({
       name: "S02",
       state: { authNotice: "PASSWORD_RESET" },
@@ -153,11 +170,6 @@ async function handleConfirmSubmit(): Promise<void> {
 }
 
 onMounted(async () => {
-  const rawToken = typeof route.query.token === "string" ? route.query.token.trim() : "";
-  if (rawToken) {
-    resetToken.value = rawToken;
-    mode.value = "confirm";
-  }
   if ("token" in route.query) {
     await router.replace({ path: route.path, query: {} });
   }
@@ -273,7 +285,7 @@ onMounted(async () => {
             class="form-control"
             :class="{ 'is-invalid': Boolean(confirmErrors.newPassword) }"
             :aria-invalid="Boolean(confirmErrors.newPassword)"
-            :aria-describedby="confirmErrors.newPassword ? 'reset-new-password-error' : undefined"
+            :aria-describedby="newPasswordDescribedBy"
             placeholder="8자 이상, 영문·숫자 포함"
           />
           <div
@@ -283,7 +295,7 @@ onMounted(async () => {
           >
             {{ confirmErrors.newPassword }}
           </div>
-          <PasswordStrengthMeter :password="newPassword" />
+          <PasswordStrengthMeter :password="newPassword" hint-id="reset-new-password-hint" />
         </div>
 
         <div class="mb-4">

@@ -4,14 +4,31 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 
-import { apiClient } from "@/api/client";
+import { apiClient, type AuthSession } from "@/api/client";
+import App from "@/App.vue";
 import { createCampusRouter } from "@/router";
+import { useAuthStore } from "@/stores/auth";
 
 import PasswordResetView from "./PasswordResetView.vue";
 
 beforeAll(() => {
   window.scrollTo = () => {};
 });
+
+const loggedInSession: AuthSession = {
+  access_token: "tok_test",
+  token_type: "Bearer",
+  expires_in: 900,
+  user: {
+    id: 1,
+    email: "user@example.com",
+    nickname: "연구원",
+    role: "user",
+    email_verified: true,
+    auth_provider: "local",
+    created_at: "2026-12-01T00:00:00Z",
+  },
+};
 
 function makeAxiosError(
   status: number,
@@ -38,7 +55,7 @@ describe("S05 PasswordResetView", () => {
     apiClient.defaults.adapter = originalAdapter;
   });
 
-  async function mountReset(initialPath = "/auth/password") {
+  async function mountReset(initialPath = "/auth/password", flush = true) {
     const pinia = createPinia();
     setActivePinia(pinia);
     const router = createCampusRouter(createMemoryHistory());
@@ -49,9 +66,24 @@ describe("S05 PasswordResetView", () => {
       global: { plugins: [pinia, router] },
       attachTo: document.body,
     });
-    await flushPromises();
+    if (flush) {
+      await flushPromises();
+    }
     return { wrapper, router };
   }
+
+  it("renders confirm mode on initial render before onMounted completes when ?token= is present", async () => {
+    const { wrapper, router } = await mountReset("/auth/password?token=tok_reset", false);
+
+    // First synchronous render is already confirm mode (no flash of request form)
+    expect(wrapper.find("[data-testid='reset-confirm-form']").exists()).toBe(true);
+    expect(wrapper.find("#reset-email").exists()).toBe(false);
+
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/auth/password");
+    expect(wrapper.find("[data-testid='reset-confirm-form']").exists()).toBe(true);
+    wrapper.unmount();
+  });
 
   it("sends reset request in request mode and shows 202 confirmation copy", async () => {
     const { wrapper } = await mountReset("/auth/password");
@@ -74,8 +106,22 @@ describe("S05 PasswordResetView", () => {
     wrapper.unmount();
   });
 
-  it("stays in confirm mode after stripping ?token= query and redirects to S02 with PASSWORD_RESET state on 200", async () => {
-    const { wrapper, router } = await mountReset("/auth/password?token=tok_reset");
+  it("clears existing auth session on confirm 200 so user stays on S02 and sees PASSWORD_RESET notice", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.setSession(loggedInSession);
+    expect(auth.isAuthenticated).toBe(true);
+
+    const router = createCampusRouter(createMemoryHistory());
+    await router.push("/auth/password?token=tok_reset");
+    await router.isReady();
+
+    const wrapper = mount(App, {
+      global: { plugins: [pinia, router] },
+      attachTo: document.body,
+    });
+    await flushPromises();
 
     expect(router.currentRoute.value.fullPath).toBe("/auth/password");
     expect(wrapper.find("[data-testid='reset-confirm-form']").exists()).toBe(true);
@@ -100,15 +146,29 @@ describe("S05 PasswordResetView", () => {
     expect(sentBody).toEqual({ token: "tok_reset", new_password: "NewStrong12!" });
     await vi.waitFor(() => {
       expect(router.currentRoute.value.name).toBe("S02");
+      expect(wrapper.find("[data-testid='view-s02']").exists()).toBe(true);
     });
-    expect(router.options.history.state).toMatchObject({ authNotice: "PASSWORD_RESET" });
+    await flushPromises();
+
+    // Must remain on S02 (not redirected to /campus), logged out, showing the notice
+    expect(router.currentRoute.value.path).toBe("/login");
+    expect(auth.isAuthenticated).toBe(false);
+    expect(wrapper.find("[data-testid='login-notice']").text()).toContain(
+      "비밀번호를 바꿨어요. 새 비밀번호로 로그인해 주세요.",
+    );
     wrapper.unmount();
   });
 
-  it("blocks submit on password mismatch without API call", async () => {
+  it("connects password input aria-describedby to strength hint id and blocks submit on mismatch", async () => {
     const { wrapper } = await mountReset("/auth/password?token=tok_reset");
     const adapterSpy = vi.fn();
     apiClient.defaults.adapter = adapterSpy;
+
+    await wrapper.find("#reset-new-password").setValue("12345678");
+    expect(wrapper.find("#reset-new-password").attributes("aria-describedby")).toContain(
+      "reset-new-password-hint",
+    );
+    expect(wrapper.find("#reset-new-password-hint").exists()).toBe(true);
 
     await wrapper.find("#reset-new-password").setValue("Password1");
     await wrapper.find("#reset-confirm-password").setValue("Different1");
@@ -126,7 +186,6 @@ describe("S05 PasswordResetView", () => {
   it("shows new_password field error and switches to expired view with retry-request button on details.token 400", async () => {
     const { wrapper } = await mountReset("/auth/password?token=tok_reset");
 
-    // 400 details.new_password
     apiClient.defaults.adapter = async (config) => {
       throw makeAxiosError(
         400,
@@ -149,7 +208,6 @@ describe("S05 PasswordResetView", () => {
     expect(wrapper.find("#reset-new-password-error").text()).toContain("너무 흔한 비밀번호예요.");
     expect(document.activeElement).toBe(wrapper.find("#reset-new-password").element);
 
-    // 400 details.token
     apiClient.defaults.adapter = async (config) => {
       throw makeAxiosError(
         400,
@@ -169,7 +227,6 @@ describe("S05 PasswordResetView", () => {
 
     expect(wrapper.find("[data-testid='reset-token-expired']").exists()).toBe(true);
 
-    // Clicking retry switches back to request mode
     await wrapper.find("[data-testid='reset-retry-request']").trigger("click");
     await flushPromises();
     expect(wrapper.find("#reset-email").exists()).toBe(true);
