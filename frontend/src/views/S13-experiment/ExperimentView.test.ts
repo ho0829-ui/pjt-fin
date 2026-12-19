@@ -834,10 +834,23 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(vm.startState.config.algorithm).toBe("FCFS");
   });
 
-  it("설정 우선순위는 과제 > last_state > 기본 설정 순이다", () => {
+  it("설정 우선순위는 재진입 상태 > 과제 > last_state > 기본 설정 순이다", () => {
     const defaultConfig = { algorithm: "FCFS" };
     const lastState = { type: "cpu_scheduler", t: 4, config: { algorithm: "SJF" } };
     const assignmentConfig = { algorithm: "RR", quantum: 3 };
+    const reentryState = { type: "cpu_scheduler", t: 6, config: { algorithm: "SRTF" } };
+
+    const fromReentry = resolveStartState({
+      typeKey: "cpu_scheduler",
+      reentryState,
+      assignmentConfig,
+      lastState,
+      defaultConfig,
+      useLastState: true,
+    });
+    expect(fromReentry.source).toBe("reentry");
+    expect((fromReentry.config as { algorithm: string }).algorithm).toBe("SRTF");
+    expect(fromReentry.initialTick).toBe(6);
 
     const fromAssignment = resolveStartState({
       typeKey: "cpu_scheduler",
@@ -1256,6 +1269,141 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
 
     expect(wrapper.find("[data-testid='hint-item-1']").text()).toContain("유일한 1단계 힌트");
     expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
+  });
+
+  it("로그인 상태에서 ③ RR·tick 진행 후 ④→③→④로 재진입해도 알고리즘·tick·④ 지표·조교 요약·질문 첨부가 유지된다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper, router } = await mountS13("/experiments/cpu-scheduling", {
+      authenticated: true,
+    });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='algo-btn-RR']").trigger("click");
+    for (let i = 0; i < 5; i += 1) {
+      await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    }
+
+    // ③ → ④ 첫 진입 지표 확인
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    const firstMetricsText = wrapper.find("[data-testid='result-metrics']").text();
+    expect(firstMetricsText).toContain("4.00");
+
+    // ④ → ③ 재진입: RR과 t=5가 유지돼야 한다
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='algo-btn-RR']").attributes("aria-pressed")).toBe("true");
+    expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 5");
+    expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toContain("RR");
+    expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toContain("t=5");
+
+    // ③ → ④ 재진입: 지표가 기본 FCFS(10.75)로 바뀌지 않고 그대로 4.00 유지
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='result-metrics']").text()).toBe(firstMetricsText);
+    expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toContain("RR");
+    expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toContain("t=5");
+
+    // 이 실험 질문하기도 재진입 후 실행한 상태(RR, t=5)를 첨부한다
+    await wrapper.find("[data-testid='ask-lounge-btn']").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/lounge/write");
+    const taken = useExperimentHandoffStore().take();
+    expect(taken?.simulatorState?.type).toBe("cpu_scheduler");
+    expect(taken?.simulatorState?.t).toBe(5);
+    expect((taken?.simulatorState as CpuSchedulerState).config.algorithm).toBe("RR");
+  });
+
+  it("비로그인 상태에서 ③ RR·tick 진행 후 ④→③→④로 재진입해도 알고리즘·tick·④ 지표가 유지된다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: false });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='algo-btn-RR']").trigger("click");
+    for (let i = 0; i < 4; i += 1) {
+      await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    }
+
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    const firstMetricsText = wrapper.find("[data-testid='result-metrics']").text();
+    expect(firstMetricsText).toContain("4.00");
+
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='algo-btn-RR']").attributes("aria-pressed")).toBe("true");
+    expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 4");
+
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='result-metrics']").text()).toBe(firstMetricsText);
+  });
+
+  it("panel 실험에서 ③ step 3까지 이동 후 ②→③으로 돌아오면 step 3이 유지된다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        slug: "panel-reentry",
+        type_key: "panel",
+        title: "패널 실험",
+        config: {
+          steps: [
+            { title: "1단계", body: "첫 카드" },
+            { title: "2단계", body: "둘째 카드" },
+            { title: "3단계", body: "셋째 카드" },
+            { title: "4단계", body: "넷째 카드" },
+          ],
+        },
+      }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 801, key: "pq1", kind: "predict", body: "패널 문항", choices: ["A", "B"] },
+    ]);
+
+    const { wrapper } = await mountS13("/experiments/panel-reentry", { authenticated: false });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+
+    // 1/4 → 2/4 → 3/4 (0-indexed step=2, UI "3 / 4")
+    await wrapper.find("[data-testid='panel-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='panel-next-btn']").trigger("click");
+    expect(wrapper.find("[data-testid='panel-counter']").text()).toBe("3 / 4");
+
+    // ②로 갔다가 ③으로 복귀
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='panel-counter']").text()).toBe("3 / 4");
+    expect(wrapper.find("[data-testid='panel-card-title']").text()).toBe("3단계");
   });
 });
 

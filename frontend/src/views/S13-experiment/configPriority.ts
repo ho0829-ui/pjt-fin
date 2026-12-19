@@ -5,7 +5,7 @@ export interface ResolvedStartState {
   config: unknown;
   initialTick: number;
   initialPanelStep: number;
-  source: "assignment" | "last_state" | "default";
+  source: "reentry" | "assignment" | "last_state" | "default";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -19,6 +19,18 @@ export function extractValidLastState(
   if (!isRecord(raw)) return null;
   if (raw.type !== expectedTypeKey) return null;
   return raw;
+}
+
+function readTick(state: Record<string, unknown> | null): number {
+  return state && typeof state.t === "number" && Number.isFinite(state.t)
+    ? Math.max(0, Math.trunc(state.t))
+    : 0;
+}
+
+function readPanelStep(state: Record<string, unknown> | null): number {
+  return state && typeof state.step === "number" && Number.isFinite(state.step)
+    ? Math.max(0, Math.trunc(state.step))
+    : 0;
 }
 
 function normalizeConfigForType(typeKey: string, raw: unknown): unknown {
@@ -38,29 +50,35 @@ function normalizeConfigForType(typeKey: string, raw: unknown): unknown {
 }
 
 /**
- * 시작 설정 우선순위: 과제 simulator_config > 저장된 last_state.config > 실험 기본 config.
+ * 시작 설정 우선순위:
+ * 세션 재진입 상태(reentryState) > 과제 simulator_config > (이어하기 선택 시) 저장된 last_state > 실험 기본 config.
  * 시뮬레이터 타입이면 항상 등록표의 withDefaults를 거쳐 부분 config를 안전하게 채운 복사본을 반환한다.
  */
 export function resolveStartState(params: {
   typeKey: string;
+  reentryState?: unknown;
   assignmentConfig: unknown;
   lastState: unknown;
   defaultConfig: unknown;
   useLastState: boolean;
 }): ResolvedStartState {
-  const { typeKey, assignmentConfig, lastState, defaultConfig, useLastState } = params;
-  const validLastState = useLastState ? extractValidLastState(lastState, typeKey) : null;
+  const { typeKey, reentryState, assignmentConfig, lastState, defaultConfig, useLastState } =
+    params;
 
-  const tickFromState =
-    validLastState && typeof validLastState.t === "number" && Number.isFinite(validLastState.t)
-      ? Math.max(0, Math.trunc(validLastState.t))
-      : 0;
-  const stepFromState =
-    validLastState &&
-    typeof validLastState.step === "number" &&
-    Number.isFinite(validLastState.step)
-      ? Math.max(0, Math.trunc(validLastState.step))
-      : 0;
+  const validReentry = extractValidLastState(reentryState, typeKey);
+  if (validReentry) {
+    return {
+      config: normalizeConfigForType(
+        typeKey,
+        isRecord(validReentry.config) ? validReentry.config : defaultConfig,
+      ),
+      initialTick: readTick(validReentry),
+      initialPanelStep: readPanelStep(validReentry),
+      source: "reentry",
+    };
+  }
+
+  const validLastState = useLastState ? extractValidLastState(lastState, typeKey) : null;
 
   if (isRecord(assignmentConfig)) {
     return {
@@ -71,11 +89,14 @@ export function resolveStartState(params: {
     };
   }
 
-  if (validLastState && isRecord(validLastState.config)) {
+  if (validLastState && (isRecord(validLastState.config) || typeKey === "panel")) {
     return {
-      config: normalizeConfigForType(typeKey, validLastState.config),
-      initialTick: tickFromState,
-      initialPanelStep: stepFromState,
+      config: normalizeConfigForType(
+        typeKey,
+        isRecord(validLastState.config) ? validLastState.config : defaultConfig,
+      ),
+      initialTick: readTick(validLastState),
+      initialPanelStep: readPanelStep(validLastState),
       source: "last_state",
     };
   }

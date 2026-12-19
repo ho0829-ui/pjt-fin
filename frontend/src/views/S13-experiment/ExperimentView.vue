@@ -77,6 +77,7 @@ const completedSaved = ref(false);
 const currentQuestionId = ref<number | null>(null);
 const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
 const latestSimulatorState = ref<SimulatorState | null>(null);
+const reentryState = ref<SimulatorState | null>(null);
 const simulatorHostRef = ref<InstanceType<typeof SimulatorHost> | null>(null);
 const stateTickVersion = ref(0);
 
@@ -152,6 +153,7 @@ const startState = computed(() => {
   }
   return resolveStartState({
     typeKey: experiment.value.type_key,
+    reentryState: reentryState.value,
     assignmentConfig: assignment.value?.simulator_config,
     lastState: initialProgress.value?.last_state,
     defaultConfig: experiment.value.config,
@@ -486,6 +488,8 @@ function handleAskAboutExperiment(): void {
 function handleResumeContinue(): void {
   useResumedState.value = true;
   resumePromptDismissed.value = true;
+  reentryState.value = null;
+  latestSimulatorState.value = null;
   simulatorResetCounter.value += 1;
   goToStep(3);
 }
@@ -493,17 +497,23 @@ function handleResumeContinue(): void {
 function handleResumeRestart(): void {
   useResumedState.value = false;
   resumePromptDismissed.value = true;
+  reentryState.value = null;
   latestSimulatorState.value = null;
   simulatorResetCounter.value += 1;
 }
 
+function captureOperateStateOnLeave(): void {
+  const currentState = simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
+  if (currentState) {
+    latestSimulatorState.value = currentState;
+    reentryState.value = currentState;
+  }
+  flushPendingStateSave();
+}
+
 function goToStep(step: ExperimentStep): void {
   if (currentStep.value === 3 && step !== 3) {
-    const currentState = simulatorHostRef.value?.getSimulatorState();
-    if (currentState) {
-      latestSimulatorState.value = currentState;
-    }
-    flushPendingStateSave();
+    captureOperateStateOnLeave();
   }
   currentStep.value = step;
   stateTickVersion.value += 1;
@@ -518,11 +528,7 @@ function goToStep(step: ExperimentStep): void {
 function handleStepSelect(step: ExperimentStep): void {
   if (step <= maxReachedStep.value) {
     if (currentStep.value === 3 && step !== 3) {
-      const currentState = simulatorHostRef.value?.getSimulatorState();
-      if (currentState) {
-        latestSimulatorState.value = currentState;
-      }
-      flushPendingStateSave();
+      captureOperateStateOnLeave();
     }
     currentStep.value = step;
     stateTickVersion.value += 1;
@@ -625,6 +631,7 @@ async function loadExperiment(): Promise<void> {
   currentQuestionId.value = null;
   simulatorMetrics.value = null;
   latestSimulatorState.value = null;
+  reentryState.value = null;
   showAnonAskNotice.value = false;
   saveError.value = null;
   lastFailedSavePayload.value = null;
