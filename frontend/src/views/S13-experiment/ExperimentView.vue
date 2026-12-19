@@ -1,0 +1,1070 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import { getAdvisorAssignment, type AdvisorAssignmentDetail } from "@/api/advisor";
+import { normalizeApiError, type ApiError } from "@/api/errors";
+import {
+  getExperimentDetail,
+  getExperimentProgress,
+  getExperimentQuestions,
+  getQuestionHint,
+  putExperimentProgress,
+  submitQuestionAttempt,
+  type ExperimentDetail,
+  type ExperimentProgress,
+  type ExperimentProgressUpdate,
+} from "@/api/experiments";
+import AssistantPanel from "@/components/assistant/AssistantPanel.vue";
+import Panel from "@/components/Panel.vue";
+import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
+import SimulatorHost from "@/simulators/SimulatorHost.vue";
+import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
+import { useAuthStore } from "@/stores/auth";
+import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
+import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
+
+import AssignmentBanner from "./AssignmentBanner.vue";
+import { extractValidLastState, resolveStartState } from "./configPriority";
+import ExperimentIntroStep from "./ExperimentIntroStep.vue";
+import ExperimentQuizStep from "./ExperimentQuizStep.vue";
+import ExperimentResultStep from "./ExperimentResultStep.vue";
+import ExperimentStepBar, { type ExperimentStep } from "./ExperimentStepBar.vue";
+import {
+  normalizeQuestionList,
+  type AttemptState,
+  type ExperimentQuestion,
+  type QuestionHintState,
+  type SavedQuizAnswer,
+  type SimulatorMetricsSummary,
+  type SubmittedAttemptRecord,
+} from "./quizTypes";
+import ResumeBanner from "./ResumeBanner.vue";
+
+const PROGRESS_SAVE_DEBOUNCE_MS = 3000;
+const DESKTOP_BREAKPOINT_QUERY = "(min-width: 992px)";
+
+const route = useRoute();
+const router = useRouter();
+const authStore = useAuthStore();
+const handoffStore = useExperimentHandoffStore();
+
+const loading = ref(true);
+const loadError = ref<ApiError | null>(null);
+const notFound = ref(false);
+const experiment = ref<ExperimentDetail | null>(null);
+const questions = ref<ExperimentQuestion[]>([]);
+const initialProgress = ref<ExperimentProgress | null>(null);
+const currentProgressStatus = ref<string | null>(null);
+
+const assignment = ref<AdvisorAssignmentDetail | null>(null);
+const assignmentBannerMode = ref<"none" | "loaded" | "unauthenticated" | "error" | "mismatch">(
+  "none",
+);
+
+/** 배너에 답하지 않았을 때 기본은 "처음부터"(false). "이어서 하기" 선택 시에만 true로 전환한다. */
+const useResumedState = ref(false);
+const resumePromptDismissed = ref(false);
+const simulatorResetCounter = ref(0);
+
+const currentStep = ref<ExperimentStep>(1);
+const maxReachedStep = ref<ExperimentStep>(1);
+const quizAnswers = ref<Record<number, SavedQuizAnswer>>({});
+const hintStates = ref<Record<number, QuestionHintState>>({});
+const attemptStates = ref<Record<number, AttemptState>>({});
+const completedSaved = ref(false);
+const currentQuestionId = ref<number | null>(null);
+const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
+const latestSimulatorState = ref<SimulatorState | null>(null);
+const reentryState = ref<SimulatorState | null>(null);
+const simulatorHostRef = ref<InstanceType<typeof SimulatorHost> | null>(null);
+const stateTickVersion = ref(0);
+
+const isDesktop = ref(
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(DESKTOP_BREAKPOINT_QUERY).matches
+    : true,
+);
+const assistantSheetOpen = ref(false);
+const mobileAssistantBtnRef = ref<HTMLButtonElement | null>(null);
+const mobileSheetRef = ref<HTMLDivElement | null>(null);
+const showAnonAskNotice = ref(false);
+
+const saveError = ref<ApiError | null>(null);
+const lastFailedSavePayload = ref<ExperimentProgressUpdate | null>(null);
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSaveState: SimulatorState | null = null;
+let pendingSaveFromHost = false;
+let desktopMediaQuery: MediaQueryList | null = null;
+let loadSeq = 0;
+
+const slug = computed(() => String(route.params.slug ?? ""));
+
+const assignmentIdParam = computed<number | null>(() => {
+  const raw = route.query.assignment;
+  const text = Array.isArray(raw) ? raw[0] : raw;
+  if (!text) return null;
+  const parsed = Number(text);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+});
+
+const hasAssignmentQuery = computed(() => {
+  const raw = route.query.assignment;
+  const text = Array.isArray(raw) ? raw[0] : raw;
+  return Boolean(text && text.trim() !== "");
+});
+
+const loginLink = computed(() => ({
+  path: "/login",
+  query: { redirect: route.fullPath },
+}));
+
+const accentSlug = computed<BuildingSlug>(() => {
+  const candidate = experiment.value?.building_slug;
+  if (candidate && (BUILDING_SLUGS as readonly string[]).includes(candidate)) {
+    return candidate as BuildingSlug;
+  }
+  return "os";
+});
+
+const rootStyle = computed(() => ({
+  "--exp-accent": buildingColorVar(accentSlug.value),
+}));
+
+const validSavedLastState = computed(() =>
+  experiment.value
+    ? extractValidLastState(initialProgress.value?.last_state, experiment.value.type_key)
+    : null,
+);
+
+const showResumeBanner = computed(
+  () =>
+    authStore.isAuthenticated &&
+    !resumePromptDismissed.value &&
+    validSavedLastState.value !== null &&
+    assignment.value === null,
+);
+
+const startState = computed(() => {
+  if (!experiment.value) {
+    return { config: {}, initialTick: 0, initialPanelStep: 0, source: "default" as const };
+  }
+  return resolveStartState({
+    typeKey: experiment.value.type_key,
+    reentryState: reentryState.value,
+    assignmentConfig: assignment.value?.simulator_config,
+    lastState: initialProgress.value?.last_state,
+    defaultConfig: experiment.value.config,
+    useLastState: useResumedState.value,
+  });
+});
+
+const isAssistantVisible = computed(() => isDesktop.value || assistantSheetOpen.value);
+
+const answeredQuestions = computed(() =>
+  questions.value.filter((q) => quizAnswers.value[q.id]?.answer !== undefined),
+);
+
+const quizLocked = computed(() =>
+  Object.values(attemptStates.value).some(
+    (state) => state.status === "succeeded" || state.status === "submitting",
+  ),
+);
+
+/**
+ * 조교 패널이 열려 있을 때만 현재 tick 기준 simulatorState를 계산한다 (§7).
+ */
+const assistantSimulatorState = computed<SimulatorState | null>(() => {
+  void stateTickVersion.value;
+  if (!isAssistantVisible.value) return null;
+  return simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
+});
+
+const firstPredictionSummary = computed<string | null>(() => {
+  const firstQ = questions.value[0];
+  if (!firstQ) return null;
+  const saved = quizAnswers.value[firstQ.id];
+  if (!saved || saved.answer === undefined) return null;
+  if (firstQ.kind === "ox") {
+    return saved.answer ? "O" : "X";
+  }
+  return String(saved.answer);
+});
+
+function clearDebounceTimer(): void {
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+}
+
+function warnOversizedState(bytes: number): void {
+  console.warn(
+    `[S13] simulator_state 크기가 ${SIMULATOR_STATE_MAX_BYTES}바이트를 초과(${bytes}B)해 저장을 건너뜁니다.`,
+  );
+}
+
+async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void> {
+  if (!authStore.isAuthenticated || !experiment.value) return;
+
+  const reqSeq = loadSeq;
+  const targetSlug = experiment.value.slug;
+
+  if (payload.last_state !== undefined && payload.last_state !== null) {
+    const bytes = stateByteLength(payload.last_state);
+    if (bytes > SIMULATOR_STATE_MAX_BYTES) {
+      warnOversizedState(bytes);
+      return;
+    }
+  }
+
+  try {
+    const updated = await putExperimentProgress(targetSlug, payload);
+    if (reqSeq !== loadSeq || experiment.value?.slug !== targetSlug || slug.value !== targetSlug) {
+      return;
+    }
+    currentProgressStatus.value = updated.status;
+    if (payload.last_state !== undefined && payload.last_state !== null) {
+      resumePromptDismissed.value = true;
+    }
+    saveError.value = null;
+    lastFailedSavePayload.value = null;
+  } catch (err: unknown) {
+    if (reqSeq !== loadSeq || experiment.value?.slug !== targetSlug || slug.value !== targetSlug) {
+      return;
+    }
+    saveError.value = normalizeApiError(err);
+    lastFailedSavePayload.value = payload;
+  }
+}
+
+function scheduleStateSave(state: SimulatorState): void {
+  latestSimulatorState.value = state;
+  stateTickVersion.value += 1;
+  if (!authStore.isAuthenticated || !experiment.value) return;
+
+  pendingSaveState = state;
+  pendingSaveFromHost = false;
+  clearDebounceTimer();
+  debounceTimer = setTimeout(() => {
+    const toSave = pendingSaveState;
+    pendingSaveState = null;
+    debounceTimer = null;
+    if (toSave) {
+      void sendProgressSave({ status: "in_progress", last_state: toSave });
+    }
+  }, PROGRESS_SAVE_DEBOUNCE_MS);
+}
+
+function handleSimulatorActivity(): void {
+  stateTickVersion.value += 1;
+  if (!authStore.isAuthenticated || !experiment.value) return;
+  pendingSaveFromHost = true;
+  clearDebounceTimer();
+  debounceTimer = setTimeout(() => {
+    const shouldRead = pendingSaveFromHost;
+    pendingSaveFromHost = false;
+    debounceTimer = null;
+    const toSave = shouldRead
+      ? (simulatorHostRef.value?.getSimulatorState() ?? null)
+      : pendingSaveState;
+    pendingSaveState = null;
+    if (toSave) {
+      latestSimulatorState.value = toSave;
+      void sendProgressSave({ status: "in_progress", last_state: toSave });
+    }
+  }, PROGRESS_SAVE_DEBOUNCE_MS);
+}
+
+function flushPendingStateSave(): void {
+  if (!pendingSaveState && !pendingSaveFromHost) {
+    clearDebounceTimer();
+    return;
+  }
+  const toSave = pendingSaveFromHost
+    ? (simulatorHostRef.value?.getSimulatorState() ?? pendingSaveState)
+    : pendingSaveState;
+  pendingSaveState = null;
+  pendingSaveFromHost = false;
+  clearDebounceTimer();
+  if (toSave) {
+    latestSimulatorState.value = toSave;
+    void sendProgressSave({ status: "in_progress", last_state: toSave });
+  }
+}
+
+function retryProgressSave(): void {
+  if (lastFailedSavePayload.value) {
+    void sendProgressSave(lastFailedSavePayload.value);
+  }
+}
+
+function finalizeExperimentCompletion(): void {
+  if (completedSaved.value) return;
+  completedSaved.value = true;
+  resumePromptDismissed.value = true;
+
+  const attempts: SubmittedAttemptRecord[] = [];
+  for (const q of answeredQuestions.value) {
+    const res = attemptStates.value[q.id]?.result;
+    if (res) {
+      attempts.push({ questionId: q.id, result: res });
+    }
+  }
+  handleResultCompleted(attempts);
+}
+
+async function requestQuestionHint(question: ExperimentQuestion): Promise<void> {
+  if (quizLocked.value) return;
+  const reqSeq = loadSeq;
+  const targetSlug = slug.value;
+  const prev: QuestionHintState = hintStates.value[question.id] ?? {
+    hints: [],
+    maxViewedLevel: quizAnswers.value[question.id]?.hintLevel ?? 0,
+    hasNext: true,
+    loading: false,
+    error: null,
+  };
+  if (prev.loading || !prev.hasNext) return;
+
+  const nextLevel = (prev.maxViewedLevel + 1) as 1 | 2 | 3;
+  if (nextLevel > 3) return;
+
+  hintStates.value = {
+    ...hintStates.value,
+    [question.id]: { ...prev, loading: true, error: null },
+  };
+
+  try {
+    const res = await getQuestionHint(question.id, nextLevel);
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
+    const maxViewedLevel = Math.max(prev.maxViewedLevel, res.level);
+    hintStates.value = {
+      ...hintStates.value,
+      [question.id]: {
+        hints: [...prev.hints, res],
+        maxViewedLevel,
+        hasNext: res.has_next,
+        loading: false,
+        error: null,
+      },
+    };
+
+    const existing = quizAnswers.value[question.id];
+    if (existing) {
+      quizAnswers.value = {
+        ...quizAnswers.value,
+        [question.id]: {
+          ...existing,
+          hintLevel: Math.max(existing.hintLevel, maxViewedLevel),
+        },
+      };
+    }
+  } catch (err: unknown) {
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
+    const apiErr = normalizeApiError(err);
+    if (apiErr.status === 404 || apiErr.code === "NOT_FOUND") {
+      hintStates.value = {
+        ...hintStates.value,
+        [question.id]: {
+          ...prev,
+          hasNext: false,
+          loading: false,
+          error: null,
+        },
+      };
+      return;
+    }
+    hintStates.value = {
+      ...hintStates.value,
+      [question.id]: {
+        ...prev,
+        loading: false,
+        error: apiErr,
+      },
+    };
+  }
+}
+
+async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
+  const existing = attemptStates.value[question.id];
+  if (existing?.status === "succeeded" || existing?.status === "submitting") return;
+
+  const saved = quizAnswers.value[question.id];
+  if (!saved || saved.answer === undefined) return;
+
+  const reqSeq = loadSeq;
+  const targetSlug = slug.value;
+  const hintLevel = Math.max(saved.hintLevel, hintStates.value[question.id]?.maxViewedLevel ?? 0);
+
+  attemptStates.value = {
+    ...attemptStates.value,
+    [question.id]: { status: "submitting" },
+  };
+
+  try {
+    const result = await submitQuestionAttempt(question.id, {
+      answer: saved.answer,
+      context: assignment.value !== null ? "advisor" : "experiment",
+      hint_level: hintLevel,
+      elapsed_ms: saved.elapsedMs,
+    });
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
+    attemptStates.value = {
+      ...attemptStates.value,
+      [question.id]: { status: "succeeded", result },
+    };
+
+    const allSucceeded = answeredQuestions.value.every(
+      (q) => attemptStates.value[q.id]?.status === "succeeded",
+    );
+    if (allSucceeded) {
+      finalizeExperimentCompletion();
+    }
+  } catch (err: unknown) {
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
+    attemptStates.value = {
+      ...attemptStates.value,
+      [question.id]: { status: "failed", error: normalizeApiError(err) },
+    };
+  }
+}
+
+async function submitPendingAttempts(): Promise<void> {
+  if (answeredQuestions.value.length === 0) {
+    finalizeExperimentCompletion();
+    return;
+  }
+  const toSubmit = answeredQuestions.value.filter((q) => {
+    const st = attemptStates.value[q.id]?.status;
+    return st === undefined || st === "idle";
+  });
+  await Promise.all(toSubmit.map((q) => submitOneAttempt(q)));
+}
+
+function handleResultCompleted(attempts: SubmittedAttemptRecord[]): void {
+  clearDebounceTimer();
+  pendingSaveState = null;
+  pendingSaveFromHost = false;
+
+  if (experiment.value) {
+    handoffStore.setResult({
+      experimentSlug: experiment.value.slug,
+      attempts: attempts.map(({ questionId, result }) => ({
+        questionId,
+        is_correct: result.is_correct,
+        answer: result.answer,
+        explanation: result.explanation,
+        misconception: result.misconception,
+      })),
+      metrics: simulatorMetrics.value ? { ...simulatorMetrics.value } : null,
+    });
+  }
+
+  if (!authStore.isAuthenticated || !experiment.value) return;
+
+  const payload: ExperimentProgressUpdate = { status: "completed" };
+  const stateToSave =
+    latestSimulatorState.value ?? simulatorHostRef.value?.getSimulatorState() ?? null;
+  if (stateToSave) {
+    const bytes = stateByteLength(stateToSave);
+    if (bytes <= SIMULATOR_STATE_MAX_BYTES) {
+      payload.last_state = stateToSave;
+    } else {
+      warnOversizedState(bytes);
+    }
+  }
+  void sendProgressSave(payload);
+}
+
+function handleAskAboutExperiment(): void {
+  if (!experiment.value) return;
+  if (!authStore.isAuthenticated) {
+    showAnonAskNotice.value = true;
+    return;
+  }
+  const state = simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
+  handoffStore.setQuestionAttachment({
+    experimentSlug: experiment.value.slug,
+    simulatorState: state,
+  });
+  void router.push({
+    path: "/lounge/write",
+    query: { experiment: experiment.value.slug },
+  });
+}
+
+function handleResumeContinue(): void {
+  useResumedState.value = true;
+  resumePromptDismissed.value = true;
+  reentryState.value = null;
+  latestSimulatorState.value = null;
+  simulatorResetCounter.value += 1;
+  goToStep(3);
+}
+
+function handleResumeRestart(): void {
+  useResumedState.value = false;
+  resumePromptDismissed.value = true;
+  reentryState.value = null;
+  latestSimulatorState.value = null;
+  simulatorResetCounter.value += 1;
+}
+
+function captureOperateStateOnLeave(): void {
+  const currentState = simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
+  if (currentState) {
+    latestSimulatorState.value = currentState;
+    reentryState.value = currentState;
+  }
+  flushPendingStateSave();
+}
+
+function goToStep(step: ExperimentStep): void {
+  if (currentStep.value === 3 && step !== 3) {
+    captureOperateStateOnLeave();
+  }
+  currentStep.value = step;
+  stateTickVersion.value += 1;
+  if (step > maxReachedStep.value) {
+    maxReachedStep.value = step;
+  }
+  if (step !== 2) {
+    currentQuestionId.value = null;
+  }
+}
+
+function handleStepSelect(step: ExperimentStep): void {
+  if (step <= maxReachedStep.value) {
+    if (currentStep.value === 3 && step !== 3) {
+      captureOperateStateOnLeave();
+    }
+    currentStep.value = step;
+    stateTickVersion.value += 1;
+    if (step !== 2) {
+      currentQuestionId.value = null;
+    }
+  }
+}
+
+function handleAnswerUpdate(questionId: number, value: SavedQuizAnswer): void {
+  if (quizLocked.value) return;
+  quizAnswers.value = {
+    ...quizAnswers.value,
+    [questionId]: value,
+  };
+}
+
+function handleVisibilityChange(): void {
+  if (document.visibilityState === "hidden") {
+    flushPendingStateSave();
+  }
+}
+
+async function openAssistantSheet(): Promise<void> {
+  assistantSheetOpen.value = true;
+  await nextTick();
+  mobileSheetRef.value?.focus();
+}
+
+async function closeAssistantSheet(): Promise<void> {
+  if (!assistantSheetOpen.value) return;
+  assistantSheetOpen.value = false;
+  await nextTick();
+  mobileAssistantBtnRef.value?.focus();
+}
+
+function handleSheetKeydown(event: KeyboardEvent): void {
+  if (!assistantSheetOpen.value) return;
+  if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+  event.preventDefault();
+  void closeAssistantSheet();
+}
+
+function handleDesktopQueryChange(event: MediaQueryListEvent): void {
+  isDesktop.value = event.matches;
+  if (event.matches) {
+    assistantSheetOpen.value = false;
+  }
+}
+
+let removeRouteLeaveHook: (() => void) | null = null;
+
+onMounted(() => {
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("keydown", handleSheetKeydown);
+  removeRouteLeaveHook = router.beforeEach(() => {
+    flushPendingStateSave();
+  });
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    desktopMediaQuery = window.matchMedia(DESKTOP_BREAKPOINT_QUERY);
+    isDesktop.value = desktopMediaQuery.matches;
+    desktopMediaQuery.addEventListener?.("change", handleDesktopQueryChange);
+  }
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+  window.removeEventListener("keydown", handleSheetKeydown);
+  desktopMediaQuery?.removeEventListener?.("change", handleDesktopQueryChange);
+  if (removeRouteLeaveHook) {
+    removeRouteLeaveHook();
+    removeRouteLeaveHook = null;
+  }
+  flushPendingStateSave();
+});
+
+async function loadExperiment(): Promise<void> {
+  const mySeq = ++loadSeq;
+  const targetSlug = slug.value;
+
+  clearDebounceTimer();
+  pendingSaveState = null;
+  pendingSaveFromHost = false;
+
+  loading.value = true;
+  loadError.value = null;
+  notFound.value = false;
+  experiment.value = null;
+  questions.value = [];
+  initialProgress.value = null;
+  currentProgressStatus.value = null;
+  assignment.value = null;
+  assignmentBannerMode.value = "none";
+  useResumedState.value = false;
+  resumePromptDismissed.value = false;
+  quizAnswers.value = {};
+  hintStates.value = {};
+  attemptStates.value = {};
+  completedSaved.value = false;
+  currentQuestionId.value = null;
+  simulatorMetrics.value = null;
+  latestSimulatorState.value = null;
+  reentryState.value = null;
+  showAnonAskNotice.value = false;
+  saveError.value = null;
+  lastFailedSavePayload.value = null;
+  currentStep.value = 1;
+  maxReachedStep.value = 1;
+
+  try {
+    const detail = await getExperimentDetail(targetSlug);
+    if (mySeq !== loadSeq) return;
+    experiment.value = detail;
+
+    const loadQuestionsPromise = getExperimentQuestions(targetSlug)
+      .then((raw) => normalizeQuestionList(raw))
+      .catch(() => [] as ExperimentQuestion[]);
+
+    const loadProgressPromise = authStore.isAuthenticated
+      ? getExperimentProgress(targetSlug).catch(() => null)
+      : Promise.resolve(null);
+
+    let pendingAssignmentBanner: "none" | "unauthenticated" | "error" = "none";
+    let loadAssignmentPromise: Promise<{
+      status: "ok" | "error" | "skip";
+      data: AdvisorAssignmentDetail | null;
+    }> = Promise.resolve({ status: "skip", data: null });
+
+    if (hasAssignmentQuery.value) {
+      if (!authStore.isAuthenticated) {
+        pendingAssignmentBanner = "unauthenticated";
+      } else if (assignmentIdParam.value === null) {
+        pendingAssignmentBanner = "error";
+      } else {
+        loadAssignmentPromise = getAdvisorAssignment(assignmentIdParam.value)
+          .then((res) => ({ status: "ok" as const, data: res }))
+          .catch(() => ({ status: "error" as const, data: null }));
+      }
+    }
+
+    const [baseQuestions, loadedProgress, assignmentOutcome] = await Promise.all([
+      loadQuestionsPromise,
+      loadProgressPromise,
+      loadAssignmentPromise,
+    ]);
+    if (mySeq !== loadSeq) return;
+
+    initialProgress.value = loadedProgress;
+    currentProgressStatus.value = loadedProgress?.status ?? null;
+
+    if (assignmentOutcome.status === "ok" && assignmentOutcome.data) {
+      if (assignmentOutcome.data.experiment_slug !== detail.slug) {
+        assignmentBannerMode.value = "mismatch";
+        assignment.value = null;
+      } else {
+        assignmentBannerMode.value = "loaded";
+        assignment.value = assignmentOutcome.data;
+      }
+    } else if (assignmentOutcome.status === "error") {
+      assignmentBannerMode.value = "error";
+      assignment.value = null;
+    } else {
+      assignmentBannerMode.value = pendingAssignmentBanner;
+      assignment.value = null;
+    }
+
+    questions.value = assignment.value
+      ? normalizeQuestionList(assignment.value.questions.slice(0, 5))
+      : baseQuestions;
+
+    if (authStore.isAuthenticated) {
+      void sendProgressSave({ status: "in_progress" });
+    }
+  } catch (err: unknown) {
+    if (mySeq !== loadSeq) return;
+    const apiErr = normalizeApiError(err);
+    if (apiErr.status === 404 || apiErr.code === "NOT_FOUND") {
+      notFound.value = true;
+    } else {
+      loadError.value = apiErr;
+    }
+  } finally {
+    if (mySeq === loadSeq) {
+      loading.value = false;
+    }
+  }
+}
+
+watch(
+  [slug, () => route.query.assignment],
+  () => {
+    void loadExperiment();
+  },
+  { immediate: true },
+);
+
+defineExpose({
+  scheduleStateSave,
+  startState,
+  currentProgressStatus,
+  assistantSimulatorState,
+});
+</script>
+
+<template>
+  <div class="experiment-page min-vh-100 py-4" :style="rootStyle" data-testid="view-s13">
+    <div class="container-xl">
+      <div
+        v-if="!authStore.isAuthenticated"
+        class="anon-banner d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3"
+        role="status"
+        data-testid="anon-notice"
+      >
+        <span class="small text-ink">로그인하지 않으면 진행이 저장되지 않아요.</span>
+        <RouterLink
+          :to="loginLink"
+          class="btn btn-outline-light btn-sm"
+          data-testid="anon-login-link"
+        >
+          로그인
+        </RouterLink>
+      </div>
+
+      <Panel v-if="loading" data-testid="s13-loading">
+        <LoadingState label="실험을 불러오는 중…" variant="skeleton" />
+      </Panel>
+
+      <Panel v-else-if="notFound" data-testid="s13-not-found">
+        <EmptyState
+          title="없는 실험이에요"
+          description="요청한 실험이 아직 공개되지 않았거나 주소가 잘못되었어요."
+        >
+          <template #action>
+            <RouterLink
+              to="/campus"
+              class="btn btn-outline-light btn-sm"
+              data-testid="s13-back-campus"
+            >
+              캠퍼스로 돌아가기
+            </RouterLink>
+          </template>
+        </EmptyState>
+      </Panel>
+
+      <Panel v-else-if="loadError" data-testid="s13-error">
+        <ErrorState :error="loadError" title="실험을 불러오지 못했어요" @retry="loadExperiment" />
+      </Panel>
+
+      <template v-else-if="experiment">
+        <header
+          class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3"
+          data-testid="s13-header"
+        >
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            <RouterLink
+              :to="`/labs/${experiment.building_slug}`"
+              class="btn btn-outline-light btn-sm"
+              data-testid="back-to-lab"
+            >
+              ← 연구실로
+            </RouterLink>
+            <div class="d-flex align-items-center gap-2">
+              <span class="building-dot" aria-hidden="true" />
+              <h1 class="h4 mb-0 text-ink-strong">
+                {{ experiment.building_name }} · {{ experiment.title }}
+              </h1>
+            </div>
+          </div>
+
+          <ExperimentStepBar
+            :current-step="currentStep"
+            :max-reached-step="maxReachedStep"
+            @select="handleStepSelect"
+          />
+        </header>
+
+        <div class="experiment-layout">
+          <div class="experiment-main-col min-w-0">
+            <div
+              v-if="saveError"
+              role="status"
+              class="save-error-bar d-flex align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
+              data-testid="progress-save-error"
+            >
+              <span class="text-ink-muted">저장 실패 — 네트워크 상태를 확인해 주세요.</span>
+              <button
+                type="button"
+                class="btn btn-outline-light btn-sm"
+                data-testid="progress-save-retry"
+                @click="retryProgressSave"
+              >
+                다시 시도
+              </button>
+            </div>
+
+            <AssignmentBanner
+              v-if="assignmentBannerMode !== 'none'"
+              :mode="assignmentBannerMode"
+              :assignment="assignment"
+              :login-link="loginLink"
+            />
+
+            <ResumeBanner
+              v-if="showResumeBanner"
+              @resume="handleResumeContinue"
+              @restart="handleResumeRestart"
+            />
+
+            <div
+              v-if="showAnonAskNotice && !authStore.isAuthenticated"
+              role="status"
+              class="save-error-bar d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
+              data-testid="ask-login-notice"
+            >
+              <span class="text-ink"
+                >로그인하면 라운지에 이 실험 상태를 첨부해 질문할 수 있어요.</span
+              >
+              <RouterLink :to="loginLink" class="btn btn-outline-light btn-sm">로그인</RouterLink>
+            </div>
+
+            <Panel :accent="accentSlug" as="section" class="experiment-main-panel">
+              <ExperimentIntroStep
+                v-if="currentStep === 1"
+                :experiment="experiment"
+                :has-questions="questions.length > 0"
+                @next="goToStep(2)"
+                @skip-to-operate="goToStep(3)"
+              />
+
+              <ExperimentQuizStep
+                v-else-if="currentStep === 2"
+                :questions="questions"
+                :answers="quizAnswers"
+                :hint-states="hintStates"
+                :locked="quizLocked"
+                :attempt-states="attemptStates"
+                @update:answer="handleAnswerUpdate"
+                @update:current-question-id="currentQuestionId = $event"
+                @request-hint="requestQuestionHint"
+                @next="goToStep(3)"
+                @skip="goToStep(3)"
+              />
+
+              <section v-else-if="currentStep === 3" data-testid="step-operate">
+                <SimulatorHost
+                  :key="simulatorResetCounter"
+                  ref="simulatorHostRef"
+                  :type-key="experiment.type_key"
+                  :config="startState.config"
+                  :initial-tick="startState.initialTick"
+                  :initial-panel-step="startState.initialPanelStep"
+                  :prediction-summary="firstPredictionSummary"
+                  @state-change="scheduleStateSave"
+                  @activity="handleSimulatorActivity"
+                  @metrics-change="simulatorMetrics = $event"
+                />
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-4">
+                  <button
+                    type="button"
+                    class="btn btn-outline-light"
+                    data-testid="ask-lounge-btn"
+                    @click="handleAskAboutExperiment"
+                  >
+                    이 실험 질문하기
+                  </button>
+                  <button
+                    type="button"
+                    class="btn accent-btn"
+                    data-testid="operate-next-btn"
+                    @click="goToStep(4)"
+                  >
+                    ④ 결과 확인하기 →
+                  </button>
+                </div>
+              </section>
+
+              <ExperimentResultStep
+                v-else
+                :experiment-slug="experiment.slug"
+                :questions="questions"
+                :answers="quizAnswers"
+                :attempt-states="attemptStates"
+                :metrics="simulatorMetrics"
+                @submit-pending="submitPendingAttempts"
+                @retry="submitOneAttempt"
+              >
+                <template #actions>
+                  <button
+                    type="button"
+                    class="btn btn-outline-light"
+                    data-testid="ask-lounge-btn"
+                    @click="handleAskAboutExperiment"
+                  >
+                    이 실험 질문하기
+                  </button>
+                </template>
+              </ExperimentResultStep>
+            </Panel>
+          </div>
+
+          <div v-if="isDesktop" class="assistant-col" data-testid="desktop-assistant-slot">
+            <AssistantPanel
+              :experiment-slug="experiment.slug"
+              :simulator-state="assistantSimulatorState"
+              :current-question-id="currentQuestionId"
+            />
+          </div>
+        </div>
+
+        <div v-if="!isDesktop" class="mobile-assistant-bar">
+          <button
+            ref="mobileAssistantBtnRef"
+            type="button"
+            class="btn accent-btn w-100"
+            data-testid="mobile-assistant-open"
+            @click="openAssistantSheet"
+          >
+            조교에게 묻기
+          </button>
+        </div>
+
+        <div
+          v-if="!isDesktop && assistantSheetOpen"
+          ref="mobileSheetRef"
+          tabindex="-1"
+          class="assistant-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="조교 패널 시트"
+          data-testid="mobile-assistant-sheet"
+        >
+          <div class="assistant-sheet-content p-3 d-flex flex-column gap-2">
+            <div class="d-flex justify-content-end">
+              <button
+                type="button"
+                class="btn btn-outline-light btn-sm"
+                data-testid="mobile-assistant-close"
+                @click="closeAssistantSheet"
+              >
+                닫기
+              </button>
+            </div>
+            <AssistantPanel
+              :experiment-slug="experiment.slug"
+              :simulator-state="assistantSimulatorState"
+              :current-question-id="currentQuestionId"
+            />
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.experiment-page {
+  background:
+    radial-gradient(
+      circle at 18% 8%,
+      color-mix(in srgb, var(--exp-accent, var(--color-building-os)) 18%, transparent),
+      transparent 52%
+    ),
+    var(--color-base);
+}
+
+.experiment-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 992px) {
+  .experiment-layout {
+    grid-template-columns: minmax(0, 1fr) 22.5rem;
+  }
+
+  .assistant-col {
+    position: sticky;
+    top: 1.5rem;
+  }
+}
+
+.anon-banner,
+.save-error-bar {
+  background-color: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--panel-radius-sm);
+}
+
+.building-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background-color: var(--exp-accent, var(--color-building-os));
+  flex-shrink: 0;
+}
+
+.accent-btn {
+  background-color: var(--exp-accent, var(--color-building-os));
+  border-color: var(--exp-accent, var(--color-building-os));
+  color: var(--color-base);
+  font-weight: 700;
+}
+
+.mobile-assistant-bar {
+  margin-top: 1rem;
+}
+
+.assistant-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background-color: color-mix(in srgb, var(--color-base) 72%, transparent);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.assistant-sheet-content {
+  background-color: var(--color-device);
+  border-top: 1px solid var(--color-line);
+  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  max-height: 75vh;
+  overflow-y: auto;
+}
+</style>
