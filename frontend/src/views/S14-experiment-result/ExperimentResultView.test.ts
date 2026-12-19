@@ -183,7 +183,10 @@ describe("S14 ExperimentResultView", () => {
     await flushPromises();
 
     expect(document.title).toBe("결과 · CPU 스케줄링 실험실");
-    expect(wrapper.find("[data-testid='result-score-summary']").text()).toContain("1 / 2");
+    const scoreSummary = wrapper.find("[data-testid='result-score-summary']");
+    expect(scoreSummary.text()).toContain("1 / 2");
+    expect(scoreSummary.find(".visually-hidden").text().trim()).toBe("총 2문제 중 1문제 맞음");
+    expect(scoreSummary.find("strong").attributes("aria-hidden")).toBe("true");
 
     // 색만으로 구분하지 않고 맞음/틀림 텍스트 존재
     expect(wrapper.find("[data-testid='s14-verdict-101']").text()).toContain("맞음");
@@ -218,9 +221,25 @@ describe("S14 ExperimentResultView", () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
       { id: 201, key: "q1", kind: "choice", body: "문항 1", choices: ["FCFS", "SJF"] },
+      { id: 202, key: "q2", kind: "choice", body: "문항 2", choices: ["RR", "SRTF"] },
     ]);
+    // q1은 서버와 같은 최신순(newest-first), q2는 오래된 순(oldest-first)으로 섞어
+    // "첫 항목 고정"과 "마지막 항목 고정" 변이를 모두 잡는다 (S3).
     vi.mocked(experimentsApi.getMyAttempts).mockResolvedValue({
       attempts: [
+        {
+          id: 2,
+          question_id: 201,
+          question_key: "q1",
+          question_body: "문항 1",
+          experiment_slug: "cpu-scheduling",
+          experiment_title: "CPU 스케줄링 실험실",
+          building_slug: "os",
+          context: "experiment",
+          answer: "SJF",
+          is_correct: true,
+          created_at: "2026-12-19T02:00:00Z",
+        },
         {
           id: 1,
           question_id: 201,
@@ -235,15 +254,28 @@ describe("S14 ExperimentResultView", () => {
           created_at: "2026-12-19T01:00:00Z",
         },
         {
-          id: 2,
-          question_id: 201,
-          question_key: "q1",
-          question_body: "문항 1",
+          id: 3,
+          question_id: 202,
+          question_key: "q2",
+          question_body: "문항 2",
           experiment_slug: "cpu-scheduling",
           experiment_title: "CPU 스케줄링 실험실",
           building_slug: "os",
           context: "experiment",
-          answer: "SJF",
+          answer: "RR",
+          is_correct: false,
+          created_at: "2026-12-19T01:00:00Z",
+        },
+        {
+          id: 4,
+          question_id: 202,
+          question_key: "q2",
+          question_body: "문항 2",
+          experiment_slug: "cpu-scheduling",
+          experiment_title: "CPU 스케줄링 실험실",
+          building_slug: "os",
+          context: "experiment",
+          answer: "SRTF",
           is_correct: true,
           created_at: "2026-12-19T02:00:00Z",
         },
@@ -281,6 +313,8 @@ describe("S14 ExperimentResultView", () => {
     expect(wrapper.find("[data-testid='s14-card-999']").exists()).toBe(false);
     expect(wrapper.find("[data-testid='s14-verdict-201']").text()).toContain("맞음");
     expect(wrapper.find("[data-testid='s14-answer-201']").text()).toContain("내 답: SJF");
+    expect(wrapper.find("[data-testid='s14-verdict-202']").text()).toContain("맞음");
+    expect(wrapper.find("[data-testid='s14-answer-202']").text()).toContain("내 답: SRTF");
     expect(wrapper.find("[data-testid='s14-explanation-201']").exists()).toBe(false);
   });
 
@@ -517,6 +551,130 @@ describe("S14 ExperimentResultView", () => {
 
     expect(wrapper.find("[data-testid='advisor-notice-assignment']").exists()).toBe(false);
     expect(wrapper.find("[data-testid='advisor-notice']").exists()).toBe(false);
+  });
+
+  it.each([
+    { query: "assignment=-1", expectAssignmentNotice: false, label: "-1" },
+    { query: "assignment=0", expectAssignmentNotice: false, label: "0" },
+    { query: "assignment=abc", expectAssignmentNotice: false, label: "abc" },
+    { query: "assignment=", expectAssignmentNotice: false, label: "빈 값" },
+    { query: "assignment=1e3", expectAssignmentNotice: false, label: "1e3" },
+    { query: "assignment=0x10", expectAssignmentNotice: false, label: "0x10" },
+    { query: "assignment=1.0", expectAssignmentNotice: false, label: "1.0" },
+    {
+      query: "assignment=123456789012345678901",
+      expectAssignmentNotice: false,
+      label: "21자리 수",
+    },
+    { query: "assignment=x&assignment=2", expectAssignmentNotice: false, label: "x&2" },
+    { query: "assignment=1&assignment=x", expectAssignmentNotice: true, label: "1&x" },
+  ])(
+    "?assignment= 쿼리 파싱($label)은 /^[1-9]\\d{0,9}$/ 첫 값만 과제 번호로 인정한다 (S8·S9)",
+    async ({ query, expectAssignmentNotice }) => {
+      vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+      vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+        { id: 301, key: "q1", kind: "ox", body: "문항", choices: null },
+      ]);
+
+      const { wrapper } = await mountS14(`/experiments/cpu-scheduling/result?${query}`, {
+        authenticated: true,
+        emailVerified: true,
+        handoff: {
+          experimentSlug: "cpu-scheduling",
+          attempts: [
+            {
+              questionId: 301,
+              is_correct: true,
+              answer: true,
+              explanation: "해설",
+              misconception: null,
+            },
+          ],
+          metrics: null,
+        },
+      });
+      await flushPromises();
+
+      expect(wrapper.find("[data-testid='advisor-notice-assignment']").exists()).toBe(
+        expectAssignmentNotice,
+      );
+    },
+  );
+
+  it("답에 HTML·script 태그가 들어 있어도 DOM 요소를 만들지 않고 일반 텍스트로 렌더링한다 (S10)", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 401, key: "q1", kind: "predict", body: "문항", choices: null },
+    ]);
+
+    const rawAnswer = "<b>x</b><script>alert(1)</script>";
+    const { wrapper } = await mountS14("/experiments/cpu-scheduling/result", {
+      authenticated: true,
+      emailVerified: true,
+      handoff: {
+        experimentSlug: "cpu-scheduling",
+        attempts: [
+          {
+            questionId: 401,
+            is_correct: true,
+            answer: rawAnswer,
+            explanation: "안전한 해설",
+            misconception: null,
+          },
+        ],
+        metrics: null,
+      },
+    });
+    await flushPromises();
+
+    const answerEl = wrapper.find("[data-testid='s14-answer-401']");
+    expect(answerEl.text()).toContain(rawAnswer);
+    expect(answerEl.find("b").exists()).toBe(false);
+    expect(answerEl.find("script").exists()).toBe(false);
+  });
+
+  it("/me/attempts 요청이 실패하면 오류 상태를 보여 주고 재시도 버튼으로 복구한다 (S20)", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 501, key: "q1", kind: "ox", body: "문항", choices: null },
+    ]);
+    vi.mocked(experimentsApi.getMyAttempts)
+      .mockRejectedValueOnce(new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "실패" }))
+      .mockResolvedValueOnce({
+        attempts: [
+          {
+            id: 50,
+            question_id: 501,
+            question_key: "q1",
+            question_body: "문항",
+            experiment_slug: "cpu-scheduling",
+            experiment_title: "CPU 스케줄링 실험실",
+            building_slug: "os",
+            context: "experiment",
+            answer: true,
+            is_correct: true,
+            created_at: "2026-12-19T06:00:00Z",
+          },
+        ],
+        nextCursor: null,
+      });
+
+    const { wrapper } = await mountS14("/experiments/cpu-scheduling/result", {
+      authenticated: true,
+      emailVerified: true,
+      handoff: null,
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='s14-attempts-error']").exists()).toBe(true);
+    await wrapper
+      .find("[data-testid='s14-attempts-error'] [data-testid='error-retry']")
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='s14-attempts-error']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='s14-verdict-501']").text()).toContain("맞음");
+    expect(wrapper.find("[data-testid='s14-answer-501']").text()).toContain("내 답: O");
   });
 
   it("formatAttemptAnswer는 선택형·OX·예측형·알 수 없는 값을 안전하게 문자열로 변환한다", () => {

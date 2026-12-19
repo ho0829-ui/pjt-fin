@@ -185,4 +185,94 @@ describe("RecommendationList", () => {
     await flushPromises();
     expect(recApi.getRecommendations).toHaveBeenCalledTimes(2);
   });
+
+  it("클릭 POST가 끝나지 않아도 대상 실험으로 즉시 이동한다 (R2)", async () => {
+    vi.mocked(recApi.getRecommendations).mockResolvedValue([
+      makeRec({
+        log_id: 301,
+        experiment: {
+          slug: "page-replacement",
+          title: "페이지 교체",
+          building_slug: "os",
+          type_key: "panel",
+          difficulty: 2,
+          is_flagship: false,
+        },
+      }),
+    ]);
+    vi.mocked(recApi.recordRecommendationClick).mockImplementation(() => new Promise(() => {}));
+
+    const { wrapper, router } = await mountRec({ context: "result", experiment: "cpu-scheduling" });
+    await flushPromises();
+
+    const card = wrapper.find("[data-testid='rec-card-page-replacement']");
+    expect(card.find("div, h3, p").exists()).toBe(false);
+
+    await card.trigger("click");
+    await flushPromises();
+
+    expect(recApi.recordRecommendationClick).toHaveBeenCalledWith(301);
+    expect(router.currentRoute.value.path).toBe("/experiments/page-replacement");
+  });
+
+  it("props가 A에서 B로 바뀐 뒤 늦게 도착한 A 응답은 B 목록을 덮지 않는다 (R4)", async () => {
+    let resolveA!: (items: recApi.RecommendationItem[]) => void;
+    vi.mocked(recApi.getRecommendations).mockImplementation((params) => {
+      if (params.experiment === "exp-a") {
+        return new Promise((resolve) => {
+          resolveA = resolve;
+        });
+      }
+      return Promise.resolve([
+        makeRec({
+          log_id: 402,
+          experiment: {
+            slug: "from-b",
+            title: "B에서 온 추천",
+            building_slug: "db",
+            type_key: "db_index",
+            difficulty: 1,
+            is_flagship: false,
+          },
+        }),
+      ]);
+    });
+
+    const { wrapper } = await mountRec({ context: "result", experiment: "exp-a" });
+    await wrapper.setProps({ experiment: "exp-b" });
+    await flushPromises();
+    expect(wrapper.find("[data-testid='rec-title']").text()).toBe("B에서 온 추천");
+
+    resolveA([
+      makeRec({
+        log_id: 401,
+        experiment: {
+          slug: "from-a",
+          title: "늦게 온 A 추천",
+          building_slug: "os",
+          type_key: "panel",
+          difficulty: 2,
+          is_flagship: false,
+        },
+      }),
+    ]);
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='rec-title']").text()).toBe("B에서 온 추천");
+    expect(wrapper.text()).not.toContain("늦게 온 A 추천");
+  });
+
+  it("limit가 0이면 최솟값 1로 보정해 요청한다 (R6)", async () => {
+    vi.mocked(recApi.getRecommendations).mockResolvedValue([makeRec()]);
+
+    await mountRec({ context: "result", experiment: "cpu-scheduling", limit: 0 });
+    await flushPromises();
+
+    expect(recApi.getRecommendations).toHaveBeenCalledWith({
+      context: "result",
+      experiment: "cpu-scheduling",
+      post: undefined,
+      limit: 1,
+    });
+  });
 });

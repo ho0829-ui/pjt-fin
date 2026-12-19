@@ -123,4 +123,45 @@ describe("VideoList", () => {
     expect(wrapper.find("[data-testid='video-error']").exists()).toBe(false);
     expect(wrapper.find("[data-testid='video-title']").text()).toBe("복구 강의");
   });
+
+  it("11자 뒤에 꼬리가 붙은 youtube_id는 버린다 (V3)", async () => {
+    vi.mocked(conceptsApi.getConceptVideos).mockResolvedValue([
+      { youtube_id: "abcDEF_1234&x=1", title: "꼬리 붙은 ID", channel: "악성" },
+      { youtube_id: "validID_123", title: "정상 강의", channel: "정상 채널" },
+    ]);
+
+    const wrapper = mount(VideoList, {
+      props: { concepts: [{ slug: "c1", name: "개념 1" }] },
+    });
+    await flushPromises();
+
+    expect(wrapper.findAll("[data-testid='video-title']").map((el) => el.text())).toEqual([
+      "정상 강의",
+    ]);
+    expect(wrapper.text()).not.toContain("꼬리 붙은 ID");
+  });
+
+  it("일부 개념 요청만 실패하면 성공한 영상만 표시하고 에러 상자는 숨긴다 (V6)", async () => {
+    vi.mocked(conceptsApi.getConceptVideos).mockImplementation(async (slug) => {
+      if (slug === "c-fail") {
+        throw new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "실패" });
+      }
+      return [{ youtube_id: "abcDEF_1234", title: "성공한 개념 강의", channel: "CS 채널" }];
+    });
+
+    const wrapper = mount(VideoList, {
+      props: {
+        concepts: [
+          { slug: "c-fail", name: "실패 개념" },
+          { slug: "c-ok", name: "성공 개념" },
+        ],
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='video-error']").exists()).toBe(false);
+    expect(wrapper.findAll("[data-testid='video-title']").map((el) => el.text())).toEqual([
+      "성공한 개념 강의",
+    ]);
+  });
 });
