@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { mount } from "@vue/test-utils";
 import { createPinia } from "pinia";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -33,5 +37,11 @@ describe("App", () => {
     await router.push("/campus/terminal/home");
     expect(wrapper.find("[data-layout='terminal']").exists()).toBe(true);
     expect(wrapper.findAll("main")).toHaveLength(1);
+  });
+
+  it("sets Referrer-Policy meta to strict-origin in index.html", () => {
+    const indexHtmlPath = resolve(dirname(fileURLToPath(import.meta.url)), "..", "index.html");
+    const html = readFileSync(indexHtmlPath, "utf8");
+    expect(html).toMatch(/<meta\s+name="referrer"\s+content="strict-origin"\s*\/?>/i);
   });
 });

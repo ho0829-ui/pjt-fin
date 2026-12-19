@@ -13,6 +13,11 @@ declare module "vue-router" {
 }
 
 const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
+const loginView = () => import("@/views/S02-login/LoginView.vue");
+const signupView = () => import("@/views/S03-signup/SignupView.vue");
+const verifyEmailView = () => import("@/views/S04-verify-email/VerifyEmailView.vue");
+const passwordResetView = () => import("@/views/S05-password/PasswordResetView.vue");
+const googleDoneView = () => import("@/views/S06-google-done/GoogleDoneView.vue");
 const campusShellView = () => import("@/views/S10-campus/CampusShellView.vue");
 const terminalFrameView = () => import("@/components/terminal/TerminalFrame.vue");
 const notFoundView = () => import("@/views/E01-not-found/NotFoundView.vue");
@@ -34,31 +39,31 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/login",
     name: "S02",
-    component: placeholderView,
+    component: loginView,
     meta: { screenIds: ["S02"], title: "로그인", owner: "A", layout: "default" },
   },
   {
     path: "/signup",
     name: "S03",
-    component: placeholderView,
+    component: signupView,
     meta: { screenIds: ["S03"], title: "회원가입", owner: "A", layout: "default" },
   },
   {
     path: "/auth/verify-email",
     name: "S04",
-    component: placeholderView,
+    component: verifyEmailView,
     meta: { screenIds: ["S04"], title: "이메일 인증 결과", owner: "A", layout: "default" },
   },
   {
     path: "/auth/password",
     name: "S05",
-    component: placeholderView,
+    component: passwordResetView,
     meta: { screenIds: ["S05"], title: "비밀번호 찾기·재설정", owner: "A", layout: "default" },
   },
   {
     path: "/auth/google/done",
     name: "S06",
-    component: placeholderView,
+    component: googleDoneView,
     meta: { screenIds: ["S06"], title: "Google 로그인 처리", owner: "A", layout: "default" },
   },
 

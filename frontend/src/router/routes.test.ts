@@ -3,6 +3,7 @@ import { createPinia } from "pinia";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 
+import { apiClient } from "@/api/client";
 import App from "@/App.vue";
 import { createCampusRouter } from "@/router";
 
@@ -276,5 +277,37 @@ describe("routing & terminal frame behavior", () => {
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("E03");
     expect(wrapper.find("[data-testid='view-e03']").exists()).toBe(true);
+  });
+
+  it("renders actual auth views (not ScreenPlaceholder) on S02-S06 routes", async () => {
+    const originalAdapter = apiClient.defaults.adapter;
+    apiClient.defaults.adapter = () => new Promise(() => {});
+
+    try {
+      const checks: Array<{ path: string; testId: string }> = [
+        { path: "/login", testId: "view-s02" },
+        { path: "/signup", testId: "view-s03" },
+        { path: "/auth/verify-email", testId: "view-s04" },
+        { path: "/auth/password", testId: "view-s05" },
+        { path: "/auth/google/done?code=c&state=s", testId: "view-s06" },
+      ];
+
+      for (const { path, testId } of checks) {
+        const router = createCampusRouter(createMemoryHistory());
+        await router.push(path);
+        await router.isReady();
+
+        const wrapper = mount(App, {
+          global: { plugins: [createPinia(), router] },
+        });
+        await flushPromises();
+
+        expect(wrapper.find(`[data-testid='${testId}']`).exists(), path).toBe(true);
+        expect(wrapper.find("[data-testid='screen-placeholder']").exists(), path).toBe(false);
+        wrapper.unmount();
+      }
+    } finally {
+      apiClient.defaults.adapter = originalAdapter;
+    }
   });
 });
