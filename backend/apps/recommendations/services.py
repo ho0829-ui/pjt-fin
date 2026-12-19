@@ -10,6 +10,7 @@ from django.db.models import Count, F, Max
 from django.utils import timezone
 
 from apps.common.exceptions import NotFound
+from apps.conference.models import Follow
 from apps.labs.models import ConceptPrerequisite, Experiment, ExperimentConcept, ExperimentStatus
 from apps.quizzes.models import (
     AttemptContext,
@@ -38,6 +39,7 @@ from apps.recommendations.models import (
 )
 
 POPULARITY_WINDOW_DAYS = 30
+FOLLOW_ACTIVITY_WINDOW_DAYS = 30
 WEAK_ATTEMPT_WINDOW_DAYS = 14
 CF_RECENT_COMPLETED_LIMIT = 5
 
@@ -247,6 +249,35 @@ def _load_popularity_counts(candidate_ids: list[int], *, now: datetime) -> dict[
     return {row["experiment_id"]: int(row["cnt"]) for row in rows}
 
 
+def _load_follow_activity_counts(
+    user_id: int,
+    candidate_ids: list[int],
+    *,
+    now: datetime,
+) -> dict[int, int]:
+    """내가 팔로우한 활성 사용자가 최근 30일 내 완료한 후보별 서로 다른 사용자 수를 집계한다."""
+    if not candidate_ids:
+        return {}
+    cutoff_30d = now - timedelta(days=FOLLOW_ACTIVITY_WINDOW_DAYS)
+    following_ids = Follow.objects.filter(
+        follower_id=user_id,
+        following__is_active=True,
+        following__deleted_at__isnull=True,
+    ).values("following_id")
+    rows = (
+        ExperimentProgress.objects.filter(
+            user_id__in=following_ids,
+            experiment_id__in=candidate_ids,
+            status=ProgressStatus.COMPLETED,
+            last_visited_at__isnull=False,
+            last_visited_at__gte=cutoff_30d,
+        )
+        .values("experiment_id")
+        .annotate(cnt=Count("user_id", distinct=True))
+    )
+    return {int(row["experiment_id"]): int(row["cnt"]) for row in rows}
+
+
 def get_recommendations(
     *,
     user: Any | None,
@@ -344,6 +375,7 @@ def get_recommendations(
                 if q_id in weak_q_ids:
                     weak_concept_ids.add(concept_id)
 
+        candidate_ids = [c.id for c in candidates]
         source_set = (
             [source_experiment_id]
             if source_experiment_id is not None
@@ -351,7 +383,6 @@ def get_recommendations(
         )
         cf_max_scores: dict[int, float] = {}
         if source_set:
-            candidate_ids = [c.id for c in candidates]
             for row in (
                 ItemSimilarity.objects.filter(
                     source_experiment_id__in=source_set,
@@ -362,11 +393,18 @@ def get_recommendations(
             ):
                 cf_max_scores[int(row["target_experiment_id"])] = float(row["max_score"])
 
+        follow_activity_counts = _load_follow_activity_counts(
+            user.id,
+            candidate_ids,
+            now=now,
+        )
+
         scored = score_personalized(
             candidates,
             mastered_concept_ids=mastered_concept_ids,
             weak_concept_ids=weak_concept_ids,
             cf_max_scores=cf_max_scores,
+            follow_activity_counts=follow_activity_counts,
             interest=interest,
             user_id=user.id if is_logged_in else None,
             post_concept_ids=post_concept_ids,

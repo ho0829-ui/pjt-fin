@@ -12,6 +12,7 @@ from apps.recommendations.engine.scoring import (
     select_with_diversity,
 )
 from apps.recommendations.engine.signals import (
+    FOLLOW_SATURATION_COUNT,
     CandidateExperiment,
     ConceptRef,
     UserInterest,
@@ -31,6 +32,7 @@ __all__ = [
     "CandidateExperiment",
     "ConceptRef",
     "DIVERSITY_DECAY",
+    "FOLLOW_SATURATION_COUNT",
     "POST_SIGNAL_WEIGHT",
     "SIGNAL_WEIGHTS",
     "SIMILARITY_MIN_COMMON_USERS",
