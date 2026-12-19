@@ -8,9 +8,11 @@ from rest_framework import serializers
 from apps.conference.models import (
     ALLOWED_SUBMISSION_TYPE_KEYS,
     GALLERY_ABSTRACT_EXCERPT_LENGTH,
+    REVIEW_NOTE_MAX_LENGTH,
     SUBMISSION_ABSTRACT_MAX_LENGTH,
     SUBMISSION_TITLE_MAX_LENGTH,
     Submission,
+    SubmissionStatus,
 )
 from apps.conference.permissions import is_active_user
 
@@ -244,3 +246,86 @@ class FollowResultSerializer(serializers.Serializer):
 class FollowResearcherItemSerializer(serializers.Serializer):
     nickname = serializers.CharField(source="researcher_nickname", read_only=True)
     followed_at = serializers.DateTimeField(source="created_at", read_only=True)
+
+
+_ADMIN_LIST_STATUSES = frozenset(
+    {
+        SubmissionStatus.REVIEWING,
+        SubmissionStatus.ACCEPTED,
+        SubmissionStatus.REJECTED,
+    }
+)
+_ADMIN_REVIEW_DECISIONS = frozenset(
+    {
+        SubmissionStatus.ACCEPTED,
+        SubmissionStatus.REJECTED,
+    }
+)
+
+
+class AdminSubmissionListQuerySerializer(serializers.Serializer):
+    status = serializers.CharField(
+        required=False,
+        default=SubmissionStatus.REVIEWING,
+        help_text="reviewing | accepted | rejected",
+    )
+
+    def validate_status(self, value: str) -> str:
+        if value not in _ADMIN_LIST_STATUSES:
+            raise serializers.ValidationError("reviewing, accepted, rejected 중 하나여야 해요.")
+        return value
+
+
+class AdminSubmissionReviewSerializer(serializers.Serializer):
+    status = serializers.CharField(help_text="accepted | rejected")
+    review_note = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+        max_length=REVIEW_NOTE_MAX_LENGTH,
+        trim_whitespace=False,
+        validators=[_reject_nul],
+    )
+
+    def validate_status(self, value: str) -> str:
+        if value not in _ADMIN_REVIEW_DECISIONS:
+            raise serializers.ValidationError("accepted 또는 rejected만 선택할 수 있어요.")
+        return value
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if attrs.get("status") == SubmissionStatus.REJECTED:
+            if not (attrs.get("review_note") or "").strip():
+                raise serializers.ValidationError(
+                    {"review_note": ["반려 사유를 1자 이상 입력해 주세요."]}
+                )
+        return attrs
+
+
+class AdminSubmissionSerializer(serializers.ModelSerializer):
+    type_key = serializers.CharField(source="type_id", read_only=True)
+    status = serializers.CharField(
+        read_only=True,
+        help_text="draft | reviewing | accepted | rejected",
+    )
+    author = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Submission
+        fields = [
+            "id",
+            "title",
+            "abstract",
+            "type_key",
+            "config",
+            "status",
+            "review_note",
+            "post_id",
+            "author",
+            "like_count",
+            "created_at",
+            "updated_at",
+        ]
+
+    @extend_schema_field(ConferenceAuthorSerializer(allow_null=True))
+    def get_author(self, obj: Submission) -> dict[str, str] | None:
+        return serialize_author(obj.user)

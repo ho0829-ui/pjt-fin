@@ -21,7 +21,7 @@ from apps.conference.models import (
 )
 from apps.conference.permissions import is_active_user, is_admin_user
 from apps.labs.models import Experiment, ExperimentStatus, ExperimentType
-from apps.lounge.services import enforce_community_write_limit
+from apps.lounge.services import create_discussion_post, enforce_community_write_limit
 from apps.quizzes.models import ExperimentProgress, ProgressStatus
 
 _EDITABLE_STATUSES = frozenset({SubmissionStatus.REVIEWING, SubmissionStatus.REJECTED})
@@ -336,3 +336,45 @@ def list_my_followers(*, user: User) -> QuerySet[Follow]:
         follower__is_active=True,
         follower__deleted_at__isnull=True,
     ).annotate(researcher_nickname=F("follower__nickname"))
+
+
+def list_admin_submissions(*, status_filter: str) -> QuerySet[Submission]:
+    return Submission.objects.select_related("user").filter(status=status_filter)
+
+
+def review_submission(
+    *,
+    submission_id: int,
+    decision: str,
+    review_note: str,
+) -> Submission:
+    """Accept or reject a reviewing submission atomically; creates 1:1 lounge post on accept."""
+    with transaction.atomic():
+        submission = (
+            Submission.objects.select_for_update(of=("self",))
+            .select_related("user")
+            .filter(pk=submission_id)
+            .first()
+        )
+        if submission is None:
+            raise NotFound(message="제출물을 찾을 수 없어요.")
+        if submission.status != SubmissionStatus.REVIEWING:
+            raise Conflict(
+                code=ErrorCode.INVALID_STATE,
+                message="검토 중인 제출물만 검수할 수 있어요.",
+            )
+
+        submission.status = decision
+        submission.review_note = review_note
+        submission.save(update_fields=["status", "review_note", "updated_at"])
+
+        if decision == SubmissionStatus.ACCEPTED:
+            post = create_discussion_post(
+                user=submission.user,
+                title=f"[학회] {submission.title}",
+                body=f"{submission.abstract}\n\n학회장에서 보기: /conference/{submission.id}",
+            )
+            submission.post = post
+            submission.save(update_fields=["post", "updated_at"])
+
+    return Submission.objects.select_related("user").get(pk=submission_id)

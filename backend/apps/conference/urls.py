@@ -31,4 +31,14 @@ urlpatterns = [
         views.ResearcherFollowView.as_view(),
         name="researcher-follow",
     ),
+    path(
+        "admin/submissions",
+        views.AdminSubmissionListView.as_view(),
+        name="admin-submission-list",
+    ),
+    path(
+        "admin/submissions/<int:submission_id>",
+        views.AdminSubmissionReviewView.as_view(),
+        name="admin-submission-review",
+    ),
 ]

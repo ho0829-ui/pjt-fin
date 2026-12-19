@@ -1,0 +1,328 @@
+from __future__ import annotations
+
+from unittest.mock import patch
+
+import pytest
+
+from apps.accounts.models import UserRole
+from apps.conference.models import Submission, SubmissionStatus
+from apps.conference.tests.conftest import auth_headers, guest_headers
+from apps.lounge.models import Post, PostCategory
+
+pytestmark = pytest.mark.django_db
+
+SAMPLE_CONFIG = {"algorithm": "RR", "quantum": 2, "context_switch": 0}
+
+
+def test_admin_submissions_list_auth_ordering_and_filters(
+    api_client,
+    make_user,
+    make_experiment_type,
+) -> None:
+    member = make_user("mem1")
+    admin = make_user("adm1", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    # Auth / permission / method checks
+    assert api_client.get("/api/v1/admin/submissions").status_code == 401
+    assert api_client.get("/api/v1/admin/submissions", **guest_headers()).status_code == 401
+    assert api_client.get("/api/v1/admin/submissions", **auth_headers(member)).status_code == 403
+    assert (
+        api_client.post(
+            "/api/v1/admin/submissions", data={}, format="json", **auth_headers(admin)
+        ).status_code
+        == 405
+    )
+
+    # Create reviewing (2), accepted (2), rejected (1), draft (1)
+    rev1 = Submission.objects.create(
+        user=member,
+        title="오래된 검토 1",
+        abstract="초록 1",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+    rev2 = Submission.objects.create(
+        user=member,
+        title="최신 검토 2",
+        abstract="초록 2",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+    acc1 = Submission.objects.create(
+        user=member,
+        title="채택 1",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.ACCEPTED,
+    )
+    acc2 = Submission.objects.create(
+        user=member,
+        title="채택 2",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.ACCEPTED,
+    )
+    rej1 = Submission.objects.create(
+        user=member,
+        title="반려 1",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REJECTED,
+        review_note="보완 필요",
+    )
+    Submission.objects.create(
+        user=member,
+        title="초안",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.DRAFT,
+    )
+
+    # Default status=reviewing -> oldest first (rev1, rev2) with cursor
+    p1 = api_client.get("/api/v1/admin/submissions?limit=1", **auth_headers(admin))
+    assert p1.status_code == 200
+    assert [it["id"] for it in p1.json()["data"]["submissions"]] == [rev1.id]
+    c1 = p1.json()["meta"]["next_cursor"]
+    assert c1 is not None
+
+    p2 = api_client.get(f"/api/v1/admin/submissions?limit=1&cursor={c1}", **auth_headers(admin))
+    assert p2.status_code == 200
+    assert [it["id"] for it in p2.json()["data"]["submissions"]] == [rev2.id]
+    assert p2.json()["meta"]["next_cursor"] is None
+
+    # status=accepted -> newest first (acc2, acc1)
+    res_acc = api_client.get("/api/v1/admin/submissions?status=accepted", **auth_headers(admin))
+    assert res_acc.status_code == 200
+    assert [it["id"] for it in res_acc.json()["data"]["submissions"]] == [acc2.id, acc1.id]
+
+    # status=rejected -> rej1
+    res_rej = api_client.get("/api/v1/admin/submissions?status=rejected", **auth_headers(admin))
+    assert res_rej.status_code == 200
+    assert [it["id"] for it in res_rej.json()["data"]["submissions"]] == [rej1.id]
+
+    # Invalid status query -> 400
+    assert (
+        api_client.get("/api/v1/admin/submissions?status=draft", **auth_headers(admin)).status_code
+        == 400
+    )
+    assert (
+        api_client.get("/api/v1/admin/submissions?status=bogus", **auth_headers(admin)).status_code
+        == 400
+    )
+
+
+def test_admin_review_accept_creates_discussion_post_and_prevents_double_accept(
+    api_client,
+    make_user,
+    make_experiment_type,
+) -> None:
+    member = make_user("subowner")
+    admin = make_user("adm2", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    long_title = "가" * 100
+    sub = Submission.objects.create(
+        user=member,
+        title=long_title,
+        abstract="호위 효과와 라운드 로빈 비교 초록입니다.",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+
+    # Auth / permission / 404 / 405
+    assert (
+        api_client.patch(
+            f"/api/v1/admin/submissions/{sub.id}",
+            data={"status": "accepted"},
+            format="json",
+        ).status_code
+        == 401
+    )
+    assert (
+        api_client.patch(
+            f"/api/v1/admin/submissions/{sub.id}",
+            data={"status": "accepted"},
+            format="json",
+            **guest_headers(),
+        ).status_code
+        == 401
+    )
+    assert (
+        api_client.patch(
+            f"/api/v1/admin/submissions/{sub.id}",
+            data={"status": "accepted"},
+            format="json",
+            **auth_headers(member),
+        ).status_code
+        == 403
+    )
+    assert (
+        api_client.patch(
+            "/api/v1/admin/submissions/999999",
+            data={"status": "accepted"},
+            format="json",
+            **auth_headers(admin),
+        ).status_code
+        == 404
+    )
+    assert (
+        api_client.get(f"/api/v1/admin/submissions/{sub.id}", **auth_headers(admin)).status_code
+        == 405
+    )
+
+    # Accept -> 200 + 1 lounge Post linked
+    res = api_client.patch(
+        f"/api/v1/admin/submissions/{sub.id}",
+        data={"status": "accepted", "review_note": "명확한 실험 구성입니다."},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["status"] == SubmissionStatus.ACCEPTED
+    assert data["review_note"] == "명확한 실험 구성입니다."
+    assert data["post_id"] is not None
+
+    post = Post.objects.get(pk=data["post_id"])
+    assert post.user_id == member.id
+    assert post.category == PostCategory.CONFERENCE
+    assert post.title == f"[학회] {long_title}"[:100]
+    assert post.body == f"{sub.abstract}\n\n학회장에서 보기: /conference/{sub.id}"
+
+    # Double accept -> 409 INVALID_STATE, still only 1 Post
+    res_dup = api_client.patch(
+        f"/api/v1/admin/submissions/{sub.id}",
+        data={"status": "accepted"},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_dup.status_code == 409
+    assert res_dup.json()["error"]["code"] == "INVALID_STATE"
+    assert Post.objects.filter(category=PostCategory.CONFERENCE).count() == 1
+
+
+def test_admin_review_reject_validation_and_non_reviewing_conflict(
+    api_client,
+    make_user,
+    make_experiment_type,
+) -> None:
+    member = make_user("rejowner")
+    admin = make_user("adm3", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    sub = Submission.objects.create(
+        user=member,
+        title="반려 테스트",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+    draft = Submission.objects.create(
+        user=member,
+        title="초안 테스트",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.DRAFT,
+    )
+
+    # Rejected without note or whitespace-only note -> 400
+    for bad_note in ("", "   \n\t  "):
+        res_bad = api_client.patch(
+            f"/api/v1/admin/submissions/{sub.id}",
+            data={"status": "rejected", "review_note": bad_note},
+            format="json",
+            **auth_headers(admin),
+        )
+        assert res_bad.status_code == 400
+        assert "review_note" in res_bad.json()["error"]["details"]
+
+    # Review note > 1000 chars -> 400
+    res_long = api_client.patch(
+        f"/api/v1/admin/submissions/{sub.id}",
+        data={"status": "rejected", "review_note": "사" * 1001},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_long.status_code == 400
+    assert "review_note" in res_long.json()["error"]["details"]
+
+    # Invalid decision status -> 400
+    res_status = api_client.patch(
+        f"/api/v1/admin/submissions/{sub.id}",
+        data={"status": "reviewing", "review_note": "x"},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_status.status_code == 400
+    assert "status" in res_status.json()["error"]["details"]
+
+    # Draft cannot be reviewed -> 409 INVALID_STATE
+    res_draft = api_client.patch(
+        f"/api/v1/admin/submissions/{draft.id}",
+        data={"status": "accepted"},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_draft.status_code == 409
+    assert res_draft.json()["error"]["code"] == "INVALID_STATE"
+
+    # Valid rejection -> 200, no Post created
+    res_ok = api_client.patch(
+        f"/api/v1/admin/submissions/{sub.id}",
+        data={"status": "rejected", "review_note": "관찰 포인트를 보강해 주세요."},
+        format="json",
+        **auth_headers(admin),
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json()["data"]["status"] == SubmissionStatus.REJECTED
+    assert res_ok.json()["data"]["review_note"] == "관찰 포인트를 보강해 주세요."
+    assert res_ok.json()["data"]["post_id"] is None
+    assert Post.objects.count() == 0
+
+
+def test_admin_accept_rolls_back_when_discussion_post_creation_fails(
+    api_client,
+    make_user,
+    make_experiment_type,
+) -> None:
+    member = make_user("rbowner")
+    admin = make_user("adm4", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    sub = Submission.objects.create(
+        user=member,
+        title="롤백 테스트",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+
+    with patch(
+        "apps.conference.services.create_discussion_post",
+        side_effect=RuntimeError("lounge write failure"),
+    ):
+        res = api_client.patch(
+            f"/api/v1/admin/submissions/{sub.id}",
+            data={"status": "accepted", "review_note": "승인 시도"},
+            format="json",
+            **auth_headers(admin),
+        )
+    assert res.status_code == 500
+    assert res.json()["error"]["code"] == "INTERNAL_ERROR"
+
+    sub.refresh_from_db()
+    assert sub.status == SubmissionStatus.REVIEWING
+    assert sub.review_note == ""
+    assert sub.post_id is None
+    assert Post.objects.count() == 0

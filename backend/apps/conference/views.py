@@ -18,11 +18,12 @@ from rest_framework.views import APIView
 
 from apps.common.authentication import BearerAuthentication
 from apps.common.pagination import DomainCursorPagination
+from apps.common.permissions import IsAdminRole
 from apps.common.ratelimit import attach_rate_limit_header
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
 from apps.conference import serializers as s
 from apps.conference import services
-from apps.conference.models import Follow, Submission
+from apps.conference.models import Follow, Submission, SubmissionStatus
 from apps.conference.permissions import PublicReadAuthenticatedWrite
 
 
@@ -376,3 +377,81 @@ class MyFollowersListView(ListAPIView):
         if getattr(self, "swagger_fake_view", False):
             return Follow.objects.none()
         return services.list_my_followers(user=self.request.user)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        operation_id="conference_admin_submissions_list",
+        tags=["admin"],
+        summary="List conference submissions for admin review (cursor paginated)",
+        parameters=[
+            OpenApiParameter(
+                name="status",
+                type=str,
+                enum=["reviewing", "accepted", "rejected"],
+                required=False,
+                description="검수 상태 필터 (기본 reviewing; reviewing은 오래된 순)",
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(response=s.AdminSubmissionSerializer(many=True)),
+            400: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            403: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+)
+class AdminSubmissionListView(ListAPIView):
+    """GET /api/v1/admin/submissions — Admin review queue (oldest first when reviewing)."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    http_method_names = ["get", "head", "options"]
+    pagination_class = ConferenceCursorPagination
+    pagination_domain_key = "submissions"
+    serializer_class = s.AdminSubmissionSerializer
+
+    def get_cursor_ordering(self, request: Request) -> tuple[str, ...]:
+        status_param = request.query_params.get("status", SubmissionStatus.REVIEWING)
+        if status_param == SubmissionStatus.REVIEWING:
+            return ("created_at", "id")
+        return ("-created_at", "-id")
+
+    def get_queryset(self) -> QuerySet[Submission]:
+        if getattr(self, "swagger_fake_view", False):
+            return Submission.objects.none()
+        query = s.AdminSubmissionListQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        return services.list_admin_submissions(status_filter=query.validated_data["status"])
+
+
+class AdminSubmissionReviewView(APIView):
+    """PATCH /api/v1/admin/submissions/{submission_id} — Accept or reject a submission."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated, IsAdminRole]
+    http_method_names = ["patch", "options"]
+
+    @extend_schema(
+        operation_id="conference_admin_submissions_partial_update",
+        tags=["admin"],
+        summary="Accept or reject a reviewing conference submission",
+        request=s.AdminSubmissionReviewSerializer,
+        responses={
+            200: OpenApiResponse(response=s.AdminSubmissionSerializer),
+            400: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            403: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            404: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            409: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+    def patch(self, request: Request, submission_id: int) -> Response:
+        payload = s.AdminSubmissionReviewSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        submission = services.review_submission(
+            submission_id=submission_id,
+            decision=payload.validated_data["status"],
+            review_note=payload.validated_data["review_note"],
+        )
+        return Response(s.AdminSubmissionSerializer(submission).data)
