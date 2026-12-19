@@ -1,0 +1,45 @@
+:root {
+  /* 연구동 대표 색 (open) */
+  --color-building-os: #f28c38;
+  --color-building-network: #3b8beb;
+  --color-building-db: #2fb57a;
+  --color-building-ds: #9b6be8;
+
+  /* 시설 대표 색 (open) */
+  --color-building-control-room: #22c7d6;
+  --color-building-hall: #ffc24b;
+  --color-building-my-lab: #dde6f0;
+  --color-building-library: #d8bc8e;
+  --color-building-lounge: #f07167;
+  --color-building-conference: #df67ad;
+
+  /* 공사·예정 부지 색 */
+  --color-building-interview-hall: #a69e92;
+  --color-building-arch: #788da4;
+
+  /* 바탕·글자 중립색 10종 */
+  --color-base: #0c1016;
+  --color-device: #10151c;
+  --color-device-frame: #262c35;
+  --color-card: #1a2230;
+  --color-line: #2c3746;
+  --color-ink-strong: #f4f6f8;
+  --color-ink: #c9d1d9;
+  --color-ink-muted: #a3adb9;
+  --color-ink-subtle: #8b96a3;
+  --color-live: #4ade80;
+
+  /* 반투명 패널 */
+  --panel-bg: rgba(12, 16, 22, 0.85);
+  --panel-border: rgba(255, 255, 255, 0.12);
+  --panel-radius: 12px;
+  --panel-radius-sm: 10px;
+
+  /* 글꼴 */
+  --font-heading: "Space Grotesk", "Noto Sans KR", system-ui, sans-serif;
+  --font-body: "Noto Sans KR", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* 접근성 터치 영역 */
+  --touch-min: 44px;
+}
