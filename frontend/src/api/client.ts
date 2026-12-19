@@ -6,7 +6,9 @@ import axios, {
   type InternalAxiosRequestConfig,
 } from "axios";
 
-import { isCanceledError, normalizeApiError } from "./errors";
+import { ApiError, normalizeApiError } from "./errors";
+
+export const DEFAULT_REFRESH_TIMEOUT_MS = 10_000;
 
 export interface AuthUser {
   id: number;
@@ -51,6 +53,7 @@ export interface CreateApiClientOptions {
   baseURL?: string;
   adapter?: AxiosAdapter;
   auth?: ApiAuthBridge;
+  refreshTimeoutMs?: number;
 }
 
 const REFRESH_PATH = "/auth/token/refresh";
@@ -100,6 +103,7 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
     clear: () => {},
   };
 
+  const refreshTimeoutMs = options.refreshTimeoutMs ?? DEFAULT_REFRESH_TIMEOUT_MS;
   let inFlightRefresh: Promise<AuthSession> | null = null;
 
   const client = axios.create({
@@ -116,23 +120,57 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
       return inFlightRefresh;
     }
 
-    const request = client
-      .post<ApiEnvelope<AuthSession>>(REFRESH_PATH, undefined, {
-        _skipAuthRefresh: true,
-      } as Partial<ApiRequestConfig>)
+    const controller = new AbortController();
+    let timedOut = false;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      if (refreshTimeoutMs > 0) {
+        timerId = setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+          reject(
+            new ApiError({
+              status: 0,
+              code: "NETWORK_ERROR",
+              message: "세션 갱신 시간이 초과되었어요.",
+            }),
+          );
+        }, refreshTimeoutMs);
+      }
+    });
+
+    const postPromise = client.post<ApiEnvelope<AuthSession>>(REFRESH_PATH, undefined, {
+      _skipAuthRefresh: true,
+      timeout: refreshTimeoutMs,
+      signal: controller.signal,
+    } as Partial<ApiRequestConfig>);
+    postPromise.catch(() => undefined);
+
+    const request = Promise.race([postPromise, timeoutPromise])
       .then((res) => {
         const { data } = unwrap<AuthSession>(res);
         authBridge.setSession(data);
         return data;
       })
       .catch((err: unknown) => {
-        if (isCanceledError(err)) {
-          throw err;
+        const apiError = timedOut
+          ? new ApiError({
+              status: 0,
+              code: "NETWORK_ERROR",
+              message: "세션 갱신 시간이 초과되었어요.",
+            })
+          : normalizeApiError(err);
+
+        if (apiError.code !== "CANCELED") {
+          authBridge.clear();
         }
-        authBridge.clear();
-        throw normalizeApiError(err);
+        throw apiError;
       })
       .finally(() => {
+        if (timerId !== undefined) {
+          clearTimeout(timerId);
+        }
         inFlightRefresh = null;
       });
 
@@ -142,7 +180,7 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
 
   client.interceptors.request.use(async (config) => {
     const reqConfig = config as ApiRequestConfig;
-    if (reqConfig._skipAuthRefresh || isRefreshRequestUrl(reqConfig.url)) {
+    if (isRefreshRequestUrl(reqConfig.url)) {
       return reqConfig;
     }
 
@@ -171,11 +209,11 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
   client.interceptors.response.use(
     (response) => response,
     async (error: unknown) => {
-      if (isCanceledError(error)) {
-        throw error;
+      const apiError = normalizeApiError(error);
+      if (apiError.code === "CANCELED") {
+        throw apiError;
       }
 
-      const apiError = normalizeApiError(error);
       const config = axios.isAxiosError(error)
         ? (error.config as ApiRequestConfig | undefined)
         : undefined;
@@ -203,7 +241,11 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
         let session: AuthSession;
         try {
           session = await refreshSession();
-        } catch {
+        } catch (refreshErr) {
+          const normalizedRefresh = normalizeApiError(refreshErr);
+          if (normalizedRefresh.code === "CANCELED") {
+            throw normalizedRefresh;
+          }
           authBridge.clear();
           throw apiError;
         }

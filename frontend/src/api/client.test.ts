@@ -1,4 +1,4 @@
-import axios, {
+import {
   AxiosError,
   AxiosHeaders,
   CanceledError,
@@ -10,9 +10,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   createApiClient,
+  DEFAULT_REFRESH_TIMEOUT_MS,
   fieldErrors,
   normalizeApiError,
   unwrap,
+  type ApiRequestConfig,
   type AuthSession,
   type AuthUser,
 } from "@/api";
@@ -173,28 +175,57 @@ describe("API client", () => {
     });
   });
 
-  it("rethrows canceled requests without converting to NETWORK_ERROR and maps non-axios errors to INTERNAL_ERROR", async () => {
+  it("normalizes canceled requests into ApiError(CANCELED)", async () => {
     const adapter: AxiosAdapter = async (config) => {
       throw new CanceledError("canceled", config);
     };
 
     const { client } = createApiClient({ adapter });
+    const controller = new AbortController();
+    controller.abort();
 
-    let caught: unknown;
-    try {
-      const controller = new AbortController();
-      controller.abort();
-      await client.get("/cancel-me", { signal: controller.signal });
-    } catch (err) {
-      caught = err;
-    }
+    await expect(client.get("/cancel-me", { signal: controller.signal })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 0,
+      code: "CANCELED",
+    });
+  });
 
-    expect(axios.isCancel(caught)).toBe(true);
-    expect(caught).not.toBeInstanceOf(ApiError);
+  it("returns ApiError(CANCELED) from normalizeApiError without throwing and maps non-axios errors to INTERNAL_ERROR", () => {
+    const normalizedCancel = normalizeApiError(new CanceledError("aborted"));
+    expect(normalizedCancel).toBeInstanceOf(ApiError);
+    expect(normalizedCancel.code).toBe("CANCELED");
+    expect(normalizedCancel.status).toBe(0);
 
     const unknownErr = normalizeApiError(new TypeError("unexpected"));
     expect(unknownErr).toBeInstanceOf(ApiError);
     expect(unknownErr.code).toBe("INTERNAL_ERROR");
+  });
+
+  it("does not clear auth session when a request is canceled", async () => {
+    let accessToken: string | null = "active-token";
+    const clear = vi.fn(() => {
+      accessToken = null;
+    });
+
+    const adapter: AxiosAdapter = async (config) => {
+      throw new CanceledError("canceled", config);
+    };
+
+    const { client } = createApiClient({
+      adapter,
+      auth: {
+        getAccessToken: () => accessToken,
+        setSession: () => {},
+        clear,
+      },
+    });
+
+    await expect(client.get("/cancel-me")).rejects.toMatchObject({
+      code: "CANCELED",
+    });
+    expect(clear).not.toHaveBeenCalled();
+    expect(accessToken).toBe("active-token");
   });
 
   it("extracts DRF validation details via fieldErrors()", () => {
@@ -216,7 +247,7 @@ describe("API client", () => {
     });
   });
 
-  it("refreshes once on 401 AUTH_TOKEN_EXPIRED and retries original request with new token", async () => {
+  it("refreshes once on 401 AUTH_TOKEN_EXPIRED with default timeout and retries original request with new token", async () => {
     let accessToken: string | null = "expired-token";
     const setSession = vi.fn((session: AuthSession) => {
       accessToken = session.access_token;
@@ -227,10 +258,12 @@ describe("API client", () => {
 
     let refreshCount = 0;
     let meCalls = 0;
+    let observedRefreshTimeout: number | undefined;
 
     const adapter: AxiosAdapter = async (config) => {
       if (config.url === "/auth/token/refresh") {
         refreshCount += 1;
+        observedRefreshTimeout = config.timeout;
         expect(AxiosHeaders.from(config.headers).get("Authorization")).toBeUndefined();
         return makeResponse(200, { data: makeSession("fresh-token"), meta: {} }, {}, config);
       }
@@ -268,9 +301,56 @@ describe("API client", () => {
     const result = unwrap<{ ok: boolean }>(await client.get("/me"));
     expect(result.data).toEqual({ ok: true });
     expect(refreshCount).toBe(1);
+    expect(observedRefreshTimeout).toBe(DEFAULT_REFRESH_TIMEOUT_MS);
     expect(meCalls).toBe(2);
     expect(setSession).toHaveBeenCalledTimes(1);
     expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("proceeds with waiting public GET unauthenticated and clears auth when refresh times out", async () => {
+    let accessToken: string | null = "stale-token";
+    const clear = vi.fn(() => {
+      accessToken = null;
+    });
+    const seenAuthHeaders: Array<string | undefined> = [];
+
+    const adapter: AxiosAdapter = async (config) => {
+      if (config.url === "/auth/token/refresh") {
+        // 응답하지 않는 서버 시뮬레이션 (timeout으로 종료돼야 한다)
+        return new Promise((_resolve, reject) => {
+          config.signal?.addEventListener?.("abort", () => {
+            reject(new CanceledError("aborted", config));
+          });
+        });
+      }
+
+      const authHeader = AxiosHeaders.from(config.headers).get("Authorization");
+      seenAuthHeaders.push(typeof authHeader === "string" ? authHeader : undefined);
+      return makeResponse(200, { data: { buildings: ["os"] }, meta: {} }, {}, config);
+    };
+
+    const { client, refreshSession } = createApiClient({
+      adapter,
+      refreshTimeoutMs: 25,
+      auth: {
+        getAccessToken: () => accessToken,
+        setSession: (session) => {
+          accessToken = session.access_token;
+        },
+        clear,
+      },
+    });
+
+    const refreshPromise = refreshSession().catch((err: unknown) => err);
+    const publicGetPromise = client.get("/campus/map");
+
+    const [refreshResult, publicRes] = await Promise.all([refreshPromise, publicGetPromise]);
+    expect(refreshResult).toBeInstanceOf(ApiError);
+    expect(refreshResult).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    expect(clear).toHaveBeenCalled();
+    expect(accessToken).toBeNull();
+    expect(unwrap<{ buildings: string[] }>(publicRes).data).toEqual({ buildings: ["os"] });
+    expect(seenAuthHeaders).toEqual([undefined]);
   });
 
   it("propagates 409 NICKNAME_TAKEN from retry after successful refresh without clearing session", async () => {
@@ -494,18 +574,22 @@ describe("API client", () => {
     expect(unwrap(slow).data).toEqual({ url: "/slow-401" });
   });
 
-  it("waits for an in-flight refresh before attaching Authorization on outgoing GET requests", async () => {
+  it("waits for an in-flight refresh on both normal GET and _skipAuthRefresh requests (such as logout)", async () => {
     let accessToken: string | null = null;
-    const seenHeaders: Array<string | undefined> = [];
+    const order: string[] = [];
+    const seenHeaders: Record<string, string | undefined> = {};
 
     const adapter: AxiosAdapter = async (config) => {
       if (config.url === "/auth/token/refresh") {
+        order.push("refresh:start");
         await new Promise((resolve) => setTimeout(resolve, 20));
+        order.push("refresh:end");
         return makeResponse(200, { data: makeSession("restored-token"), meta: {} }, {}, config);
       }
 
+      order.push(`req:${config.url}`);
       const authHeader = AxiosHeaders.from(config.headers).get("Authorization");
-      seenHeaders.push(typeof authHeader === "string" ? authHeader : undefined);
+      seenHeaders[config.url ?? ""] = typeof authHeader === "string" ? authHeader : undefined;
       return makeResponse(200, { data: { ok: true }, meta: {} }, {}, config);
     };
 
@@ -524,10 +608,14 @@ describe("API client", () => {
 
     const refreshPromise = refreshSession();
     const getPromise = client.get("/me/lab");
+    const logoutPromise = client.post("/auth/logout", undefined, {
+      _skipAuthRefresh: true,
+    } as Partial<ApiRequestConfig>);
 
-    const [, res] = await Promise.all([refreshPromise, getPromise]);
-    expect(unwrap<{ ok: boolean }>(res).data).toEqual({ ok: true });
-    expect(seenHeaders).toEqual(["Bearer restored-token"]);
+    const [, getRes] = await Promise.all([refreshPromise, getPromise, logoutPromise]);
+    expect(unwrap<{ ok: boolean }>(getRes).data).toEqual({ ok: true });
+    expect(seenHeaders["/me/lab"]).toBe("Bearer restored-token");
+    expect(order.indexOf("refresh:end")).toBeLessThan(order.indexOf("req:/auth/logout"));
   });
 
   it("clears auth store and throws original error when refresh fails", async () => {

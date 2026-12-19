@@ -49,13 +49,13 @@ describe("useAuthStore", () => {
     expect(store.isAuthenticated).toBe(false);
   });
 
-  it("restores session via refresh(), resolves ready even on failure, and blocks racing GET until restored", async () => {
+  it("exposes ready Promise that stays pending until restoreSession settles (on both success and failure) and blocks racing GET", async () => {
     let shouldSucceed = true;
     const seenAuthHeaders: Array<string | undefined> = [];
 
     const adapter: AxiosAdapter = async (config) => {
       if (config.url === "/auth/token/refresh") {
-        await new Promise((resolve) => setTimeout(resolve, 15));
+        await new Promise((resolve) => setTimeout(resolve, 20));
         if (shouldSucceed) {
           return {
             status: 200,
@@ -95,24 +95,50 @@ describe("useAuthStore", () => {
     apiClient.defaults.adapter = adapter;
 
     const store = useAuthStore();
+    expect(store.ready).toBeInstanceOf(Promise);
+
+    let readyResolved = false;
+    void store.ready.then(() => {
+      readyResolved = true;
+    });
+
+    // 복구 시작 전에는 pending 유지
+    await Promise.resolve();
+    expect(readyResolved).toBe(false);
+
     const restorePromise = store.restoreSession();
     const racingGet = apiClient.get("/me/lab");
+
+    // 복구 진행 중에도 아직 pending
+    await Promise.resolve();
+    expect(readyResolved).toBe(false);
 
     const [ok, res] = await Promise.all([restorePromise, racingGet]);
     await store.ready;
 
+    expect(readyResolved).toBe(true);
     expect(ok).toBe(true);
     expect(store.isAuthenticated).toBe(true);
     expect(store.initialized).toBe(true);
     expect(unwrap<{ ok: boolean }>(res).data).toEqual({ ok: true });
     expect(seenAuthHeaders).toEqual(["Bearer memory-only-token"]);
 
-    // 실패하는 새 스토어에서도 ready는 reject하지 않고 resolve된다
+    // 실패하는 새 스토어에서도 ready는 pending -> resolve(reject 안 함)
     setActivePinia(createPinia());
     shouldSucceed = false;
     const failedStore = useAuthStore();
+    expect(failedStore.ready).toBeInstanceOf(Promise);
+
+    let failedReadyResolved = false;
+    void failedStore.ready.then(() => {
+      failedReadyResolved = true;
+    });
+    await Promise.resolve();
+    expect(failedReadyResolved).toBe(false);
+
     const failed = await failedStore.restoreSession();
     await failedStore.ready;
+    expect(failedReadyResolved).toBe(true);
     expect(failed).toBe(false);
     expect(failedStore.isAuthenticated).toBe(false);
     expect(failedStore.accessToken).toBeNull();

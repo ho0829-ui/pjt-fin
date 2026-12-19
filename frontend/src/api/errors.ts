@@ -1,7 +1,7 @@
 import axios from "axios";
 
 /**
- * 04-api.md §0 공통 에러 코드 + 클라이언트 네트워크 오류.
+ * 04-api.md §0 공통 에러 코드 + 클라이언트 네트워크·취소 오류.
  * 생성 스키마에 ErrorCode enum이 추가되면 이 파일 한 곳에서 교체한다.
  */
 export const ERROR_CODES = [
@@ -24,6 +24,7 @@ export const ERROR_CODES = [
   "SERVICE_UNAVAILABLE",
   "AI_UNAVAILABLE",
   "NETWORK_ERROR",
+  "CANCELED",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -65,6 +66,9 @@ export class ApiError extends Error {
 }
 
 export function isCanceledError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.code === "CANCELED";
+  }
   return axios.isCancel(error) || (axios.isAxiosError(error) && error.code === "ERR_CANCELED");
 }
 
@@ -106,12 +110,16 @@ export function parseRetryAfter(headers: unknown): number | undefined {
 }
 
 export function normalizeApiError(error: unknown): ApiError {
-  if (isCanceledError(error)) {
-    throw error;
-  }
-
   if (error instanceof ApiError) {
     return error;
+  }
+
+  if (isCanceledError(error)) {
+    return new ApiError({
+      status: 0,
+      code: "CANCELED",
+      message: "요청이 취소됐어요.",
+    });
   }
 
   if (axios.isAxiosError(error)) {
