@@ -743,7 +743,7 @@ defineExpose({
               type="text"
               :value="proc.id"
               class="form-control form-control-sm font-mono proc-input"
-              :aria-label="`프로세스 ${idx + 1} ID`"
+              :aria-label="`프로세스 ${proc.id} ID`"
               :data-testid="`proc-id-${idx}`"
               @input="updateProcessField(idx, 'id', $event)"
             />
@@ -757,7 +757,7 @@ defineExpose({
               step="1"
               :value="proc.arrival"
               class="form-control form-control-sm font-mono proc-input"
-              :aria-label="`프로세스 ${proc.id} 도착 시각`"
+              :aria-label="`프로세스 ${proc.id} 도착 (0~50)`"
               :data-testid="`proc-arrival-${idx}`"
               @input="updateProcessField(idx, 'arrival', $event)"
             />
@@ -771,7 +771,7 @@ defineExpose({
               step="1"
               :value="proc.burst"
               class="form-control form-control-sm font-mono proc-input"
-              :aria-label="`프로세스 ${proc.id} 실행 시간`"
+              :aria-label="`프로세스 ${proc.id} 실행 (1~30)`"
               :data-testid="`proc-burst-${idx}`"
               @input="updateProcessField(idx, 'burst', $event)"
             />
@@ -780,6 +780,7 @@ defineExpose({
             <button
               type="button"
               class="btn btn-outline-light btn-sm proc-remove-btn"
+              :aria-label="`${proc.id} 삭제`"
               :disabled="formConfig.processes.length <= 1"
               :data-testid="`remove-proc-${idx}`"
               @click="removeProcess(idx)"
@@ -850,10 +851,6 @@ defineExpose({
 .quantum-range:focus::-moz-range-thumb {
   box-shadow: 0 0 0 0.2rem
     color-mix(in srgb, var(--exp-accent, var(--color-building-os)) 45%, transparent);
-}
-
-.num-input {
-  width: 5rem;
 }
 
 .result-table th,

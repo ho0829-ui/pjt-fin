@@ -33,6 +33,12 @@ const emit = defineEmits<{
   skip: [];
 }>();
 
+const OX_OPTIONS = [
+  { label: "O (맞다)", value: true, key: "o" },
+  { label: "X (아니다)", value: false, key: "x" },
+] as const;
+const OX_VALUES = OX_OPTIONS.map((opt) => opt.value);
+
 const currentIndex = ref(0);
 const stepEnteredAt = ref(Date.now());
 
@@ -114,6 +120,39 @@ function selectAnswer(question: ExperimentQuestion, value: string | boolean): vo
     hintLevel,
     elapsedMs,
   });
+}
+
+function getRadioTabIndex(options: readonly (string | boolean)[], index: number): number {
+  if (props.locked) return -1;
+  const selectedIndex = options.findIndex((opt) => opt === currentAnswer.value?.answer);
+  const activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
+  return index === activeIndex ? 0 : -1;
+}
+
+function handleRadioKeydown(
+  event: KeyboardEvent,
+  question: ExperimentQuestion,
+  options: readonly (string | boolean)[],
+  index: number,
+): void {
+  if (props.locked || options.length === 0) return;
+  let delta = 0;
+  if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+    delta = 1;
+  } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+    delta = -1;
+  } else {
+    return;
+  }
+  event.preventDefault();
+  const nextIndex = (index + delta + options.length) % options.length;
+  const nextVal = options[nextIndex];
+  if (nextVal !== undefined) {
+    selectAnswer(question, nextVal);
+  }
+  const group = (event.currentTarget as HTMLElement | null)?.closest("[role='radiogroup']");
+  const radios = group?.querySelectorAll<HTMLButtonElement>("[role='radio']");
+  radios?.[nextIndex]?.focus();
 }
 
 function requestNextHint(question: ExperimentQuestion): void {
@@ -198,19 +237,18 @@ function goNextQuestion(): void {
           aria-label="O/X 선택"
         >
           <button
-            v-for="opt in [
-              { label: 'O (맞다)', value: true, key: 'o' },
-              { label: 'X (아니다)', value: false, key: 'x' },
-            ]"
+            v-for="(opt, oIdx) in OX_OPTIONS"
             :key="opt.key"
             type="button"
             role="radio"
             class="btn choice-btn"
             :class="{ 'choice-btn-selected': currentAnswer?.answer === opt.value }"
             :aria-checked="currentAnswer?.answer === opt.value"
+            :tabindex="getRadioTabIndex(OX_VALUES, oIdx)"
             :disabled="locked"
             :data-testid="`quiz-ox-${opt.key}`"
             @click="selectAnswer(currentQuestion, opt.value)"
+            @keydown="handleRadioKeydown($event, currentQuestion, OX_VALUES, oIdx)"
           >
             {{ opt.label }}
           </button>
@@ -225,9 +263,11 @@ function goNextQuestion(): void {
             class="btn choice-btn text-start justify-content-start"
             :class="{ 'choice-btn-selected': currentAnswer?.answer === choice }"
             :aria-checked="currentAnswer?.answer === choice"
+            :tabindex="getRadioTabIndex(currentQuestion.choices, cIdx)"
             :disabled="locked"
             :data-testid="`quiz-choice-${cIdx}`"
             @click="selectAnswer(currentQuestion, choice)"
+            @keydown="handleRadioKeydown($event, currentQuestion, currentQuestion.choices, cIdx)"
           >
             {{ choice }}
           </button>

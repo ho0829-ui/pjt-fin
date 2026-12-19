@@ -548,6 +548,69 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenLastCalledWith(402, expect.any(Object));
     expect(wrapper.find("[data-testid='attempt-verdict-402']").text()).toBe("정답");
   });
+
+  it("퀴즈 선택지는 roving tabindex와 화살표 키(ArrowDown/ArrowUp)로 선택과 포커스를 순환 이동한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      {
+        id: 405,
+        key: "q_kb",
+        kind: "predict",
+        body: "키보드 내비게이션 문항",
+        choices: ["FCFS", "SJF", "RR"],
+      },
+    ]);
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/experiments/:slug", name: "S13", component: ExperimentView },
+        { path: "/labs/:slug", name: "S12", component: { template: "<div />" } },
+        { path: "/login", name: "S02", component: { template: "<div />" } },
+      ],
+    });
+    await router.push("/experiments/cpu-scheduling");
+    await router.isReady();
+
+    const wrapper = mount(ExperimentView, {
+      global: { plugins: [pinia, router] },
+      attachTo: document.body,
+    });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+
+    const c0 = wrapper.find("[data-testid='quiz-choice-0']");
+    const c1 = wrapper.find("[data-testid='quiz-choice-1']");
+    const c2 = wrapper.find("[data-testid='quiz-choice-2']");
+
+    // 초기 roving tabindex: 첫 선택지만 0, 나머지 -1
+    expect(c0.attributes("tabindex")).toBe("0");
+    expect(c1.attributes("tabindex")).toBe("-1");
+    expect(c2.attributes("tabindex")).toBe("-1");
+
+    // ArrowDown: 0 → 1 선택 + 포커스 + tabindex 이동
+    (c0.element as HTMLButtonElement).focus();
+    await c0.trigger("keydown", { key: "ArrowDown" });
+    expect(c1.attributes("aria-checked")).toBe("true");
+    expect(c1.attributes("tabindex")).toBe("0");
+    expect(c0.attributes("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(c1.element);
+
+    // ArrowUp 두 번: 1 → 0 → 2(끝으로 순환)
+    await c1.trigger("keydown", { key: "ArrowUp" });
+    expect(c0.attributes("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(c0.element);
+
+    await c0.trigger("keydown", { key: "ArrowUp" });
+    expect(c2.attributes("aria-checked")).toBe("true");
+    expect(c2.attributes("tabindex")).toBe("0");
+    expect(document.activeElement).toBe(c2.element);
+
+    wrapper.unmount();
+  });
 });
 
 describe("S13 진행 저장·이어하기·지도교수 과제", () => {

@@ -99,4 +99,25 @@ describe("CpuSchedulerSimulator", () => {
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  it("프로세스 카드 입력과 삭제 버튼은 프로세스 ID와 보이는 라벨을 포함한 접근성 이름을 가진다", async () => {
+    const wrapper = mount(CpuSchedulerSimulator);
+
+    expect(wrapper.find("[data-testid='proc-id-0']").attributes("aria-label")).toBe(
+      "프로세스 P1 ID",
+    );
+    expect(wrapper.find("[data-testid='proc-arrival-0']").attributes("aria-label")).toBe(
+      "프로세스 P1 도착 (0~50)",
+    );
+    expect(wrapper.find("[data-testid='proc-burst-0']").attributes("aria-label")).toBe(
+      "프로세스 P1 실행 (1~30)",
+    );
+    expect(wrapper.find("[data-testid='remove-proc-0']").attributes("aria-label")).toBe("P1 삭제");
+
+    await wrapper.find("[data-testid='proc-id-0']").setValue("PA");
+    expect(wrapper.find("[data-testid='proc-id-0']").attributes("aria-label")).toBe(
+      "프로세스 PA ID",
+    );
+    expect(wrapper.find("[data-testid='remove-proc-0']").attributes("aria-label")).toBe("PA 삭제");
+  });
 });
