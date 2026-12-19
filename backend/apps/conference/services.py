@@ -5,6 +5,7 @@ from typing import Any
 
 from django.db import IntegrityError, transaction
 from django.db.models import BooleanField, Exists, F, OuterRef, QuerySet, Value
+from django.db.models.functions import Lower
 
 from apps.accounts.models import User
 from apps.advisor.configs import validate_config
@@ -13,13 +14,15 @@ from apps.common.ratelimit import RateLimitResult
 from apps.conference.models import (
     ALLOWED_SUBMISSION_TYPE_KEYS,
     CONFIG_MAX_BYTES,
+    Follow,
     Submission,
     SubmissionLike,
     SubmissionStatus,
 )
 from apps.conference.permissions import is_active_user, is_admin_user
-from apps.labs.models import ExperimentType
+from apps.labs.models import Experiment, ExperimentStatus, ExperimentType
 from apps.lounge.services import enforce_community_write_limit
+from apps.quizzes.models import ExperimentProgress, ProgressStatus
 
 _EDITABLE_STATUSES = frozenset({SubmissionStatus.REVIEWING, SubmissionStatus.REJECTED})
 
@@ -225,3 +228,111 @@ def unlike_submission(*, user: User, submission_id: int) -> None:
             Submission.objects.filter(pk=submission_id, like_count__gt=0).update(
                 like_count=F("like_count") - 1
             )
+
+
+def get_active_researcher_by_nickname(nickname: str) -> User:
+    normalized = nickname.strip().lower()
+    if not normalized:
+        raise NotFound(message="연구원을 찾을 수 없어요.")
+    user = (
+        User.objects.filter(is_active=True, deleted_at__isnull=True)
+        .alias(_lower_nick=Lower("nickname"))
+        .filter(_lower_nick=normalized)
+        .first()
+    )
+    if user is None:
+        raise NotFound(message="연구원을 찾을 수 없어요.")
+    return user
+
+
+def _active_followers_count(target: User) -> int:
+    return Follow.objects.filter(
+        following=target,
+        follower__is_active=True,
+        follower__deleted_at__isnull=True,
+    ).count()
+
+
+def _active_following_count(target: User) -> int:
+    return Follow.objects.filter(
+        follower=target,
+        following__is_active=True,
+        following__deleted_at__isnull=True,
+    ).count()
+
+
+def get_researcher_profile(*, nickname: str, viewer: Any) -> dict[str, Any]:
+    target = get_active_researcher_by_nickname(nickname)
+    viewer_user = viewer if isinstance(viewer, User) else None
+
+    total_published = Experiment.objects.filter(status=ExperimentStatus.PUBLISHED).count()
+    completed_published = ExperimentProgress.objects.filter(
+        user=target,
+        status=ProgressStatus.COMPLETED,
+        experiment__status=ExperimentStatus.PUBLISHED,
+    ).count()
+
+    accepted_qs = annotate_liked_by_me(
+        Submission.objects.select_related("user").filter(
+            user=target,
+            status=SubmissionStatus.ACCEPTED,
+        ),
+        viewer,
+    ).order_by("-created_at", "-id")[:6]
+
+    is_following = (
+        Follow.objects.filter(follower=viewer_user, following=target).exists()
+        if viewer_user is not None
+        else None
+    )
+    is_me = viewer_user is not None and viewer_user.pk == target.pk
+
+    return {
+        "nickname": target.nickname,
+        "joined_at": target.created_at,
+        "progress": {
+            "completed": completed_published,
+            "total": total_published,
+        },
+        "accepted_submissions": list(accepted_qs),
+        "followers_count": _active_followers_count(target),
+        "following_count": _active_following_count(target),
+        "is_following": is_following,
+        "is_me": is_me,
+    }
+
+
+def follow_researcher(*, user: User, nickname: str) -> tuple[bool, int]:
+    """Follow an active researcher idempotently; returns (created, followers_count)."""
+    target = get_active_researcher_by_nickname(nickname)
+    if target.pk == user.pk:
+        raise ValidationFailed(details={"nickname": ["자기 자신은 팔로우할 수 없어요."]})
+    try:
+        with transaction.atomic():
+            Follow.objects.create(follower=user, following=target)
+            created = True
+    except IntegrityError:
+        created = False
+    return created, _active_followers_count(target)
+
+
+def unfollow_researcher(*, user: User, nickname: str) -> None:
+    """Unfollow an active researcher idempotently."""
+    target = get_active_researcher_by_nickname(nickname)
+    Follow.objects.filter(follower=user, following=target).delete()
+
+
+def list_my_following(*, user: User) -> QuerySet[Follow]:
+    return Follow.objects.filter(
+        follower=user,
+        following__is_active=True,
+        following__deleted_at__isnull=True,
+    ).annotate(researcher_nickname=F("following__nickname"))
+
+
+def list_my_followers(*, user: User) -> QuerySet[Follow]:
+    return Follow.objects.filter(
+        following=user,
+        follower__is_active=True,
+        follower__deleted_at__isnull=True,
+    ).annotate(researcher_nickname=F("follower__nickname"))

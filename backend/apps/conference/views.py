@@ -11,7 +11,7 @@ from drf_spectacular.utils import (
 )
 from rest_framework import status
 from rest_framework.generics import ListAPIView
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -22,7 +22,7 @@ from apps.common.ratelimit import attach_rate_limit_header
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
 from apps.conference import serializers as s
 from apps.conference import services
-from apps.conference.models import Submission
+from apps.conference.models import Follow, Submission
 from apps.conference.permissions import PublicReadAuthenticatedWrite
 
 
@@ -254,3 +254,125 @@ class MySubmissionListView(ListAPIView):
         if getattr(self, "swagger_fake_view", False):
             return Submission.objects.none()
         return services.list_my_submissions(user=self.request.user)
+
+
+class ResearcherProfileView(APIView):
+    """GET /api/v1/researchers/{nickname} — Public researcher profile."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [AllowAny]
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(
+        operation_id="conference_researchers_retrieve",
+        tags=["conference"],
+        summary="Get a researcher's public profile (case-insensitive nickname)",
+        responses={
+            200: OpenApiResponse(response=s.ResearcherProfileSerializer),
+            404: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+    def get(self, request: Request, nickname: str) -> Response:
+        profile = services.get_researcher_profile(nickname=nickname, viewer=request.user)
+        return Response(s.ResearcherProfileSerializer(profile).data)
+
+
+class ResearcherFollowView(APIView):
+    """POST / DELETE /api/v1/researchers/{nickname}/follow."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["post", "delete", "options"]
+
+    @extend_schema(
+        operation_id="conference_researchers_follow_create",
+        tags=["conference"],
+        summary="Follow a researcher (201 first time, 200 repeat; self 400)",
+        request=None,
+        responses={
+            201: OpenApiResponse(response=s.FollowResultSerializer),
+            200: OpenApiResponse(response=s.FollowResultSerializer),
+            400: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            404: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+    def post(self, request: Request, nickname: str) -> Response:
+        created, followers_count = services.follow_researcher(
+            user=request.user,
+            nickname=nickname,
+        )
+        data = s.FollowResultSerializer(
+            {"following": True, "followers_count": followers_count}
+        ).data
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @extend_schema(
+        operation_id="conference_researchers_follow_destroy",
+        tags=["conference"],
+        summary="Unfollow a researcher (idempotent 204)",
+        responses={
+            204: OpenApiResponse(description="언팔로우됨"),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+            404: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+    def delete(self, request: Request, nickname: str) -> Response:
+        services.unfollow_researcher(user=request.user, nickname=nickname)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        operation_id="conference_me_following_list",
+        tags=["my_lab"],
+        summary="List researchers I follow (cursor paginated)",
+        responses={
+            200: OpenApiResponse(response=s.FollowResearcherItemSerializer(many=True)),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+)
+class MyFollowingListView(ListAPIView):
+    """GET /api/v1/me/following — Cursor-paginated list of followed active researchers."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "head", "options"]
+    pagination_class = ConferenceCursorPagination
+    pagination_domain_key = "researchers"
+    cursor_ordering = ("-created_at", "-id")
+    serializer_class = s.FollowResearcherItemSerializer
+
+    def get_queryset(self) -> QuerySet[Follow]:
+        if getattr(self, "swagger_fake_view", False):
+            return Follow.objects.none()
+        return services.list_my_following(user=self.request.user)
+
+
+@extend_schema_view(
+    get=extend_schema(
+        operation_id="conference_me_followers_list",
+        tags=["my_lab"],
+        summary="List researchers following me (cursor paginated)",
+        responses={
+            200: OpenApiResponse(response=s.FollowResearcherItemSerializer(many=True)),
+            401: OpenApiResponse(response=ErrorEnvelopeSchemaSerializer),
+        },
+    )
+)
+class MyFollowersListView(ListAPIView):
+    """GET /api/v1/me/followers — Cursor-paginated list of active followers."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "head", "options"]
+    pagination_class = ConferenceCursorPagination
+    pagination_domain_key = "researchers"
+    cursor_ordering = ("-created_at", "-id")
+    serializer_class = s.FollowResearcherItemSerializer
+
+    def get_queryset(self) -> QuerySet[Follow]:
+        if getattr(self, "swagger_fake_view", False):
+            return Follow.objects.none()
+        return services.list_my_followers(user=self.request.user)

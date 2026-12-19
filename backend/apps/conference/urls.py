@@ -19,4 +19,16 @@ urlpatterns = [
         name="submission-like",
     ),
     path("me/submissions", views.MySubmissionListView.as_view(), name="my-submissions"),
+    path("me/following", views.MyFollowingListView.as_view(), name="my-following"),
+    path("me/followers", views.MyFollowersListView.as_view(), name="my-followers"),
+    path(
+        "researchers/<str:nickname>",
+        views.ResearcherProfileView.as_view(),
+        name="researcher-profile",
+    ),
+    path(
+        "researchers/<str:nickname>/follow",
+        views.ResearcherFollowView.as_view(),
+        name="researcher-follow",
+    ),
 ]

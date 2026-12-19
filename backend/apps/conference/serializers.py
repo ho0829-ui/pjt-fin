@@ -218,3 +218,29 @@ class MySubmissionItemSerializer(serializers.ModelSerializer):
 
     def get_abstract(self, obj: Submission) -> str:
         return obj.abstract[:GALLERY_ABSTRACT_EXCERPT_LENGTH]
+
+
+class ResearcherProgressSummarySerializer(serializers.Serializer):
+    completed = serializers.IntegerField()
+    total = serializers.IntegerField()
+
+
+class ResearcherProfileSerializer(serializers.Serializer):
+    nickname = serializers.CharField()
+    joined_at = serializers.DateTimeField()
+    progress = ResearcherProgressSummarySerializer()
+    accepted_submissions = SubmissionGalleryItemSerializer(many=True)
+    followers_count = serializers.IntegerField()
+    following_count = serializers.IntegerField()
+    is_following = serializers.BooleanField(allow_null=True)
+    is_me = serializers.BooleanField()
+
+
+class FollowResultSerializer(serializers.Serializer):
+    following = serializers.BooleanField()
+    followers_count = serializers.IntegerField()
+
+
+class FollowResearcherItemSerializer(serializers.Serializer):
+    nickname = serializers.CharField(source="researcher_nickname", read_only=True)
+    followed_at = serializers.DateTimeField(source="created_at", read_only=True)
