@@ -70,7 +70,7 @@ jobs:
               web="${has_web}"
               docker=true
             else
-              if grep -Eq '^(backend/|scripts/|frontend/package\.json$|frontend/pnpm-lock\.yaml$|frontend/src/api/schema\.d\.ts$|frontend/scripts/gen-api\.mjs$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
+              if grep -Eq '^(backend/|scripts/|docs/openapi/schemas/experiment-types/|frontend/package\.json$|frontend/pnpm-lock\.yaml$|frontend/src/api/schema\.d\.ts$|frontend/scripts/gen-api\.mjs$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 python=true
               fi
               if grep -Eq '^ai-proxy/' <<< "${changed_files}"; then
@@ -82,7 +82,7 @@ jobs:
               if [[ "${has_web}" == "true" ]] && grep -Eq '^(frontend/|docs/openapi/schemas/experiment-types/|docs/spec/05-screens\.md$|docs/ownership\.md$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 web=true
               fi
-              if grep -Eq '^(backend/|ai-proxy/|\.dockerignore$)' <<< "${changed_files}"; then
+              if grep -Eq '^(backend/|ai-proxy/|docs/openapi/schemas/experiment-types/|\.dockerignore$)' <<< "${changed_files}"; then
                 docker=true
               fi
             fi
@@ -347,7 +347,12 @@ jobs:
         run: pnpm --dir frontend install --frozen-lockfile
 
       - name: Check generated simulator config types
-        run: pnpm --dir frontend gen:config-types && git diff --exit-code -- frontend/src/simulators/config.generated.ts
+        shell: bash
+        run: |
+          set -euo pipefail
+          git ls-files --error-unmatch frontend/src/simulators/config.generated.ts
+          pnpm --dir frontend gen:config-types
+          git diff --exit-code -- frontend/src/simulators/config.generated.ts
 
       - name: Lint web app
         run: pnpm --dir frontend run lint
