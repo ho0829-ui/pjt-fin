@@ -1,9 +1,49 @@
+/**
+ * 시뮬레이터 엔진 등록표 (`type_key` → 순수 TS 엔진).
+ *
+ * - API·과제 config는 부분일 수 있으니 `withDefaults`를 거친 값만 완성형으로 다룬다.
+ * - 폼 초기값은 `withDefaults({})`로 복사본을 만든다(`DEFAULT_CONFIG`를 직접 reactive로 묶지 않는다).
+ */
 import * as cpuScheduler from "./cpu_scheduler";
 import * as dbIndex from "./db_index";
 import * as hashTable from "./hash_table";
 import * as urlJourney from "./url_journey";
 
-export const SIMULATORS = {
+export interface SimulatorTypes {
+  cpu_scheduler: {
+    config: cpuScheduler.CpuSchedulerConfig;
+    result: cpuScheduler.CpuSchedulerResult;
+    state: cpuScheduler.CpuSchedulerState;
+  };
+  url_journey: {
+    config: urlJourney.UrlJourneyConfig;
+    result: urlJourney.UrlJourneyResult;
+    state: urlJourney.UrlJourneyState;
+  };
+  db_index: {
+    config: dbIndex.DbIndexConfig;
+    result: dbIndex.DbIndexResult;
+    state: dbIndex.DbIndexState;
+  };
+  hash_table: {
+    config: hashTable.HashTableConfig;
+    result: hashTable.HashTableResult;
+    state: hashTable.HashTableState;
+  };
+}
+
+export type SimulatorTypeKey = keyof SimulatorTypes;
+export type SimulatorConfigInput<K extends SimulatorTypeKey> = Partial<SimulatorTypes[K]["config"]>;
+
+export interface SimulatorEntry<K extends SimulatorTypeKey> {
+  run(input?: SimulatorConfigInput<K>): SimulatorTypes[K]["result"];
+  withDefaults(config?: SimulatorConfigInput<K>): SimulatorTypes[K]["config"];
+  validateConfig(config: SimulatorTypes[K]["config"]): void;
+  toSimulatorState(result: SimulatorTypes[K]["result"], t: number): SimulatorTypes[K]["state"];
+  DEFAULT_CONFIG: SimulatorTypes[K]["config"];
+}
+
+export const SIMULATORS: { readonly [K in SimulatorTypeKey]: SimulatorEntry<K> } = {
   cpu_scheduler: {
     run: cpuScheduler.run,
     withDefaults: cpuScheduler.withDefaults,
@@ -32,9 +72,7 @@ export const SIMULATORS = {
     toSimulatorState: hashTable.toSimulatorState,
     DEFAULT_CONFIG: hashTable.DEFAULT_CONFIG,
   },
-} as const;
-
-export type SimulatorTypeKey = keyof typeof SIMULATORS;
+};
 
 export function isSimulatorTypeKey(v: string): v is SimulatorTypeKey {
   return Object.hasOwn(SIMULATORS, v);
