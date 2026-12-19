@@ -12,13 +12,19 @@ import {
   type SimulatorMetricsSummary,
 } from "./quizTypes";
 
-const props = defineProps<{
-  experimentSlug: string;
-  questions: ExperimentQuestion[];
-  answers: Record<number, SavedQuizAnswer>;
-  attemptStates: Record<number, AttemptState>;
-  metrics: SimulatorMetricsSummary | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    experimentSlug: string;
+    questions: ExperimentQuestion[];
+    answers: Record<number, SavedQuizAnswer>;
+    attemptStates: Record<number, AttemptState>;
+    metrics: SimulatorMetricsSummary | null;
+    assignmentId?: number | null;
+  }>(),
+  {
+    assignmentId: null,
+  },
+);
 
 const emit = defineEmits<{
   submitPending: [];
@@ -28,6 +34,18 @@ const emit = defineEmits<{
 const answeredQuestions = computed(() =>
   props.questions.filter((q) => props.answers[q.id]?.answer !== undefined),
 );
+
+const resultLink = computed(() => {
+  const path = `/experiments/${props.experimentSlug}/result`;
+  if (
+    props.assignmentId !== null &&
+    Number.isInteger(props.assignmentId) &&
+    props.assignmentId > 0
+  ) {
+    return { path, query: { assignment: String(props.assignmentId) } };
+  }
+  return path;
+});
 
 function formatError(err?: ApiError): string {
   if (!err) return "";
@@ -150,11 +168,7 @@ onMounted(() => {
 
     <div class="d-flex flex-wrap justify-content-end gap-2 pt-2">
       <slot name="actions" />
-      <RouterLink
-        :to="`/experiments/${experimentSlug}/result`"
-        class="btn accent-btn"
-        data-testid="go-s14-btn"
-      >
+      <RouterLink :to="resultLink" class="btn accent-btn" data-testid="go-s14-btn">
         다음 실험 추천 보기 →
       </RouterLink>
     </div>

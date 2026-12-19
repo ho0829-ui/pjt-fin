@@ -1958,4 +1958,72 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  it("④ 결과의 다음 실험 추천 보기 링크는 과제 진입 시 ?assignment={id}를 포함하고 일반 진입 시 생략한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "completed",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    // 1) 일반 진입 -> ?assignment 없음
+    const { wrapper: normalWrapper } = await mountS13("/experiments/cpu-scheduling", {
+      authenticated: true,
+    });
+    await flushPromises();
+    await normalWrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await normalWrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(normalWrapper.find("[data-testid='go-s14-btn']").attributes("href")).toBe(
+      "/experiments/cpu-scheduling/result",
+    );
+
+    // 2) 과제 진입 -> ?assignment=42 포함
+    vi.mocked(advisorApi.getAdvisorAssignment).mockResolvedValue({
+      id: 42,
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      experiment_title: "CPU 스케줄링 실험실",
+      building_slug: "os",
+      type_key: "cpu_scheduler",
+      kind: "misconception_lab",
+      misconception_id: "m1",
+      misconception: "오개념",
+      reason: "복습 과제",
+      status: "assigned",
+      due_at: null,
+      created_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+      simulator_config: { algorithm: "RR", quantum: 2 },
+      questions: [],
+    });
+
+    const { wrapper: assignWrapper } = await mountS13("/experiments/cpu-scheduling?assignment=42", {
+      authenticated: true,
+    });
+    await flushPromises();
+    await assignWrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await assignWrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(assignWrapper.find("[data-testid='go-s14-btn']").attributes("href")).toBe(
+      "/experiments/cpu-scheduling/result?assignment=42",
+    );
+  });
 });
