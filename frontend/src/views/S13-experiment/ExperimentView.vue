@@ -8,6 +8,7 @@ import {
   getExperimentDetail,
   getExperimentProgress,
   getExperimentQuestions,
+  getQuestionHint,
   putExperimentProgress,
   submitQuestionAttempt,
   type ExperimentDetail,
@@ -34,6 +35,7 @@ import {
   normalizeQuestionList,
   type AttemptState,
   type ExperimentQuestion,
+  type QuestionHintState,
   type SavedQuizAnswer,
   type SimulatorMetricsSummary,
   type SubmittedAttemptRecord,
@@ -57,7 +59,9 @@ const initialProgress = ref<ExperimentProgress | null>(null);
 const currentProgressStatus = ref<string | null>(null);
 
 const assignment = ref<AdvisorAssignmentDetail | null>(null);
-const assignmentBannerMode = ref<"none" | "loaded" | "unauthenticated" | "error">("none");
+const assignmentBannerMode = ref<"none" | "loaded" | "unauthenticated" | "error" | "mismatch">(
+  "none",
+);
 
 /** 배너에 답하지 않았을 때 기본은 "처음부터"(false). "이어서 하기" 선택 시에만 true로 전환한다. */
 const useResumedState = ref(false);
@@ -67,6 +71,7 @@ const simulatorResetCounter = ref(0);
 const currentStep = ref<ExperimentStep>(1);
 const maxReachedStep = ref<ExperimentStep>(1);
 const quizAnswers = ref<Record<number, SavedQuizAnswer>>({});
+const hintStates = ref<Record<number, QuestionHintState>>({});
 const attemptStates = ref<Record<number, AttemptState>>({});
 const completedSaved = ref(false);
 const currentQuestionId = ref<number | null>(null);
@@ -90,6 +95,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveState: SimulatorState | null = null;
 let pendingSaveFromHost = false;
 let desktopMediaQuery: MediaQueryList | null = null;
+let loadSeq = 0;
 
 const slug = computed(() => String(route.params.slug ?? ""));
 
@@ -199,6 +205,8 @@ function warnOversizedState(bytes: number): void {
 async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void> {
   if (!authStore.isAuthenticated || !experiment.value) return;
 
+  const targetSlug = experiment.value.slug;
+
   if (payload.last_state !== undefined && payload.last_state !== null) {
     const bytes = stateByteLength(payload.last_state);
     if (bytes > SIMULATOR_STATE_MAX_BYTES) {
@@ -208,11 +216,13 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
   }
 
   try {
-    const updated = await putExperimentProgress(experiment.value.slug, payload);
+    const updated = await putExperimentProgress(targetSlug, payload);
+    if (experiment.value?.slug !== targetSlug || slug.value !== targetSlug) return;
     currentProgressStatus.value = updated.status;
     saveError.value = null;
     lastFailedSavePayload.value = null;
   } catch (err: unknown) {
+    if (experiment.value?.slug !== targetSlug || slug.value !== targetSlug) return;
     saveError.value = normalizeApiError(err);
     lastFailedSavePayload.value = payload;
   }
@@ -293,12 +303,86 @@ function finalizeExperimentCompletion(): void {
   handleResultCompleted(attempts);
 }
 
+async function requestQuestionHint(question: ExperimentQuestion): Promise<void> {
+  if (quizLocked.value) return;
+  const targetSlug = slug.value;
+  const prev: QuestionHintState = hintStates.value[question.id] ?? {
+    hints: [],
+    maxViewedLevel: quizAnswers.value[question.id]?.hintLevel ?? 0,
+    hasNext: true,
+    loading: false,
+    error: null,
+  };
+  if (prev.loading || !prev.hasNext) return;
+
+  const nextLevel = (prev.maxViewedLevel + 1) as 1 | 2 | 3;
+  if (nextLevel > 3) return;
+
+  hintStates.value = {
+    ...hintStates.value,
+    [question.id]: { ...prev, loading: true, error: null },
+  };
+
+  try {
+    const res = await getQuestionHint(question.id, nextLevel);
+    if (slug.value !== targetSlug) return;
+    const maxViewedLevel = Math.max(prev.maxViewedLevel, res.level);
+    hintStates.value = {
+      ...hintStates.value,
+      [question.id]: {
+        hints: [...prev.hints, res],
+        maxViewedLevel,
+        hasNext: res.has_next,
+        loading: false,
+        error: null,
+      },
+    };
+
+    const existing = quizAnswers.value[question.id];
+    if (existing) {
+      quizAnswers.value = {
+        ...quizAnswers.value,
+        [question.id]: {
+          ...existing,
+          hintLevel: Math.max(existing.hintLevel, maxViewedLevel),
+        },
+      };
+    }
+  } catch (err: unknown) {
+    if (slug.value !== targetSlug) return;
+    const apiErr = normalizeApiError(err);
+    if (apiErr.status === 404 || apiErr.code === "NOT_FOUND") {
+      hintStates.value = {
+        ...hintStates.value,
+        [question.id]: {
+          ...prev,
+          hasNext: false,
+          loading: false,
+          error: null,
+        },
+      };
+      return;
+    }
+    hintStates.value = {
+      ...hintStates.value,
+      [question.id]: {
+        ...prev,
+        loading: false,
+        error: apiErr,
+      },
+    };
+  }
+}
+
 async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
   const existing = attemptStates.value[question.id];
   if (existing?.status === "succeeded" || existing?.status === "submitting") return;
 
   const saved = quizAnswers.value[question.id];
   if (!saved || saved.answer === undefined) return;
+
+  const targetSlug = slug.value;
+  const hintLevel = Math.max(saved.hintLevel, hintStates.value[question.id]?.maxViewedLevel ?? 0);
 
   attemptStates.value = {
     ...attemptStates.value,
@@ -309,9 +393,10 @@ async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
     const result = await submitQuestionAttempt(question.id, {
       answer: saved.answer,
       context: assignment.value !== null ? "advisor" : "experiment",
-      hint_level: saved.hintLevel,
+      hint_level: hintLevel,
       elapsed_ms: saved.elapsedMs,
     });
+    if (slug.value !== targetSlug) return;
     attemptStates.value = {
       ...attemptStates.value,
       [question.id]: { status: "succeeded", result },
@@ -324,6 +409,7 @@ async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
       finalizeExperimentCompletion();
     }
   } catch (err: unknown) {
+    if (slug.value !== targetSlug) return;
     attemptStates.value = {
       ...attemptStates.value,
       [question.id]: { status: "failed", error: normalizeApiError(err) },
@@ -490,6 +576,9 @@ onBeforeUnmount(() => {
 });
 
 async function loadExperiment(): Promise<void> {
+  const mySeq = ++loadSeq;
+  const targetSlug = slug.value;
+
   clearDebounceTimer();
   pendingSaveState = null;
   pendingSaveFromHost = false;
@@ -506,6 +595,7 @@ async function loadExperiment(): Promise<void> {
   useResumedState.value = false;
   resumePromptDismissed.value = false;
   quizAnswers.value = {};
+  hintStates.value = {};
   attemptStates.value = {};
   completedSaved.value = false;
   currentQuestionId.value = null;
@@ -518,53 +608,71 @@ async function loadExperiment(): Promise<void> {
   maxReachedStep.value = 1;
 
   try {
-    const detail = await getExperimentDetail(slug.value);
+    const detail = await getExperimentDetail(targetSlug);
+    if (mySeq !== loadSeq) return;
     experiment.value = detail;
 
-    const loadQuestionsPromise = getExperimentQuestions(slug.value)
+    const loadQuestionsPromise = getExperimentQuestions(targetSlug)
       .then((raw) => normalizeQuestionList(raw))
       .catch(() => [] as ExperimentQuestion[]);
 
     const loadProgressPromise = authStore.isAuthenticated
-      ? getExperimentProgress(slug.value).catch(() => null)
+      ? getExperimentProgress(targetSlug).catch(() => null)
       : Promise.resolve(null);
 
-    let loadAssignmentPromise: Promise<AdvisorAssignmentDetail | null> = Promise.resolve(null);
+    let pendingAssignmentBanner: "none" | "unauthenticated" | "error" = "none";
+    let loadAssignmentPromise: Promise<{
+      status: "ok" | "error" | "skip";
+      data: AdvisorAssignmentDetail | null;
+    }> = Promise.resolve({ status: "skip", data: null });
+
     if (hasAssignmentQuery.value) {
       if (!authStore.isAuthenticated) {
-        assignmentBannerMode.value = "unauthenticated";
+        pendingAssignmentBanner = "unauthenticated";
       } else if (assignmentIdParam.value === null) {
-        assignmentBannerMode.value = "error";
+        pendingAssignmentBanner = "error";
       } else {
         loadAssignmentPromise = getAdvisorAssignment(assignmentIdParam.value)
-          .then((res) => {
-            assignmentBannerMode.value = "loaded";
-            return res;
-          })
-          .catch(() => {
-            assignmentBannerMode.value = "error";
-            return null;
-          });
+          .then((res) => ({ status: "ok" as const, data: res }))
+          .catch(() => ({ status: "error" as const, data: null }));
       }
     }
 
-    const [baseQuestions, loadedProgress, loadedAssignment] = await Promise.all([
+    const [baseQuestions, loadedProgress, assignmentOutcome] = await Promise.all([
       loadQuestionsPromise,
       loadProgressPromise,
       loadAssignmentPromise,
     ]);
+    if (mySeq !== loadSeq) return;
 
     initialProgress.value = loadedProgress;
     currentProgressStatus.value = loadedProgress?.status ?? null;
-    assignment.value = loadedAssignment;
-    questions.value = loadedAssignment
-      ? normalizeQuestionList(loadedAssignment.questions.slice(0, 5))
+
+    if (assignmentOutcome.status === "ok" && assignmentOutcome.data) {
+      if (assignmentOutcome.data.experiment_slug !== detail.slug) {
+        assignmentBannerMode.value = "mismatch";
+        assignment.value = null;
+      } else {
+        assignmentBannerMode.value = "loaded";
+        assignment.value = assignmentOutcome.data;
+      }
+    } else if (assignmentOutcome.status === "error") {
+      assignmentBannerMode.value = "error";
+      assignment.value = null;
+    } else {
+      assignmentBannerMode.value = pendingAssignmentBanner;
+      assignment.value = null;
+    }
+
+    questions.value = assignment.value
+      ? normalizeQuestionList(assignment.value.questions.slice(0, 5))
       : baseQuestions;
 
     if (authStore.isAuthenticated) {
       void sendProgressSave({ status: "in_progress" });
     }
   } catch (err: unknown) {
+    if (mySeq !== loadSeq) return;
     const apiErr = normalizeApiError(err);
     if (apiErr.status === 404 || apiErr.code === "NOT_FOUND") {
       notFound.value = true;
@@ -572,7 +680,9 @@ async function loadExperiment(): Promise<void> {
       loadError.value = apiErr;
     }
   } finally {
-    loading.value = false;
+    if (mySeq === loadSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -625,7 +735,7 @@ defineExpose({
               class="btn btn-outline-light btn-sm"
               data-testid="s13-back-campus"
             >
-              연구실로 돌아가기
+              캠퍼스로 돌아가기
             </RouterLink>
           </template>
         </EmptyState>
@@ -720,10 +830,12 @@ defineExpose({
                 v-else-if="currentStep === 2"
                 :questions="questions"
                 :answers="quizAnswers"
+                :hint-states="hintStates"
                 :locked="quizLocked"
                 :attempt-states="attemptStates"
                 @update:answer="handleAnswerUpdate"
                 @update:current-question-id="currentQuestionId = $event"
+                @request-hint="requestQuestionHint"
                 @next="goToStep(3)"
                 @skip="goToStep(3)"
               />

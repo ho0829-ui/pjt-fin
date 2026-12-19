@@ -1,6 +1,11 @@
 import type { AdvisorQuestionItem } from "@/api/advisor";
 import type { ApiError } from "@/api/errors";
-import type { QuestionAttemptResult, QuestionPublicItem, QuizKind } from "@/api/experiments";
+import type {
+  QuestionAttemptResult,
+  QuestionHintResponse,
+  QuestionPublicItem,
+  QuizKind,
+} from "@/api/experiments";
 
 export interface ExperimentQuestion {
   id: number;
@@ -20,6 +25,14 @@ export interface AttemptState {
   status: "idle" | "submitting" | "succeeded" | "failed";
   result?: QuestionAttemptResult;
   error?: ApiError;
+}
+
+export interface QuestionHintState {
+  hints: QuestionHintResponse[];
+  maxViewedLevel: number;
+  hasNext: boolean;
+  loading: boolean;
+  error: ApiError | null;
 }
 
 export interface SimulatorMetricsSummary {

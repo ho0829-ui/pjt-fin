@@ -153,7 +153,7 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
 
     expect(wrapper.find("[data-testid='s13-not-found']").exists()).toBe(true);
     expect(wrapper.text()).toContain("없는 실험이에요");
-    expect(wrapper.find("[data-testid='s13-back-campus']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='s13-back-campus']").text()).toBe("캠퍼스로 돌아가기");
   });
 
   it("500 오류면 ErrorState를 표시하고 다시 시도 버튼으로 재호출한다", async () => {
@@ -1002,6 +1002,215 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(wrapper.find("[data-testid='resume-banner']").exists()).toBe(false);
 
     vi.useRealTimers();
+  });
+
+  it("이전 slug의 늦은 응답과 저장 응답은 새 slug 화면을 덮어쓰지 않는다", async () => {
+    let resolveExpA!: (v: experimentsApi.ExperimentDetail) => void;
+    let resolveSaveA!: (v: experimentsApi.ExperimentProgress) => void;
+
+    vi.mocked(experimentsApi.getExperimentDetail)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveExpA = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(makeExperiment({ id: 2, slug: "exp-b", title: "B 실험" }));
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 2,
+      experiment_slug: "exp-b",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSaveA = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        experiment_id: 2,
+        experiment_slug: "exp-b",
+        status: "in_progress",
+        best_score: null,
+        attempts: 0,
+        last_state: null,
+        last_visited_at: "2026-12-19T00:00:00Z",
+        updated_at: "2026-12-19T00:00:00Z",
+      });
+
+    const { wrapper, router } = await mountS13("/experiments/exp-a", { authenticated: true });
+
+    // exp-a 응답 전에 exp-b로 이동
+    await router.push("/experiments/exp-b");
+    await flushPromises();
+    expect(wrapper.find("h1").text()).toContain("B 실험");
+
+    // 뒤늦게 exp-a 응답이 도착해도 B 실험을 덮어쓰지 않는다
+    resolveExpA(makeExperiment({ id: 1, slug: "exp-a", title: "A 실험" }));
+    await flushPromises();
+    expect(wrapper.find("h1").text()).toContain("B 실험");
+
+    // B에서 시작된 진행 저장 응답이 뒤늦게 와도 다른 slug로 이동 후라면 오류 상태를 덮어쓰지 않는다
+    if (resolveSaveA) {
+      resolveSaveA({
+        experiment_id: 1,
+        experiment_slug: "exp-a",
+        status: "completed",
+        best_score: null,
+        attempts: 0,
+        last_state: null,
+        last_visited_at: "2026-12-19T00:00:00Z",
+        updated_at: "2026-12-19T00:00:00Z",
+      });
+      await flushPromises();
+    }
+    expect(wrapper.find("h1").text()).toContain("B 실험");
+  });
+
+  it("다른 실험의 과제 ID로 열면 안내 배너를 띄우고 기본 설정과 현재 실험 문항을 사용한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 11, key: "cpu_q1", kind: "predict", body: "CPU 원래 문항", choices: ["FCFS", "RR"] },
+    ]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(advisorApi.getAdvisorAssignment).mockResolvedValue({
+      id: 9,
+      experiment_id: 99,
+      experiment_slug: "hash-lab",
+      experiment_title: "해시 실험실",
+      building_slug: "ds",
+      type_key: "hash_table",
+      kind: "misconception_lab",
+      misconception_id: "hash-bad",
+      misconception: "해시 오개념",
+      reason: "다른 실험 과제입니다.",
+      status: "assigned",
+      due_at: null,
+      created_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+      simulator_config: { capacity: 16 },
+      questions: [
+        {
+          id: 999,
+          key: "hash_q",
+          kind: "predict",
+          body: "해시 문항",
+          choices: ["A", "B"],
+          context: "advisor",
+        },
+      ],
+    });
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling?assignment=9", {
+      authenticated: true,
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='assignment-banner']").text()).toContain(
+      "이 실험의 과제가 아니에요",
+    );
+    const vm = wrapper.vm as unknown as {
+      startState: { config: { algorithm: string }; source: string };
+    };
+    expect(vm.startState.source).toBe("default");
+    expect(vm.startState.config.algorithm).toBe("FCFS");
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    expect(wrapper.find("[data-testid='quiz-body']").text()).toBe("CPU 원래 문항");
+  });
+
+  it("답하지 않은 채 힌트를 보고 ②를 떠났다 돌아와도 힌트 본문과 hint_level이 유지되어 ④ 제출에 반영된다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      {
+        id: 701,
+        key: "q1",
+        kind: "predict",
+        body: "힌트 유지 테스트 문항",
+        choices: ["RR", "SJF"],
+      },
+    ]);
+    vi.mocked(experimentsApi.getQuestionHint)
+      .mockResolvedValueOnce({
+        question_id: 701,
+        level: 1,
+        hint: "유지되는 힌트 1",
+        max_level: 3,
+        has_next: true,
+      })
+      .mockResolvedValueOnce({
+        question_id: 701,
+        level: 2,
+        hint: "유지되는 힌트 2",
+        max_level: 3,
+        has_next: true,
+      });
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockResolvedValue({
+      attempt_id: null,
+      saved: false,
+      question_id: 701,
+      is_correct: true,
+      answer: "RR",
+      explanation: "해설",
+      misconception: null,
+      created_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='hint-btn']").trigger("click");
+    await flushPromises();
+    await wrapper.find("[data-testid='hint-btn']").trigger("click");
+    await flushPromises();
+
+    // 답 선택 없이 ①로 갔다가 ②로 복귀
+    await wrapper.find("[data-testid='step-btn-1']").trigger("click");
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+
+    expect(wrapper.find("[data-testid='hint-item-1']").text()).toContain("유지되는 힌트 1");
+    expect(wrapper.find("[data-testid='hint-item-2']").text()).toContain("유지되는 힌트 2");
+    expect(wrapper.find("[data-testid='hint-level-indicator']").text()).toContain("힌트 2 / 3");
+
+    // 답 선택 후 ④ 제출 시 hint_level: 2 반영
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledWith(701, {
+      answer: "RR",
+      context: "experiment",
+      hint_level: 2,
+      elapsed_ms: expect.any(Number),
+    });
   });
 });
 

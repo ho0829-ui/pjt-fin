@@ -4,7 +4,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 import type { AdvisorAssignmentDetail } from "@/api/advisor";
 
 defineProps<{
-  mode: "loaded" | "unauthenticated" | "error";
+  mode: "loaded" | "unauthenticated" | "error" | "mismatch";
   assignment?: AdvisorAssignmentDetail | null;
   loginLink?: RouteLocationRaw;
 }>();
@@ -25,6 +25,9 @@ defineProps<{
         </span>
         <span v-else-if="mode === 'unauthenticated'" class="text-ink small">
           로그인하면 과제를 볼 수 있어요.
+        </span>
+        <span v-else-if="mode === 'mismatch'" class="text-ink small">
+          이 실험의 과제가 아니에요. 기본 설정으로 실험을 열었어요.
         </span>
         <span v-else class="text-ink small">
           과제를 불러오지 못했어요. 기본 설정으로 실험을 열었어요.

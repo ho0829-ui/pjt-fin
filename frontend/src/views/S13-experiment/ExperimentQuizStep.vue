@@ -1,29 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 
-import { normalizeApiError, type ApiError } from "@/api/errors";
-import { getQuestionHint, type QuestionHintResponse } from "@/api/experiments";
 import { EmptyState } from "@/components/states";
 
 import {
   formatAnswerLabel,
   type AttemptState,
   type ExperimentQuestion,
+  type QuestionHintState,
   type SavedQuizAnswer,
 } from "./quizTypes";
-
-interface HintState {
-  hints: QuestionHintResponse[];
-  maxViewedLevel: number;
-  hasNext: boolean;
-  loading: boolean;
-  error: ApiError | null;
-}
 
 const props = withDefaults(
   defineProps<{
     questions: ExperimentQuestion[];
     answers: Record<number, SavedQuizAnswer>;
+    hintStates: Record<number, QuestionHintState>;
     locked?: boolean;
     attemptStates?: Record<number, AttemptState>;
   }>(),
@@ -36,13 +28,13 @@ const props = withDefaults(
 const emit = defineEmits<{
   "update:answer": [questionId: number, value: SavedQuizAnswer];
   "update:currentQuestionId": [questionId: number | null];
+  requestHint: [question: ExperimentQuestion];
   next: [];
   skip: [];
 }>();
 
 const currentIndex = ref(0);
 const stepEnteredAt = ref(Date.now());
-const hintMap = ref<Record<number, HintState>>({});
 
 const currentQuestion = computed<ExperimentQuestion | null>(
   () => props.questions[currentIndex.value] ?? null,
@@ -62,13 +54,13 @@ const currentAttemptResult = computed(() =>
   currentQuestion.value ? (props.attemptStates[currentQuestion.value.id]?.result ?? null) : null,
 );
 
-const currentHintState = computed<HintState>(() => {
+const currentHintState = computed<QuestionHintState>(() => {
   const q = currentQuestion.value;
   if (!q) {
     return { hints: [], maxViewedLevel: 0, hasNext: false, loading: false, error: null };
   }
   return (
-    hintMap.value[q.id] ?? {
+    props.hintStates[q.id] ?? {
       hints: [],
       maxViewedLevel: props.answers[q.id]?.hintLevel ?? 0,
       hasNext: true,
@@ -114,7 +106,7 @@ function selectAnswer(question: ExperimentQuestion, value: string | boolean): vo
   const existing = props.answers[question.id];
   const hintLevel = Math.max(
     existing?.hintLevel ?? 0,
-    hintMap.value[question.id]?.maxViewedLevel ?? 0,
+    props.hintStates[question.id]?.maxViewedLevel ?? 0,
   );
   const elapsedMs = Math.max(0, Date.now() - stepEnteredAt.value);
   emit("update:answer", question.id, {
@@ -124,68 +116,8 @@ function selectAnswer(question: ExperimentQuestion, value: string | boolean): vo
   });
 }
 
-async function requestNextHint(question: ExperimentQuestion): Promise<void> {
-  const prev: HintState = hintMap.value[question.id] ?? {
-    hints: [],
-    maxViewedLevel: props.answers[question.id]?.hintLevel ?? 0,
-    hasNext: true,
-    loading: false,
-    error: null,
-  };
-  if (prev.loading || !prev.hasNext) return;
-
-  const nextLevel = (prev.maxViewedLevel + 1) as 1 | 2 | 3;
-  if (nextLevel > 3) return;
-
-  hintMap.value = {
-    ...hintMap.value,
-    [question.id]: { ...prev, loading: true, error: null },
-  };
-
-  try {
-    const res = await getQuestionHint(question.id, nextLevel);
-    const maxViewedLevel = Math.max(prev.maxViewedLevel, res.level);
-    hintMap.value = {
-      ...hintMap.value,
-      [question.id]: {
-        hints: [...prev.hints, res],
-        maxViewedLevel,
-        hasNext: res.has_next,
-        loading: false,
-        error: null,
-      },
-    };
-
-    const existing = props.answers[question.id];
-    if (existing) {
-      emit("update:answer", question.id, {
-        ...existing,
-        hintLevel: Math.max(existing.hintLevel, maxViewedLevel),
-      });
-    }
-  } catch (err: unknown) {
-    const apiErr = normalizeApiError(err);
-    if (apiErr.status === 404 || apiErr.code === "NOT_FOUND") {
-      hintMap.value = {
-        ...hintMap.value,
-        [question.id]: {
-          ...prev,
-          hasNext: false,
-          loading: false,
-          error: null,
-        },
-      };
-      return;
-    }
-    hintMap.value = {
-      ...hintMap.value,
-      [question.id]: {
-        ...prev,
-        loading: false,
-        error: apiErr,
-      },
-    };
-  }
+function requestNextHint(question: ExperimentQuestion): void {
+  emit("requestHint", question);
 }
 
 function goPrevQuestion(): void {
