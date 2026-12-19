@@ -54,6 +54,8 @@ function cloneConfig(input?: SimulatorConfigInput<"cpu_scheduler">): CpuSchedule
 }
 
 const formConfig = ref<CpuSchedulerConfig>(cloneConfig(props.initialConfig));
+let nextRowKey = 1;
+const processRowKeys = ref<number[]>(formConfig.value.processes.map(() => nextRowKey++));
 const currentTick = ref(Math.max(0, Math.trunc(props.initialTick)));
 const playing = ref(false);
 const speedIndex = ref(1);
@@ -307,6 +309,7 @@ function addProcess(): void {
       { id: `P${nextNo}`, arrival: 0, burst: 4 },
     ],
   };
+  processRowKeys.value = [...processRowKeys.value, nextRowKey++];
   currentTick.value = 0;
   emitActivity();
 }
@@ -318,6 +321,7 @@ function removeProcess(index: number): void {
     ...formConfig.value,
     processes: formConfig.value.processes.filter((_, idx) => idx !== index).map((p) => ({ ...p })),
   };
+  processRowKeys.value = processRowKeys.value.filter((_, idx) => idx !== index);
   currentTick.value = 0;
   emitActivity();
 }
@@ -623,7 +627,9 @@ defineExpose({
           >
             {{ simulationResult.avg_wait.toFixed(2) }}
           </strong>
-          <span v-else class="font-mono text-ink-subtle">— 실행 완료 후 표시</span>
+          <span v-else class="text-ink-subtle" data-testid="cpu-avg-wait-pending">
+            <span class="font-mono">—</span> 실행 완료 후 표시
+          </span>
           <span
             v-if="isFinished"
             class="small text-ink-subtle d-block mt-1"
@@ -676,7 +682,7 @@ defineExpose({
       class="table-responsive"
       data-testid="cpu-result-table"
     >
-      <table class="table table-dark table-sm align-middle mb-0 font-mono small">
+      <table class="table table-dark table-sm align-middle mb-0 small result-table">
         <thead>
           <tr>
             <th scope="col">프로세스</th>
@@ -684,11 +690,11 @@ defineExpose({
             <th scope="col">실행</th>
             <th scope="col">시작</th>
             <th scope="col">완료</th>
-            <th scope="col">대기 시간</th>
-            <th scope="col">반환 시간</th>
+            <th scope="col">대기</th>
+            <th scope="col">반환</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody class="font-mono">
           <tr v-for="proc in simulationResult.processes" :key="proc.id">
             <td>{{ proc.id }}</td>
             <td>{{ proc.arrival }}</td>
@@ -702,9 +708,9 @@ defineExpose({
       </table>
     </div>
 
-    <!-- 프로세스 편집 표 -->
+    <!-- 프로세스 편집 표 (데스크톱: 4열 행, 모바일 <576px: 카드형 스택) -->
     <div class="process-editor p-3 d-flex flex-column gap-2" data-testid="cpu-process-editor">
-      <div class="d-flex align-items-center justify-content-between gap-2">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <span class="small text-ink-muted">프로세스 목록 (1~8개 · 도착 0~50 · 실행 1~30)</span>
         <button
           type="button"
@@ -717,68 +723,71 @@ defineExpose({
         </button>
       </div>
 
-      <div class="table-responsive">
-        <table class="table table-dark table-sm align-middle mb-0">
-          <thead>
-            <tr class="small text-ink-subtle">
-              <th scope="col">ID</th>
-              <th scope="col">도착 시각 (0~50)</th>
-              <th scope="col">실행 시간 (1~30)</th>
-              <th scope="col" class="text-end">관리</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(proc, idx) in formConfig.processes" :key="idx">
-              <td>
-                <input
-                  type="text"
-                  :value="proc.id"
-                  class="form-control form-control-sm font-mono id-input"
-                  :aria-label="`프로세스 ${idx + 1} ID`"
-                  :data-testid="`proc-id-${idx}`"
-                  @input="updateProcessField(idx, 'id', $event)"
-                />
-              </td>
-              <td>
-                <input
-                  type="number"
-                  min="0"
-                  max="50"
-                  step="1"
-                  :value="proc.arrival"
-                  class="form-control form-control-sm font-mono num-input"
-                  :aria-label="`프로세스 ${proc.id} 도착 시각`"
-                  :data-testid="`proc-arrival-${idx}`"
-                  @input="updateProcessField(idx, 'arrival', $event)"
-                />
-              </td>
-              <td>
-                <input
-                  type="number"
-                  min="1"
-                  max="30"
-                  step="1"
-                  :value="proc.burst"
-                  class="form-control form-control-sm font-mono num-input"
-                  :aria-label="`프로세스 ${proc.id} 실행 시간`"
-                  :data-testid="`proc-burst-${idx}`"
-                  @input="updateProcessField(idx, 'burst', $event)"
-                />
-              </td>
-              <td class="text-end">
-                <button
-                  type="button"
-                  class="btn btn-outline-light btn-sm"
-                  :disabled="formConfig.processes.length <= 1"
-                  :data-testid="`remove-proc-${idx}`"
-                  @click="removeProcess(idx)"
-                >
-                  삭제
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="proc-grid-header small text-ink-subtle" aria-hidden="true">
+        <span>ID</span>
+        <span>도착 시각 (0~50)</span>
+        <span>실행 시간 (1~30)</span>
+        <span class="text-end">관리</span>
+      </div>
+
+      <div class="d-flex flex-column gap-2">
+        <div
+          v-for="(proc, idx) in formConfig.processes"
+          :key="processRowKeys[idx]"
+          class="proc-row"
+          :data-testid="`proc-row-${idx}`"
+        >
+          <label class="proc-field mb-0">
+            <span class="proc-field-label small text-ink-subtle">ID</span>
+            <input
+              type="text"
+              :value="proc.id"
+              class="form-control form-control-sm font-mono proc-input"
+              :aria-label="`프로세스 ${idx + 1} ID`"
+              :data-testid="`proc-id-${idx}`"
+              @input="updateProcessField(idx, 'id', $event)"
+            />
+          </label>
+          <label class="proc-field mb-0">
+            <span class="proc-field-label small text-ink-subtle">도착 (0~50)</span>
+            <input
+              type="number"
+              min="0"
+              max="50"
+              step="1"
+              :value="proc.arrival"
+              class="form-control form-control-sm font-mono proc-input"
+              :aria-label="`프로세스 ${proc.id} 도착 시각`"
+              :data-testid="`proc-arrival-${idx}`"
+              @input="updateProcessField(idx, 'arrival', $event)"
+            />
+          </label>
+          <label class="proc-field mb-0">
+            <span class="proc-field-label small text-ink-subtle">실행 (1~30)</span>
+            <input
+              type="number"
+              min="1"
+              max="30"
+              step="1"
+              :value="proc.burst"
+              class="form-control form-control-sm font-mono proc-input"
+              :aria-label="`프로세스 ${proc.id} 실행 시간`"
+              :data-testid="`proc-burst-${idx}`"
+              @input="updateProcessField(idx, 'burst', $event)"
+            />
+          </label>
+          <div class="proc-action">
+            <button
+              type="button"
+              class="btn btn-outline-light btn-sm proc-remove-btn"
+              :disabled="formConfig.processes.length <= 1"
+              :data-testid="`remove-proc-${idx}`"
+              @click="removeProcess(idx)"
+            >
+              삭제
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -805,14 +814,112 @@ defineExpose({
 
 .quantum-range {
   width: 7rem;
+  accent-color: var(--exp-accent, var(--color-building-os));
+}
+
+.quantum-range::-webkit-slider-runnable-track {
+  height: 0.35rem;
+  border-radius: 999px;
+  background-color: var(--color-line);
+}
+
+.quantum-range::-moz-range-track {
+  height: 0.35rem;
+  border-radius: 999px;
+  background-color: var(--color-line);
+}
+
+.quantum-range::-webkit-slider-thumb {
+  background-color: var(--exp-accent, var(--color-building-os));
+  border: 2px solid var(--color-ink-strong);
+  margin-top: -0.325rem;
+}
+
+.quantum-range::-moz-range-thumb {
+  background-color: var(--exp-accent, var(--color-building-os));
+  border: 2px solid var(--color-ink-strong);
+}
+
+.quantum-range:focus-visible::-webkit-slider-thumb,
+.quantum-range:focus::-webkit-slider-thumb {
+  box-shadow: 0 0 0 0.2rem
+    color-mix(in srgb, var(--exp-accent, var(--color-building-os)) 45%, transparent);
+}
+
+.quantum-range:focus-visible::-moz-range-thumb,
+.quantum-range:focus::-moz-range-thumb {
+  box-shadow: 0 0 0 0.2rem
+    color-mix(in srgb, var(--exp-accent, var(--color-building-os)) 45%, transparent);
 }
 
 .num-input {
   width: 5rem;
 }
 
-.id-input {
-  width: 6rem;
+.result-table th,
+.result-table td {
+  white-space: nowrap;
+}
+
+.proc-grid-header {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 1fr) minmax(5rem, 1fr) minmax(5rem, 1fr) auto;
+  gap: 0.5rem;
+  padding: 0 0.5rem;
+}
+
+.proc-row {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, 1fr) minmax(5rem, 1fr) minmax(5rem, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem;
+  background-color: var(--color-device);
+  border: 1px solid var(--color-line);
+  border-radius: var(--panel-radius-sm);
+}
+
+.proc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.proc-field-label {
+  display: none;
+}
+
+.proc-input {
+  width: 100%;
+}
+
+.proc-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 575.98px) {
+  .proc-grid-header {
+    display: none;
+  }
+
+  .proc-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .proc-field-label {
+    display: block;
+  }
+
+  .proc-action {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+
+  .proc-remove-btn {
+    width: 100%;
+  }
 }
 
 .accent-btn {

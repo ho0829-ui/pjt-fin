@@ -39,8 +39,8 @@ const stateSummary = computed(() =>
     </div>
 
     <div class="small text-ink-muted d-flex flex-column gap-1 border-top border-line pt-3">
-      <span v-if="stateSummary" class="font-mono text-ink" data-testid="assistant-state-summary">
-        지금 보고 있는 화면: {{ stateSummary }}
+      <span v-if="stateSummary" class="text-ink" data-testid="assistant-state-summary">
+        지금 보고 있는 화면: <span class="font-mono">{{ stateSummary }}</span>
       </span>
       <span v-else class="text-ink-subtle" data-testid="assistant-state-empty">
         지금 보고 있는 화면: 실험 {{ experimentSlug }}

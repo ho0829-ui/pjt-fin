@@ -1280,4 +1280,61 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
     expect(router.currentRoute.value.path).toBe("/experiments/cpu-scheduling");
     expect(wrapper.find("[data-testid='ask-login-notice']").exists()).toBe(true);
   });
+
+  it("모바일 조교 시트를 열면 포커스를 옮기고, Esc로 닫으면 여는 버튼으로 포커스를 돌려준다", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+    try {
+      const pinia = createPinia();
+      setActivePinia(pinia);
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: "/experiments/:slug", name: "S13", component: ExperimentView },
+          { path: "/labs/:slug", name: "S12", component: { template: "<div />" } },
+          { path: "/login", name: "S02", component: { template: "<div />" } },
+        ],
+      });
+      await router.push("/experiments/cpu-scheduling");
+      await router.isReady();
+
+      const wrapper = mount(ExperimentView, {
+        global: { plugins: [pinia, router] },
+        attachTo: document.body,
+      });
+      await flushPromises();
+
+      const openBtn = wrapper.find("[data-testid='mobile-assistant-open']");
+      await openBtn.trigger("click");
+      await flushPromises();
+
+      const sheet = wrapper.find("[data-testid='mobile-assistant-sheet']");
+      expect(sheet.exists()).toBe(true);
+      expect(document.activeElement).toBe(sheet.element);
+
+      // Esc 키로 시트 닫기 → 여는 버튼으로 포커스 복원
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await flushPromises();
+
+      expect(wrapper.find("[data-testid='mobile-assistant-sheet']").exists()).toBe(false);
+      expect(document.activeElement).toBe(openBtn.element);
+
+      wrapper.unmount();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

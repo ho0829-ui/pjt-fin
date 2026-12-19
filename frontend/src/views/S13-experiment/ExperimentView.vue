@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { getAdvisorAssignment, type AdvisorAssignmentDetail } from "@/api/advisor";
@@ -86,6 +86,8 @@ const isDesktop = ref(
     : true,
 );
 const assistantSheetOpen = ref(false);
+const mobileAssistantBtnRef = ref<HTMLButtonElement | null>(null);
+const mobileSheetRef = ref<HTMLDivElement | null>(null);
 const showAnonAskNotice = ref(false);
 
 const saveError = ref<ApiError | null>(null);
@@ -544,6 +546,26 @@ function handleVisibilityChange(): void {
   }
 }
 
+async function openAssistantSheet(): Promise<void> {
+  assistantSheetOpen.value = true;
+  await nextTick();
+  mobileSheetRef.value?.focus();
+}
+
+async function closeAssistantSheet(): Promise<void> {
+  if (!assistantSheetOpen.value) return;
+  assistantSheetOpen.value = false;
+  await nextTick();
+  mobileAssistantBtnRef.value?.focus();
+}
+
+function handleSheetKeydown(event: KeyboardEvent): void {
+  if (!assistantSheetOpen.value) return;
+  if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+  event.preventDefault();
+  void closeAssistantSheet();
+}
+
 function handleDesktopQueryChange(event: MediaQueryListEvent): void {
   isDesktop.value = event.matches;
   if (event.matches) {
@@ -555,6 +577,7 @@ let removeRouteLeaveHook: (() => void) | null = null;
 
 onMounted(() => {
   document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("keydown", handleSheetKeydown);
   removeRouteLeaveHook = router.beforeEach(() => {
     flushPendingStateSave();
   });
@@ -567,6 +590,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", handleVisibilityChange);
+  window.removeEventListener("keydown", handleSheetKeydown);
   desktopMediaQuery?.removeEventListener?.("change", handleDesktopQueryChange);
   if (removeRouteLeaveHook) {
     removeRouteLeaveHook();
@@ -909,10 +933,11 @@ defineExpose({
 
         <div v-if="!isDesktop" class="mobile-assistant-bar">
           <button
+            ref="mobileAssistantBtnRef"
             type="button"
             class="btn accent-btn w-100"
             data-testid="mobile-assistant-open"
-            @click="assistantSheetOpen = true"
+            @click="openAssistantSheet"
           >
             조교에게 묻기
           </button>
@@ -920,6 +945,8 @@ defineExpose({
 
         <div
           v-if="!isDesktop && assistantSheetOpen"
+          ref="mobileSheetRef"
+          tabindex="-1"
           class="assistant-sheet-backdrop"
           role="dialog"
           aria-modal="true"
@@ -932,7 +959,7 @@ defineExpose({
                 type="button"
                 class="btn btn-outline-light btn-sm"
                 data-testid="mobile-assistant-close"
-                @click="assistantSheetOpen = false"
+                @click="closeAssistantSheet"
               >
                 닫기
               </button>
