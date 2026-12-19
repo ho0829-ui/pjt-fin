@@ -12,7 +12,9 @@ defineEmits<{
     aria-label="이어하기 선택"
     data-testid="resume-banner"
   >
-    <span class="small text-ink">이전에 진행하던 기록이 있어요. 이어서 할까요?</span>
+    <span class="small text-ink">
+      이전에 진행하던 기록이 있어요. 이어서 할까요? 이어서 하지 않으면 새 기록으로 바뀌어요.
+    </span>
     <div class="d-flex gap-2">
       <button
         type="button"

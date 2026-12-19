@@ -209,6 +209,7 @@ function warnOversizedState(bytes: number): void {
 async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void> {
   if (!authStore.isAuthenticated || !experiment.value) return;
 
+  const reqSeq = loadSeq;
   const targetSlug = experiment.value.slug;
 
   if (payload.last_state !== undefined && payload.last_state !== null) {
@@ -221,12 +222,19 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
 
   try {
     const updated = await putExperimentProgress(targetSlug, payload);
-    if (experiment.value?.slug !== targetSlug || slug.value !== targetSlug) return;
+    if (reqSeq !== loadSeq || experiment.value?.slug !== targetSlug || slug.value !== targetSlug) {
+      return;
+    }
     currentProgressStatus.value = updated.status;
+    if (payload.last_state !== undefined && payload.last_state !== null) {
+      resumePromptDismissed.value = true;
+    }
     saveError.value = null;
     lastFailedSavePayload.value = null;
   } catch (err: unknown) {
-    if (experiment.value?.slug !== targetSlug || slug.value !== targetSlug) return;
+    if (reqSeq !== loadSeq || experiment.value?.slug !== targetSlug || slug.value !== targetSlug) {
+      return;
+    }
     saveError.value = normalizeApiError(err);
     lastFailedSavePayload.value = payload;
   }
@@ -296,6 +304,7 @@ function retryProgressSave(): void {
 function finalizeExperimentCompletion(): void {
   if (completedSaved.value) return;
   completedSaved.value = true;
+  resumePromptDismissed.value = true;
 
   const attempts: SubmittedAttemptRecord[] = [];
   for (const q of answeredQuestions.value) {
@@ -309,6 +318,7 @@ function finalizeExperimentCompletion(): void {
 
 async function requestQuestionHint(question: ExperimentQuestion): Promise<void> {
   if (quizLocked.value) return;
+  const reqSeq = loadSeq;
   const targetSlug = slug.value;
   const prev: QuestionHintState = hintStates.value[question.id] ?? {
     hints: [],
@@ -329,7 +339,7 @@ async function requestQuestionHint(question: ExperimentQuestion): Promise<void> 
 
   try {
     const res = await getQuestionHint(question.id, nextLevel);
-    if (slug.value !== targetSlug) return;
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
     const maxViewedLevel = Math.max(prev.maxViewedLevel, res.level);
     hintStates.value = {
       ...hintStates.value,
@@ -353,7 +363,7 @@ async function requestQuestionHint(question: ExperimentQuestion): Promise<void> 
       };
     }
   } catch (err: unknown) {
-    if (slug.value !== targetSlug) return;
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
     const apiErr = normalizeApiError(err);
     if (apiErr.status === 404 || apiErr.code === "NOT_FOUND") {
       hintStates.value = {
@@ -385,6 +395,7 @@ async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
   const saved = quizAnswers.value[question.id];
   if (!saved || saved.answer === undefined) return;
 
+  const reqSeq = loadSeq;
   const targetSlug = slug.value;
   const hintLevel = Math.max(saved.hintLevel, hintStates.value[question.id]?.maxViewedLevel ?? 0);
 
@@ -400,7 +411,7 @@ async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
       hint_level: hintLevel,
       elapsed_ms: saved.elapsedMs,
     });
-    if (slug.value !== targetSlug) return;
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
     attemptStates.value = {
       ...attemptStates.value,
       [question.id]: { status: "succeeded", result },
@@ -413,7 +424,7 @@ async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
       finalizeExperimentCompletion();
     }
   } catch (err: unknown) {
-    if (slug.value !== targetSlug) return;
+    if (reqSeq !== loadSeq || slug.value !== targetSlug) return;
     attemptStates.value = {
       ...attemptStates.value,
       [question.id]: { status: "failed", error: normalizeApiError(err) },

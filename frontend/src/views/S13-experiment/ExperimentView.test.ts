@@ -1405,6 +1405,165 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(wrapper.find("[data-testid='panel-counter']").text()).toBe("3 / 4");
     expect(wrapper.find("[data-testid='panel-card-title']").text()).toBe("3단계");
   });
+
+  it("같은 slug에서 ?assignment=만 바뀔 때 늦은 제출 응답이 새 세션을 completed나 ② 잠금으로 만들지 않는다", async () => {
+    let resolveStaleSubmit!: (v: experimentsApi.QuestionAttemptResult) => void;
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 901, key: "q1", kind: "predict", body: "일반 문항", choices: ["FCFS", "RR"] },
+    ]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStaleSubmit = resolve;
+        }),
+    );
+    vi.mocked(advisorApi.getAdvisorAssignment).mockResolvedValue({
+      id: 7,
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      experiment_title: "CPU 스케줄링 실험실",
+      building_slug: "os",
+      type_key: "cpu_scheduler",
+      kind: "misconception_lab",
+      misconception_id: "m1",
+      misconception: "오개념",
+      reason: "과제 사유",
+      status: "assigned",
+      due_at: null,
+      created_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+      simulator_config: { algorithm: "RR", quantum: 2 },
+      questions: [
+        {
+          id: 902,
+          key: "aq1",
+          kind: "predict",
+          body: "과제 문항",
+          choices: ["A", "B"],
+          context: "advisor",
+        },
+      ],
+    });
+
+    const { wrapper, router } = await mountS13("/experiments/cpu-scheduling", {
+      authenticated: true,
+    });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(1);
+
+    // 제출 응답 대기 중에 같은 slug의 과제로 이동
+    await router.push("/experiments/cpu-scheduling?assignment=7");
+    await flushPromises();
+
+    // 이전 세션의 늦은 제출 응답 도착
+    resolveStaleSubmit({
+      attempt_id: 1,
+      saved: true,
+      question_id: 901,
+      is_correct: true,
+      answer: "FCFS",
+      explanation: "해설",
+      misconception: null,
+      created_at: "2026-12-19T00:00:00Z",
+    });
+    await flushPromises();
+
+    const completedCalls = vi
+      .mocked(experimentsApi.putExperimentProgress)
+      .mock.calls.filter(([, payload]) => payload.status === "completed");
+    expect(completedCalls).toHaveLength(0);
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    expect(
+      (wrapper.find("[data-testid='quiz-choice-0']").element as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(wrapper.find("[data-testid='quiz-mode-notice']").text()).not.toContain("채점이 완료");
+  });
+
+  it("이어하기 배너는 안내 문구를 포함하며, 새 실행 첫 자동 저장 성공이나 ④ 완료 뒤 자동으로 접힌다", async () => {
+    vi.useFakeTimers();
+    const savedState = SIMULATORS.cpu_scheduler.toSimulatorState(
+      SIMULATORS.cpu_scheduler.run({ algorithm: "SRTF" }),
+      5,
+    );
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: savedState,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: savedState,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    // 1) 첫 자동 저장 성공 시 접힘
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    const banner = wrapper.find("[data-testid='resume-banner']");
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain("이어서 하지 않으면 새 기록으로 바뀌어요");
+
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    await vi.advanceTimersByTimeAsync(3100);
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='resume-banner']").exists()).toBe(false);
+
+    // 2) 자동 저장 없이 바로 ④ 완료해도 접힘
+    const { wrapper: wrapper2 } = await mountS13("/experiments/cpu-scheduling", {
+      authenticated: true,
+    });
+    await flushPromises();
+    expect(wrapper2.find("[data-testid='resume-banner']").exists()).toBe(true);
+    await wrapper2.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper2.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper2.find("[data-testid='resume-banner']").exists()).toBe(false);
+
+    vi.useRealTimers();
+  });
 });
 
 describe("S13 조교 패널·S14/S27 전달 연동", () => {
