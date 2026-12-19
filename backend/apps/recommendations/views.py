@@ -81,7 +81,7 @@ class RecommendationListView(APIView):
 
     authentication_classes = [BearerAuthentication]
     permission_classes = [AllowAny]
-    http_method_names = ["get", "head", "options"]
+    http_method_names = ["get", "options"]
 
     @extend_schema(
         operation_id="recommendations_list",

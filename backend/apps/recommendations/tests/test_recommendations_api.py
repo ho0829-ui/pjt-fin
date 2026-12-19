@@ -949,3 +949,19 @@ def test_get_recommendations_attempts_only_without_completed_is_personalized() -
     assert set(log.signals.keys()) == {"prereq", "misconception", "cf", "follow"}
     assert "cold_start" not in log.signals
     assert log.signals["misconception"] == 1.0
+
+
+@pytest.mark.django_db
+def test_head_recommendations_returns_405_and_creates_no_logs() -> None:
+    seeded = _seed_campus()
+    Experiment.objects.create(
+        slug="head-exp",
+        building=seeded["buildings"]["os"],
+        type=seeded["types"][ExperimentTypeKey.CPU_SCHEDULER],
+        title="HEAD 테스트 실험",
+        status=ExperimentStatus.PUBLISHED,
+    )
+
+    res = APIClient().head("/api/v1/recommendations?context=home")
+    assert res.status_code == 405
+    assert RecommendationLog.objects.count() == 0
