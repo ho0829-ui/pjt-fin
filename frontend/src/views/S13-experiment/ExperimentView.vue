@@ -16,6 +16,7 @@ import {
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
+import SimulatorHost from "@/simulators/SimulatorHost.vue";
 import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
 import { useAuthStore } from "@/stores/auth";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
@@ -34,7 +35,6 @@ import {
 } from "./quizTypes";
 import ResumeBanner from "./ResumeBanner.vue";
 
-const SUPPORTED_SIMULATOR_TYPES = new Set(["cpu_scheduler", "panel"]);
 const PROGRESS_SAVE_DEBOUNCE_MS = 3000;
 
 const route = useRoute();
@@ -61,6 +61,7 @@ const quizAnswers = ref<Record<number, SavedQuizAnswer>>({});
 const currentQuestionId = ref<number | null>(null);
 const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
 const latestSimulatorState = ref<SimulatorState | null>(null);
+const simulatorHostRef = ref<InstanceType<typeof SimulatorHost> | null>(null);
 
 const saveError = ref<ApiError | null>(null);
 const lastFailedSavePayload = ref<ExperimentProgressUpdate | null>(null);
@@ -100,10 +101,6 @@ const accentSlug = computed<BuildingSlug>(() => {
 const rootStyle = computed(() => ({
   "--exp-accent": buildingColorVar(accentSlug.value),
 }));
-
-const isSupportedSimulator = computed(() =>
-  experiment.value ? SUPPORTED_SIMULATOR_TYPES.has(experiment.value.type_key) : false,
-);
 
 const validSavedLastState = computed(() =>
   experiment.value
@@ -206,10 +203,12 @@ function handleResultCompleted(): void {
   if (!authStore.isAuthenticated || !experiment.value) return;
 
   const payload: ExperimentProgressUpdate = { status: "completed" };
-  if (latestSimulatorState.value) {
-    const bytes = stateByteLength(latestSimulatorState.value);
+  const stateToSave =
+    latestSimulatorState.value ?? simulatorHostRef.value?.getSimulatorState() ?? null;
+  if (stateToSave) {
+    const bytes = stateByteLength(stateToSave);
     if (bytes <= SIMULATOR_STATE_MAX_BYTES) {
-      payload.last_state = latestSimulatorState.value;
+      payload.last_state = stateToSave;
     } else {
       warnOversizedState(bytes);
     }
@@ -504,22 +503,16 @@ defineExpose({
           />
 
           <section v-else-if="currentStep === 3" data-testid="step-operate">
-            <EmptyState
-              v-if="!isSupportedSimulator"
-              title="이 시뮬레이터는 준비 중이에요"
-              description="곧 조작 화면이 열릴 예정이에요. 설명과 퀴즈 결과는 지금도 확인할 수 있어요."
-              data-testid="unsupported-simulator"
-            />
-            <div
-              v-else
+            <SimulatorHost
               :key="simulatorResetCounter"
-              class="p-3 text-ink-muted"
-              data-testid="simulator-placeholder"
-            >
-              시뮬레이터 영역 ({{ experiment.type_key }} · {{ startState.source }} · t={{
-                startState.initialTick
-              }})
-            </div>
+              ref="simulatorHostRef"
+              :type-key="experiment.type_key"
+              :config="startState.config"
+              :initial-tick="startState.initialTick"
+              :initial-panel-step="startState.initialPanelStep"
+              @state-change="scheduleStateSave"
+              @metrics-change="simulatorMetrics = $event"
+            />
 
             <div class="d-flex justify-content-end pt-3">
               <button

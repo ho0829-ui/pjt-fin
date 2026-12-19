@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ExperimentDetail } from "@/api/experiments";
+import MarkdownView from "@/components/markdown/MarkdownView.vue";
 
 defineProps<{
   experiment: ExperimentDetail;
@@ -27,7 +28,7 @@ const emit = defineEmits<{
 
     <div class="intro-content" data-testid="experiment-content">
       <slot name="markdown">
-        <div class="intro-plain-text">{{ experiment.content || "실험 설명이 준비 중이에요." }}</div>
+        <MarkdownView :source="experiment.content || '실험 설명이 준비 중이에요.'" />
       </slot>
     </div>
 
