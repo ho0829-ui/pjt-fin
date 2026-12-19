@@ -9,6 +9,7 @@ from apps.campus.models import Building, BuildingKind, BuildingStatus
 from apps.recommendations.models import InterestGoal, InterestLevel, RecommendationContext
 
 MAX_PREFERRED_BUILDINGS = 4
+MAX_PREFERRED_BUILDINGS_RAW = 20
 DEFAULT_RECOMMENDATION_LIMIT = 6
 MIN_RECOMMENDATION_LIMIT = 1
 MAX_RECOMMENDATION_LIMIT = 10
@@ -19,7 +20,7 @@ class InterestProfileUpdateSerializer(serializers.Serializer):
     preferred_buildings = serializers.ListField(
         child=serializers.CharField(max_length=64),
         allow_empty=True,
-        max_length=MAX_PREFERRED_BUILDINGS,
+        max_length=MAX_PREFERRED_BUILDINGS_RAW,
     )
     goal = serializers.ChoiceField(choices=InterestGoal.choices)
     level = serializers.ChoiceField(choices=InterestLevel.choices)
@@ -34,6 +35,11 @@ class InterestProfileUpdateSerializer(serializers.Serializer):
             if slug not in seen:
                 seen.add(slug)
                 deduped.append(slug)
+
+        if len(deduped) > MAX_PREFERRED_BUILDINGS:
+            raise serializers.ValidationError(
+                f"선호 연구동은 최대 {MAX_PREFERRED_BUILDINGS}개까지 선택할 수 있어요."
+            )
 
         if not deduped:
             return []

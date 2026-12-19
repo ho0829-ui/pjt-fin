@@ -122,7 +122,7 @@ def test_put_me_interests_requires_auth_and_rejects_guest() -> None:
         {"preferred_buildings": ["library"], "goal": "interview", "level": "beginner"},
         {"preferred_buildings": ["arch"], "goal": "interview", "level": "beginner"},
         {
-            "preferred_buildings": ["os", "network", "db", "ds", "os"],
+            "preferred_buildings": ["os"] * 21,
             "goal": "interview",
             "level": "beginner",
         },
@@ -141,3 +141,63 @@ def test_put_me_interests_validation_errors(payload: dict[str, object]) -> None:
     res = client.put("/api/v1/me/interests", payload, format="json")
     assert res.status_code == 400
     assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.django_db
+def test_put_me_interests_dedupe_before_count_preserves_order_and_rejects_5_distinct() -> None:
+    _seed_buildings()
+    Building.objects.get_or_create(
+        slug="algo",
+        defaults={
+            "kind": BuildingKind.LAB,
+            "status": BuildingStatus.OPEN,
+            "name": "알고리즘 연구동",
+            "map_slot": "algo",
+            "color": "#5C6BC0",
+        },
+    )
+    user = User.objects.create_user(
+        email="dedupe-int@example.com",
+        password=secrets.token_urlsafe(12),
+        nickname="dedupeu",
+    )
+    client = _auth_client(user)
+
+    # 5 duplicates -> deduped to 1 -> 200
+    res_dups = client.put(
+        "/api/v1/me/interests",
+        {
+            "preferred_buildings": ["os", "os", "os", "os", "os"],
+            "goal": "interview",
+            "level": "beginner",
+        },
+        format="json",
+    )
+    assert res_dups.status_code == 200
+    assert res_dups.json()["data"]["preferred_buildings"] == ["os"]
+
+    # Trim + dedupe preserves first-seen order
+    res_order = client.put(
+        "/api/v1/me/interests",
+        {
+            "preferred_buildings": [" network ", "os", "network", " db ", "os"],
+            "goal": "fundamentals",
+            "level": "intermediate",
+        },
+        format="json",
+    )
+    assert res_order.status_code == 200
+    assert res_order.json()["data"]["preferred_buildings"] == ["network", "os", "db"]
+
+    # 5 distinct open labs -> 400
+    res_five = client.put(
+        "/api/v1/me/interests",
+        {
+            "preferred_buildings": ["os", "network", "db", "ds", "algo"],
+            "goal": "interview",
+            "level": "beginner",
+        },
+        format="json",
+    )
+    assert res_five.status_code == 400
+    assert res_five.json()["error"]["code"] == "VALIDATION_FAILED"
