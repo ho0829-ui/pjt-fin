@@ -218,3 +218,38 @@ def test_diversity_decay_exact_0_8_multiplier() -> None:
     assert picked[1].score == pytest.approx(0.80)
     assert picked[2].score == pytest.approx(0.95 * 0.8)
     assert picked[3].score == pytest.approx(0.90 * 0.8 * 0.8)
+
+
+def test_follow_signal_saturation_and_personalized_weight() -> None:
+    c_pre = ConceptRef(1, "pre", "선행")
+    c_target = ConceptRef(2, "target", "대상")
+    exp = _cand(10, "exp-follow", concepts=(c_target,), prerequisites=(c_pre,))
+
+    assert follow_signal(exp, None) == 0.0
+    assert follow_signal(exp, {}) == 0.0
+    assert follow_signal(exp, {10: 0}) == 0.0
+    assert follow_signal(exp, {10: 1}) == pytest.approx(1 / 3)
+    assert follow_signal(exp, {10: 3}) == pytest.approx(1.0)
+    assert follow_signal(exp, {10: 5}) == pytest.approx(1.0)
+
+    scored_one = score_personalized(
+        [exp],
+        mastered_concept_ids=set(),
+        weak_concept_ids=set(),
+        cf_max_scores={},
+        follow_activity_counts={10: 1},
+    )[0]
+    assert scored_one.follow_count == 1
+    assert scored_one.signals["follow"] == pytest.approx(round(1 / 3, 4))
+    assert scored_one.score == pytest.approx(0.15 * (1 / 3))
+
+    scored_five = score_personalized(
+        [exp],
+        mastered_concept_ids=set(),
+        weak_concept_ids=set(),
+        cf_max_scores={},
+        follow_activity_counts={10: 5},
+    )[0]
+    assert scored_five.follow_count == 5
+    assert scored_five.signals["follow"] == 1.0
+    assert scored_five.score == pytest.approx(0.15)

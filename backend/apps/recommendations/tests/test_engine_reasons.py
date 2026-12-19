@@ -248,3 +248,35 @@ def test_cold_start_post_reason_and_fallback() -> None:
         )
         == "처음 시작하기 좋은 입문 실험이에요"
     )
+
+
+def test_personalized_reason_follow_count_and_priority_tie_break() -> None:
+    c1 = ConceptRef(id=1, slug="c1", name="개념")
+    p1 = ConceptRef(id=2, slug="p1", name="선행")
+    exp = _cand(1, concepts=(c1,), prerequisites=(p1,))
+
+    for count in (1, 3, 5):
+        scored = score_personalized(
+            [exp],
+            mastered_concept_ids=set(),
+            weak_concept_ids=set(),
+            cf_max_scores={},
+            follow_activity_counts={1: count},
+        )[0]
+        assert (
+            build_reason(scored, mastered_concept_ids=set(), weak_concept_ids=set())
+            == f"팔로우한 연구원 {count}명이 한 실험이에요"
+        )
+
+    # 동점(cf=0.75 -> 0.15 vs follow=1.0 -> 0.15)이면 기존 우선순위(cf > follow) 유지
+    tied = score_personalized(
+        [exp],
+        mastered_concept_ids=set(),
+        weak_concept_ids=set(),
+        cf_max_scores={1: 0.75},
+        follow_activity_counts={1: 3},
+    )[0]
+    assert (
+        build_reason(tied, mastered_concept_ids=set(), weak_concept_ids=set())
+        == "비슷한 연구원들이 다음에 한 실험이에요"
+    )
