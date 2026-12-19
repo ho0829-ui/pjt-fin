@@ -12,6 +12,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
 
 import { resolveStartState } from "./configPriority";
+import ExperimentQuizStep from "./ExperimentQuizStep.vue";
 import ExperimentView from "./ExperimentView.vue";
 
 vi.mock("@/api/advisor", async (importOriginal) => {
@@ -143,7 +144,7 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(resolvedLogin.query.redirect).toBe("/experiments/cpu-scheduling?assignment=7");
   });
 
-  it("404 응답이면 없는 실험 안내와 연구실로 돌아가기 링크를 보여 준다", async () => {
+  it("404 응답이면 없는 실험 안내와 캠퍼스로 돌아가기 링크를 보여 준다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockRejectedValue(
       new ApiError({ status: 404, code: "NOT_FOUND", message: "실험을 찾을 수 없어요." }),
     );
@@ -1626,6 +1627,169 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(wrapper2.find("[data-testid='resume-banner']").exists()).toBe(false);
 
     vi.useRealTimers();
+  });
+
+  it("이어하기 배너에 답하지 않고 ③ 조작 단계로 들어가면 기본 설정과 t=0으로 시작한다", async () => {
+    const savedState = SIMULATORS.cpu_scheduler.toSimulatorState(
+      SIMULATORS.cpu_scheduler.run({ algorithm: "SRTF" }),
+      7,
+    );
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: savedState,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: savedState,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='resume-banner']").exists()).toBe(true);
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='algo-btn-FCFS']").attributes("aria-pressed")).toBe("true");
+    expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 0");
+  });
+
+  it("문항이 0개인 실험에서 ④ → ③ → ④로 재진입해도 completed PUT은 1회만 전송된다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "completed",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    const completedCalls = vi
+      .mocked(experimentsApi.putExperimentProgress)
+      .mock.calls.filter(([, payload]) => payload.status === "completed");
+    expect(completedCalls).toHaveLength(1);
+  });
+
+  it("이전 slug의 늦은 실패 저장 응답은 새 slug 화면에 저장 실패 바를 띄우지 않는다", async () => {
+    let rejectSaveA!: (err: unknown) => void;
+    vi.mocked(experimentsApi.getExperimentDetail).mockImplementation(async (s) =>
+      makeExperiment({ id: s === "exp-a" ? 1 : 2, slug: s, title: s === "exp-a" ? "A" : "B" }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "exp-a",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress)
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectSaveA = reject;
+          }),
+      )
+      .mockResolvedValue({
+        experiment_id: 2,
+        experiment_slug: "exp-b",
+        status: "in_progress",
+        best_score: null,
+        attempts: 0,
+        last_state: null,
+        last_visited_at: "2026-12-19T00:00:00Z",
+        updated_at: "2026-12-19T00:00:00Z",
+      });
+
+    const { wrapper, router } = await mountS13("/experiments/exp-a", { authenticated: true });
+    await flushPromises();
+
+    await router.push("/experiments/exp-b");
+    await flushPromises();
+
+    rejectSaveA(
+      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "이전 실험 저장 실패" }),
+    );
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='progress-save-error']").exists()).toBe(false);
+  });
+
+  it("채점 완료 후 자식이 update:answer를 직접 emit해도 저장된 답이 바뀌지 않는다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 410, key: "q_lock", kind: "predict", body: "잠금 방어 문항", choices: ["FCFS", "RR"] },
+    ]);
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockResolvedValue({
+      attempt_id: null,
+      saved: false,
+      question_id: 410,
+      is_correct: false,
+      answer: "RR",
+      explanation: "RR이 더 짧습니다.",
+      misconception: null,
+      created_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    await flushPromises();
+
+    const quizStep = wrapper.findComponent(ExperimentQuizStep);
+    quizStep.vm.$emit("update:answer", 410, { answer: "RR", hintLevel: 0, elapsedMs: 50 });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='quiz-choice-0']").attributes("aria-checked")).toBe("true");
+    expect(wrapper.find("[data-testid='quiz-choice-1']").attributes("aria-checked")).toBe("false");
   });
 });
 

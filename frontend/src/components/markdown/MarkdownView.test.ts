@@ -1,9 +1,10 @@
 import { mount } from "@vue/test-utils";
 import DOMPurify from "dompurify";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import MarkdownView from "./MarkdownView.vue";
 import { sanitizeRenderedHtml } from "./renderMarkdown";
+import * as rawMarkdownModule from "./renderMarkdownRaw";
 
 describe("MarkdownView", () => {
   it("마크다운을 렌더링하고 <script> 및 onerror 속성을 실행 불가능하게 제거한다", () => {
@@ -65,5 +66,24 @@ describe("MarkdownView", () => {
     expect(clean).not.toContain("onerror");
     expect(clean).not.toContain("onload");
     expect(clean).not.toContain("javascript:");
+  });
+
+  it("renderMarkdownRaw가 위험한 HTML을 반환해도 MarkdownView 출력에서는 정화되어 제거된다", () => {
+    const spy = vi
+      .spyOn(rawMarkdownModule, "renderMarkdownRaw")
+      .mockReturnValue(
+        '<p>본문</p><script>window.__m10b = 1</script><img src="x" onerror="alert(1)" /><a href="javascript:alert(2)">bad</a>',
+      );
+    try {
+      const wrapper = mount(MarkdownView, { props: { source: "ignored" } });
+      const html = wrapper.find("[data-testid='markdown-view']").element.innerHTML;
+
+      expect(html).toContain("<p>본문</p>");
+      expect(html).not.toContain("<script");
+      expect(html).not.toContain("onerror");
+      expect(html).not.toContain("javascript:");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
