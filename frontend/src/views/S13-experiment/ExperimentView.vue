@@ -13,12 +13,14 @@ import {
   type ExperimentProgress,
   type ExperimentProgressUpdate,
 } from "@/api/experiments";
+import AssistantPanel from "@/components/assistant/AssistantPanel.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
 import SimulatorHost from "@/simulators/SimulatorHost.vue";
 import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
 import { useAuthStore } from "@/stores/auth";
+import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
 
 import AssignmentBanner from "./AssignmentBanner.vue";
@@ -32,14 +34,17 @@ import {
   type ExperimentQuestion,
   type SavedQuizAnswer,
   type SimulatorMetricsSummary,
+  type SubmittedAttemptRecord,
 } from "./quizTypes";
 import ResumeBanner from "./ResumeBanner.vue";
 
 const PROGRESS_SAVE_DEBOUNCE_MS = 3000;
+const DESKTOP_BREAKPOINT_QUERY = "(min-width: 992px)";
 
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const handoffStore = useExperimentHandoffStore();
 
 const loading = ref(true);
 const loadError = ref<ApiError | null>(null);
@@ -62,6 +67,15 @@ const currentQuestionId = ref<number | null>(null);
 const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
 const latestSimulatorState = ref<SimulatorState | null>(null);
 const simulatorHostRef = ref<InstanceType<typeof SimulatorHost> | null>(null);
+const stateTickVersion = ref(0);
+
+const isDesktop = ref(
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(DESKTOP_BREAKPOINT_QUERY).matches
+    : true,
+);
+const assistantSheetOpen = ref(false);
+const showAnonAskNotice = ref(false);
 
 const saveError = ref<ApiError | null>(null);
 const lastFailedSavePayload = ref<ExperimentProgressUpdate | null>(null);
@@ -69,6 +83,7 @@ const lastFailedSavePayload = ref<ExperimentProgressUpdate | null>(null);
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveState: SimulatorState | null = null;
 let pendingSaveFromHost = false;
+let desktopMediaQuery: MediaQueryList | null = null;
 
 const slug = computed(() => String(route.params.slug ?? ""));
 
@@ -130,6 +145,28 @@ const startState = computed(() => {
   });
 });
 
+const isAssistantVisible = computed(() => isDesktop.value || assistantSheetOpen.value);
+
+/**
+ * 조교 패널이 열려 있을 때만 현재 tick 기준 simulatorState를 계산한다 (§7).
+ */
+const assistantSimulatorState = computed<SimulatorState | null>(() => {
+  void stateTickVersion.value;
+  if (!isAssistantVisible.value) return null;
+  return simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
+});
+
+const firstPredictionSummary = computed<string | null>(() => {
+  const firstQ = questions.value[0];
+  if (!firstQ) return null;
+  const saved = quizAnswers.value[firstQ.id];
+  if (!saved || saved.answer === undefined) return null;
+  if (firstQ.kind === "ox") {
+    return saved.answer ? "O" : "X";
+  }
+  return String(saved.answer);
+});
+
 function clearDebounceTimer(): void {
   if (debounceTimer !== null) {
     clearTimeout(debounceTimer);
@@ -167,6 +204,7 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
 
 function scheduleStateSave(state: SimulatorState): void {
   latestSimulatorState.value = state;
+  stateTickVersion.value += 1;
   if (!authStore.isAuthenticated || !experiment.value) return;
 
   pendingSaveState = state;
@@ -183,6 +221,7 @@ function scheduleStateSave(state: SimulatorState): void {
 }
 
 function handleSimulatorActivity(): void {
+  stateTickVersion.value += 1;
   if (!authStore.isAuthenticated || !experiment.value) return;
   pendingSaveFromHost = true;
   clearDebounceTimer();
@@ -224,21 +263,25 @@ function retryProgressSave(): void {
   }
 }
 
-const firstPredictionSummary = computed<string | null>(() => {
-  const firstQ = questions.value[0];
-  if (!firstQ) return null;
-  const saved = quizAnswers.value[firstQ.id];
-  if (!saved || saved.answer === undefined) return null;
-  if (firstQ.kind === "ox") {
-    return saved.answer ? "O" : "X";
-  }
-  return String(saved.answer);
-});
-
-function handleResultCompleted(): void {
+function handleResultCompleted(attempts: SubmittedAttemptRecord[]): void {
   clearDebounceTimer();
   pendingSaveState = null;
   pendingSaveFromHost = false;
+
+  if (experiment.value) {
+    handoffStore.setResult({
+      experimentSlug: experiment.value.slug,
+      attempts: attempts.map(({ questionId, result }) => ({
+        questionId,
+        is_correct: result.is_correct,
+        answer: result.answer,
+        explanation: result.explanation,
+        misconception: result.misconception,
+      })),
+      metrics: simulatorMetrics.value ? { ...simulatorMetrics.value } : null,
+    });
+  }
+
   if (!authStore.isAuthenticated || !experiment.value) return;
 
   const payload: ExperimentProgressUpdate = { status: "completed" };
@@ -253,6 +296,23 @@ function handleResultCompleted(): void {
     }
   }
   void sendProgressSave(payload);
+}
+
+function handleAskAboutExperiment(): void {
+  if (!experiment.value) return;
+  if (!authStore.isAuthenticated) {
+    showAnonAskNotice.value = true;
+    return;
+  }
+  const state = simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
+  handoffStore.setQuestionAttachment({
+    experimentSlug: experiment.value.slug,
+    simulatorState: state,
+  });
+  void router.push({
+    path: "/lounge/write",
+    query: { experiment: experiment.value.slug },
+  });
 }
 
 function handleResumeContinue(): void {
@@ -271,9 +331,14 @@ function handleResumeRestart(): void {
 
 function goToStep(step: ExperimentStep): void {
   if (currentStep.value === 3 && step !== 3) {
+    const currentState = simulatorHostRef.value?.getSimulatorState();
+    if (currentState) {
+      latestSimulatorState.value = currentState;
+    }
     flushPendingStateSave();
   }
   currentStep.value = step;
+  stateTickVersion.value += 1;
   if (step > maxReachedStep.value) {
     maxReachedStep.value = step;
   }
@@ -285,9 +350,14 @@ function goToStep(step: ExperimentStep): void {
 function handleStepSelect(step: ExperimentStep): void {
   if (step <= maxReachedStep.value) {
     if (currentStep.value === 3 && step !== 3) {
+      const currentState = simulatorHostRef.value?.getSimulatorState();
+      if (currentState) {
+        latestSimulatorState.value = currentState;
+      }
       flushPendingStateSave();
     }
     currentStep.value = step;
+    stateTickVersion.value += 1;
     if (step !== 2) {
       currentQuestionId.value = null;
     }
@@ -307,6 +377,13 @@ function handleVisibilityChange(): void {
   }
 }
 
+function handleDesktopQueryChange(event: MediaQueryListEvent): void {
+  isDesktop.value = event.matches;
+  if (event.matches) {
+    assistantSheetOpen.value = false;
+  }
+}
+
 let removeRouteLeaveHook: (() => void) | null = null;
 
 onMounted(() => {
@@ -314,10 +391,16 @@ onMounted(() => {
   removeRouteLeaveHook = router.beforeEach(() => {
     flushPendingStateSave();
   });
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    desktopMediaQuery = window.matchMedia(DESKTOP_BREAKPOINT_QUERY);
+    isDesktop.value = desktopMediaQuery.matches;
+    desktopMediaQuery.addEventListener?.("change", handleDesktopQueryChange);
+  }
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", handleVisibilityChange);
+  desktopMediaQuery?.removeEventListener?.("change", handleDesktopQueryChange);
   if (removeRouteLeaveHook) {
     removeRouteLeaveHook();
     removeRouteLeaveHook = null;
@@ -328,6 +411,7 @@ onBeforeUnmount(() => {
 async function loadExperiment(): Promise<void> {
   clearDebounceTimer();
   pendingSaveState = null;
+  pendingSaveFromHost = false;
 
   loading.value = true;
   loadError.value = null;
@@ -343,6 +427,7 @@ async function loadExperiment(): Promise<void> {
   currentQuestionId.value = null;
   simulatorMetrics.value = null;
   latestSimulatorState.value = null;
+  showAnonAskNotice.value = false;
   saveError.value = null;
   lastFailedSavePayload.value = null;
   currentStep.value = 1;
@@ -492,91 +577,172 @@ defineExpose({
           />
         </header>
 
-        <div
-          v-if="saveError"
-          role="status"
-          class="save-error-bar d-flex align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
-          data-testid="progress-save-error"
-        >
-          <span class="text-ink-muted">저장 실패 — 네트워크 상태를 확인해 주세요.</span>
+        <div class="experiment-layout">
+          <div class="experiment-main-col min-w-0">
+            <div
+              v-if="saveError"
+              role="status"
+              class="save-error-bar d-flex align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
+              data-testid="progress-save-error"
+            >
+              <span class="text-ink-muted">저장 실패 — 네트워크 상태를 확인해 주세요.</span>
+              <button
+                type="button"
+                class="btn btn-outline-light btn-sm"
+                data-testid="progress-save-retry"
+                @click="retryProgressSave"
+              >
+                다시 시도
+              </button>
+            </div>
+
+            <AssignmentBanner
+              v-if="assignmentBannerMode !== 'none'"
+              :mode="assignmentBannerMode"
+              :assignment="assignment"
+              :login-link="loginLink"
+            />
+
+            <ResumeBanner
+              v-if="showResumeBanner"
+              @resume="handleResumeContinue"
+              @restart="handleResumeRestart"
+            />
+
+            <div
+              v-if="showAnonAskNotice && !authStore.isAuthenticated"
+              role="status"
+              class="save-error-bar d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
+              data-testid="ask-login-notice"
+            >
+              <span class="text-ink"
+                >로그인하면 라운지에 이 실험 상태를 첨부해 질문할 수 있어요.</span
+              >
+              <RouterLink :to="loginLink" class="btn btn-outline-light btn-sm">로그인</RouterLink>
+            </div>
+
+            <Panel :accent="accentSlug" as="section" class="experiment-main-panel">
+              <ExperimentIntroStep
+                v-if="currentStep === 1"
+                :experiment="experiment"
+                :has-questions="questions.length > 0"
+                @next="goToStep(2)"
+                @skip-to-operate="goToStep(3)"
+              />
+
+              <ExperimentQuizStep
+                v-else-if="currentStep === 2"
+                :questions="questions"
+                :answers="quizAnswers"
+                @update:answer="handleAnswerUpdate"
+                @update:current-question-id="currentQuestionId = $event"
+                @next="goToStep(3)"
+                @skip="goToStep(3)"
+              />
+
+              <section v-else-if="currentStep === 3" data-testid="step-operate">
+                <SimulatorHost
+                  :key="simulatorResetCounter"
+                  ref="simulatorHostRef"
+                  :type-key="experiment.type_key"
+                  :config="startState.config"
+                  :initial-tick="startState.initialTick"
+                  :initial-panel-step="startState.initialPanelStep"
+                  :prediction-summary="firstPredictionSummary"
+                  @state-change="scheduleStateSave"
+                  @activity="handleSimulatorActivity"
+                  @metrics-change="simulatorMetrics = $event"
+                />
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-4">
+                  <button
+                    type="button"
+                    class="btn btn-outline-light"
+                    data-testid="ask-lounge-btn"
+                    @click="handleAskAboutExperiment"
+                  >
+                    이 실험 질문하기
+                  </button>
+                  <button
+                    type="button"
+                    class="btn accent-btn"
+                    data-testid="operate-next-btn"
+                    @click="goToStep(4)"
+                  >
+                    ④ 결과 확인하기 →
+                  </button>
+                </div>
+              </section>
+
+              <ExperimentResultStep
+                v-else
+                :experiment-slug="experiment.slug"
+                :questions="questions"
+                :answers="quizAnswers"
+                :is-assignment="assignment !== null"
+                :metrics="simulatorMetrics"
+                @completed="handleResultCompleted"
+              >
+                <template #actions>
+                  <button
+                    type="button"
+                    class="btn btn-outline-light"
+                    data-testid="ask-lounge-btn"
+                    @click="handleAskAboutExperiment"
+                  >
+                    이 실험 질문하기
+                  </button>
+                </template>
+              </ExperimentResultStep>
+            </Panel>
+          </div>
+
+          <div v-if="isDesktop" class="assistant-col" data-testid="desktop-assistant-slot">
+            <AssistantPanel
+              :experiment-slug="experiment.slug"
+              :simulator-state="assistantSimulatorState"
+              :current-question-id="currentQuestionId"
+            />
+          </div>
+        </div>
+
+        <div v-if="!isDesktop" class="mobile-assistant-bar">
           <button
             type="button"
-            class="btn btn-outline-light btn-sm"
-            data-testid="progress-save-retry"
-            @click="retryProgressSave"
+            class="btn accent-btn w-100"
+            data-testid="mobile-assistant-open"
+            @click="assistantSheetOpen = true"
           >
-            다시 시도
+            조교에게 묻기
           </button>
         </div>
 
-        <AssignmentBanner
-          v-if="assignmentBannerMode !== 'none'"
-          :mode="assignmentBannerMode"
-          :assignment="assignment"
-          :login-link="loginLink"
-        />
-
-        <ResumeBanner
-          v-if="showResumeBanner"
-          @resume="handleResumeContinue"
-          @restart="handleResumeRestart"
-        />
-
-        <Panel :accent="accentSlug" as="section" class="experiment-main-panel">
-          <ExperimentIntroStep
-            v-if="currentStep === 1"
-            :experiment="experiment"
-            :has-questions="questions.length > 0"
-            @next="goToStep(2)"
-            @skip-to-operate="goToStep(3)"
-          />
-
-          <ExperimentQuizStep
-            v-else-if="currentStep === 2"
-            :questions="questions"
-            :answers="quizAnswers"
-            @update:answer="handleAnswerUpdate"
-            @update:current-question-id="currentQuestionId = $event"
-            @next="goToStep(3)"
-            @skip="goToStep(3)"
-          />
-
-          <section v-else-if="currentStep === 3" data-testid="step-operate">
-            <SimulatorHost
-              :key="simulatorResetCounter"
-              ref="simulatorHostRef"
-              :type-key="experiment.type_key"
-              :config="startState.config"
-              :initial-tick="startState.initialTick"
-              :initial-panel-step="startState.initialPanelStep"
-              :prediction-summary="firstPredictionSummary"
-              @state-change="scheduleStateSave"
-              @activity="handleSimulatorActivity"
-              @metrics-change="simulatorMetrics = $event"
-            />
-
-            <div class="d-flex justify-content-end pt-3">
+        <div
+          v-if="!isDesktop && assistantSheetOpen"
+          class="assistant-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="조교 패널 시트"
+          data-testid="mobile-assistant-sheet"
+        >
+          <div class="assistant-sheet-content p-3 d-flex flex-column gap-2">
+            <div class="d-flex justify-content-end">
               <button
                 type="button"
-                class="btn accent-btn"
-                data-testid="operate-next-btn"
-                @click="goToStep(4)"
+                class="btn btn-outline-light btn-sm"
+                data-testid="mobile-assistant-close"
+                @click="assistantSheetOpen = false"
               >
-                ④ 결과 확인하기 →
+                닫기
               </button>
             </div>
-          </section>
-
-          <ExperimentResultStep
-            v-else
-            :experiment-slug="experiment.slug"
-            :questions="questions"
-            :answers="quizAnswers"
-            :is-assignment="assignment !== null"
-            :metrics="simulatorMetrics"
-            @completed="handleResultCompleted"
-          />
-        </Panel>
+            <AssistantPanel
+              :experiment-slug="experiment.slug"
+              :simulator-state="assistantSimulatorState"
+              :current-question-id="currentQuestionId"
+            />
+          </div>
+        </div>
       </template>
     </div>
   </div>
@@ -591,6 +757,24 @@ defineExpose({
       transparent 52%
     ),
     var(--color-base);
+}
+
+.experiment-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 992px) {
+  .experiment-layout {
+    grid-template-columns: minmax(0, 1fr) 22.5rem;
+  }
+
+  .assistant-col {
+    position: sticky;
+    top: 1.5rem;
+  }
 }
 
 .anon-banner,
@@ -613,5 +797,30 @@ defineExpose({
   border-color: var(--exp-accent, var(--color-building-os));
   color: var(--color-base);
   font-weight: 700;
+}
+
+.mobile-assistant-bar {
+  position: sticky;
+  bottom: 0.75rem;
+  margin-top: 1rem;
+  z-index: 20;
+}
+
+.assistant-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background-color: color-mix(in srgb, var(--color-base) 72%, transparent);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.assistant-sheet-content {
+  background-color: var(--color-device);
+  border-top: 1px solid var(--color-line);
+  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  max-height: 75vh;
+  overflow-y: auto;
 }
 </style>

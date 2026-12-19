@@ -9,6 +9,7 @@ import * as experimentsApi from "@/api/experiments";
 import { SIMULATORS } from "@/simulators";
 import type { CpuSchedulerState } from "@/simulators/cpu_scheduler";
 import { useAuthStore } from "@/stores/auth";
+import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
 
 import { resolveStartState } from "./configPriority";
 import ExperimentView from "./ExperimentView.vue";
@@ -90,6 +91,7 @@ async function mountS13(
     routes: [
       { path: "/experiments/:slug", name: "S13", component: ExperimentView },
       { path: "/experiments/:slug/result", name: "S14", component: { template: "<div />" } },
+      { path: "/lounge/write", name: "S27-write", component: { template: "<div />" } },
       { path: "/labs/:slug", name: "S12", component: { template: "<div />" } },
       { path: "/campus", name: "S10", component: { template: "<div />" } },
       { path: "/login", name: "S02", component: { template: "<div />" } },
@@ -709,5 +711,73 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(fromDefault.source).toBe("default");
     expect((fromDefault.config as { algorithm: string }).algorithm).toBe("FCFS");
     expect(fromDefault.initialTick).toBe(0);
+  });
+});
+
+describe("S13 조교 패널·S14/S27 전달 연동", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  it("로그인 상태에서 이 실험 질문하기를 누르면 현재 simulatorState를 저장하고 /lounge/write로 이동한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper, router } = await mountS13("/experiments/cpu-scheduling", {
+      authenticated: true,
+    });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    await wrapper.find("[data-testid='ask-lounge-btn']").trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/lounge/write");
+    expect(router.currentRoute.value.query.experiment).toBe("cpu-scheduling");
+
+    const handoff = useExperimentHandoffStore();
+    const taken = handoff.take();
+    expect(taken?.experimentSlug).toBe("cpu-scheduling");
+    expect(taken?.simulatorState?.type).toBe("cpu_scheduler");
+    expect(taken?.simulatorState?.t).toBe(1);
+  });
+
+  it("비로그인 상태에서 이 실험 질문하기를 누르면 이동하지 않고 로그인 안내를 표시한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+    const { wrapper, router } = await mountS13("/experiments/cpu-scheduling", {
+      authenticated: false,
+    });
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='ask-lounge-btn']").trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe("/experiments/cpu-scheduling");
+    expect(wrapper.find("[data-testid='ask-login-notice']").exists()).toBe(true);
   });
 });
