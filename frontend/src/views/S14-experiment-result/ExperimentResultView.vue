@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 
 import { normalizeApiError, type ApiError } from "@/api/errors";
@@ -23,6 +23,7 @@ import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/to
 import AdvisorNoticePanel from "./AdvisorNoticePanel.vue";
 import {
   formatAttemptAnswer,
+  getMostRecentAttempt,
   parsePositiveIntQuery,
   selectLatestAttemptsByQuestion,
 } from "./resultFormatters";
@@ -51,6 +52,7 @@ const resultSource = ref<"handoff" | "attempts" | "empty">("empty");
 const handoffAttempts = ref<HandoffAttemptSummary[]>([]);
 const handoffMetrics = ref<Record<string, number | string | undefined> | null>(null);
 const fetchedAttempts = ref<MyAttemptItem[]>([]);
+const mostRecentAttemptContext = ref<string | null>(null);
 const attemptsError = ref<ApiError | null>(null);
 
 let loadSeq = 0;
@@ -116,7 +118,7 @@ const wrongCount = computed(() => totalCount.value - correctCount.value);
 const isAdvisorContext = computed(() => {
   if (assignmentQueryId.value !== null) return true;
   if (resultSource.value === "attempts") {
-    return fetchedAttempts.value.some((item) => item.context === "advisor");
+    return mostRecentAttemptContext.value === "advisor";
   }
   return false;
 });
@@ -152,6 +154,7 @@ async function loadAttemptsFallback(targetSlug: string, mySeq: number): Promise<
   if (!authStore.isAuthenticated) {
     resultSource.value = "empty";
     fetchedAttempts.value = [];
+    mostRecentAttemptContext.value = null;
     return;
   }
 
@@ -160,18 +163,21 @@ async function loadAttemptsFallback(targetSlug: string, mySeq: number): Promise<
     if (mySeq !== loadSeq) return;
     const latest = selectLatestAttemptsByQuestion(page.attempts);
     fetchedAttempts.value = latest;
+    mostRecentAttemptContext.value = getMostRecentAttempt(page.attempts)?.context ?? null;
     resultSource.value = latest.length > 0 ? "attempts" : "empty";
   } catch (err: unknown) {
     if (mySeq !== loadSeq) return;
     attemptsError.value = normalizeApiError(err);
     fetchedAttempts.value = [];
+    mostRecentAttemptContext.value = null;
     resultSource.value = "empty";
   }
 }
 
 async function retryAttempts(): Promise<void> {
   if (!experiment.value) return;
-  await loadAttemptsFallback(experiment.value.slug, loadSeq);
+  const mySeq = ++loadSeq;
+  await loadAttemptsFallback(experiment.value.slug, mySeq);
 }
 
 async function loadResultScreen(): Promise<void> {
@@ -187,6 +193,7 @@ async function loadResultScreen(): Promise<void> {
   handoffAttempts.value = [];
   handoffMetrics.value = null;
   fetchedAttempts.value = [];
+  mostRecentAttemptContext.value = null;
   attemptsError.value = null;
 
   try {
@@ -236,6 +243,10 @@ watch(
   },
   { immediate: true },
 );
+
+onBeforeUnmount(() => {
+  loadSeq += 1;
+});
 </script>
 
 <template>

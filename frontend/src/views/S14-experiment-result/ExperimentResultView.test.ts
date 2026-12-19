@@ -437,6 +437,82 @@ describe("S14 ExperimentResultView", () => {
     );
   });
 
+  it("언마운트 뒤 늦게 도착한 상세 응답은 document.title을 덮지 않고 /me/attempts도 호출하지 않는다", async () => {
+    let resolveDetail!: (value: experimentsApi.ExperimentDetail) => void;
+    vi.mocked(experimentsApi.getExperimentDetail).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDetail = resolve;
+        }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+    document.title = "이전 화면";
+    const { wrapper } = await mountS14("/experiments/cpu-scheduling/result", {
+      authenticated: true,
+      emailVerified: true,
+      handoff: null,
+    });
+
+    document.title = "캠퍼스 지도 | CS 실험 캠퍼스";
+    wrapper.unmount();
+
+    resolveDetail(makeExperiment());
+    await flushPromises();
+
+    expect(document.title).toBe("캠퍼스 지도 | CS 실험 캠퍼스");
+    expect(experimentsApi.getMyAttempts).not.toHaveBeenCalled();
+  });
+
+  it("/me/attempts에서 가장 최근 풀이가 experiment이면 과거 advisor 풀이가 섞여 있어도 과제 완료 안내를 숨긴다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 301, key: "q1", kind: "ox", body: "문항 1", choices: null },
+      { id: 302, key: "q2", kind: "ox", body: "문항 2", choices: null },
+    ]);
+    vi.mocked(experimentsApi.getMyAttempts).mockResolvedValue({
+      attempts: [
+        {
+          id: 20,
+          question_id: 301,
+          question_key: "q1",
+          question_body: "문항 1",
+          experiment_slug: "cpu-scheduling",
+          experiment_title: "CPU 스케줄링 실험실",
+          building_slug: "os",
+          context: "experiment",
+          answer: true,
+          is_correct: true,
+          created_at: "2026-12-19T12:00:00Z",
+        },
+        {
+          id: 19,
+          question_id: 302,
+          question_key: "q2",
+          question_body: "문항 2",
+          experiment_slug: "cpu-scheduling",
+          experiment_title: "CPU 스케줄링 실험실",
+          building_slug: "os",
+          context: "advisor",
+          answer: true,
+          is_correct: true,
+          created_at: "2026-12-18T12:00:00Z",
+        },
+      ],
+      nextCursor: null,
+    });
+
+    const { wrapper } = await mountS14("/experiments/cpu-scheduling/result", {
+      authenticated: true,
+      emailVerified: true,
+      handoff: null,
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='advisor-notice-assignment']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='advisor-notice']").exists()).toBe(false);
+  });
+
   it("formatAttemptAnswer는 선택형·OX·예측형·알 수 없는 값을 안전하게 문자열로 변환한다", () => {
     expect(formatAttemptAnswer(1, { kind: "choice", choices: ["FCFS", "RR"] })).toBe("RR");
     expect(formatAttemptAnswer("SJF", { kind: "choice", choices: ["FCFS", "SJF"] })).toBe("SJF");

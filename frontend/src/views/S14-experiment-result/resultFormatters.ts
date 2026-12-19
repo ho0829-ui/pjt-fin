@@ -1,10 +1,11 @@
 import type { MyAttemptItem, QuestionPublicItem } from "@/api/experiments";
 
+const POSITIVE_ASSIGNMENT_ID_RE = /^[1-9]\d{0,9}$/;
+
 export function parsePositiveIntQuery(raw: unknown): number | null {
   const text = Array.isArray(raw) ? raw[0] : raw;
-  if (typeof text !== "string" || text.trim() === "") return null;
-  const parsed = Number(text);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  if (typeof text !== "string" || !POSITIVE_ASSIGNMENT_ID_RE.test(text)) return null;
+  return Number(text);
 }
 
 function compareAttemptRecency(a: MyAttemptItem, b: MyAttemptItem): number {
@@ -17,6 +18,19 @@ function compareAttemptRecency(a: MyAttemptItem, b: MyAttemptItem): number {
     return a.created_at.localeCompare(b.created_at);
   }
   return a.id - b.id;
+}
+
+/**
+ * 전체 풀이 중 created_at이 가장 늦은 단 하나의 풀이를 반환한다.
+ */
+export function getMostRecentAttempt(attempts: MyAttemptItem[]): MyAttemptItem | null {
+  let latest: MyAttemptItem | null = null;
+  for (const item of attempts) {
+    if (!latest || compareAttemptRecency(item, latest) > 0) {
+      latest = item;
+    }
+  }
+  return latest;
 }
 
 /**
