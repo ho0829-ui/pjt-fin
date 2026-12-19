@@ -170,6 +170,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List conference submissions for admin review (cursor paginated)
+         * @description GET /api/v1/admin/submissions — Admin review queue (oldest first when reviewing).
+         */
+        get: operations["conference_admin_submissions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/submissions/{submission_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Accept or reject a reviewing conference submission
+         * @description PATCH /api/v1/admin/submissions/{submission_id} — Accept or reject a submission.
+         */
+        patch: operations["conference_admin_submissions_partial_update"];
+        trace?: never;
+    };
     "/api/v1/advisor/assignments": {
         parameters: {
             query?: never;
@@ -784,6 +824,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/followers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List researchers following me (cursor paginated)
+         * @description GET /api/v1/me/followers — Cursor-paginated list of active followers.
+         */
+        get: operations["conference_me_followers_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/following": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List researchers I follow (cursor paginated)
+         * @description GET /api/v1/me/following — Cursor-paginated list of followed active researchers.
+         */
+        get: operations["conference_me_following_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/progress": {
         parameters: {
             query?: never;
@@ -796,6 +876,26 @@ export interface paths {
          * @description 로그인한 사용자의 실험별 진행 상태 목록을 `last_state` 없이 반환합니다. `building_slug` 쿼리로 특정 연구동만 필터링할 수 있습니다.
          */
         get: operations["quizzes_me_progress_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my conference submissions across all statuses (cursor paginated)
+         * @description GET /api/v1/me/submissions — Cursor-paginated list of own submissions.
+         */
+        get: operations["conference_me_submissions_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -956,6 +1056,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/researchers/{nickname}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a researcher's public profile (case-insensitive nickname)
+         * @description GET /api/v1/researchers/{nickname} — Public researcher profile.
+         */
+        get: operations["conference_researchers_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/researchers/{nickname}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Follow a researcher (201 first time, 200 repeat; self 400)
+         * @description POST / DELETE /api/v1/researchers/{nickname}/follow.
+         */
+        post: operations["conference_researchers_follow_create"];
+        /**
+         * Unfollow a researcher (idempotent 204)
+         * @description POST / DELETE /api/v1/researchers/{nickname}/follow.
+         */
+        delete: operations["conference_researchers_follow_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List accepted conference submissions (cursor paginated)
+         * @description GET / POST /api/v1/submissions — Accepted gallery list & new config submission.
+         */
+        get: operations["conference_submissions_list"];
+        put?: never;
+        /**
+         * Submit an experiment config to the conference (10/min per user)
+         * @description GET / POST /api/v1/submissions — Accepted gallery list & new config submission.
+         */
+        post: operations["conference_submissions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/submissions/{submission_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Retrieve a conference submission (non-accepted visible only to author/admin)
+         * @description GET / PATCH / DELETE /api/v1/submissions/{submission_id}.
+         */
+        get: operations["conference_submissions_retrieve"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete own reviewing/rejected submission
+         * @description GET / PATCH / DELETE /api/v1/submissions/{submission_id}.
+         */
+        delete: operations["conference_submissions_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit own reviewing/rejected submission (resets status to reviewing)
+         * @description GET / PATCH / DELETE /api/v1/submissions/{submission_id}.
+         */
+        patch: operations["conference_submissions_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/submissions/{submission_id}/like": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Like an accepted conference submission (201 first time, 200 repeat)
+         * @description POST / DELETE /api/v1/submissions/{submission_id}/like.
+         */
+        post: operations["conference_submission_like_create"];
+        /**
+         * Unlike an accepted conference submission (idempotent 204)
+         * @description POST / DELETE /api/v1/submissions/{submission_id}/like.
+         */
+        delete: operations["conference_submission_like_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ta/chat": {
         parameters: {
             query?: never;
@@ -1012,6 +1232,23 @@ export interface components {
             /** Format: date-time */
             checked_at: string;
             checks: components["schemas"]["LlmCheckItem"][];
+        };
+        AdminSubmission: {
+            readonly id: number;
+            title: string;
+            abstract: string;
+            readonly type_key: string;
+            config?: unknown;
+            /** @description draft | reviewing | accepted | rejected */
+            readonly status: string;
+            review_note?: string;
+            readonly post_id: number | null;
+            readonly author: components["schemas"]["ConferenceAuthor"] | null;
+            like_count?: number;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
         };
         AdvisorAssignmentDetail: {
             id: number;
@@ -1216,6 +1453,9 @@ export interface components {
         ConceptVideoListResponse: {
             videos: components["schemas"]["ConceptVideoItem"][];
         };
+        ConferenceAuthor: {
+            nickname: string;
+        };
         ContentSyncAccepted: {
             message_id: string;
             /** Format: date-time */
@@ -1342,6 +1582,15 @@ export interface components {
             title: string;
             url: string;
             license?: string;
+        };
+        FollowResearcherItem: {
+            readonly nickname: string;
+            /** Format: date-time */
+            readonly followed_at: string;
+        };
+        FollowResult: {
+            following: boolean;
+            followers_count: number;
         };
         GbAdminEvent: {
             id: number;
@@ -1584,6 +1833,21 @@ export interface components {
         MyProgressResponse: {
             progress: components["schemas"]["MyProgressItem"][];
         };
+        MySubmissionItem: {
+            readonly id: number;
+            title: string;
+            readonly abstract: string;
+            readonly type_key: string;
+            /** @description draft | reviewing | accepted | rejected */
+            readonly status: string;
+            review_note?: string;
+            readonly post_id: number | null;
+            like_count?: number;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
         /**
          * @description * `config` - config
          *     * `connection` - connection
@@ -1617,12 +1881,50 @@ export interface components {
                 next_cursor: string | null;
             };
         };
+        PaginatedResearchersFollowResearcherItemList: {
+            data: {
+                researchers: components["schemas"]["FollowResearcherItem"][];
+            };
+            meta: {
+                next_cursor: string | null;
+            };
+        };
+        PaginatedSubmissionsAdminSubmissionList: {
+            data: {
+                submissions: components["schemas"]["AdminSubmission"][];
+            };
+            meta: {
+                next_cursor: string | null;
+            };
+        };
+        PaginatedSubmissionsMySubmissionItemList: {
+            data: {
+                submissions: components["schemas"]["MySubmissionItem"][];
+            };
+            meta: {
+                next_cursor: string | null;
+            };
+        };
+        PaginatedSubmissionsSubmissionGalleryItemList: {
+            data: {
+                submissions: components["schemas"]["SubmissionGalleryItem"][];
+            };
+            meta: {
+                next_cursor: string | null;
+            };
+        };
         PasswordResetConfirmRequest: {
             token: string;
             new_password: string;
         };
         PasswordResetResponse: {
             reset: boolean;
+        };
+        PatchedAdminSubmissionReview: {
+            /** @description accepted | rejected */
+            status?: string;
+            /** @default  */
+            review_note: string;
         };
         PatchedAdvisorAssignmentPatch: {
             /** @description Only 'done' is allowed. */
@@ -1636,6 +1938,12 @@ export interface components {
             title?: string;
             body?: string;
             simulator_state?: unknown;
+        };
+        PatchedSubmissionUpdate: {
+            title?: string;
+            abstract?: string;
+            type_key?: string;
+            config?: unknown;
         };
         PatchedUpdateMeRequest: {
             nickname?: string;
@@ -1734,6 +2042,21 @@ export interface components {
          * @enum {string}
          */
         ReasonEnum: "auth" | "model_not_found" | "unsupported_parameter" | "timeout" | "upstream_error" | "config_missing" | "dimension_mismatch";
+        ResearcherProfile: {
+            nickname: string;
+            /** Format: date-time */
+            joined_at: string;
+            progress: components["schemas"]["ResearcherProgressSummary"];
+            accepted_submissions: components["schemas"]["SubmissionGalleryItem"][];
+            followers_count: number;
+            following_count: number;
+            is_following: boolean | null;
+            is_me: boolean;
+        };
+        ResearcherProgressSummary: {
+            completed: number;
+            total: number;
+        };
         ReviewExperimentRef: {
             slug: string;
             title: string;
@@ -1757,6 +2080,45 @@ export interface components {
          * @enum {string}
          */
         StatusEnum: "scheduled" | "live" | "ended";
+        SubmissionCreate: {
+            title: string;
+            abstract: string;
+            type_key: string;
+            config: unknown;
+        };
+        SubmissionDetail: {
+            readonly id: number;
+            title: string;
+            abstract: string;
+            readonly type_key: string;
+            config?: unknown;
+            /** @description draft | reviewing | accepted | rejected */
+            readonly status: string;
+            readonly author: components["schemas"]["ConferenceAuthor"] | null;
+            like_count?: number;
+            readonly liked_by_me: boolean;
+            readonly post_id: number | null;
+            readonly review_note: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        SubmissionGalleryItem: {
+            readonly id: number;
+            title: string;
+            readonly abstract: string;
+            readonly type_key: string;
+            readonly author: components["schemas"]["ConferenceAuthor"] | null;
+            like_count?: number;
+            readonly liked_by_me: boolean;
+            /** Format: date-time */
+            readonly created_at: string;
+        };
+        SubmissionLikeResult: {
+            liked: boolean;
+            like_count: number;
+        };
         TaChatRequest: {
             /** @description 현재 실험 slug (단말기 T2에서 실험 밖 질문 시 null 또는 생략) */
             experiment_slug?: string | null;
@@ -2390,6 +2752,162 @@ export interface operations {
                             [key: string]: unknown;
                         };
                     };
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_admin_submissions_list: {
+        parameters: {
+            query?: {
+                /** @description 페이지네이션 커서 값. */
+                cursor?: string;
+                /** @description 페이지당 반환할 결과 수. */
+                limit?: number;
+                /** @description 검수 상태 필터 (기본 reviewing; reviewing은 오래된 순) */
+                status?: "accepted" | "rejected" | "reviewing";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSubmissionsAdminSubmissionList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_admin_submissions_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedAdminSubmissionReview"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AdminSubmission"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
                 };
             };
             /** @description Client error response */
@@ -4346,6 +4864,106 @@ export interface operations {
             };
         };
     };
+    conference_me_followers_list: {
+        parameters: {
+            query?: {
+                /** @description 페이지네이션 커서 값. */
+                cursor?: string;
+                /** @description 페이지당 반환할 결과 수. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResearchersFollowResearcherItemList"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_me_following_list: {
+        parameters: {
+            query?: {
+                /** @description 페이지네이션 커서 값. */
+                cursor?: string;
+                /** @description 페이지당 반환할 결과 수. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedResearchersFollowResearcherItemList"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
     quizzes_me_progress_list: {
         parameters: {
             query?: {
@@ -4382,6 +5000,56 @@ export interface operations {
                 };
             };
             /** @description Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_me_submissions_list: {
+        parameters: {
+            query?: {
+                /** @description 페이지네이션 커서 값. */
+                cursor?: string;
+                /** @description 페이지당 반환할 결과 수. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSubmissionsMySubmissionItemList"];
+                };
+            };
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -5054,6 +5722,638 @@ export interface operations {
             };
             /** @description Anonymous rate limit exceeded (`RATE_LIMITED`) */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_researchers_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nickname: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ResearcherProfile"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_researchers_follow_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nickname: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FollowResult"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FollowResult"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_researchers_follow_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nickname: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 언팔로우됨 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_submissions_list: {
+        parameters: {
+            query?: {
+                /** @description 페이지네이션 커서 값. */
+                cursor?: string;
+                /** @description 페이지당 반환할 결과 수. */
+                limit?: number;
+                /** @description 정렬 기준 (기본 latest) */
+                sort?: "latest" | "likes";
+                /** @description 시뮬레이터 실험 타입 필터 */
+                type_key?: "cpu_scheduler" | "db_index" | "hash_table" | "url_journey";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSubmissionsSubmissionGalleryItemList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_submissions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmissionCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SubmissionDetail"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_submissions_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SubmissionDetail"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_submissions_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 삭제됨 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_submissions_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedSubmissionUpdate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SubmissionDetail"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_submission_like_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SubmissionLikeResult"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SubmissionLikeResult"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    conference_submission_like_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 취소됨 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
