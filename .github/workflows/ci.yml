@@ -79,7 +79,7 @@ jobs:
               if grep -Eq '^(docs/openapi/|redocly\.yaml$|package\.json$|pnpm-lock\.yaml$)' <<< "${changed_files}"; then
                 openapi=true
               fi
-              if [[ "${has_web}" == "true" ]] && grep -Eq '^(frontend/|docs/spec/05-screens\.md$|docs/ownership\.md$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
+              if [[ "${has_web}" == "true" ]] && grep -Eq '^(frontend/|docs/openapi/schemas/experiment-types/|docs/spec/05-screens\.md$|docs/ownership\.md$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 web=true
               fi
               if grep -Eq '^(backend/|ai-proxy/|\.dockerignore$)' <<< "${changed_files}"; then
@@ -345,6 +345,9 @@ jobs:
 
       - name: Install Node dependencies
         run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Check generated simulator config types
+        run: pnpm --dir frontend gen:config-types && git diff --exit-code -- frontend/src/simulators/config.generated.ts
 
       - name: Lint web app
         run: pnpm --dir frontend run lint
