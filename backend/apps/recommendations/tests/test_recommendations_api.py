@@ -887,3 +887,65 @@ def test_get_recommendations_fixed_query_count(
         res_anon = APIClient().get("/api/v1/recommendations?context=home&limit=6")
     assert res_anon.status_code == 200
     assert len(res_anon.json()["data"]["recommendations"]) == 6
+
+
+@pytest.mark.django_db
+def test_get_recommendations_attempts_only_without_completed_is_personalized() -> None:
+    seeded = _seed_campus()
+    b = seeded["buildings"]
+    t = seeded["types"]
+
+    c_pre = Concept.objects.create(slug="unmet-prereq", name="선행 개념")
+    c_weak = Concept.objects.create(slug="deadlock-concept", name="교착 상태")
+    c_other = Concept.objects.create(slug="other-concept", name="기타 개념")
+    ConceptPrerequisite.objects.create(concept=c_weak, prerequisite=c_pre)
+    ConceptPrerequisite.objects.create(concept=c_other, prerequisite=c_pre)
+
+    exp_weak = Experiment.objects.create(
+        slug="deadlock-exp",
+        building=b["os"],
+        type=t[ExperimentTypeKey.CPU_SCHEDULER],
+        title="교착 상태 실험",
+        difficulty=2,
+        status=ExperimentStatus.PUBLISHED,
+    )
+    exp_other = Experiment.objects.create(
+        slug="other-exp",
+        building=b["network"],
+        type=t[ExperimentTypeKey.URL_JOURNEY],
+        title="네트워크 실험",
+        difficulty=1,
+        status=ExperimentStatus.PUBLISHED,
+    )
+    ExperimentConcept.objects.create(experiment=exp_weak, concept=c_weak)
+    ExperimentConcept.objects.create(experiment=exp_other, concept=c_other)
+
+    q_weak = Question.objects.create(
+        experiment=exp_weak,
+        key="q-deadlock",
+        kind=QuestionKind.OX,
+        body="교착 상태 조건?",
+        answer=True,
+    )
+    QuestionConcept.objects.create(question=q_weak, concept=c_weak)
+
+    # completed 0건, 최근 14일 이내 오답 1건 -> 콜드 스타트가 아니라 개인화 경로
+    user = _make_user("attemptonly")
+    QuizAttempt.objects.create(
+        user=user,
+        question=q_weak,
+        context=AttemptContext.EXPERIMENT,
+        answer=False,
+        is_correct=False,
+    )
+
+    res = _auth_client(user).get("/api/v1/recommendations?context=home&limit=2")
+    assert res.status_code == 200
+    recs = res.json()["data"]["recommendations"]
+    assert recs[0]["experiment"]["slug"] == "deadlock-exp"
+    assert recs[0]["reason"] == "지난 퀴즈에서 틀린 교착 상태를 다시 다뤄요"
+
+    log = RecommendationLog.objects.get(pk=recs[0]["log_id"])
+    assert set(log.signals.keys()) == {"prereq", "misconception", "cf", "follow"}
+    assert "cold_start" not in log.signals
+    assert log.signals["misconception"] == 1.0

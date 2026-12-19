@@ -186,3 +186,35 @@ def test_cold_start_standard_and_post() -> None:
     assert set(post_cs[0].signals["cold_start"].keys()) == {"post", "intro", "popular"}
     assert post_cs[0].score == pytest.approx(0.5 * 1.0 + 0.3 * 1.0 + 0.2 * 0.2)
     assert post_cs[1].score == pytest.approx(0.5 * 1.0 + 0.3 * 0.0 + 0.2 * 1.0)
+
+
+def test_diversity_decay_exact_0_8_multiplier() -> None:
+    from dataclasses import replace
+
+    exps = [
+        _cand(1, "os-1", building="os", difficulty=1),
+        _cand(2, "os-2", building="os", difficulty=1),
+        _cand(3, "os-3", building="os", difficulty=1),
+        _cand(4, "net-1", building="network", difficulty=1),
+    ]
+    base = score_personalized(
+        exps,
+        mastered_concept_ids=set(),
+        weak_concept_ids=set(),
+        cf_max_scores={},
+    )
+    # os-1=1.00, os-2=0.95, net-1=0.80, os-3=0.90:
+    # - 0.8이면 os-2는 0.95*0.8=0.76 < net-1(0.80)이라 net-1이 2위
+    # - 0.9면 os-2가 0.95*0.9=0.855 > 0.80이라 순서·점수 모두 실패
+    forced = [
+        replace(base[0], score=1.00),  # os-1
+        replace(base[1], score=0.95),  # os-2
+        replace(base[2], score=0.90),  # os-3
+        replace(base[3], score=0.80),  # net-1
+    ]
+    picked = select_with_diversity(forced, limit=4)
+    assert [p.candidate.slug for p in picked] == ["os-1", "net-1", "os-2", "os-3"]
+    assert picked[0].score == pytest.approx(1.00)
+    assert picked[1].score == pytest.approx(0.80)
+    assert picked[2].score == pytest.approx(0.95 * 0.8)
+    assert picked[3].score == pytest.approx(0.90 * 0.8 * 0.8)
