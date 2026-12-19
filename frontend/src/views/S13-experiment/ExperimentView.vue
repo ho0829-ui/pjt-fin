@@ -800,10 +800,7 @@ defineExpose({
 }
 
 .mobile-assistant-bar {
-  position: sticky;
-  bottom: 0.75rem;
   margin-top: 1rem;
-  z-index: 20;
 }
 
 .assistant-sheet-backdrop {
