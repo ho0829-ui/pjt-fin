@@ -389,6 +389,144 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(2);
     expect(wrapper.find("[data-testid='attempt-verdict-201']").text()).toBe("정답");
   });
+
+  it("④ → ③ → ④ 재진입 시 답안 중복 제출과 completed 중복 저장을 하지 않으며, ②는 읽기 전용이 된다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      {
+        id: 301,
+        key: "q1",
+        kind: "predict",
+        body: "더 빠른 알고리즘은?",
+        choices: ["FCFS", "SJF"],
+      },
+    ]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "completed",
+      best_score: 0,
+      attempts: 1,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockResolvedValue({
+      attempt_id: 10,
+      saved: true,
+      question_id: 301,
+      is_correct: false,
+      answer: "SJF",
+      explanation: "짧은 작업 우선이 평균 대기 시간이 짧아요.",
+      misconception: null,
+      created_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    // ②에서 오답 FCFS 선택 → ③ → ④
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(1);
+    const completedCallsBefore = vi
+      .mocked(experimentsApi.putExperimentProgress)
+      .mock.calls.filter(([, payload]) => payload.status === "completed").length;
+    expect(completedCallsBefore).toBe(1);
+
+    // ④ → ③ → ④ 재진입: 제출·completed 호출 수가 늘지 않는다
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(1);
+    const completedCallsAfter = vi
+      .mocked(experimentsApi.putExperimentProgress)
+      .mock.calls.filter(([, payload]) => payload.status === "completed").length;
+    expect(completedCallsAfter).toBe(1);
+    expect(wrapper.find("[data-testid='attempt-verdict-301']").text()).toBe("오답");
+
+    // ④ 뒤 ②로 돌아가면 읽기 전용이며 정답·해설을 보여 주고 답을 바꿀 수 없다
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    expect(wrapper.find("[data-testid='quiz-choice-1']").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("[data-testid='quiz-readonly-result']").text()).toContain("SJF");
+    await wrapper.find("[data-testid='quiz-choice-1']").trigger("click");
+
+    await wrapper.find("[data-testid='step-btn-4']").trigger("click");
+    await flushPromises();
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("[data-testid='attempt-verdict-301']").text()).toBe("오답");
+  });
+
+  it("일부 문항만 실패한 경우 실패한 문항만 다시 제출된다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 401, key: "q1", kind: "predict", body: "문항 1", choices: ["A", "B"] },
+      { id: 402, key: "q2", kind: "predict", body: "문항 2", choices: ["C", "D"] },
+    ]);
+    vi.mocked(experimentsApi.submitQuestionAttempt)
+      .mockResolvedValueOnce({
+        attempt_id: 1,
+        saved: false,
+        question_id: 401,
+        is_correct: true,
+        answer: "A",
+        explanation: "해설 1",
+        misconception: null,
+        created_at: "2026-12-19T00:00:00Z",
+      })
+      .mockRejectedValueOnce(
+        new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "일시 오류" }),
+      )
+      .mockResolvedValueOnce({
+        attempt_id: 2,
+        saved: false,
+        question_id: 402,
+        is_correct: true,
+        answer: "C",
+        explanation: "해설 2",
+        misconception: null,
+        created_at: "2026-12-19T00:00:00Z",
+      });
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-q']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[data-testid='attempt-verdict-401']").text()).toBe("정답");
+    expect(wrapper.find("[data-testid='retry-attempt-402']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='retry-attempt-401']").exists()).toBe(false);
+
+    // 실패한 402만 다시 제출
+    await wrapper.find("[data-testid='retry-attempt-402']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(3);
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenLastCalledWith(402, expect.any(Object));
+    expect(wrapper.find("[data-testid='attempt-verdict-402']").text()).toBe("정답");
+  });
 });
 
 describe("S13 진행 저장·이어하기·지도교수 과제", () => {

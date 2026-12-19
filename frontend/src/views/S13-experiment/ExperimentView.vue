@@ -9,6 +9,7 @@ import {
   getExperimentProgress,
   getExperimentQuestions,
   putExperimentProgress,
+  submitQuestionAttempt,
   type ExperimentDetail,
   type ExperimentProgress,
   type ExperimentProgressUpdate,
@@ -31,6 +32,7 @@ import ExperimentResultStep from "./ExperimentResultStep.vue";
 import ExperimentStepBar, { type ExperimentStep } from "./ExperimentStepBar.vue";
 import {
   normalizeQuestionList,
+  type AttemptState,
   type ExperimentQuestion,
   type SavedQuizAnswer,
   type SimulatorMetricsSummary,
@@ -63,6 +65,8 @@ const simulatorResetCounter = ref(0);
 const currentStep = ref<ExperimentStep>(1);
 const maxReachedStep = ref<ExperimentStep>(1);
 const quizAnswers = ref<Record<number, SavedQuizAnswer>>({});
+const attemptStates = ref<Record<number, AttemptState>>({});
+const completedSaved = ref(false);
 const currentQuestionId = ref<number | null>(null);
 const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
 const latestSimulatorState = ref<SimulatorState | null>(null);
@@ -146,6 +150,16 @@ const startState = computed(() => {
 });
 
 const isAssistantVisible = computed(() => isDesktop.value || assistantSheetOpen.value);
+
+const answeredQuestions = computed(() =>
+  questions.value.filter((q) => quizAnswers.value[q.id]?.answer !== undefined),
+);
+
+const quizLocked = computed(() =>
+  Object.values(attemptStates.value).some(
+    (state) => state.status === "succeeded" || state.status === "submitting",
+  ),
+);
 
 /**
  * 조교 패널이 열려 있을 때만 현재 tick 기준 simulatorState를 계산한다 (§7).
@@ -263,6 +277,70 @@ function retryProgressSave(): void {
   }
 }
 
+function finalizeExperimentCompletion(): void {
+  if (completedSaved.value) return;
+  completedSaved.value = true;
+
+  const attempts: SubmittedAttemptRecord[] = [];
+  for (const q of answeredQuestions.value) {
+    const res = attemptStates.value[q.id]?.result;
+    if (res) {
+      attempts.push({ questionId: q.id, result: res });
+    }
+  }
+  handleResultCompleted(attempts);
+}
+
+async function submitOneAttempt(question: ExperimentQuestion): Promise<void> {
+  const existing = attemptStates.value[question.id];
+  if (existing?.status === "succeeded" || existing?.status === "submitting") return;
+
+  const saved = quizAnswers.value[question.id];
+  if (!saved || saved.answer === undefined) return;
+
+  attemptStates.value = {
+    ...attemptStates.value,
+    [question.id]: { status: "submitting" },
+  };
+
+  try {
+    const result = await submitQuestionAttempt(question.id, {
+      answer: saved.answer,
+      context: assignment.value !== null ? "advisor" : "experiment",
+      hint_level: saved.hintLevel,
+      elapsed_ms: saved.elapsedMs,
+    });
+    attemptStates.value = {
+      ...attemptStates.value,
+      [question.id]: { status: "succeeded", result },
+    };
+
+    const allSucceeded = answeredQuestions.value.every(
+      (q) => attemptStates.value[q.id]?.status === "succeeded",
+    );
+    if (allSucceeded) {
+      finalizeExperimentCompletion();
+    }
+  } catch (err: unknown) {
+    attemptStates.value = {
+      ...attemptStates.value,
+      [question.id]: { status: "failed", error: normalizeApiError(err) },
+    };
+  }
+}
+
+async function submitPendingAttempts(): Promise<void> {
+  if (answeredQuestions.value.length === 0) {
+    finalizeExperimentCompletion();
+    return;
+  }
+  const toSubmit = answeredQuestions.value.filter((q) => {
+    const st = attemptStates.value[q.id]?.status;
+    return st === undefined || st === "idle";
+  });
+  await Promise.all(toSubmit.map((q) => submitOneAttempt(q)));
+}
+
 function handleResultCompleted(attempts: SubmittedAttemptRecord[]): void {
   clearDebounceTimer();
   pendingSaveState = null;
@@ -365,6 +443,7 @@ function handleStepSelect(step: ExperimentStep): void {
 }
 
 function handleAnswerUpdate(questionId: number, value: SavedQuizAnswer): void {
+  if (quizLocked.value) return;
   quizAnswers.value = {
     ...quizAnswers.value,
     [questionId]: value,
@@ -424,6 +503,8 @@ async function loadExperiment(): Promise<void> {
   useResumedState.value = true;
   resumePromptDismissed.value = false;
   quizAnswers.value = {};
+  attemptStates.value = {};
+  completedSaved.value = false;
   currentQuestionId.value = null;
   simulatorMetrics.value = null;
   latestSimulatorState.value = null;
@@ -634,6 +715,8 @@ defineExpose({
                 v-else-if="currentStep === 2"
                 :questions="questions"
                 :answers="quizAnswers"
+                :locked="quizLocked"
+                :attempt-states="attemptStates"
                 @update:answer="handleAnswerUpdate"
                 @update:current-question-id="currentQuestionId = $event"
                 @next="goToStep(3)"
@@ -679,9 +762,10 @@ defineExpose({
                 :experiment-slug="experiment.slug"
                 :questions="questions"
                 :answers="quizAnswers"
-                :is-assignment="assignment !== null"
+                :attempt-states="attemptStates"
                 :metrics="simulatorMetrics"
-                @completed="handleResultCompleted"
+                @submit-pending="submitPendingAttempts"
+                @retry="submitOneAttempt"
               >
                 <template #actions>
                   <button

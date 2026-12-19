@@ -5,7 +5,12 @@ import { normalizeApiError, type ApiError } from "@/api/errors";
 import { getQuestionHint, type QuestionHintResponse } from "@/api/experiments";
 import { EmptyState } from "@/components/states";
 
-import type { ExperimentQuestion, SavedQuizAnswer } from "./quizTypes";
+import {
+  formatAnswerLabel,
+  type AttemptState,
+  type ExperimentQuestion,
+  type SavedQuizAnswer,
+} from "./quizTypes";
 
 interface HintState {
   hints: QuestionHintResponse[];
@@ -15,10 +20,18 @@ interface HintState {
   error: ApiError | null;
 }
 
-const props = defineProps<{
-  questions: ExperimentQuestion[];
-  answers: Record<number, SavedQuizAnswer>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    questions: ExperimentQuestion[];
+    answers: Record<number, SavedQuizAnswer>;
+    locked?: boolean;
+    attemptStates?: Record<number, AttemptState>;
+  }>(),
+  {
+    locked: false,
+    attemptStates: () => ({}),
+  },
+);
 
 const emit = defineEmits<{
   "update:answer": [questionId: number, value: SavedQuizAnswer];
@@ -43,6 +56,10 @@ const allAnswered = computed(
 
 const currentAnswer = computed(() =>
   currentQuestion.value ? props.answers[currentQuestion.value.id] : undefined,
+);
+
+const currentAttemptResult = computed(() =>
+  currentQuestion.value ? (props.attemptStates[currentQuestion.value.id]?.result ?? null) : null,
 );
 
 const currentHintState = computed<HintState>(() => {
@@ -93,6 +110,7 @@ watch(
 );
 
 function selectAnswer(question: ExperimentQuestion, value: string | boolean): void {
+  if (props.locked) return;
   const existing = props.answers[question.id];
   const hintLevel = Math.max(
     existing?.hintLevel ?? 0,
@@ -208,8 +226,12 @@ function goNextQuestion(): void {
           <span class="badge bg-surface-card text-ink border font-mono" data-testid="quiz-progress">
             {{ currentIndex + 1 }} / {{ questions.length }}
           </span>
-          <span class="small text-ink-muted">
-            예측한 답은 ③ 조작을 마친 뒤 ④ 결과에서 채점돼요.
+          <span class="small text-ink-muted" data-testid="quiz-mode-notice">
+            {{
+              locked
+                ? "채점이 완료되어 답을 바꿀 수 없어요. 내 답과 해설을 확인하세요."
+                : "예측한 답은 ③ 조작을 마친 뒤 ④ 결과에서 채점돼요."
+            }}
           </span>
         </div>
 
@@ -253,6 +275,7 @@ function goNextQuestion(): void {
             class="btn choice-btn"
             :class="{ 'choice-btn-selected': currentAnswer?.answer === opt.value }"
             :aria-pressed="currentAnswer?.answer === opt.value"
+            :disabled="locked"
             :data-testid="`quiz-ox-${opt.key}`"
             @click="selectAnswer(currentQuestion, opt.value)"
           >
@@ -268,11 +291,28 @@ function goNextQuestion(): void {
             class="btn choice-btn text-start justify-content-start"
             :class="{ 'choice-btn-selected': currentAnswer?.answer === choice }"
             :aria-pressed="currentAnswer?.answer === choice"
+            :disabled="locked"
             :data-testid="`quiz-choice-${cIdx}`"
             @click="selectAnswer(currentQuestion, choice)"
           >
             {{ choice }}
           </button>
+        </div>
+
+        <div
+          v-if="locked && currentAttemptResult"
+          class="graded-summary p-3 d-flex flex-column gap-1 small"
+          data-testid="quiz-readonly-result"
+        >
+          <div class="d-flex align-items-center gap-2">
+            <strong class="text-ink-strong">
+              {{ currentAttemptResult.is_correct ? "정답" : "오답" }}
+            </strong>
+            <span class="text-ink-muted">
+              정답: {{ formatAnswerLabel(currentQuestion.kind, currentAttemptResult.answer) }}
+            </span>
+          </div>
+          <p class="mb-0 text-ink">{{ currentAttemptResult.explanation }}</p>
         </div>
 
         <div class="border-top border-line pt-3 d-flex flex-column gap-2">
@@ -281,7 +321,7 @@ function goNextQuestion(): void {
               힌트 {{ currentHintState.maxViewedLevel }} / 3
             </span>
             <button
-              v-if="currentHintState.hasNext && currentHintState.maxViewedLevel < 3"
+              v-if="!locked && currentHintState.hasNext && currentHintState.maxViewedLevel < 3"
               type="button"
               class="btn btn-outline-light btn-sm"
               :disabled="currentHintState.loading"
@@ -391,7 +431,8 @@ function goNextQuestion(): void {
   font-weight: 600;
 }
 
-.hint-box {
+.hint-box,
+.graded-summary {
   background-color: var(--color-device);
   border: 1px solid var(--color-line);
   border-radius: var(--panel-radius-sm);

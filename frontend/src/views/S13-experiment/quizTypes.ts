@@ -1,4 +1,5 @@
 import type { AdvisorQuestionItem } from "@/api/advisor";
+import type { ApiError } from "@/api/errors";
 import type { QuestionAttemptResult, QuestionPublicItem, QuizKind } from "@/api/experiments";
 
 export interface ExperimentQuestion {
@@ -13,6 +14,12 @@ export interface SavedQuizAnswer {
   answer: string | boolean;
   hintLevel: number;
   elapsedMs: number;
+}
+
+export interface AttemptState {
+  status: "idle" | "submitting" | "succeeded" | "failed";
+  result?: QuestionAttemptResult;
+  error?: ApiError;
 }
 
 export interface SimulatorMetricsSummary {

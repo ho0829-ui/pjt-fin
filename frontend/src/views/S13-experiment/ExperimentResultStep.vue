@@ -1,46 +1,32 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted } from "vue";
 import { RouterLink } from "vue-router";
 
-import { normalizeApiError, type ApiError } from "@/api/errors";
-import { submitQuestionAttempt, type QuestionAttemptResult } from "@/api/experiments";
+import type { ApiError } from "@/api/errors";
 
 import {
   formatAnswerLabel,
+  type AttemptState,
   type ExperimentQuestion,
   type SavedQuizAnswer,
   type SimulatorMetricsSummary,
-  type SubmittedAttemptRecord,
 } from "./quizTypes";
-
-interface AttemptState {
-  status: "idle" | "submitting" | "succeeded" | "failed";
-  result?: QuestionAttemptResult;
-  error?: ApiError;
-}
 
 const props = defineProps<{
   experimentSlug: string;
   questions: ExperimentQuestion[];
   answers: Record<number, SavedQuizAnswer>;
-  isAssignment: boolean;
+  attemptStates: Record<number, AttemptState>;
   metrics: SimulatorMetricsSummary | null;
 }>();
 
 const emit = defineEmits<{
-  completed: [attempts: SubmittedAttemptRecord[]];
+  submitPending: [];
+  retry: [question: ExperimentQuestion];
 }>();
-
-const attemptStates = ref<Record<number, AttemptState>>({});
 
 const answeredQuestions = computed(() =>
   props.questions.filter((q) => props.answers[q.id]?.answer !== undefined),
-);
-
-const allSubmitted = computed(
-  () =>
-    answeredQuestions.value.length === 0 ||
-    answeredQuestions.value.every((q) => attemptStates.value[q.id]?.status === "succeeded"),
 );
 
 function formatError(err?: ApiError): string {
@@ -53,60 +39,8 @@ function formatError(err?: ApiError): string {
   return err.message || "답안 제출에 실패했어요.";
 }
 
-function emitIfCompleted(): void {
-  if (!allSubmitted.value) return;
-  const records: SubmittedAttemptRecord[] = [];
-  for (const q of answeredQuestions.value) {
-    const res = attemptStates.value[q.id]?.result;
-    if (res) {
-      records.push({ questionId: q.id, result: res });
-    }
-  }
-  emit("completed", records);
-}
-
-async function submitOne(question: ExperimentQuestion): Promise<void> {
-  const saved = props.answers[question.id];
-  if (!saved || saved.answer === undefined) return;
-
-  attemptStates.value = {
-    ...attemptStates.value,
-    [question.id]: { status: "submitting" },
-  };
-
-  try {
-    const result = await submitQuestionAttempt(question.id, {
-      answer: saved.answer,
-      context: props.isAssignment ? "advisor" : "experiment",
-      hint_level: saved.hintLevel,
-      elapsed_ms: saved.elapsedMs,
-    });
-    attemptStates.value = {
-      ...attemptStates.value,
-      [question.id]: { status: "succeeded", result },
-    };
-    emitIfCompleted();
-  } catch (err: unknown) {
-    attemptStates.value = {
-      ...attemptStates.value,
-      [question.id]: { status: "failed", error: normalizeApiError(err) },
-    };
-  }
-}
-
-async function submitAllPending(): Promise<void> {
-  if (answeredQuestions.value.length === 0) {
-    emit("completed", []);
-    return;
-  }
-  const tasks = answeredQuestions.value
-    .filter((q) => attemptStates.value[q.id]?.status !== "succeeded")
-    .map((q) => submitOne(q));
-  await Promise.all(tasks);
-}
-
 onMounted(() => {
-  void submitAllPending();
+  emit("submitPending");
 });
 </script>
 
@@ -206,7 +140,7 @@ onMounted(() => {
             type="button"
             class="btn btn-outline-light btn-sm"
             :data-testid="`retry-attempt-${q.id}`"
-            @click="submitOne(q)"
+            @click="emit('retry', q)"
           >
             다시 시도
           </button>
