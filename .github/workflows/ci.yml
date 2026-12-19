@@ -70,7 +70,7 @@ jobs:
               web="${has_web}"
               docker=true
             else
-              if grep -Eq '^(backend/|scripts/|frontend/src/api/schema\.d\.ts$|frontend/scripts/gen-api\.mjs$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
+              if grep -Eq '^(backend/|scripts/|frontend/package\.json$|frontend/pnpm-lock\.yaml$|frontend/src/api/schema\.d\.ts$|frontend/scripts/gen-api\.mjs$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 python=true
               fi
               if grep -Eq '^ai-proxy/' <<< "${changed_files}"; then
