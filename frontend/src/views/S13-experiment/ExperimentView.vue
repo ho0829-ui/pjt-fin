@@ -7,7 +7,6 @@ import {
   getExperimentDetail,
   getExperimentQuestions,
   type ExperimentDetail,
-  type QuestionPublicItem,
 } from "@/api/experiments";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
@@ -15,7 +14,15 @@ import { useAuthStore } from "@/stores/auth";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
 
 import ExperimentIntroStep from "./ExperimentIntroStep.vue";
+import ExperimentQuizStep from "./ExperimentQuizStep.vue";
+import ExperimentResultStep from "./ExperimentResultStep.vue";
 import ExperimentStepBar, { type ExperimentStep } from "./ExperimentStepBar.vue";
+import {
+  normalizeQuestionList,
+  type ExperimentQuestion,
+  type SavedQuizAnswer,
+  type SimulatorMetricsSummary,
+} from "./quizTypes";
 
 const SUPPORTED_SIMULATOR_TYPES = new Set(["cpu_scheduler", "panel"]);
 
@@ -26,10 +33,13 @@ const loading = ref(true);
 const loadError = ref<ApiError | null>(null);
 const notFound = ref(false);
 const experiment = ref<ExperimentDetail | null>(null);
-const questions = ref<QuestionPublicItem[]>([]);
+const questions = ref<ExperimentQuestion[]>([]);
 
 const currentStep = ref<ExperimentStep>(1);
 const maxReachedStep = ref<ExperimentStep>(1);
+const quizAnswers = ref<Record<number, SavedQuizAnswer>>({});
+const currentQuestionId = ref<number | null>(null);
+const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
 
 const slug = computed(() => String(route.params.slug ?? ""));
 
@@ -59,12 +69,25 @@ function goToStep(step: ExperimentStep): void {
   if (step > maxReachedStep.value) {
     maxReachedStep.value = step;
   }
+  if (step !== 2) {
+    currentQuestionId.value = null;
+  }
 }
 
 function handleStepSelect(step: ExperimentStep): void {
   if (step <= maxReachedStep.value) {
     currentStep.value = step;
+    if (step !== 2) {
+      currentQuestionId.value = null;
+    }
   }
+}
+
+function handleAnswerUpdate(questionId: number, value: SavedQuizAnswer): void {
+  quizAnswers.value = {
+    ...quizAnswers.value,
+    [questionId]: value,
+  };
 }
 
 async function loadExperiment(): Promise<void> {
@@ -73,6 +96,9 @@ async function loadExperiment(): Promise<void> {
   notFound.value = false;
   experiment.value = null;
   questions.value = [];
+  quizAnswers.value = {};
+  currentQuestionId.value = null;
+  simulatorMetrics.value = null;
   currentStep.value = 1;
   maxReachedStep.value = 1;
 
@@ -81,7 +107,8 @@ async function loadExperiment(): Promise<void> {
     experiment.value = detail;
 
     try {
-      questions.value = await getExperimentQuestions(slug.value);
+      const rawQuestions = await getExperimentQuestions(slug.value);
+      questions.value = normalizeQuestionList(rawQuestions);
     } catch {
       questions.value = [];
     }
@@ -187,37 +214,15 @@ watch(
             @skip-to-operate="goToStep(3)"
           />
 
-          <section v-else-if="currentStep === 2" data-testid="step-predict">
-            <EmptyState
-              v-if="questions.length === 0"
-              title="이 실험은 예측 퀴즈가 없어요"
-              description="바로 조작 단계로 넘어가 실험을 시작할 수 있어요."
-            >
-              <template #action>
-                <button
-                  type="button"
-                  class="btn accent-btn"
-                  data-testid="skip-empty-quiz-btn"
-                  @click="goToStep(3)"
-                >
-                  ③ 조작 단계로 건너뛰기 →
-                </button>
-              </template>
-            </EmptyState>
-            <div v-else class="d-flex flex-column gap-3">
-              <p class="text-ink-muted mb-0">예측 퀴즈 {{ questions.length }}문항</p>
-              <div class="d-flex justify-content-end">
-                <button
-                  type="button"
-                  class="btn accent-btn"
-                  data-testid="quiz-next-btn"
-                  @click="goToStep(3)"
-                >
-                  ③ 조작 단계로 →
-                </button>
-              </div>
-            </div>
-          </section>
+          <ExperimentQuizStep
+            v-else-if="currentStep === 2"
+            :questions="questions"
+            :answers="quizAnswers"
+            @update:answer="handleAnswerUpdate"
+            @update:current-question-id="currentQuestionId = $event"
+            @next="goToStep(3)"
+            @skip="goToStep(3)"
+          />
 
           <section v-else-if="currentStep === 3" data-testid="step-operate">
             <EmptyState
@@ -242,16 +247,14 @@ watch(
             </div>
           </section>
 
-          <section v-else data-testid="step-result">
-            <p class="text-ink mb-3">실험 결과를 정리하고 있어요.</p>
-            <RouterLink
-              :to="`/experiments/${experiment.slug}/result`"
-              class="btn accent-btn"
-              data-testid="go-s14-btn"
-            >
-              다음 실험 추천 보기 →
-            </RouterLink>
-          </section>
+          <ExperimentResultStep
+            v-else
+            :experiment-slug="experiment.slug"
+            :questions="questions"
+            :answers="quizAnswers"
+            :is-assignment="false"
+            :metrics="simulatorMetrics"
+          />
         </Panel>
       </template>
     </div>

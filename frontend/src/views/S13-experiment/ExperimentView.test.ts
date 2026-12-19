@@ -187,3 +187,171 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     );
   });
 });
+
+describe("S13 퀴즈·힌트·결과 제출", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("②에서 힌트 1→2→3(has_next=false 시 숨김)과 답을 기억만 하고, ④에서 context·hint_level·elapsed_ms로 제출한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      {
+        id: 101,
+        key: "q1",
+        kind: "predict",
+        body: "평균 대기 시간이 더 짧은 알고리즘은?",
+        choices: ["RR", "SJF", "같다"],
+      },
+      {
+        id: 102,
+        key: "q2",
+        kind: "ox",
+        body: "RR은 항상 SJF보다 빠르다.",
+        choices: null,
+      },
+    ]);
+    vi.mocked(experimentsApi.getQuestionHint)
+      .mockResolvedValueOnce({
+        question_id: 101,
+        level: 1,
+        hint: "첫 번째 힌트",
+        max_level: 3,
+        has_next: true,
+      })
+      .mockResolvedValueOnce({
+        question_id: 101,
+        level: 2,
+        hint: "두 번째 힌트",
+        max_level: 3,
+        has_next: true,
+      })
+      .mockResolvedValueOnce({
+        question_id: 101,
+        level: 3,
+        hint: "세 번째 힌트",
+        max_level: 3,
+        has_next: false,
+      });
+    vi.mocked(experimentsApi.submitQuestionAttempt)
+      .mockResolvedValueOnce({
+        attempt_id: 1,
+        saved: false,
+        question_id: 101,
+        is_correct: true,
+        answer: "RR",
+        explanation: "호위 효과 때문입니다.",
+        misconception: null,
+        created_at: "2026-12-19T00:00:00Z",
+      })
+      .mockResolvedValueOnce({
+        attempt_id: 2,
+        saved: false,
+        question_id: 102,
+        is_correct: false,
+        answer: false,
+        explanation: "길이가 같으면 RR이 느릴 수 있습니다.",
+        misconception: "rr-always-fast",
+        created_at: "2026-12-19T00:00:00Z",
+      });
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    expect(wrapper.find("[data-testid='quiz-body']").text()).toContain("평균 대기 시간");
+
+    // 힌트 1→2→3 순차 요청, has_next=false면 버튼 숨김
+    await wrapper.find("[data-testid='hint-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='hint-item-1']").text()).toContain("첫 번째 힌트");
+    await wrapper.find("[data-testid='hint-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='hint-item-2']").text()).toContain("두 번째 힌트");
+    await wrapper.find("[data-testid='hint-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='hint-item-3']").text()).toContain("세 번째 힌트");
+    expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
+
+    // 1번 문항 답 선택 — 아직 제출하지 않는다
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    expect(experimentsApi.submitQuestionAttempt).not.toHaveBeenCalled();
+
+    // 2번 문항(OX) 답 선택
+    await wrapper.find("[data-testid='quiz-next-q']").trigger("click");
+    await wrapper.find("[data-testid='quiz-ox-o']").trigger("click");
+    expect(experimentsApi.submitQuestionAttempt).not.toHaveBeenCalled();
+
+    // ③ 조작 → ④ 결과 진입 시 제출
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(2);
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenNthCalledWith(1, 101, {
+      answer: "RR",
+      context: "experiment",
+      hint_level: 3,
+      elapsed_ms: expect.any(Number),
+    });
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenNthCalledWith(2, 102, {
+      answer: true,
+      context: "experiment",
+      hint_level: 0,
+      elapsed_ms: expect.any(Number),
+    });
+    expect(wrapper.find("[data-testid='attempt-verdict-101']").text()).toBe("정답");
+    expect(wrapper.find("[data-testid='attempt-verdict-102']").text()).toBe("오답");
+    expect(wrapper.find("[data-testid='attempt-misconception-102']").text()).toContain(
+      "rr-always-fast",
+    );
+  });
+
+  it("④ 제출 실패 시 문제별 재시도 버튼이 동작하고, 429 RATE_LIMITED면 Retry-After 초를 안내한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      {
+        id: 201,
+        key: "q1",
+        kind: "predict",
+        body: "질문 1",
+        choices: ["A", "B"],
+      },
+    ]);
+    vi.mocked(experimentsApi.submitQuestionAttempt)
+      .mockRejectedValueOnce(
+        new ApiError({
+          status: 429,
+          code: "RATE_LIMITED",
+          message: "요청 제한",
+          retryAfter: 42,
+        }),
+      )
+      .mockResolvedValueOnce({
+        attempt_id: null,
+        saved: false,
+        question_id: 201,
+        is_correct: true,
+        answer: "A",
+        explanation: "정답 해설",
+        misconception: null,
+        created_at: "2026-12-19T00:00:00Z",
+      });
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='attempt-error-201']").text()).toContain("42초");
+    await wrapper.find("[data-testid='retry-attempt-201']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(2);
+    expect(wrapper.find("[data-testid='attempt-verdict-201']").text()).toBe("정답");
+  });
+});
