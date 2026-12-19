@@ -170,7 +170,7 @@ watch(
             <button
               v-else
               type="button"
-              class="video-thumb-btn p-0 border-0 position-relative"
+              class="video-thumb-btn p-0 border-0"
               :aria-label="`${video.title} 재생`"
               :data-testid="`video-play-${video.youtube_id}`"
               @click="activateEmbed(video.youtube_id)"

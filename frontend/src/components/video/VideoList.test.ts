@@ -78,11 +78,13 @@ describe("VideoList", () => {
     await flushPromises();
 
     expect(wrapper.find("iframe").exists()).toBe(false);
+    const playBtn = wrapper.find("[data-testid='video-play-abcDEF_1234']");
+    expect(playBtn.classes()).not.toContain("position-relative");
     const img = wrapper.find("img");
     expect(img.attributes("src")).toBe("https://i.ytimg.com/vi/abcDEF_1234/hqdefault.jpg");
     expect(img.attributes("loading")).toBe("lazy");
 
-    await wrapper.find("[data-testid='video-play-abcDEF_1234']").trigger("click");
+    await playBtn.trigger("click");
 
     const iframe = wrapper.find("[data-testid='video-iframe-abcDEF_1234']");
     expect(iframe.exists()).toBe(true);
