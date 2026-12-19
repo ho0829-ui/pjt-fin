@@ -227,6 +227,10 @@ CELERY_BEAT_SCHEDULE: dict[str, dict[str, object]] = {
         "task": "advisor.daily_maintenance",
         "schedule": crontab(hour=0, minute=0),
     },
+    "recommendations-recompute-similarities": {
+        "task": "recommendations.recompute_similarities",
+        "schedule": crontab(minute=0),
+    },
 }
 CELERY_BEAT_SCHEDULE_FILENAME = os.environ.get(
     "CELERY_BEAT_SCHEDULE_FILENAME",
