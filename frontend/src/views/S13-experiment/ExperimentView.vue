@@ -1,18 +1,27 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { RouterLink, useRoute } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
+import { getAdvisorAssignment, type AdvisorAssignmentDetail } from "@/api/advisor";
 import { normalizeApiError, type ApiError } from "@/api/errors";
 import {
   getExperimentDetail,
+  getExperimentProgress,
   getExperimentQuestions,
+  putExperimentProgress,
   type ExperimentDetail,
+  type ExperimentProgress,
+  type ExperimentProgressUpdate,
 } from "@/api/experiments";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
+import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
 import { useAuthStore } from "@/stores/auth";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
 
+import AssignmentBanner from "./AssignmentBanner.vue";
+import { extractValidLastState, resolveStartState } from "./configPriority";
 import ExperimentIntroStep from "./ExperimentIntroStep.vue";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
 import ExperimentResultStep from "./ExperimentResultStep.vue";
@@ -23,10 +32,13 @@ import {
   type SavedQuizAnswer,
   type SimulatorMetricsSummary,
 } from "./quizTypes";
+import ResumeBanner from "./ResumeBanner.vue";
 
 const SUPPORTED_SIMULATOR_TYPES = new Set(["cpu_scheduler", "panel"]);
+const PROGRESS_SAVE_DEBOUNCE_MS = 3000;
 
 const route = useRoute();
+const router = useRouter();
 const authStore = useAuthStore();
 
 const loading = ref(true);
@@ -34,14 +46,43 @@ const loadError = ref<ApiError | null>(null);
 const notFound = ref(false);
 const experiment = ref<ExperimentDetail | null>(null);
 const questions = ref<ExperimentQuestion[]>([]);
+const progress = ref<ExperimentProgress | null>(null);
+
+const assignment = ref<AdvisorAssignmentDetail | null>(null);
+const assignmentBannerMode = ref<"none" | "loaded" | "unauthenticated" | "error">("none");
+
+const useResumedState = ref(true);
+const resumePromptDismissed = ref(false);
+const simulatorResetCounter = ref(0);
 
 const currentStep = ref<ExperimentStep>(1);
 const maxReachedStep = ref<ExperimentStep>(1);
 const quizAnswers = ref<Record<number, SavedQuizAnswer>>({});
 const currentQuestionId = ref<number | null>(null);
 const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
+const latestSimulatorState = ref<SimulatorState | null>(null);
+
+const saveError = ref<ApiError | null>(null);
+const lastFailedSavePayload = ref<ExperimentProgressUpdate | null>(null);
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSaveState: SimulatorState | null = null;
 
 const slug = computed(() => String(route.params.slug ?? ""));
+
+const assignmentIdParam = computed<number | null>(() => {
+  const raw = route.query.assignment;
+  const text = Array.isArray(raw) ? raw[0] : raw;
+  if (!text) return null;
+  const parsed = Number(text);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+});
+
+const hasAssignmentQuery = computed(() => {
+  const raw = route.query.assignment;
+  const text = Array.isArray(raw) ? raw[0] : raw;
+  return Boolean(text && text.trim() !== "");
+});
 
 const loginLink = computed(() => ({
   path: "/login",
@@ -64,7 +105,136 @@ const isSupportedSimulator = computed(() =>
   experiment.value ? SUPPORTED_SIMULATOR_TYPES.has(experiment.value.type_key) : false,
 );
 
+const validSavedLastState = computed(() =>
+  experiment.value
+    ? extractValidLastState(progress.value?.last_state, experiment.value.type_key)
+    : null,
+);
+
+const showResumeBanner = computed(
+  () =>
+    authStore.isAuthenticated &&
+    !resumePromptDismissed.value &&
+    validSavedLastState.value !== null &&
+    assignment.value === null,
+);
+
+const startState = computed(() => {
+  if (!experiment.value) {
+    return { config: {}, initialTick: 0, initialPanelStep: 0, source: "default" as const };
+  }
+  return resolveStartState({
+    typeKey: experiment.value.type_key,
+    assignmentConfig: assignment.value?.simulator_config,
+    lastState: progress.value?.last_state,
+    defaultConfig: experiment.value.config,
+    useLastState: useResumedState.value,
+  });
+});
+
+function clearDebounceTimer(): void {
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+}
+
+function warnOversizedState(bytes: number): void {
+  console.warn(
+    `[S13] simulator_state 크기가 ${SIMULATOR_STATE_MAX_BYTES}바이트를 초과(${bytes}B)해 저장을 건너뜁니다.`,
+  );
+}
+
+async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void> {
+  if (!authStore.isAuthenticated || !experiment.value) return;
+
+  if (payload.last_state !== undefined && payload.last_state !== null) {
+    const bytes = stateByteLength(payload.last_state);
+    if (bytes > SIMULATOR_STATE_MAX_BYTES) {
+      warnOversizedState(bytes);
+      return;
+    }
+  }
+
+  try {
+    const updated = await putExperimentProgress(experiment.value.slug, payload);
+    progress.value = updated;
+    saveError.value = null;
+    lastFailedSavePayload.value = null;
+  } catch (err: unknown) {
+    saveError.value = normalizeApiError(err);
+    lastFailedSavePayload.value = payload;
+  }
+}
+
+function scheduleStateSave(state: SimulatorState): void {
+  latestSimulatorState.value = state;
+  if (!authStore.isAuthenticated || !experiment.value) return;
+
+  pendingSaveState = state;
+  clearDebounceTimer();
+  debounceTimer = setTimeout(() => {
+    const toSave = pendingSaveState;
+    pendingSaveState = null;
+    debounceTimer = null;
+    if (toSave) {
+      void sendProgressSave({ status: "in_progress", last_state: toSave });
+    }
+  }, PROGRESS_SAVE_DEBOUNCE_MS);
+}
+
+function flushPendingStateSave(): void {
+  if (!pendingSaveState) {
+    clearDebounceTimer();
+    return;
+  }
+  const toSave = pendingSaveState;
+  pendingSaveState = null;
+  clearDebounceTimer();
+  void sendProgressSave({ status: "in_progress", last_state: toSave });
+}
+
+function retryProgressSave(): void {
+  if (lastFailedSavePayload.value) {
+    void sendProgressSave(lastFailedSavePayload.value);
+  }
+}
+
+function handleResultCompleted(): void {
+  clearDebounceTimer();
+  pendingSaveState = null;
+  if (!authStore.isAuthenticated || !experiment.value) return;
+
+  const payload: ExperimentProgressUpdate = { status: "completed" };
+  if (latestSimulatorState.value) {
+    const bytes = stateByteLength(latestSimulatorState.value);
+    if (bytes <= SIMULATOR_STATE_MAX_BYTES) {
+      payload.last_state = latestSimulatorState.value;
+    } else {
+      warnOversizedState(bytes);
+    }
+  }
+  void sendProgressSave(payload);
+}
+
+function handleResumeContinue(): void {
+  useResumedState.value = true;
+  resumePromptDismissed.value = true;
+  simulatorResetCounter.value += 1;
+  goToStep(3);
+}
+
+function handleResumeRestart(): void {
+  useResumedState.value = false;
+  resumePromptDismissed.value = true;
+  latestSimulatorState.value = null;
+  simulatorResetCounter.value += 1;
+}
+
 function goToStep(step: ExperimentStep): void {
+  if (currentStep.value === 3 && step !== 3) {
+    flushPendingStateSave();
+  }
   currentStep.value = step;
   if (step > maxReachedStep.value) {
     maxReachedStep.value = step;
@@ -76,6 +246,9 @@ function goToStep(step: ExperimentStep): void {
 
 function handleStepSelect(step: ExperimentStep): void {
   if (step <= maxReachedStep.value) {
+    if (currentStep.value === 3 && step !== 3) {
+      flushPendingStateSave();
+    }
     currentStep.value = step;
     if (step !== 2) {
       currentQuestionId.value = null;
@@ -90,15 +263,50 @@ function handleAnswerUpdate(questionId: number, value: SavedQuizAnswer): void {
   };
 }
 
+function handleVisibilityChange(): void {
+  if (document.visibilityState === "hidden") {
+    flushPendingStateSave();
+  }
+}
+
+let removeRouteLeaveHook: (() => void) | null = null;
+
+onMounted(() => {
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  removeRouteLeaveHook = router.beforeEach(() => {
+    flushPendingStateSave();
+  });
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+  if (removeRouteLeaveHook) {
+    removeRouteLeaveHook();
+    removeRouteLeaveHook = null;
+  }
+  flushPendingStateSave();
+});
+
 async function loadExperiment(): Promise<void> {
+  clearDebounceTimer();
+  pendingSaveState = null;
+
   loading.value = true;
   loadError.value = null;
   notFound.value = false;
   experiment.value = null;
   questions.value = [];
+  progress.value = null;
+  assignment.value = null;
+  assignmentBannerMode.value = "none";
+  useResumedState.value = true;
+  resumePromptDismissed.value = false;
   quizAnswers.value = {};
   currentQuestionId.value = null;
   simulatorMetrics.value = null;
+  latestSimulatorState.value = null;
+  saveError.value = null;
+  lastFailedSavePayload.value = null;
   currentStep.value = 1;
   maxReachedStep.value = 1;
 
@@ -106,11 +314,47 @@ async function loadExperiment(): Promise<void> {
     const detail = await getExperimentDetail(slug.value);
     experiment.value = detail;
 
-    try {
-      const rawQuestions = await getExperimentQuestions(slug.value);
-      questions.value = normalizeQuestionList(rawQuestions);
-    } catch {
-      questions.value = [];
+    const loadQuestionsPromise = getExperimentQuestions(slug.value)
+      .then((raw) => normalizeQuestionList(raw))
+      .catch(() => [] as ExperimentQuestion[]);
+
+    const loadProgressPromise = authStore.isAuthenticated
+      ? getExperimentProgress(slug.value).catch(() => null)
+      : Promise.resolve(null);
+
+    let loadAssignmentPromise: Promise<AdvisorAssignmentDetail | null> = Promise.resolve(null);
+    if (hasAssignmentQuery.value) {
+      if (!authStore.isAuthenticated) {
+        assignmentBannerMode.value = "unauthenticated";
+      } else if (assignmentIdParam.value === null) {
+        assignmentBannerMode.value = "error";
+      } else {
+        loadAssignmentPromise = getAdvisorAssignment(assignmentIdParam.value)
+          .then((res) => {
+            assignmentBannerMode.value = "loaded";
+            return res;
+          })
+          .catch(() => {
+            assignmentBannerMode.value = "error";
+            return null;
+          });
+      }
+    }
+
+    const [baseQuestions, loadedProgress, loadedAssignment] = await Promise.all([
+      loadQuestionsPromise,
+      loadProgressPromise,
+      loadAssignmentPromise,
+    ]);
+
+    progress.value = loadedProgress;
+    assignment.value = loadedAssignment;
+    questions.value = loadedAssignment
+      ? normalizeQuestionList(loadedAssignment.questions.slice(0, 5))
+      : baseQuestions;
+
+    if (authStore.isAuthenticated) {
+      void sendProgressSave({ status: "in_progress" });
     }
   } catch (err: unknown) {
     const apiErr = normalizeApiError(err);
@@ -125,12 +369,17 @@ async function loadExperiment(): Promise<void> {
 }
 
 watch(
-  slug,
+  [slug, () => route.query.assignment],
   () => {
     void loadExperiment();
   },
   { immediate: true },
 );
+
+defineExpose({
+  scheduleStateSave,
+  startState,
+});
 </script>
 
 <template>
@@ -179,7 +428,7 @@ watch(
 
       <template v-else-if="experiment">
         <header
-          class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4"
+          class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3"
           data-testid="s13-header"
         >
           <div class="d-flex flex-wrap align-items-center gap-3">
@@ -204,6 +453,36 @@ watch(
             @select="handleStepSelect"
           />
         </header>
+
+        <div
+          v-if="saveError"
+          role="status"
+          class="save-error-bar d-flex align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
+          data-testid="progress-save-error"
+        >
+          <span class="text-ink-muted">저장 실패 — 네트워크 상태를 확인해 주세요.</span>
+          <button
+            type="button"
+            class="btn btn-outline-light btn-sm"
+            data-testid="progress-save-retry"
+            @click="retryProgressSave"
+          >
+            다시 시도
+          </button>
+        </div>
+
+        <AssignmentBanner
+          v-if="assignmentBannerMode !== 'none'"
+          :mode="assignmentBannerMode"
+          :assignment="assignment"
+          :login-link="loginLink"
+        />
+
+        <ResumeBanner
+          v-if="showResumeBanner"
+          @resume="handleResumeContinue"
+          @restart="handleResumeRestart"
+        />
 
         <Panel :accent="accentSlug" as="section" class="experiment-main-panel">
           <ExperimentIntroStep
@@ -231,8 +510,15 @@ watch(
               description="곧 조작 화면이 열릴 예정이에요. 설명과 퀴즈 결과는 지금도 확인할 수 있어요."
               data-testid="unsupported-simulator"
             />
-            <div v-else class="p-3 text-ink-muted" data-testid="simulator-placeholder">
-              시뮬레이터 영역 ({{ experiment.type_key }})
+            <div
+              v-else
+              :key="simulatorResetCounter"
+              class="p-3 text-ink-muted"
+              data-testid="simulator-placeholder"
+            >
+              시뮬레이터 영역 ({{ experiment.type_key }} · {{ startState.source }} · t={{
+                startState.initialTick
+              }})
             </div>
 
             <div class="d-flex justify-content-end pt-3">
@@ -252,8 +538,9 @@ watch(
             :experiment-slug="experiment.slug"
             :questions="questions"
             :answers="quizAnswers"
-            :is-assignment="false"
+            :is-assignment="assignment !== null"
             :metrics="simulatorMetrics"
+            @completed="handleResultCompleted"
           />
         </Panel>
       </template>
@@ -272,7 +559,8 @@ watch(
     var(--color-base);
 }
 
-.anon-banner {
+.anon-banner,
+.save-error-bar {
   background-color: var(--color-card);
   border: 1px solid var(--color-line);
   border-radius: var(--panel-radius-sm);

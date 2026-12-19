@@ -3,10 +3,23 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
+import * as advisorApi from "@/api/advisor";
 import { ApiError } from "@/api/errors";
 import * as experimentsApi from "@/api/experiments";
+import { SIMULATORS } from "@/simulators";
+import type { CpuSchedulerState } from "@/simulators/cpu_scheduler";
+import { useAuthStore } from "@/stores/auth";
 
+import { resolveStartState } from "./configPriority";
 import ExperimentView from "./ExperimentView.vue";
+
+vi.mock("@/api/advisor", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/advisor")>();
+  return {
+    ...actual,
+    getAdvisorAssignment: vi.fn(),
+  };
+});
 
 vi.mock("@/api/experiments", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/experiments")>();
@@ -49,9 +62,29 @@ function makeExperiment(
   };
 }
 
-async function mountS13(path = "/experiments/cpu-scheduling") {
+async function mountS13(
+  path = "/experiments/cpu-scheduling",
+  options: { authenticated?: boolean } = {},
+) {
   const pinia = createPinia();
   setActivePinia(pinia);
+  if (options.authenticated) {
+    const authStore = useAuthStore();
+    authStore.setSession({
+      access_token: "test-session-token",
+      token_type: "Bearer",
+      expires_in: 900,
+      user: {
+        id: 1,
+        email: "tester@example.com",
+        nickname: "테스터",
+        role: "student",
+        email_verified: true,
+        auth_provider: "local",
+        created_at: "2026-12-19T00:00:00Z",
+      },
+    });
+  }
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -353,5 +386,328 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
 
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(2);
     expect(wrapper.find("[data-testid='attempt-verdict-201']").text()).toBe("정답");
+  });
+});
+
+describe("S13 진행 저장·이어하기·지도교수 과제", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("비로그인은 진행 PUT을 호출하지 않고 안내를 표시한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: false });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='anon-notice']").exists()).toBe(true);
+    expect(experimentsApi.getExperimentProgress).not.toHaveBeenCalled();
+    expect(experimentsApi.putExperimentProgress).not.toHaveBeenCalled();
+  });
+
+  it("로그인 시 ①에서 in_progress 저장, ③ 상태 변경은 3초 디바운스, 4096B 초과는 경고만 남기고 저장 안 함, ④에서 completed 저장", async () => {
+    vi.useFakeTimers();
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    // ① 진입 시 in_progress 저장
+    expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(1);
+    expect(experimentsApi.putExperimentProgress).toHaveBeenLastCalledWith("cpu-scheduling", {
+      status: "in_progress",
+    });
+
+    // ③ 상태 변경 3초 디바운스
+    const validState = SIMULATORS.cpu_scheduler.toSimulatorState(
+      SIMULATORS.cpu_scheduler.run({ algorithm: "RR", quantum: 2 }),
+      5,
+    );
+    const vm = wrapper.vm as unknown as {
+      scheduleStateSave: (s: CpuSchedulerState) => void;
+    };
+    vm.scheduleStateSave(validState);
+    expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(2);
+    expect(experimentsApi.putExperimentProgress).toHaveBeenLastCalledWith("cpu-scheduling", {
+      status: "in_progress",
+      last_state: validState,
+    });
+
+    // 4096바이트 초과 상태는 저장하지 않고 console.warn만 호출
+    const oversizedState: CpuSchedulerState = {
+      ...validState,
+      gantt: Array.from({ length: 400 }, (_, i) => [`P${i}_LONG_LABEL`, i, i + 1]),
+    };
+    vm.scheduleStateSave(oversizedState);
+    await vi.advanceTimersByTimeAsync(3000);
+    await flushPromises();
+    expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(2);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    // ④ 진입 시 completed 저장
+    vm.scheduleStateSave(validState);
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.putExperimentProgress).toHaveBeenLastCalledWith("cpu-scheduling", {
+      status: "completed",
+      last_state: validState,
+    });
+
+    warnSpy.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("저장된 last_state가 있으면 이어하기 배너를 띄우고, 이어서 하기 선택 시 설정과 tick을 복원한다", async () => {
+    const savedState = SIMULATORS.cpu_scheduler.toSimulatorState(
+      SIMULATORS.cpu_scheduler.run({ algorithm: "SRTF" }),
+      7,
+    );
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: savedState,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: savedState,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='resume-banner']").exists()).toBe(true);
+    await wrapper.find("[data-testid='resume-continue-btn']").trigger("click");
+
+    expect(wrapper.find("[data-testid='step-operate']").exists()).toBe(true);
+    const vm = wrapper.vm as unknown as {
+      startState: { config: { algorithm: string }; initialTick: number; source: string };
+    };
+    expect(vm.startState.source).toBe("last_state");
+    expect(vm.startState.config.algorithm).toBe("SRTF");
+    expect(vm.startState.initialTick).toBe(7);
+  });
+
+  it("과제로 열면 simulator_config가 기본 설정보다 우선하고, 과제 퀴즈를 context=advisor로 제출한다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: SIMULATORS.cpu_scheduler.toSimulatorState(
+        SIMULATORS.cpu_scheduler.run({ algorithm: "SJF" }),
+        3,
+      ),
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(advisorApi.getAdvisorAssignment).mockResolvedValue({
+      id: 42,
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      experiment_title: "CPU 스케줄링 실험실",
+      building_slug: "os",
+      type_key: "cpu_scheduler",
+      kind: "misconception_lab",
+      misconception_id: "rr-always-fast",
+      misconception: "RR은 항상 빠르다",
+      reason: "길이가 같은 4개 프로세스에서 RR과 SJF를 비교해 보세요.",
+      status: "assigned",
+      due_at: null,
+      created_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+      simulator_config: { algorithm: "RR", quantum: 1 },
+      questions: [
+        {
+          id: 501,
+          key: "aq1",
+          kind: "predict",
+          body: "이 과제에서 더 빠른 알고리즘은?",
+          choices: ["RR", "SJF"],
+          context: "advisor",
+        },
+      ],
+    });
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockResolvedValue({
+      attempt_id: 99,
+      saved: true,
+      question_id: 501,
+      is_correct: true,
+      answer: "SJF",
+      explanation: "동일 버스트에서는 SJF가 더 짧습니다.",
+      misconception: null,
+      created_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling?assignment=42", {
+      authenticated: true,
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='assignment-banner']").text()).toContain(
+      "길이가 같은 4개 프로세스에서 RR과 SJF를 비교해 보세요.",
+    );
+    expect(wrapper.find("[data-testid='assignment-misconception']").text()).toContain(
+      "RR은 항상 빠르다",
+    );
+
+    const vm = wrapper.vm as unknown as {
+      startState: { config: { algorithm: string; quantum: number }; source: string };
+    };
+    expect(vm.startState.source).toBe("assignment");
+    expect(vm.startState.config.algorithm).toBe("RR");
+    expect(vm.startState.config.quantum).toBe(1);
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-1']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledWith(501, {
+      answer: "SJF",
+      context: "advisor",
+      hint_level: 0,
+      elapsed_ms: expect.any(Number),
+    });
+  });
+
+  it("과제 404면 기본 설정으로 열고 과제 불러오기 실패 배너를 보여 준다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "cpu-scheduling",
+      status: "in_progress",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    });
+    vi.mocked(advisorApi.getAdvisorAssignment).mockRejectedValue(
+      new ApiError({ status: 404, code: "NOT_FOUND", message: "없음" }),
+    );
+
+    const { wrapper } = await mountS13("/experiments/cpu-scheduling?assignment=999", {
+      authenticated: true,
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='assignment-banner']").text()).toContain(
+      "과제를 불러오지 못했어요",
+    );
+    const vm = wrapper.vm as unknown as {
+      startState: { config: { algorithm: string }; source: string };
+    };
+    expect(vm.startState.source).toBe("default");
+    expect(vm.startState.config.algorithm).toBe("FCFS");
+  });
+
+  it("설정 우선순위는 과제 > last_state > 기본 설정 순이다", () => {
+    const defaultConfig = { algorithm: "FCFS" };
+    const lastState = { type: "cpu_scheduler", t: 4, config: { algorithm: "SJF" } };
+    const assignmentConfig = { algorithm: "RR", quantum: 3 };
+
+    const fromAssignment = resolveStartState({
+      typeKey: "cpu_scheduler",
+      assignmentConfig,
+      lastState,
+      defaultConfig,
+      useLastState: true,
+    });
+    expect(fromAssignment.source).toBe("assignment");
+    expect((fromAssignment.config as { algorithm: string }).algorithm).toBe("RR");
+
+    const fromLastState = resolveStartState({
+      typeKey: "cpu_scheduler",
+      assignmentConfig: null,
+      lastState,
+      defaultConfig,
+      useLastState: true,
+    });
+    expect(fromLastState.source).toBe("last_state");
+    expect((fromLastState.config as { algorithm: string }).algorithm).toBe("SJF");
+    expect(fromLastState.initialTick).toBe(4);
+
+    const fromDefault = resolveStartState({
+      typeKey: "cpu_scheduler",
+      assignmentConfig: null,
+      lastState,
+      defaultConfig,
+      useLastState: false,
+    });
+    expect(fromDefault.source).toBe("default");
+    expect((fromDefault.config as { algorithm: string }).algorithm).toBe("FCFS");
+    expect(fromDefault.initialTick).toBe(0);
   });
 });
