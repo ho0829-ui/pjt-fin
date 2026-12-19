@@ -149,7 +149,8 @@ def test_submission_like_and_unlike_idempotency_and_errors(
 ) -> None:
     author = make_user("likeauthor")
     liker = make_user("liker1")
-    withdrawn = make_user("likewd", deleted=True)
+    withdrawn_inactive = make_user("likein", is_active=False)
+    withdrawn_deleted = make_user("likewd", deleted=True)
     exp_type = make_experiment_type("cpu_scheduler")
 
     accepted = Submission.objects.create(
@@ -168,9 +169,17 @@ def test_submission_like_and_unlike_idempotency_and_errors(
         config=SAMPLE_CONFIG,
         status=SubmissionStatus.REVIEWING,
     )
-    gone_sub = Submission.objects.create(
-        user=withdrawn,
-        title="탈퇴자 제출물",
+    gone_inact_sub = Submission.objects.create(
+        user=withdrawn_inactive,
+        title="비활성 탈퇴자 제출물",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.ACCEPTED,
+    )
+    gone_del_sub = Submission.objects.create(
+        user=withdrawn_deleted,
+        title="삭제 탈퇴자 제출물",
         abstract="초록",
         type=exp_type,
         config=SAMPLE_CONFIG,
@@ -189,8 +198,8 @@ def test_submission_like_and_unlike_idempotency_and_errors(
         == 405
     )
 
-    # Unaccepted / missing / withdrawn -> 404 on both POST and DELETE
-    for bad_id in (reviewing.id, gone_sub.id, 999_999):
+    # Unaccepted / missing / withdrawn (both is_active=False & deleted_at) -> 404 on POST & DELETE
+    for bad_id in (reviewing.id, gone_inact_sub.id, gone_del_sub.id, 999_999):
         assert (
             api_client.post(f"/api/v1/submissions/{bad_id}/like", **auth_headers(liker)).status_code
             == 404

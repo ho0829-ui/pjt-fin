@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
+from django.db import connection
+from rest_framework.test import APIClient
 
 from apps.accounts.models import UserRole
 from apps.common.time import utc_now
@@ -541,3 +545,49 @@ def test_soft_deleted_discussion_post_returns_null_post_id_without_extra_queries
     by_id_adm = {it["id"]: it["post_id"] for it in adm_res.json()["data"]["submissions"]}
     assert by_id_adm[sub_deleted_post.id] is None
     assert by_id_adm[sub_live_post.id] == live_post_id
+
+
+@pytest.mark.django_db(transaction=True)
+def test_admin_concurrent_double_accept_creates_single_post(
+    make_user,
+    make_experiment_type,
+) -> None:
+    member = make_user("concsub")
+    admin = make_user("admcnc", role=UserRole.ADMIN)
+    exp_type = make_experiment_type("cpu_scheduler")
+
+    sub = Submission.objects.create(
+        user=member,
+        title="동시 이중 채택 테스트",
+        abstract="초록",
+        type=exp_type,
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.REVIEWING,
+    )
+    headers = auth_headers(admin)
+    barrier = threading.Barrier(2)
+
+    def _accept() -> int:
+        try:
+            client = APIClient()
+            barrier.wait(timeout=5)
+            res = client.patch(
+                f"/api/v1/admin/submissions/{sub.id}",
+                data={"status": "accepted"},
+                format="json",
+                **headers,
+            )
+            return res.status_code
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(_accept)
+        f2 = pool.submit(_accept)
+        statuses = sorted([f1.result(), f2.result()])
+
+    assert statuses == [200, 409]
+    sub.refresh_from_db()
+    assert sub.status == SubmissionStatus.ACCEPTED
+    assert sub.post_id is not None
+    assert Post.objects.filter(category=PostCategory.CONFERENCE).count() == 1

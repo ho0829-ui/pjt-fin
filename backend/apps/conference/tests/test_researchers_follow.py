@@ -24,6 +24,8 @@ def test_researcher_profile_case_insensitive_progress_submissions_and_flags(
     viewer = make_user("Viewer1")
     follower_active = make_user("FollowAct")
     follower_inactive = make_user("FollowIn", is_active=False)
+    follower_deleted = make_user("FollowFDel", deleted=True)
+    following_inactive = make_user("FollowGIn", is_active=False)
     following_deleted = make_user("FollowDel", deleted=True)
     following_active = make_user("FollowTar")
     korean_user = make_user("연구원하나")
@@ -98,11 +100,13 @@ def test_researcher_profile_case_insensitive_progress_submissions_and_flags(
     )
     SubmissionLike.objects.create(submission=created_subs[-1], user=viewer)
 
-    # Active & inactive/deleted follow edges
+    # Active & inactive/deleted follow edges (both flags tested for followers & following)
     Follow.objects.create(follower=follower_active, following=target)
     Follow.objects.create(follower=viewer, following=target)
     Follow.objects.create(follower=follower_inactive, following=target)
+    Follow.objects.create(follower=follower_deleted, following=target)
     Follow.objects.create(follower=target, following=following_active)
+    Follow.objects.create(follower=target, following=following_inactive)
     Follow.objects.create(follower=target, following=following_deleted)
 
     # 1. Anonymous lookup (case-insensitive)

@@ -5,7 +5,7 @@ import json
 import pytest
 
 from apps.accounts.models import UserRole
-from apps.conference.models import Submission, SubmissionStatus
+from apps.conference.models import Submission, SubmissionLike, SubmissionStatus
 from apps.conference.tests.conftest import auth_headers, guest_headers
 
 pytestmark = pytest.mark.django_db
@@ -312,19 +312,24 @@ def test_submission_detail_visibility_and_review_note_privacy(
     assert res_admin.json()["data"]["review_note"] == "내부 메모"
 
     # Accepted: anonymous & other -> 200 WITHOUT review_note; author & admin -> 200 WITH review_note
+    SubmissionLike.objects.create(submission=accepted_sub, user=other)
+
     res_pub = api_client.get(f"/api/v1/submissions/{accepted_sub.id}")
     assert res_pub.status_code == 200
     assert "review_note" not in res_pub.json()["data"]
+    assert res_pub.json()["data"]["liked_by_me"] is False
     assert res_pub.json()["data"]["abstract"] == "채택 초록 전체 내용"
     assert res_pub.json()["data"]["config"] == VALID_CPU_CONFIG
 
     res_other = api_client.get(f"/api/v1/submissions/{accepted_sub.id}", **auth_headers(other))
     assert res_other.status_code == 200
     assert "review_note" not in res_other.json()["data"]
+    assert res_other.json()["data"]["liked_by_me"] is True
 
     res_acc_owner = api_client.get(f"/api/v1/submissions/{accepted_sub.id}", **auth_headers(author))
     assert res_acc_owner.status_code == 200
     assert res_acc_owner.json()["data"]["review_note"] == "잘 구성되었습니다."
+    assert res_acc_owner.json()["data"]["liked_by_me"] is False
 
     res_acc_admin = api_client.get(f"/api/v1/submissions/{accepted_sub.id}", **auth_headers(admin))
     assert res_acc_admin.status_code == 200
@@ -336,20 +341,20 @@ def test_submission_detail_visibility_and_review_note_privacy(
         == 401
     )
 
-    # Withdrawn author's accepted submission -> hidden from public (404), visible to admin
-    withdrawn = make_user("gone1", is_active=False)
-    gone_sub = Submission.objects.create(
-        user=withdrawn,
-        title="탈퇴자 제출물",
-        abstract="초록",
-        type=exp_type,
-        config=VALID_CPU_CONFIG,
-        status=SubmissionStatus.ACCEPTED,
-    )
-    assert api_client.get(f"/api/v1/submissions/{gone_sub.id}").status_code == 404
-    res_gone_admin = api_client.get(f"/api/v1/submissions/{gone_sub.id}", **auth_headers(admin))
-    assert res_gone_admin.status_code == 200
-    assert res_gone_admin.json()["data"]["author"] is None
+    # Withdrawn author (both is_active=False and deleted_at) -> 404 public, 200 admin (author=None)
+    for withdrawn in (make_user("gone1", is_active=False), make_user("gone2", deleted=True)):
+        gone_sub = Submission.objects.create(
+            user=withdrawn,
+            title="탈퇴자 제출물",
+            abstract="초록",
+            type=exp_type,
+            config=VALID_CPU_CONFIG,
+            status=SubmissionStatus.ACCEPTED,
+        )
+        assert api_client.get(f"/api/v1/submissions/{gone_sub.id}").status_code == 404
+        res_gone_admin = api_client.get(f"/api/v1/submissions/{gone_sub.id}", **auth_headers(admin))
+        assert res_gone_admin.status_code == 200
+        assert res_gone_admin.json()["data"]["author"] is None
 
 
 def test_patch_and_delete_submission_status_and_owner_rules(
@@ -442,6 +447,36 @@ def test_patch_and_delete_submission_status_and_owner_rules(
         **auth_headers(author),
     )
     assert res_empty.status_code == 400
+
+    # Schema-violating config PATCH -> 400 and DB unchanged (status/review_note/config preserved)
+    res_bad_cfg = api_client.patch(
+        f"/api/v1/submissions/{rejected_sub.id}",
+        data={"config": {"algorithm": "INVALID_ALGO", "quantum": 999}},
+        format="json",
+        **auth_headers(author),
+    )
+    assert res_bad_cfg.status_code == 400
+    assert "config" in res_bad_cfg.json()["error"]["details"]
+    rejected_sub.refresh_from_db()
+    assert rejected_sub.status == SubmissionStatus.REJECTED
+    assert rejected_sub.review_note == "설명을 보완해 주세요."
+    assert rejected_sub.config == VALID_CPU_CONFIG
+
+    # Changing only type_key to an incompatible schema -> 400 and DB unchanged
+    make_experiment_type("hash_table")
+    res_bad_type_change = api_client.patch(
+        f"/api/v1/submissions/{rejected_sub.id}",
+        data={"type_key": "hash_table"},
+        format="json",
+        **auth_headers(author),
+    )
+    assert res_bad_type_change.status_code == 400
+    assert "config" in res_bad_type_change.json()["error"]["details"]
+    rejected_sub.refresh_from_db()
+    assert rejected_sub.type_id == "cpu_scheduler"
+    assert rejected_sub.status == SubmissionStatus.REJECTED
+    assert rejected_sub.review_note == "설명을 보완해 주세요."
+    assert rejected_sub.config == VALID_CPU_CONFIG
 
     # Rejected PATCH -> transitions back to reviewing and clears review_note
     res_ok = api_client.patch(
