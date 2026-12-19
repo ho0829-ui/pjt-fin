@@ -117,7 +117,9 @@ describe("S02 LoginView", () => {
 
     expect(auth.isAuthenticated).toBe(true);
     expect(auth.accessToken).toBe("tok_test");
-    expect(router.currentRoute.value.path).toBe("/my-lab");
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe("/my-lab");
+    });
     wrapper.unmount();
 
     // Unsafe external redirect falls back to /campus
@@ -285,7 +287,9 @@ describe("S02 LoginView", () => {
     withNotice.wrapper.unmount();
 
     const loggedIn = await mountLogin("/login?redirect=/my-lab", { loggedIn: true });
-    expect(loggedIn.router.currentRoute.value.path).toBe("/my-lab");
+    await vi.waitFor(() => {
+      expect(loggedIn.router.currentRoute.value.path).toBe("/my-lab");
+    });
     loggedIn.wrapper.unmount();
   });
 });

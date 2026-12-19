@@ -98,7 +98,9 @@ describe("S05 PasswordResetView", () => {
     await flushPromises();
 
     expect(sentBody).toEqual({ token: "tok_reset", new_password: "NewStrong12!" });
-    expect(router.currentRoute.value.name).toBe("S02");
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe("S02");
+    });
     expect(router.options.history.state).toMatchObject({ authNotice: "PASSWORD_RESET" });
     wrapper.unmount();
   });

@@ -202,7 +202,9 @@ describe("S03 SignupView", () => {
 
   it("redirects immediately when already authenticated", async () => {
     const { wrapper, router } = await mountSignup("/signup?redirect=/my-lab", true);
-    expect(router.currentRoute.value.path).toBe("/my-lab");
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe("/my-lab");
+    });
     wrapper.unmount();
   });
 });
