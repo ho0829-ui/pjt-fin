@@ -40,7 +40,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ -f apps/web/package.json ]]; then
+          if [[ -f frontend/package.json ]]; then
             has_web=true
           else
             has_web=false
@@ -70,7 +70,7 @@ jobs:
               web="${has_web}"
               docker=true
             else
-              if grep -Eq '^(backend/|scripts/|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
+              if grep -Eq '^(backend/|scripts/|frontend/package\.json$|frontend/pnpm-lock\.yaml$|frontend/src/api/schema\.d\.ts$|frontend/scripts/gen-api\.mjs$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 python=true
               fi
               if grep -Eq '^ai-proxy/' <<< "${changed_files}"; then
@@ -79,7 +79,7 @@ jobs:
               if grep -Eq '^(docs/openapi/|redocly\.yaml$|package\.json$|pnpm-lock\.yaml$)' <<< "${changed_files}"; then
                 openapi=true
               fi
-              if [[ "${has_web}" == "true" ]] && grep -Eq '^(apps/web/|docs/spec/05-screens\.md$|docs/ownership\.md$|docs/openapi/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' <<< "${changed_files}"; then
+              if [[ "${has_web}" == "true" ]] && grep -Eq '^(frontend/|docs/spec/05-screens\.md$|docs/ownership\.md$|\.github/workflows/ci\.yml$)' <<< "${changed_files}"; then
                 web=true
               fi
               if grep -Eq '^(backend/|ai-proxy/|\.dockerignore$)' <<< "${changed_files}"; then
@@ -217,6 +217,34 @@ jobs:
       - name: Validate OpenAPI schema
         run: uv run python manage.py spectacular --validate --fail-on-warn --file /tmp/openapi-schema.yml
 
+      - name: Set up pnpm (for frontend API type check)
+        if: hashFiles('frontend/package.json') != ''
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Set up Node.js (for frontend API type check)
+        if: hashFiles('frontend/package.json') != ''
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend dependencies (for API type check)
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: .
+        run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Check generated frontend API types
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --dir frontend gen:api
+          git diff --exit-code -- frontend/src/api/schema.d.ts
+
   ai-proxy:
     name: AI proxy lint & test
     needs:
@@ -305,40 +333,33 @@ jobs:
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - name: Install Node dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm --dir frontend install --frozen-lockfile
 
       - name: Lint web app
-        run: pnpm --dir apps/web run lint
+        run: pnpm --dir frontend run lint
 
       - name: Typecheck web app
-        run: pnpm --dir apps/web run typecheck
+        run: pnpm --dir frontend run typecheck
 
       - name: Check web formatting
-        run: pnpm --dir apps/web run format:check
+        run: pnpm --dir frontend run format:check
 
       - name: Test web app
-        run: pnpm --dir apps/web run test
+        run: pnpm --dir frontend run test
 
       - name: Build web app
-        run: pnpm --dir apps/web run build
-
-      - name: Check generated API types
-        run: |
-          pnpm --dir apps/web gen:api
-          if [ -n "$(git status --porcelain -- apps/web/src/api)" ]; then
-            git status --porcelain -- apps/web/src/api
-            git --no-pager diff -- apps/web/src/api
-            echo "::error::apps/web/src/api is out of date with docs/openapi. Run 'pnpm gen:api' and commit the result."
-            exit 1
-          fi
+        run: pnpm --dir frontend run build
 
   docker:
     name: Docker build (backend & ai-proxy)

@@ -1,0 +1,100 @@
+@import "bootstrap/dist/css/bootstrap.min.css";
+@import "./tokens.css";
+
+:root,
+[data-bs-theme="dark"] {
+  --bs-body-bg: var(--color-base);
+  --bs-body-bg-rgb: 12, 16, 22;
+  --bs-body-color: var(--color-ink-strong);
+  --bs-body-color-rgb: 244, 246, 248;
+  --bs-emphasis-color: var(--color-ink-strong);
+  --bs-secondary-color: var(--color-ink-muted);
+  --bs-tertiary-color: var(--color-ink-subtle);
+  --bs-secondary-bg: var(--color-device);
+  --bs-tertiary-bg: var(--color-card);
+  --bs-border-color: var(--color-line);
+  --bs-border-color-translucent: var(--color-line);
+  --bs-card-bg: var(--color-card);
+  --bs-card-border-color: var(--color-line);
+  --bs-body-font-family: var(--font-body);
+  --bs-font-monospace: var(--font-mono);
+}
+
+html,
+body {
+  min-height: 100%;
+  background-color: var(--color-base);
+  color: var(--color-ink-strong);
+  font-family: var(--font-body);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading);
+}
+
+code,
+pre,
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
+}
+
+.btn,
+.touch-target,
+a.nav-link {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.panel {
+  background-color: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--panel-radius);
+  backdrop-filter: blur(12px);
+}
+
+.card {
+  --bs-card-bg: var(--color-card);
+  --bs-card-border-color: var(--color-line);
+}
+
+.text-ink-strong {
+  color: var(--color-ink-strong);
+}
+
+.text-ink {
+  color: var(--color-ink);
+}
+
+.text-muted-ink,
+.text-ink-muted {
+  color: var(--color-ink-muted);
+}
+
+.text-ink-subtle {
+  color: var(--color-ink-subtle);
+}
+
+.bg-surface-card {
+  background-color: var(--color-card);
+}
+
+.bg-surface-device {
+  background-color: var(--color-device);
+}
+
+.border-line {
+  border-color: var(--color-line);
+}
