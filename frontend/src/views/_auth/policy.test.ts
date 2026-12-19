@@ -22,13 +22,20 @@ describe("auth policy", () => {
   });
 
   describe("validatePassword & evaluatePasswordStrength", () => {
-    it("enforces 8..128 length boundaries and letter + digit requirement", () => {
+    it("enforces 8..128 code-point length boundaries (including astral characters) and letter + digit requirement", () => {
       expect(validatePassword("a1b2c3d")).not.toBeNull(); // 7 chars
       expect(validatePassword("a1b2c3d4")).toBeNull(); // 8 chars
       expect(validatePassword(`a1${"x".repeat(126)}`)).toBeNull(); // 128 chars
       expect(validatePassword(`a1${"x".repeat(127)}`)).not.toBeNull(); // 129 chars
       expect(validatePassword("12345678")).not.toBeNull(); // digits only
       expect(validatePassword("abcdefgh")).not.toBeNull(); // letters only
+
+      // Astral Unicode characters (2 UTF-16 code units each) count as 1 code point each
+      const astral = "\u{1F680}";
+      expect(validatePassword(`a1${astral.repeat(3)}`)).not.toBeNull(); // 5 code points (UTF-16 len 8)
+      expect(validatePassword(`a1${astral.repeat(6)}`)).toBeNull(); // 8 code points
+      expect(validatePassword(`a1${astral.repeat(126)}`)).toBeNull(); // 128 code points
+      expect(validatePassword(`a1${astral.repeat(127)}`)).not.toBeNull(); // 129 code points
     });
 
     it("evaluates weak, medium, and strong strength levels with rule hints", () => {

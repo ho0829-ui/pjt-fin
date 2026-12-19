@@ -7,7 +7,7 @@ import { fieldErrors, normalizeApiError } from "@/api/errors";
 import { useAuthStore } from "@/stores/auth";
 import AuthCard from "@/views/_auth/AuthCard.vue";
 import { formatCommonAuthError } from "@/views/_auth/errors";
-import { resolveAuthNotice } from "@/views/_auth/notices";
+import { resolveAuthNotice, type ResolvedAuthNotice } from "@/views/_auth/notices";
 import { validateEmail } from "@/views/_auth/policy";
 import {
   isAllowedGoogleAuthorizeUrl,
@@ -41,10 +41,28 @@ const errors = reactive<{ email: string | null; password: string | null }>({
 const emailInputRef = ref<HTMLInputElement | null>(null);
 const passwordInputRef = ref<HTMLInputElement | null>(null);
 
-const notice = computed(() => {
-  void route.fullPath;
-  return resolveAuthNotice(router.options.history.state);
-});
+const notice = ref<ResolvedAuthNotice | null>(null);
+
+function consumeHistoryNotice(): void {
+  const resolved = resolveAuthNotice(router.options.history.state);
+  if (!resolved) {
+    return;
+  }
+  notice.value = resolved;
+
+  const routerState = router.options.history.state;
+  if (routerState && typeof routerState === "object") {
+    delete (routerState as Record<string, unknown>).authNotice;
+    delete (routerState as Record<string, unknown>).authNoticeMessage;
+  }
+  if (typeof window !== "undefined" && typeof window.history?.replaceState === "function") {
+    const nextState =
+      window.history.state && typeof window.history.state === "object"
+        ? { ...window.history.state, authNotice: undefined, authNoticeMessage: undefined }
+        : { authNotice: undefined, authNoticeMessage: undefined };
+    window.history.replaceState(nextState, "");
+  }
+}
 
 const signupLocation = computed(() => {
   const redirect = typeof route.query.redirect === "string" ? route.query.redirect : undefined;
@@ -160,6 +178,7 @@ async function handleGoogleLogin(): Promise<void> {
 }
 
 onMounted(async () => {
+  consumeHistoryNotice();
   await auth.ready;
   if (auth.isAuthenticated) {
     await router.replace(safeRedirect(route.query.redirect));
@@ -217,7 +236,11 @@ onMounted(async () => {
       <div class="mb-3">
         <div class="d-flex justify-content-between align-items-center mb-1">
           <label for="login-password" class="form-label small text-ink mb-0">비밀번호</label>
-          <RouterLink to="/auth/password" class="small text-ink-muted text-decoration-none">
+          <RouterLink
+            to="/auth/password"
+            class="touch-target px-2 small text-ink-muted text-decoration-none"
+            data-testid="forgot-password-link"
+          >
             비밀번호를 잊으셨나요?
           </RouterLink>
         </div>

@@ -80,15 +80,19 @@ onMounted(async () => {
   }
 
   if (!rawToken) {
+    await auth.ready;
+    if (auth.me?.email && !resendEmail.value) {
+      resendEmail.value = auth.me.email;
+    }
     status.value = "failed";
     failureMessage.value = "링크가 만료되었거나 이미 사용되었어요.";
     return;
   }
 
   try {
-    await verifyEmail(rawToken);
-    if (auth.me) {
-      auth.me = { ...auth.me, email_verified: true };
+    const { user } = await verifyEmail(rawToken);
+    if (auth.me && auth.me.id === user.id) {
+      auth.me = { ...auth.me, ...user };
     }
     status.value = "success";
   } catch (rawErr) {

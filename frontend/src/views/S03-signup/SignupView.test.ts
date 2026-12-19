@@ -84,8 +84,8 @@ describe("S03 SignupView", () => {
     return { wrapper, router, auth };
   }
 
-  it("sets session and displays completion screen with T7 onboarding link on 201", async () => {
-    const { wrapper, auth } = await mountSignup();
+  it("sets session and displays completion screen with T7 onboarding link and safe browse redirect on 201", async () => {
+    const { wrapper, auth } = await mountSignup("/signup?redirect=/my-lab");
 
     apiClient.defaults.adapter = async (config) => ({
       status: 201,
@@ -108,6 +108,7 @@ describe("S03 SignupView", () => {
     expect(wrapper.find("[data-testid='signup-onboarding-link']").attributes("href")).toBe(
       "/campus/terminal/onboarding",
     );
+    expect(wrapper.find("[data-testid='signup-browse-link']").attributes("href")).toBe("/my-lab");
     wrapper.unmount();
   });
 
@@ -130,7 +131,12 @@ describe("S03 SignupView", () => {
     await flushPromises();
 
     expect(wrapper.find("#signup-email-error").text()).toContain("이미 가입된 이메일이에요.");
-    expect(wrapper.find("[data-testid='email-taken-login-link']").exists()).toBe(true);
+    const loginLink = wrapper.find("[data-testid='email-taken-login-link']");
+    expect(loginLink.exists()).toBe(true);
+    expect(loginLink.classes()).toContain("touch-target");
+    expect(
+      wrapper.find("#signup-email-error [data-testid='email-taken-login-link']").exists(),
+    ).toBe(false);
     expect(document.activeElement).toBe(wrapper.find("#signup-email").element);
 
     // 409 NICKNAME_TAKEN
@@ -184,6 +190,9 @@ describe("S03 SignupView", () => {
 
     expect(wrapper.find("[data-testid='strength-label']").text()).toBe("약함");
     expect(wrapper.find("[data-testid='strength-hint']").text()).toContain("영문과 숫자");
+    expect(wrapper.find("#signup-password").attributes("aria-describedby")).toContain(
+      "signup-password-hint",
+    );
 
     await wrapper.find("form").trigger("submit");
     await flushPromises();

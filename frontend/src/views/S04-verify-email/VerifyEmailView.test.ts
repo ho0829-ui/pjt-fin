@@ -109,6 +109,33 @@ describe("S04 VerifyEmailView", () => {
     wrapper.unmount();
   });
 
+  it("does not overwrite auth.me when verified user id differs from logged-in user id", async () => {
+    apiClient.defaults.adapter = async (config) => ({
+      status: 200,
+      statusText: "OK",
+      data: {
+        data: {
+          user: {
+            ...unverifiedSession.user,
+            id: 99,
+            email: "other@example.com",
+            email_verified: true,
+          },
+        },
+        meta: {},
+      },
+      headers: new AxiosHeaders(),
+      config,
+    });
+
+    const { wrapper, auth } = await mountVerify("/auth/verify-email?token=tok_other", true);
+
+    expect(wrapper.find("[data-testid='verify-ok']").exists()).toBe(true);
+    expect(auth.me?.id).toBe(5);
+    expect(auth.me?.email_verified).toBe(false);
+    wrapper.unmount();
+  });
+
   it("shows expired notice on 400 token error, prefills email when logged in, and resends with 202", async () => {
     let verifyCalls = 0;
     let resendCalls = 0;
@@ -163,10 +190,24 @@ describe("S04 VerifyEmailView", () => {
     wrapper.unmount();
   });
 
-  it("shows failure and resend form immediately without calling API when token is missing", async () => {
-    let apiCalls = 0;
+  it("waits for auth.ready when token is missing, prefills restored email, and skips verify API", async () => {
+    let verifyCalls = 0;
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+
     apiClient.defaults.adapter = async (config) => {
-      apiCalls += 1;
+      if (config.url === "/auth/token/refresh") {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return {
+          status: 200,
+          statusText: "OK",
+          data: { data: unverifiedSession, meta: {} },
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+      verifyCalls += 1;
       return {
         status: 200,
         statusText: "OK",
@@ -176,11 +217,24 @@ describe("S04 VerifyEmailView", () => {
       };
     };
 
-    const { wrapper } = await mountVerify("/auth/verify-email", false);
+    const restorePromise = auth.restoreSession();
 
-    expect(apiCalls).toBe(0);
+    const router = createCampusRouter(createMemoryHistory());
+    await router.push("/auth/verify-email");
+    await router.isReady();
+
+    const wrapper = mount(VerifyEmailView, {
+      global: { plugins: [pinia, router] },
+      attachTo: document.body,
+    });
+    await restorePromise;
+    await flushPromises();
+
+    expect(verifyCalls).toBe(0);
     expect(wrapper.find("[data-testid='verify-failed']").exists()).toBe(true);
-    expect(wrapper.find("#verify-resend-email").exists()).toBe(true);
+    expect((wrapper.find("#verify-resend-email").element as HTMLInputElement).value).toBe(
+      "member@example.com",
+    );
     wrapper.unmount();
   });
 });

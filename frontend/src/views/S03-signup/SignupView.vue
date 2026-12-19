@@ -9,6 +9,7 @@ import AuthCard from "@/views/_auth/AuthCard.vue";
 import { formatCommonAuthError } from "@/views/_auth/errors";
 import PasswordStrengthMeter from "@/views/_auth/PasswordStrengthMeter.vue";
 import {
+  evaluatePasswordStrength,
   normalizeNickname,
   validateEmail,
   validateNickname,
@@ -45,6 +46,19 @@ const nicknameInputRef = ref<HTMLInputElement | null>(null);
 const loginLocation = computed(() => {
   const redirect = typeof route.query.redirect === "string" ? route.query.redirect : undefined;
   return redirect ? { name: "S02", query: { redirect } } : { name: "S02" };
+});
+
+const browseLocation = computed(() => safeRedirect(route.query.redirect));
+
+const passwordDescribedBy = computed(() => {
+  const ids: string[] = [];
+  if (errors.password) {
+    ids.push("signup-password-error");
+  }
+  if (password.value && evaluatePasswordStrength(password.value).hint) {
+    ids.push("signup-password-hint");
+  }
+  return ids.length > 0 ? ids.join(" ") : undefined;
 });
 
 function clearErrors(): void {
@@ -155,7 +169,13 @@ onMounted(async () => {
       >
         연구원 등록 시작하기
       </RouterLink>
-      <RouterLink to="/campus" class="btn btn-outline-light w-100">캠퍼스 둘러보기</RouterLink>
+      <RouterLink
+        :to="browseLocation"
+        class="btn btn-outline-light w-100"
+        data-testid="signup-browse-link"
+      >
+        캠퍼스 둘러보기
+      </RouterLink>
     </div>
 
     <template v-else>
@@ -187,10 +207,11 @@ onMounted(async () => {
           />
           <div v-if="errors.email" id="signup-email-error" class="invalid-feedback">
             {{ errors.email }}
+          </div>
+          <div v-if="emailTaken" class="mt-1">
             <RouterLink
-              v-if="emailTaken"
               :to="loginLocation"
-              class="ms-1 text-ink-strong"
+              class="touch-target px-2 small text-ink-strong"
               data-testid="email-taken-login-link"
             >
               로그인하기
@@ -210,13 +231,13 @@ onMounted(async () => {
             class="form-control"
             :class="{ 'is-invalid': Boolean(errors.password) }"
             :aria-invalid="Boolean(errors.password)"
-            :aria-describedby="errors.password ? 'signup-password-error' : undefined"
+            :aria-describedby="passwordDescribedBy"
             placeholder="8자 이상, 영문·숫자 포함"
           />
           <div v-if="errors.password" id="signup-password-error" class="invalid-feedback">
             {{ errors.password }}
           </div>
-          <PasswordStrengthMeter :password="password" />
+          <PasswordStrengthMeter :password="password" hint-id="signup-password-hint" />
         </div>
 
         <div class="mb-4">

@@ -277,14 +277,26 @@ describe("S02 LoginView", () => {
     wrapper.unmount();
   });
 
-  it("displays static notice from history.state and redirects immediately when already logged in", async () => {
+  it("displays static notice once (clears history state), enforces 44px touch target on forgot-password link, and redirects when logged in", async () => {
     const withNotice = await mountLogin("/login", {
       state: { authNotice: "GOOGLE_EMAIL_TAKEN" },
     });
     expect(withNotice.wrapper.find("[data-testid='login-notice']").text()).toContain(
       "같은 이메일로 가입한 계정이 있어요.",
     );
+    expect(withNotice.wrapper.find("[data-testid='forgot-password-link']").classes()).toContain(
+      "touch-target",
+    );
+    expect(withNotice.router.options.history.state.authNotice).toBeUndefined();
+
+    // Remounting after back/reload must not show the consumed notice again
     withNotice.wrapper.unmount();
+    const remounted = mount(LoginView, {
+      global: { plugins: [createPinia(), withNotice.router] },
+    });
+    await flushPromises();
+    expect(remounted.find("[data-testid='login-notice']").exists()).toBe(false);
+    remounted.unmount();
 
     const loggedIn = await mountLogin("/login?redirect=/my-lab", { loggedIn: true });
     await vi.waitFor(() => {

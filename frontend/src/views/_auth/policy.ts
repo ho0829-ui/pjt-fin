@@ -40,10 +40,11 @@ export function validatePassword(raw: string): string | null {
   if (!raw) {
     return "비밀번호를 입력해 주세요.";
   }
-  if (raw.length < 8) {
+  const length = Array.from(raw).length;
+  if (length < 8) {
     return "비밀번호는 8자 이상 입력해 주세요.";
   }
-  if (raw.length > 128) {
+  if (length > 128) {
     return "비밀번호는 128자 이하로 입력해 주세요.";
   }
   if (!HAS_LETTER_RE.test(raw) || !HAS_DIGIT_RE.test(raw)) {
@@ -79,9 +80,10 @@ export function evaluatePasswordStrength(raw: string): PasswordStrength {
     HAS_SYMBOL_RE.test(raw),
   ].filter(Boolean).length;
 
+  const length = Array.from(raw).length;
   let score = 0;
-  if (raw.length >= 10) score += 1;
-  if (raw.length >= 12) score += 1;
+  if (length >= 10) score += 1;
+  if (length >= 12) score += 1;
   if (classes >= 3) score += 1;
   if (classes >= 4) score += 1;
 
