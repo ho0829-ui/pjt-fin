@@ -784,6 +784,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/interests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upsert my interest profile (T7 onboarding)
+         * @description T7 관심사 문답(선호 연구동 0~4개, 학습 목표, 자가 수준)을 생성하거나 교체합니다. 추천 가중치 `weights`는 서버가 계산하며 요청 본문의 `weights`는 무시합니다.
+         */
+        put: operations["recommendations_me_interests_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/progress": {
         parameters: {
             query?: never;
@@ -950,6 +970,46 @@ export interface paths {
         get: operations["quizzes_question_hint_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get personalized or cold-start experiment recommendations
+         * @description S14(실험 결과)·T1(단말기 홈)·S26(라운지 글) 맥락에 맞춰 다음 실험을 추천하고 노출 로그(`RecommendationLog`)를 기록합니다. 캐시하지 않으며 비로그인 요청에는 IP당 분당 요청 수 제한(`recommend_anon`)이 적용됩니다.
+         */
+        get: operations["recommendations_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations/{log_id}/clicks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a recommendation click (idempotent)
+         * @description 추천 노출 로그의 클릭 시각(`clicked_at`)을 기록합니다. 이미 기록된 경우 기존 시각을 유지하며 200을 반환합니다. 다른 사용자의 로그는 존재를 숨기기 위해 404를 반환합니다.
+         */
+        post: operations["recommendations_click_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1464,6 +1524,13 @@ export interface components {
          * @enum {string}
          */
         GbRoleEnum: "player" | "host";
+        /**
+         * @description * `interview` - 면접 대비
+         *     * `fundamentals` - CS 기초 다지기
+         *     * `project` - 프로젝트 실전
+         * @enum {string}
+         */
+        GoalEnum: "interview" | "fundamentals" | "project";
         GoldenBellStats: {
             live_event_id: number | null;
             online: number | null;
@@ -1492,6 +1559,18 @@ export interface components {
         HealthStatus: {
             status: string;
         };
+        InterestProfileResponse: {
+            preferred_buildings: string[];
+            goal: components["schemas"]["GoalEnum"];
+            level: components["schemas"]["LevelEnum"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        InterestProfileUpdate: {
+            preferred_buildings: string[];
+            goal: components["schemas"]["GoalEnum"];
+            level: components["schemas"]["LevelEnum"];
+        };
         /**
          * @description * `choice` - choice
          *     * `predict` - predict
@@ -1516,6 +1595,13 @@ export interface components {
          * @enum {string}
          */
         LanguageEnum: "ko" | "en";
+        /**
+         * @description * `beginner` - 입문
+         *     * `intermediate` - 중급
+         *     * `advanced` - 심화
+         * @enum {string}
+         */
+        LevelEnum: "beginner" | "intermediate" | "advanced";
         LikeResult: {
             liked: boolean;
             like_count: number;
@@ -1734,6 +1820,28 @@ export interface components {
          * @enum {string}
          */
         ReasonEnum: "auth" | "model_not_found" | "unsupported_parameter" | "timeout" | "upstream_error" | "config_missing" | "dimension_mismatch";
+        RecommendationClickResponse: {
+            log_id: number;
+            /** Format: date-time */
+            clicked_at: string;
+        };
+        RecommendationItem: {
+            log_id: number;
+            rank: number;
+            reason: string;
+            experiment: components["schemas"]["RecommendedExperiment"];
+        };
+        RecommendationListResponse: {
+            recommendations: components["schemas"]["RecommendationItem"][];
+        };
+        RecommendedExperiment: {
+            slug: string;
+            title: string;
+            building_slug: string;
+            type_key: string;
+            difficulty: number;
+            is_flagship: boolean;
+        };
         ReviewExperimentRef: {
             slug: string;
             title: string;
@@ -4346,6 +4454,71 @@ export interface operations {
             };
         };
     };
+    recommendations_me_interests_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterestProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Saved interest profile (without internal weights) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["InterestProfileResponse"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Validation failed (`VALIDATION_FAILED`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
     quizzes_me_progress_list: {
         parameters: {
             query?: {
@@ -5054,6 +5227,157 @@ export interface operations {
             };
             /** @description Anonymous rate limit exceeded (`RATE_LIMITED`) */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    recommendations_list: {
+        parameters: {
+            query: {
+                /** @description 추천 위치 (`result`, `home`, `post`) */
+                context: "home" | "post" | "result";
+                /** @description `context=result`일 때 필수인 기준 실험 slug */
+                experiment?: string;
+                /** @description 반환 개수 (기본 6, 최소 1, 최대 10) */
+                limit?: number;
+                /** @description `context=post`일 때 필수인 라운지 게시글 양의 정수 ID */
+                post?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recommended experiments with impression log IDs and reasons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecommendationListResponse"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid query parameters (`VALIDATION_FAILED`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Invalid or expired token (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Source experiment or lounge post not found (`NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Anonymous rate limit exceeded (`RATE_LIMITED`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    recommendations_click_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                log_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Click timestamp recorded or preserved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RecommendationClickResponse"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid or expired token (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Recommendation log not found or owned by another user (`NOT_FOUND`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
