@@ -13,6 +13,7 @@
   --bs-secondary-bg: var(--color-device);
   --bs-tertiary-bg: var(--color-card);
   --bs-border-color: var(--color-line);
+  --bs-border-color-translucent: var(--color-line);
   --bs-card-bg: var(--color-card);
   --bs-card-border-color: var(--color-line);
   --bs-body-font-family: var(--font-body);
@@ -62,6 +63,11 @@ a.nav-link {
   border: 1px solid var(--panel-border);
   border-radius: var(--panel-radius);
   backdrop-filter: blur(12px);
+}
+
+.card {
+  --bs-card-bg: var(--color-card);
+  --bs-card-border-color: var(--color-line);
 }
 
 .text-ink-strong {

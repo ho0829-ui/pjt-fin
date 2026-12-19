@@ -7,7 +7,7 @@ declare module "vue-router" {
   interface RouteMeta {
     screenIds: string[];
     title: string;
-    owner?: ScreenOwner;
+    owner: ScreenOwner;
     layout: RouteLayout;
   }
 }

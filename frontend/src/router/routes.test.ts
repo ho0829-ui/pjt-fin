@@ -173,9 +173,9 @@ describe("routing & terminal frame behavior", () => {
     expect(wrapper.find("a[href='/']").exists()).toBe(true);
   });
 
-  it("renders S10 shell behind TerminalFrame with T1 placeholder on /campus/terminal/home", async () => {
+  it("preserves S10 shell DOM node across terminal open/tab-switch/close and handles ESC/focus accessibility", async () => {
     const router = createCampusRouter(createMemoryHistory());
-    await router.push("/campus/terminal/home");
+    await router.push("/campus");
     await router.isReady();
 
     const wrapper = mount(App, {
@@ -186,27 +186,57 @@ describe("routing & terminal frame behavior", () => {
     });
     await flushPromises();
 
+    const shellBeforeOpen = wrapper.find("[data-testid='campus-shell']").element;
+    const openLink = wrapper.find("a[href='/campus/terminal/home']").element as HTMLElement;
+    openLink.focus();
+    expect(document.activeElement).toBe(openLink);
+
+    await router.push("/campus/terminal/home");
+    await flushPromises();
+
     const frame = wrapper.find("[data-testid='terminal-frame']");
-    expect(wrapper.find("[data-testid='campus-shell']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
     expect(frame.exists()).toBe(true);
+    expect(frame.attributes("aria-modal")).toBe("true");
     expect(document.activeElement).toBe(frame.element);
     expect(wrapper.text()).toContain("S10");
     expect(wrapper.text()).toContain("T1");
     expect(wrapper.text()).toContain("단말기 홈");
 
-    // ESC closes terminal back to /campus
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    // Tab switch keeps the same S10 shell node
+    await router.push("/campus/terminal/metro");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
+    expect(wrapper.text()).toContain("T4");
+
+    // IME composing ESC must not close terminal
+    const imeEsc = new KeyboardEvent("keydown", { key: "Escape", isComposing: true });
+    window.dispatchEvent(imeEsc);
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/campus/terminal/metro");
+
+    // Already defaultPrevented ESC must not close terminal
+    const preventedEsc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    preventedEsc.preventDefault();
+    window.dispatchEvent(preventedEsc);
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/campus/terminal/metro");
+
+    // Normal ESC closes terminal back to /campus, keeps S10 shell node, and restores focus
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
     await flushPromises();
 
     expect(router.currentRoute.value.path).toBe("/campus");
     expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
+    expect(document.activeElement).toBe(openLink);
 
     wrapper.unmount();
   });
 
-  it("routes /errors/ai-budget to E02 view with h1 title and /maintenance to E03 view", async () => {
+  it("routes /errors/ai-budget to E02 (ignoring ?hint= query, allowing history.state.hint, safe back fallback) and /maintenance to E03", async () => {
     const router = createCampusRouter(createMemoryHistory());
-    await router.push("/errors/ai-budget");
+    await router.push("/errors/ai-budget?hint=spoofed-text");
     await router.isReady();
 
     const wrapper = mount(App, {
@@ -217,6 +247,20 @@ describe("routing & terminal frame behavior", () => {
     expect(router.currentRoute.value.name).toBe("E02");
     expect(wrapper.find("[data-testid='view-e02']").exists()).toBe(true);
     expect(wrapper.find("h1").text()).toContain("오늘 AI 사용 한도에 도달했어요");
+    expect(wrapper.text()).not.toContain("spoofed-text");
+    expect(wrapper.find("[data-testid='ai-fallback-hint']").exists()).toBe(false);
+
+    // Without in-app back history, 돌아가기 goes to /campus
+    await wrapper.find("[data-testid='e02-back']").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/campus");
+
+    // Passing hint via history.state renders static hint
+    await router.push({ name: "E02", state: { hint: "준비 큐 순서를 먼저 살펴보세요." } });
+    await flushPromises();
+    expect(wrapper.find("[data-testid='ai-fallback-hint']").text()).toContain(
+      "준비 큐 순서를 먼저 살펴보세요.",
+    );
 
     await router.push("/maintenance");
     await flushPromises();

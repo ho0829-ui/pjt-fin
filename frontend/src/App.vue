@@ -9,15 +9,7 @@ const layout = computed<RouteLayout>(() => route.meta.layout ?? "default");
 </script>
 
 <template>
-  <div v-if="layout === 'fullscreen'" class="layout-fullscreen min-vh-100" data-layout="fullscreen">
+  <div class="min-vh-100 d-flex flex-column" :class="`layout-${layout}`" :data-layout="layout">
     <RouterView />
-  </div>
-  <div v-else-if="layout === 'terminal'" class="layout-terminal min-vh-100" data-layout="terminal">
-    <RouterView />
-  </div>
-  <div v-else class="layout-default min-vh-100 d-flex flex-column" data-layout="default">
-    <main class="flex-grow-1">
-      <RouterView />
-    </main>
   </div>
 </template>

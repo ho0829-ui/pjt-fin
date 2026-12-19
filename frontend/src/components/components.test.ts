@@ -70,6 +70,14 @@ describe("shared state components", () => {
       await wrapper.find("[data-testid='error-retry']").trigger("click");
       expect(wrapper.emitted("retry")).toHaveLength(1);
     }
+
+    const noTraceError = new ApiError({
+      status: 500,
+      code: "INTERNAL_ERROR",
+      message: "오류",
+    });
+    const noTraceWrapper = mount(ErrorState, { props: { error: noTraceError } });
+    expect(noTraceWrapper.find("[data-testid='error-trace']").exists()).toBe(false);
   });
 });
 
@@ -82,6 +90,8 @@ describe("shared AI components & aiState mapping", () => {
     expect(aiStateFromCode("AI_UNAVAILABLE")).toBe("unavailable");
     expect(aiStateFromCode("RATE_LIMITED")).toBeNull();
     expect(aiStateFromCode("NETWORK_ERROR")).toBeNull();
+    expect(aiStateFromCode("constructor")).toBeNull();
+    expect(aiStateFromCode("toString")).toBeNull();
     expect(aiStateFromCode(null)).toBeNull();
   });
 

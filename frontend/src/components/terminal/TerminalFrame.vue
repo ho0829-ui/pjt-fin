@@ -5,6 +5,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 const router = useRouter();
 const route = useRoute();
 const frameRef = ref<HTMLElement | null>(null);
+let previousFocus: HTMLElement | null = null;
 
 const quickLinks = [
   { id: "T2", label: "조교", to: "/campus/terminal/ta" },
@@ -23,19 +24,24 @@ function closeTerminal(): void {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    closeTerminal();
+  if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) {
+    return;
   }
+  event.preventDefault();
+  closeTerminal();
 }
 
 onMounted(() => {
+  previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   frameRef.value?.focus();
   window.addEventListener("keydown", handleKeydown);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleKeydown);
+  if (previousFocus && previousFocus.isConnected) {
+    previousFocus.focus();
+  }
 });
 </script>
 
@@ -44,6 +50,7 @@ onBeforeUnmount(() => {
     ref="frameRef"
     class="terminal-frame d-flex flex-column"
     role="dialog"
+    aria-modal="true"
     aria-label="연구원 단말기"
     tabindex="-1"
     data-testid="terminal-frame"

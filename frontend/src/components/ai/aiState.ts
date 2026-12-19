@@ -2,13 +2,13 @@ import type { ErrorCode } from "@/api/errors";
 
 export type AiState = "budget" | "email" | "guest" | "login" | "unavailable" | null;
 
-const AI_STATE_BY_CODE: Partial<Record<ErrorCode, Exclude<AiState, null>>> = {
-  AI_BUDGET_EXCEEDED: "budget",
-  EMAIL_NOT_VERIFIED: "email",
-  GUEST_NOT_ALLOWED: "guest",
-  AUTH_REQUIRED: "login",
-  AI_UNAVAILABLE: "unavailable",
-};
+const AI_STATE_BY_CODE = new Map<string, Exclude<AiState, null>>([
+  ["AI_BUDGET_EXCEEDED", "budget"],
+  ["EMAIL_NOT_VERIFIED", "email"],
+  ["GUEST_NOT_ALLOWED", "guest"],
+  ["AUTH_REQUIRED", "login"],
+  ["AI_UNAVAILABLE", "unavailable"],
+]);
 
 /**
  * API / SSE 에러 코드를 AI 화면 상태로 변환한다.
@@ -16,5 +16,5 @@ const AI_STATE_BY_CODE: Partial<Record<ErrorCode, Exclude<AiState, null>>> = {
  */
 export function aiStateFromCode(code: ErrorCode | string | null | undefined): AiState {
   if (!code) return null;
-  return AI_STATE_BY_CODE[code as ErrorCode] ?? null;
+  return AI_STATE_BY_CODE.get(code) ?? null;
 }
