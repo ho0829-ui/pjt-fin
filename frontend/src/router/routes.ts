@@ -15,6 +15,9 @@ declare module "vue-router" {
 const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
 const campusShellView = () => import("@/views/S10-campus/CampusShellView.vue");
 const terminalFrameView = () => import("@/components/terminal/TerminalFrame.vue");
+const notFoundView = () => import("@/views/E01-not-found/NotFoundView.vue");
+const aiBudgetView = () => import("@/views/E02-ai-budget/AiBudgetView.vue");
+const maintenanceView = () => import("@/views/E03-maintenance/MaintenanceView.vue");
 
 /**
  * 05-screens.md 기준 43개 화면 사전 등록 라우트 표.
@@ -278,19 +281,19 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/errors/ai-budget",
     name: "E02",
-    component: placeholderView,
+    component: aiBudgetView,
     meta: { screenIds: ["E02"], title: "AI 예산 초과", owner: "B", layout: "default" },
   },
   {
     path: "/maintenance",
     name: "E03",
-    component: placeholderView,
+    component: maintenanceView,
     meta: { screenIds: ["E03"], title: "점검 중", owner: "B", layout: "default" },
   },
   {
     path: "/:pathMatch(.*)*",
     name: "E01",
-    component: placeholderView,
+    component: notFoundView,
     meta: { screenIds: ["E01"], title: "페이지를 찾을 수 없어요", owner: "B", layout: "default" },
   },
 ];

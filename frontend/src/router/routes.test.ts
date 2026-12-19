@@ -156,13 +156,21 @@ describe("route table (43 screens)", () => {
 });
 
 describe("routing & terminal frame behavior", () => {
-  it("routes unknown paths to E01 and updates document.title", async () => {
+  it("routes unknown paths to E01 view and updates document.title", async () => {
     const router = createCampusRouter(createMemoryHistory());
     await router.push("/does-not-exist-path");
     await router.isReady();
 
+    const wrapper = mount(App, {
+      global: { plugins: [createPinia(), router] },
+    });
+    await flushPromises();
+
     expect(router.currentRoute.value.name).toBe("E01");
     expect(document.title).toContain("페이지를 찾을 수 없어요");
+    expect(wrapper.find("[data-testid='view-e01']").exists()).toBe(true);
+    expect(wrapper.find("a[href='/campus']").exists()).toBe(true);
+    expect(wrapper.find("a[href='/']").exists()).toBe(true);
   });
 
   it("renders S10 shell behind TerminalFrame with T1 placeholder on /campus/terminal/home", async () => {
@@ -196,11 +204,23 @@ describe("routing & terminal frame behavior", () => {
     wrapper.unmount();
   });
 
-  it("routes /errors/ai-budget to E02", async () => {
+  it("routes /errors/ai-budget to E02 view with h1 title and /maintenance to E03 view", async () => {
     const router = createCampusRouter(createMemoryHistory());
     await router.push("/errors/ai-budget");
     await router.isReady();
 
+    const wrapper = mount(App, {
+      global: { plugins: [createPinia(), router] },
+    });
+    await flushPromises();
+
     expect(router.currentRoute.value.name).toBe("E02");
+    expect(wrapper.find("[data-testid='view-e02']").exists()).toBe(true);
+    expect(wrapper.find("h1").text()).toContain("오늘 AI 사용 한도에 도달했어요");
+
+    await router.push("/maintenance");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("E03");
+    expect(wrapper.find("[data-testid='view-e03']").exists()).toBe(true);
   });
 });
