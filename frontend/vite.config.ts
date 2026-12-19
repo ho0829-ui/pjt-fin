@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 
 import vue from "@vitejs/plugin-vue";
@@ -5,9 +6,16 @@ import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
+  const frontendDir = fileURLToPath(new URL(".", import.meta.url));
+  const repoRootDir = resolve(frontendDir, "..");
+
+  // 우선순위: 프로세스 환경 > frontend/.env* > 루트 .env*
+  const rootEnv = loadEnv(mode, repoRootDir, "");
+  const frontendEnv = loadEnv(mode, frontendDir, "");
+  const env = { ...rootEnv, ...frontendEnv };
+
   const backendPort = Number(env.BACKEND_PORT || 8000);
-  const vitePort = Number(env.VITE_PORT || 5173);
+  const vitePort = Number(env.VITE_PORT || env.WEB_PORT || 5173);
 
   return {
     plugins: [vue()],
@@ -18,7 +26,7 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       port: Number.isFinite(vitePort) ? vitePort : 5173,
-      strictPort: false,
+      strictPort: true,
       proxy: {
         "/api": {
           target: `http://localhost:${Number.isFinite(backendPort) ? backendPort : 8000}`,

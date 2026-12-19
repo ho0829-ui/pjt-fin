@@ -9,6 +9,7 @@ const backendDir = resolve(frontendDir, "..", "backend");
 const outputPath = resolve(frontendDir, "src", "api", "schema.d.ts");
 const tempDir = mkdtempSync(join(tmpdir(), "cs-campus-openapi-"));
 const schemaFile = join(tempDir, "schema.yml");
+const pnpmCmd = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 
 const HEADER = "/* 자동 생성 — 직접 수정 금지, `pnpm gen:api`로 갱신하세요. */\n\n";
 
@@ -22,8 +23,7 @@ try {
     },
   );
 
-  const openapiBin = resolve(frontendDir, "node_modules", ".bin", "openapi-typescript");
-  execFileSync(openapiBin, [schemaFile, "-o", outputPath], {
+  execFileSync(pnpmCmd, ["exec", "openapi-typescript", schemaFile, "-o", outputPath], {
     cwd: frontendDir,
     stdio: "inherit",
   });
