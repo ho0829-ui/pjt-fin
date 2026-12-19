@@ -21,7 +21,12 @@ async function redirectToLogin(notice: AuthNoticeCode, message?: string): Promis
   if (notice === "GOOGLE_FORBIDDEN" && message) {
     state.authNoticeMessage = message;
   }
-  await router.replace({ name: "S02", state });
+  const savedRedirect = consumeAuthRedirect("");
+  await router.replace({
+    name: "S02",
+    query: savedRedirect ? { redirect: savedRedirect } : undefined,
+    state,
+  });
 }
 
 onMounted(async () => {

@@ -56,7 +56,10 @@ describe("S06 GoogleDoneView", () => {
     apiClient.defaults.adapter = originalAdapter;
   });
 
-  async function runCallback(initialPath: string) {
+  async function runCallback(
+    initialPath: string,
+    setupAdapter: (router: ReturnType<typeof createCampusRouter>) => AxiosAdapter,
+  ) {
     const pinia = createPinia();
     setActivePinia(pinia);
     const auth = useAuthStore();
@@ -64,56 +67,74 @@ describe("S06 GoogleDoneView", () => {
     await router.push(initialPath);
     await router.isReady();
 
+    const visited: string[] = [];
+    router.afterEach((to) => {
+      visited.push(to.fullPath);
+    });
+
+    apiClient.defaults.adapter = setupAdapter(router);
+
     const wrapper = mount(GoogleDoneView, {
       global: { plugins: [pinia, router] },
     });
     await flushPromises();
-    return { wrapper, router, auth };
+    return { wrapper, router, auth, visited };
   }
 
-  it("exchanges once on 200, consumes safe auth:redirect, strips query, and sets session", async () => {
+  it("strips query before requesting exchange on 200, consumes safe auth:redirect, and sets session", async () => {
     window.sessionStorage.setItem(AUTH_REDIRECT_STORAGE_KEY, "/my-lab");
     let calls = 0;
+    let fullPathAtRequest: string | null = null;
 
-    apiClient.defaults.adapter = async (config) => {
-      calls += 1;
-      return {
-        status: 200,
-        statusText: "OK",
-        data: { data: googleSession, meta: {} },
-        headers: new AxiosHeaders(),
-        config,
-      };
-    };
-
-    const { wrapper, router, auth } = await runCallback("/auth/google/done?code=c1&state=s1");
+    const { wrapper, router, auth, visited } = await runCallback(
+      "/auth/google/done?code=c1&state=s1",
+      (r) => async (config) => {
+        calls += 1;
+        fullPathAtRequest = r.currentRoute.value.fullPath;
+        return {
+          status: 200,
+          statusText: "OK",
+          data: { data: googleSession, meta: {} },
+          headers: new AxiosHeaders(),
+          config,
+        };
+      },
+    );
 
     await vi.waitFor(() => {
       expect(router.currentRoute.value.path).toBe("/my-lab");
     });
     expect(calls).toBe(1);
+    expect(fullPathAtRequest).toBe("/auth/google/done");
+    expect(visited[0]).toBe("/auth/google/done");
     expect(auth.isAuthenticated).toBe(true);
     expect(window.sessionStorage.getItem(AUTH_REDIRECT_STORAGE_KEY)).toBeNull();
-    expect(router.currentRoute.value.fullPath).not.toContain("code=");
     wrapper.unmount();
   });
 
-  it("redirects to T7 onboarding on 201 (new account)", async () => {
+  it("strips query before exchange and redirects to T7 onboarding on 201 (new account)", async () => {
     window.sessionStorage.setItem(AUTH_REDIRECT_STORAGE_KEY, "/my-lab");
+    let fullPathAtRequest: string | null = null;
 
-    apiClient.defaults.adapter = async (config) => ({
-      status: 201,
-      statusText: "Created",
-      data: { data: googleSession, meta: {} },
-      headers: new AxiosHeaders(),
-      config,
-    });
-
-    const { wrapper, router, auth } = await runCallback("/auth/google/done?code=c2&state=s2");
+    const { wrapper, router, auth, visited } = await runCallback(
+      "/auth/google/done?code=c2&state=s2",
+      (r) => async (config) => {
+        fullPathAtRequest = r.currentRoute.value.fullPath;
+        return {
+          status: 201,
+          statusText: "Created",
+          data: { data: googleSession, meta: {} },
+          headers: new AxiosHeaders(),
+          config,
+        };
+      },
+    );
 
     await vi.waitFor(() => {
       expect(router.currentRoute.value.path).toBe("/campus/terminal/onboarding");
     });
+    expect(fullPathAtRequest).toBe("/auth/google/done");
+    expect(visited[0]).toBe("/auth/google/done");
     expect(auth.isAuthenticated).toBe(true);
     expect(window.sessionStorage.getItem(AUTH_REDIRECT_STORAGE_KEY)).toBeNull();
     wrapper.unmount();
@@ -161,17 +182,26 @@ describe("S06 GoogleDoneView", () => {
       expectServerMessage: false,
     },
   ])(
-    "redirects to S02 with $expectedNotice on $label",
+    "strips query before request and redirects to S02 with $expectedNotice (preserving redirect) on $label",
     async ({ status, code, message, expectedNotice, expectServerMessage }) => {
-      apiClient.defaults.adapter = async (config) => {
-        throw makeAxiosError(status, { error: { code, message, details: {} } }, config);
-      };
+      window.sessionStorage.setItem(AUTH_REDIRECT_STORAGE_KEY, "/labs/os");
+      let fullPathAtRequest: string | null = null;
 
-      const { wrapper, router } = await runCallback("/auth/google/done?code=c3&state=s3");
+      const { wrapper, router, visited } = await runCallback(
+        "/auth/google/done?code=c3&state=s3",
+        (r) => async (config) => {
+          fullPathAtRequest = r.currentRoute.value.fullPath;
+          throw makeAxiosError(status, { error: { code, message, details: {} } }, config);
+        },
+      );
 
       await vi.waitFor(() => {
         expect(router.currentRoute.value.name).toBe("S02");
       });
+      expect(fullPathAtRequest).toBe("/auth/google/done");
+      expect(visited[0]).toBe("/auth/google/done");
+      expect(router.currentRoute.value.query.redirect).toBe("/labs/os");
+      expect(window.sessionStorage.getItem(AUTH_REDIRECT_STORAGE_KEY)).toBeNull();
       expect(router.options.history.state).toMatchObject({ authNotice: expectedNotice });
       if (expectServerMessage) {
         expect(router.options.history.state).toMatchObject({ authNoticeMessage: message });
@@ -180,22 +210,26 @@ describe("S06 GoogleDoneView", () => {
     },
   );
 
-  it("redirects to S02 with GOOGLE_CANCELED without API call on ?error= or missing code/state", async () => {
+  it("strips query and redirects to S02 with GOOGLE_CANCELED (preserving redirect) without API call on ?error= or missing code/state", async () => {
     const adapterSpy = vi.fn();
-    apiClient.defaults.adapter = adapterSpy;
+    window.sessionStorage.setItem(AUTH_REDIRECT_STORAGE_KEY, "/my-lab");
 
-    const withError = await runCallback("/auth/google/done?error=access_denied");
+    const withError = await runCallback("/auth/google/done?error=access_denied", () => adapterSpy);
     await vi.waitFor(() => {
       expect(withError.router.currentRoute.value.name).toBe("S02");
     });
+    expect(withError.visited[0]).toBe("/auth/google/done");
+    expect(withError.router.currentRoute.value.query.redirect).toBe("/my-lab");
     expect(withError.router.options.history.state).toMatchObject({ authNotice: "GOOGLE_CANCELED" });
     expect(adapterSpy).not.toHaveBeenCalled();
     withError.wrapper.unmount();
 
-    const missingParams = await runCallback("/auth/google/done?code=only_code");
+    const missingParams = await runCallback("/auth/google/done?code=only_code", () => adapterSpy);
     await vi.waitFor(() => {
       expect(missingParams.router.currentRoute.value.name).toBe("S02");
     });
+    expect(missingParams.visited[0]).toBe("/auth/google/done");
+    expect(missingParams.router.currentRoute.value.query.redirect).toBeUndefined();
     expect(missingParams.router.options.history.state).toMatchObject({
       authNotice: "GOOGLE_CANCELED",
     });
