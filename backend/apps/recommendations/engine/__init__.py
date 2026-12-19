@@ -21,6 +21,11 @@ from apps.recommendations.engine.signals import (
     post_signal,
     prereq_signal,
 )
+from apps.recommendations.engine.similarity import (
+    SIMILARITY_MIN_COMMON_USERS,
+    SIMILARITY_TOP_K,
+    compute_similarities,
+)
 
 __all__ = [
     "CandidateExperiment",
@@ -28,10 +33,13 @@ __all__ = [
     "DIVERSITY_DECAY",
     "POST_SIGNAL_WEIGHT",
     "SIGNAL_WEIGHTS",
+    "SIMILARITY_MIN_COMMON_USERS",
+    "SIMILARITY_TOP_K",
     "ScoredCandidate",
     "UserInterest",
     "build_reason",
     "cf_signal",
+    "compute_similarities",
     "filter_candidates",
     "follow_signal",
     "has_batchim",

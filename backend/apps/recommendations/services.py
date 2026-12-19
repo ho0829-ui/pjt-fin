@@ -5,18 +5,26 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from django.apps import apps
+from django.db import transaction
 from django.db.models import Count, F, Max
 from django.utils import timezone
 
 from apps.common.exceptions import NotFound
 from apps.labs.models import ConceptPrerequisite, Experiment, ExperimentConcept, ExperimentStatus
-from apps.quizzes.models import ExperimentProgress, ProgressStatus, QuestionConcept, QuizAttempt
+from apps.quizzes.models import (
+    AttemptContext,
+    ExperimentProgress,
+    ProgressStatus,
+    QuestionConcept,
+    QuizAttempt,
+)
 from apps.recommendations.engine import (
     CandidateExperiment,
     ConceptRef,
     ScoredCandidate,
     UserInterest,
     build_reason,
+    compute_similarities,
     filter_candidates,
     score_cold_start,
     score_personalized,
@@ -441,4 +449,55 @@ def record_recommendation_click(*, user: Any | None, log_id: int) -> dict[str, A
     return {
         "log_id": log.id,
         "clicked_at": clicked_at,
+    }
+
+
+RECOMPUTE_SIMILARITIES_TASK_NAME = "recommendations.recompute_similarities"
+
+
+def recompute_similarities() -> dict[str, int]:
+    """완료·실험 풀이 이진 행렬로 ItemSimilarity 상위 20개를 기준 실험 단위로 교체한다."""
+    pairs: set[tuple[int, int]] = set(
+        ExperimentProgress.objects.filter(status=ProgressStatus.COMPLETED).values_list(
+            "user_id",
+            "experiment_id",
+        )
+    )
+    pairs.update(
+        QuizAttempt.objects.filter(context=AttemptContext.EXPERIMENT)
+        .values_list("user_id", "question__experiment_id")
+        .distinct()
+    )
+
+    similarities = compute_similarities(pairs)
+    now = timezone.now()
+
+    existing_sources = set(
+        ItemSimilarity.objects.values_list("source_experiment_id", flat=True).distinct()
+    )
+    stale_sources = existing_sources - set(similarities.keys())
+    if stale_sources:
+        with transaction.atomic():
+            ItemSimilarity.objects.filter(source_experiment_id__in=stale_sources).delete()
+
+    rows_written = 0
+    for source_id, targets in similarities.items():
+        with transaction.atomic():
+            ItemSimilarity.objects.filter(source_experiment_id=source_id).delete()
+            new_rows = [
+                ItemSimilarity(
+                    source_experiment_id=source_id,
+                    target_experiment_id=target_id,
+                    score=score,
+                    computed_at=now,
+                )
+                for target_id, score in targets
+            ]
+            ItemSimilarity.objects.bulk_create(new_rows)
+            rows_written += len(new_rows)
+
+    return {
+        "sources_updated": len(similarities),
+        "sources_cleared": len(stale_sources),
+        "rows_written": rows_written,
     }
