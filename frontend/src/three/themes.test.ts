@@ -82,19 +82,29 @@ describe("Three.js lab theme skins", () => {
     }
   });
 
-  it("src/three/**/*.ts 코드에 HEX·rgb() 하드코딩 색상이 없다", () => {
+  it("src/three/**/*.ts 코드에 HEX·rgb()·0x·hsl() 하드코딩 색상이 없다 (M18·N7)", () => {
     const files = collectThreeTsFiles(threeDir);
     expect(files.length).toBeGreaterThan(0);
 
     const hexPattern = /#[0-9a-fA-F]{3,8}\b/g;
     const rgbPattern = /\brgba?\s*\(/gi;
+    const hexNumberPattern = /\b0x[0-9a-fA-F]{6}\b/g;
+    const hslPattern = /\bhsla?\s*\(/gi;
 
     for (const file of files) {
       const content = readFileSync(file, "utf8");
       const hexMatches = content.match(hexPattern) ?? [];
       const rgbMatches = content.match(rgbPattern) ?? [];
+      const hexNumMatches = content.match(hexNumberPattern) ?? [];
+      const hslMatches = content.match(hslPattern) ?? [];
       expect(hexMatches, `Found HEX color in ${file}: ${hexMatches.join(", ")}`).toEqual([]);
       expect(rgbMatches, `Found rgb()/rgba() color in ${file}: ${rgbMatches.join(", ")}`).toEqual(
+        [],
+      );
+      expect(hexNumMatches, `Found 0xRRGGBB color in ${file}: ${hexNumMatches.join(", ")}`).toEqual(
+        [],
+      );
+      expect(hslMatches, `Found hsl()/hsla() color in ${file}: ${hslMatches.join(", ")}`).toEqual(
         [],
       );
     }

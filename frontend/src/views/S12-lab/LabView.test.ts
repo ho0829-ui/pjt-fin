@@ -12,6 +12,7 @@ import * as qualityModule from "@/three/quality";
 import type { LabSceneHandle, LabSceneOptions } from "@/three/types";
 
 import { LAB_VIEW_MODE_STORAGE_KEY } from "./labHelpers";
+import LabSceneCanvas from "./LabSceneCanvas.vue";
 import LabView from "./LabView.vue";
 
 vi.mock("@/three/quality", async (importOriginal) => {
@@ -527,5 +528,121 @@ describe("S12 LabView", () => {
     expect(wrapper.find("[data-testid='view-s12']").attributes("style")).toContain(
       "--lab-accent: var(--color-ink-muted)",
     );
+  });
+
+  it("늦은 getBuilding 응답이 최신 연구동을 덮어쓰지 않는다 (M16)", async () => {
+    let resolveOs!: (detail: buildingsApi.BuildingDetail) => void;
+    vi.mocked(buildingsApi.getBuilding).mockImplementation((slug) => {
+      if (slug === "os") {
+        return new Promise((resolve) => {
+          resolveOs = resolve;
+        });
+      }
+      return Promise.resolve(
+        makeBuilding({
+          slug: "network",
+          name: "네트워크 연구동",
+          theme: "harbor_post_office",
+        }),
+      );
+    });
+
+    const { wrapper, router } = await mountLab("/labs/os", { viewportWidth: 1440 });
+    await flushPromises();
+    await router.push("/labs/network");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='s12-building-name']").text()).toBe("네트워크 연구동");
+    expect(document.title).toBe("네트워크 연구동 · 연구실");
+
+    resolveOs(makeBuilding({ slug: "os", name: "운영체제 연구동" }));
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='s12-building-name']").text()).toBe("네트워크 연구동");
+    expect(document.title).toBe("네트워크 연구동 · 연구실");
+  });
+
+  it("품질 판별 경쟁에서 늦게 도착한 이전 결과는 마지막 판별 결과를 덮지 않는다 (M24)", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockImplementation((slug) =>
+      Promise.resolve(
+        makeBuilding({
+          slug,
+          name: slug === "os" ? "운영체제 연구동" : "네트워크 연구동",
+          theme: slug === "os" ? "engine_room" : "harbor_post_office",
+        }),
+      ),
+    );
+
+    let resolveFirstQuality!: (res: qualityModule.DetectedQualityResult) => void;
+    vi.mocked(qualityModule.detectDeviceQuality)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirstQuality = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ quality: "high", tier: 3 });
+
+    const { wrapper, router } = await mountLab("/labs/os", { viewportWidth: 1440 });
+    await flushPromises();
+
+    await router.push("/labs/network");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='lab-quality-badge']").text()).toContain("높음");
+
+    resolveFirstQuality({ quality: "low", tier: 1 });
+    await flushPromises();
+    expect(wrapper.find("[data-testid='lab-quality-badge']").text()).toContain("높음");
+  });
+
+  it("언마운트 뒤 늦게 도착한 getBuilding 응답은 제목을 덮지 않고 진행 API도 부르지 않는다 (M30)", async () => {
+    let resolveDetail!: (detail: buildingsApi.BuildingDetail) => void;
+    vi.mocked(buildingsApi.getBuilding).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDetail = resolve;
+        }),
+    );
+
+    const { wrapper } = await mountLab("/labs/os", {
+      authenticated: true,
+      viewportWidth: 1440,
+    });
+    document.title = "캠퍼스 지도 | CS 실험 캠퍼스";
+    wrapper.unmount();
+
+    resolveDetail(makeBuilding());
+    await flushPromises();
+
+    expect(document.title).toBe("캠퍼스 지도 | CS 실험 캠퍼스");
+    expect(experimentsApi.getMyProgress).not.toHaveBeenCalled();
+  });
+
+  it("동적 import가 끝나기 전에 LabSceneCanvas가 언마운트되면 장면을 생성하지 않는다 (M17)", async () => {
+    let resolveModule!: (mod: typeof import("@/three/createLabScene")) => void;
+    const delayedCreate = vi.fn();
+    const loadSceneModule = () =>
+      new Promise<typeof import("@/three/createLabScene")>((resolve) => {
+        resolveModule = resolve;
+      });
+
+    const wrapper = mount(LabSceneCanvas, {
+      props: {
+        buildingName: "운영체제 연구동",
+        theme: "engine_room",
+        benches: [],
+        highlightedSlug: null,
+        quality: "high",
+        loadSceneModule,
+      },
+    });
+    wrapper.unmount();
+
+    resolveModule({
+      createLabScene: delayedCreate,
+    } as unknown as typeof import("@/three/createLabScene"));
+    await flushPromises();
+
+    expect(delayedCreate).not.toHaveBeenCalled();
   });
 });
