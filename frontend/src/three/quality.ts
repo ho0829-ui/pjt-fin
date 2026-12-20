@@ -1,0 +1,203 @@
+import { getGPUTier } from "detect-gpu";
+
+import type { ActiveQualityTier, QualityTier } from "./types";
+
+export const GPU_TIER_CACHE_KEY = "s12-gpu-tier";
+export const DETECT_GPU_BENCHMARKS_URL = "/detect-gpu";
+export const FPS_WINDOW_MS = 5000;
+export const FPS_TARGET_DESKTOP = 50;
+export const FPS_TARGET_MOBILE = 25;
+export const MAX_FPS_DOWNGRADES = 2;
+
+export interface QualityInput {
+  tier: number | null;
+  isMobile: boolean;
+  webgl: boolean;
+  userPref?: "3d" | "2d" | null;
+}
+
+export interface DetectedQualityResult {
+  quality: QualityTier;
+  tier: number | null;
+  gpu?: string;
+}
+
+interface CachedGpuTier {
+  tier: number;
+  isMobile: boolean;
+  gpu?: string;
+}
+
+/**
+ * 기기 성능·WebGL 지원·사용자 선택에 따라 3D 품질 단계를 결정하는 순수 함수 (07 §5).
+ */
+export function pickQuality(input: QualityInput): QualityTier {
+  if (input.userPref === "2d") return "2d";
+  if (!input.webgl) return "2d";
+  if (input.tier === null || !Number.isFinite(input.tier) || input.tier <= 0) {
+    return "2d";
+  }
+  if (input.tier === 1) return "low";
+  if (input.tier === 2) return "medium";
+  return input.isMobile ? "medium" : "high";
+}
+
+export function stepDownQuality(current: ActiveQualityTier): ActiveQualityTier | null {
+  if (current === "high") return "medium";
+  if (current === "medium") return "low";
+  return null;
+}
+
+export function qualityLabel(quality: ActiveQualityTier): string {
+  if (quality === "high") return "높음";
+  if (quality === "medium") return "중간";
+  return "낮음";
+}
+
+export function hasWebGLSupport(): boolean {
+  if (typeof document === "undefined") return false;
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+    if (!gl) return false;
+    const ext = gl.getExtension("WEBGL_lose_context");
+    ext?.loseContext();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readCachedGpuTier(): CachedGpuTier | null {
+  try {
+    const raw = window.sessionStorage.getItem(GPU_TIER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedGpuTier>;
+    if (typeof parsed.tier !== "number" || !Number.isFinite(parsed.tier)) return null;
+    return {
+      tier: parsed.tier,
+      isMobile: Boolean(parsed.isMobile),
+      gpu: typeof parsed.gpu === "string" ? parsed.gpu : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedGpuTier(value: CachedGpuTier): void {
+  try {
+    window.sessionStorage.setItem(GPU_TIER_CACHE_KEY, JSON.stringify(value));
+  } catch {
+    // sessionStorage 비활성 환경에서는 캐시만 건너뛴다.
+  }
+}
+
+export async function detectDeviceQuality(options: {
+  isMobile: boolean;
+  userPref?: "3d" | "2d" | null;
+}): Promise<DetectedQualityResult> {
+  if (options.userPref === "2d") {
+    return { quality: "2d", tier: null };
+  }
+
+  const webgl = hasWebGLSupport();
+  if (!webgl) {
+    return { quality: "2d", tier: null };
+  }
+
+  const cached = readCachedGpuTier();
+  if (cached) {
+    return {
+      quality: pickQuality({
+        tier: cached.tier,
+        isMobile: options.isMobile || cached.isMobile,
+        webgl: true,
+        userPref: options.userPref,
+      }),
+      tier: cached.tier,
+      gpu: cached.gpu,
+    };
+  }
+
+  try {
+    const result = await getGPUTier({ benchmarksURL: DETECT_GPU_BENCHMARKS_URL });
+    const entry: CachedGpuTier = {
+      tier: result.tier,
+      isMobile: Boolean(result.isMobile),
+      gpu: result.gpu,
+    };
+    writeCachedGpuTier(entry);
+
+    return {
+      quality: pickQuality({
+        tier: result.tier,
+        isMobile: options.isMobile || Boolean(result.isMobile),
+        webgl: true,
+        userPref: options.userPref,
+      }),
+      tier: result.tier,
+      gpu: result.gpu,
+    };
+  } catch {
+    return { quality: "2d", tier: null };
+  }
+}
+
+export interface FpsMonitorOptions {
+  isMobile: boolean;
+  initialQuality: ActiveQualityTier;
+  onDowngrade: (nextQuality: ActiveQualityTier) => void;
+  onSuggest2D: () => void;
+}
+
+export interface FpsMonitor {
+  recordFrame(nowMs: number): void;
+  getState(): { quality: ActiveQualityTier; downgrades: number; suggested2D: boolean };
+}
+
+/**
+ * 5초 평균 fps가 목표(데스크톱 50 / 모바일 25) 미만이면 단계적으로 품질을 낮춘다.
+ * 최대 2회 하향하며, "낮음"에서도 부족하면 자동 전환하지 않고 2D 제안만 1회 호출한다.
+ */
+export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
+  let quality: ActiveQualityTier = options.initialQuality;
+  let downgrades = 0;
+  let suggested2D = false;
+  let windowStartMs: number | null = null;
+  let frames = 0;
+
+  const targetFps = options.isMobile ? FPS_TARGET_MOBILE : FPS_TARGET_DESKTOP;
+
+  return {
+    recordFrame(nowMs: number): void {
+      if (windowStartMs === null) {
+        windowStartMs = nowMs;
+        frames = 0;
+        return;
+      }
+
+      frames += 1;
+      const elapsed = nowMs - windowStartMs;
+      if (elapsed < FPS_WINDOW_MS) return;
+
+      const avgFps = (frames * 1000) / elapsed;
+      windowStartMs = nowMs;
+      frames = 0;
+
+      if (avgFps < targetFps) {
+        const next = downgrades < MAX_FPS_DOWNGRADES ? stepDownQuality(quality) : null;
+        if (next !== null) {
+          downgrades += 1;
+          quality = next;
+          options.onDowngrade(next);
+        } else if (!suggested2D) {
+          suggested2D = true;
+          options.onSuggest2D();
+        }
+      }
+    },
+    getState() {
+      return { quality, downgrades, suggested2D };
+    },
+  };
+}

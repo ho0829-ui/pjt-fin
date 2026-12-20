@@ -9,6 +9,12 @@ import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
 import { buildingColorVar } from "@/styles/tokens";
+import {
+  createFpsMonitor,
+  detectDeviceQuality,
+  qualityLabel,
+  type FpsMonitor,
+} from "@/three/quality";
 import type { ActiveQualityTier, LabBenchInput } from "@/three/types";
 
 import LabExperimentInfoCard from "./LabExperimentInfoCard.vue";
@@ -39,12 +45,16 @@ const progressAvailable = ref(false);
 const userPrefMode = ref<LabViewMode | null>(readSavedViewMode());
 const viewMode = ref<LabViewMode>(userPrefMode.value ?? (isMobileViewport() ? "2d" : "3d"));
 const activeQuality = ref<ActiveQualityTier>("high");
+const qualityResolved = ref(false);
 const contextLostMessage = ref<string | null>(null);
+const suggest2DVisible = ref(false);
 
 const selectedSlug = ref<string | null>(null);
 const sideListOpen = ref(true);
 
 let loadSeq = 0;
+let qualitySeq = 0;
+let fpsMonitor: FpsMonitor | null = null;
 
 const slug = computed(() => String(route.params.slug ?? ""));
 const accentSlug = computed(() => buildingAccentSlug(building.value?.slug));
@@ -83,22 +93,82 @@ const completedCount = computed(() => {
 
 const showProgress = computed(() => authStore.isAuthenticated && progressAvailable.value);
 
+async function resolveQualityFor3D(): Promise<void> {
+  const mySeq = ++qualitySeq;
+  qualityResolved.value = false;
+  suggest2DVisible.value = false;
+  fpsMonitor = null;
+
+  const mobile = isMobileViewport();
+  const detected = await detectDeviceQuality({
+    isMobile: mobile,
+    userPref: userPrefMode.value,
+  });
+  if (mySeq !== qualitySeq) return;
+
+  if (detected.quality === "2d") {
+    contextLostMessage.value = "저사양 기기이거나 WebGL을 지원하지 않아 2D 목록으로 보여 드려요.";
+    viewMode.value = "2d";
+    return;
+  }
+
+  activeQuality.value = detected.quality;
+  fpsMonitor = createFpsMonitor({
+    isMobile: mobile,
+    initialQuality: detected.quality,
+    onDowngrade: (next) => {
+      activeQuality.value = next;
+    },
+    onSuggest2D: () => {
+      suggest2DVisible.value = true;
+    },
+  });
+  qualityResolved.value = true;
+}
+
 function toggleViewMode(): void {
   const next: LabViewMode = viewMode.value === "3d" ? "2d" : "3d";
   userPrefMode.value = next;
   viewMode.value = next;
+  suggest2DVisible.value = false;
   if (next === "3d") {
     contextLostMessage.value = null;
+  } else {
+    qualitySeq += 1;
+    qualityResolved.value = false;
+    fpsMonitor = null;
   }
   saveViewMode(next);
 }
 
+function switchTo2DFromToast(): void {
+  suggest2DVisible.value = false;
+  userPrefMode.value = "2d";
+  viewMode.value = "2d";
+  qualitySeq += 1;
+  qualityResolved.value = false;
+  fpsMonitor = null;
+  saveViewMode("2d");
+}
+
+function handleSceneFrame(nowMs: number): void {
+  fpsMonitor?.recordFrame(nowMs);
+}
+
 function handleContextLost(): void {
+  qualitySeq += 1;
+  qualityResolved.value = false;
+  fpsMonitor = null;
+  suggest2DVisible.value = false;
   contextLostMessage.value = "3D 그래픽 연결이 끊겨 2D 목록으로 전환했어요.";
   viewMode.value = "2d";
 }
 
 function handleSceneInitError(): void {
+  qualitySeq += 1;
+  qualityResolved.value = false;
+  fpsMonitor = null;
+  suggest2DVisible.value = false;
   contextLostMessage.value = "이 기기에서 3D 연구실을 열지 못해 2D 목록으로 보여 드려요.";
   viewMode.value = "2d";
 }
@@ -180,8 +250,24 @@ watch(
   { immediate: true },
 );
 
+watch(
+  [() => viewMode.value, () => building.value?.slug, () => experiments.value.length],
+  ([mode, currentSlug, expCount]) => {
+    if (mode === "3d" && currentSlug && expCount > 0) {
+      void resolveQualityFor3D();
+    } else {
+      qualitySeq += 1;
+      qualityResolved.value = false;
+      fpsMonitor = null;
+    }
+  },
+  { immediate: true },
+);
+
 onBeforeUnmount(() => {
   loadSeq += 1;
+  qualitySeq += 1;
+  fpsMonitor = null;
 });
 </script>
 
@@ -246,6 +332,15 @@ onBeforeUnmount(() => {
               </strong>
             </div>
 
+            <span
+              v-if="viewMode === '3d' && qualityResolved && experiments.length > 0"
+              class="progress-pill px-3 py-2 small text-ink-muted d-inline-flex align-items-center gap-1"
+              data-testid="lab-quality-badge"
+            >
+              <span>품질</span>
+              <strong class="text-ink-strong">{{ qualityLabel(activeQuality) }}</strong>
+            </span>
+
             <button
               v-if="experiments.length > 0"
               type="button"
@@ -265,6 +360,33 @@ onBeforeUnmount(() => {
           data-testid="lab-context-lost-notice"
         >
           <span>{{ contextLostMessage }}</span>
+        </div>
+
+        <div
+          v-if="suggest2DVisible && viewMode === '3d'"
+          class="lab-notice-bar px-3 py-2 small text-ink-strong d-flex flex-wrap align-items-center justify-content-between gap-2"
+          role="status"
+          data-testid="lab-suggest-2d-toast"
+        >
+          <span>화면이 다소 느리게 동작하고 있어요. 2D 목록으로 전환할까요?</span>
+          <div class="d-flex align-items-center gap-2">
+            <button
+              type="button"
+              class="btn btn-outline-light btn-sm touch-btn"
+              data-testid="lab-suggest-2d-accept"
+              @click="switchTo2DFromToast"
+            >
+              2D 목록으로 전환
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-light btn-sm touch-btn"
+              data-testid="lab-suggest-2d-dismiss"
+              @click="suggest2DVisible = false"
+            >
+              유지
+            </button>
+          </div>
         </div>
 
         <Panel v-if="experiments.length === 0" :accent="accentSlug" data-testid="s12-empty">
@@ -298,6 +420,7 @@ onBeforeUnmount(() => {
           <div class="lab-3d-layout row g-3 align-items-start" data-testid="lab-3d-shell">
             <div class="col-12 col-lg-8 d-flex flex-column gap-3">
               <LabSceneCanvas
+                v-if="qualityResolved"
                 :key="building.slug"
                 :building-name="building.name"
                 :theme="building.theme"
@@ -305,9 +428,13 @@ onBeforeUnmount(() => {
                 :highlighted-slug="selectedSlug"
                 :quality="activeQuality"
                 @select="selectExperiment"
+                @frame="handleSceneFrame"
                 @context-lost="handleContextLost"
                 @init-error="handleSceneInitError"
               />
+              <Panel v-else data-testid="lab-quality-loading">
+                <LoadingState label="기기 그래픽 성능을 확인하는 중…" variant="skeleton" />
+              </Panel>
 
               <LabExperimentInfoCard
                 v-if="selectedExperiment"

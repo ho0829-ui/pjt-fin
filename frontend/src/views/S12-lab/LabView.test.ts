@@ -7,10 +7,19 @@ import * as buildingsApi from "@/api/buildings";
 import { ApiError } from "@/api/errors";
 import * as experimentsApi from "@/api/experiments";
 import { useAuthStore } from "@/stores/auth";
+import * as qualityModule from "@/three/quality";
 import type { LabSceneHandle, LabSceneOptions } from "@/three/types";
 
 import { LAB_VIEW_MODE_STORAGE_KEY } from "./labHelpers";
 import LabView from "./LabView.vue";
+
+vi.mock("@/three/quality", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/three/quality")>();
+  return {
+    ...actual,
+    detectDeviceQuality: vi.fn(),
+  };
+});
 
 const mockSceneHandle: LabSceneHandle = {
   setBenches: vi.fn(),
@@ -149,6 +158,11 @@ describe("S12 LabView", () => {
     vi.clearAllMocks();
     lastSceneOptions = null;
     window.localStorage.clear();
+    vi.mocked(qualityModule.detectDeviceQuality).mockResolvedValue({
+      quality: "high",
+      tier: 3,
+      gpu: "mock-gpu",
+    });
   });
 
   it("로딩·404·에러 상태를 올바르게 표시하고 재시도로 복구한다", async () => {
@@ -378,5 +392,20 @@ describe("S12 LabView", () => {
     expect(mockCreateLabScene).toHaveBeenCalledTimes(2);
     wrapper.unmount();
     expect(mockSceneHandle.dispose).toHaveBeenCalledTimes(2);
+  });
+
+  it("detectDeviceQuality가 2d를 반환하면 3D를 만들지 않고 2D 대체 목록으로 전환한다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+    vi.mocked(qualityModule.detectDeviceQuality).mockResolvedValueOnce({
+      quality: "2d",
+      tier: 0,
+    });
+
+    const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
+    await flushPromises();
+
+    expect(mockCreateLabScene).not.toHaveBeenCalled();
+    expect(wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='lab-context-lost-notice']").text()).toContain("2D 목록");
   });
 });
