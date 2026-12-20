@@ -410,12 +410,12 @@ function buildNeutralProps(
 
 export function buildThemeSkin(theme: string | null | undefined): BuiltThemeSkin {
   const spec = resolveThemeSpec(theme);
-  const accentColor = readCssTokenColor(spec.accentVar);
-  const warmLightColor = readCssTokenColor(spec.warmTintVar, 0.85);
-  const baseColor = readCssTokenColor("--color-base", 0.12);
-  const cardColor = readCssTokenColor("--color-card", 0.18);
-  const lineColor = readCssTokenColor("--color-line", 0.28);
-  const woodTone = readCssTokenColor("--color-building-library", 0.65);
+  const accentColor = readCssTokenColor(spec.accentVar, "light");
+  const warmLightColor = readCssTokenColor(spec.warmTintVar, "light");
+  const baseColor = readCssTokenColor("--color-base", "dark");
+  const cardColor = readCssTokenColor("--color-card", "dark");
+  const lineColor = readCssTokenColor("--color-line", "dark");
+  const woodTone = readCssTokenColor("--color-building-library", "light");
 
   const wallColor = cardColor.clone().lerp(accentColor, 0.11);
   const floorColor = baseColor.clone().lerp(cardColor, 0.55);

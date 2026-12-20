@@ -175,10 +175,10 @@ export function createLabScene(
   scene.add(benchGroup);
 
   // 선택 / 호버 강조 링 (1개 재사용)
-  const inkStrongColor = readCssTokenColor("--color-ink-strong", 0.92);
-  const liveColor = readCssTokenColor("--color-live", 0.6);
-  const deviceColor = readCssTokenColor("--color-device", 0.14);
-  const lineColor = readCssTokenColor("--color-line", 0.28);
+  const inkStrongColor = readCssTokenColor("--color-ink-strong", "light");
+  const liveColor = readCssTokenColor("--color-live", "light");
+  const deviceColor = readCssTokenColor("--color-device", "dark");
+  const lineColor = readCssTokenColor("--color-line", "dark");
 
   const selectionRingGeo = new THREE.RingGeometry(0.76, 0.94, 32);
   selectionRingGeo.rotateX(-Math.PI / 2);
@@ -218,16 +218,27 @@ export function createLabScene(
     selectionRingMat.emissiveIntensity = highlightedSlug ? 1.15 : 0.65;
   }
 
+  // 13개 이상일 때 개발 모드 경고는 장면당 1회만 남긴다 (setBenches가 진행 상태마다 다시 불린다).
+  let benchOverflowWarned = false;
+
   function rebuildBenches(nextBenches: LabBenchInput[]): void {
     // 기존 실험대 지오메트리·머티리얼 해제
     disposeObject3D(benchGroup);
     benchGroup.clear();
     raycastTargets = [];
 
+    if (nextBenches.length > MAX_BENCH_SLOTS && !benchOverflowWarned) {
+      benchOverflowWarned = true;
+      if (import.meta.env?.DEV) {
+        console.warn(
+          `[S12] 실험대 수(${nextBenches.length})가 최대 슬롯(${MAX_BENCH_SLOTS})을 넘어 앞 ${MAX_BENCH_SLOTS}개만 배치합니다. 나머지는 목록에서 고를 수 있습니다.`,
+        );
+      }
+    }
     const clamped = nextBenches.slice(0, MAX_BENCH_SLOTS);
     activeBenches = clamped;
     const flagshipIdx = clamped.findIndex((b) => Boolean(b.is_flagship));
-    const placements = layoutBenches(nextBenches.length, flagshipIdx);
+    const placements = layoutBenches(clamped.length, flagshipIdx);
     activePlacements = placements;
 
     if (clamped.length === 0) {

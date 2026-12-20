@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildThemeSkin } from "./themes";
+import { NEUTRAL_FALLBACK, readCssTokenColor } from "./tokens";
 import type { LabThemeKey } from "./types";
 
 const threeDir = resolve(dirname(fileURLToPath(import.meta.url)));
@@ -107,6 +108,30 @@ describe("Three.js lab theme skins", () => {
       expect(hslMatches, `Found hsl()/hsla() color in ${file}: ${hslMatches.join(", ")}`).toEqual(
         [],
       );
+      // three 숫자 색 지정(setHSL·setRGB·setHex)으로 팔레트를 복제하지 않는다 (N7)
+      const numericSetterMatches = content.match(/\.set(?:HSL|RGB|Hex)\s*\(/g) ?? [];
+      expect(
+        numericSetterMatches,
+        `Found numeric color setter in ${file}: ${numericSetterMatches.join(", ")}`,
+      ).toEqual([]);
     }
+  });
+
+  it("토큰이 없을 때의 폴백은 무채색 2단계(dark·light)뿐이다 (N7)", () => {
+    expect(Object.keys(NEUTRAL_FALLBACK).sort()).toEqual(["dark", "light"]);
+
+    for (const level of ["dark", "light"] as const) {
+      const color = readCssTokenColor("--s12-missing-token-for-test", level);
+      expect(color.r).toBeCloseTo(NEUTRAL_FALLBACK[level], 5);
+      expect(color.g).toBeCloseTo(color.r, 5);
+      expect(color.b).toBeCloseTo(color.r, 5);
+    }
+    expect(NEUTRAL_FALLBACK.dark).toBeLessThan(NEUTRAL_FALLBACK.light);
+
+    // 토큰이 없는 테스트 환경에서 스킨 색은 모두 무채색 폴백에서 나온다 (테마별 HSL 폴백 없음)
+    const { accentColor } = buildThemeSkin("engine_room");
+    expect(accentColor.r).toBeCloseTo(NEUTRAL_FALLBACK.light, 5);
+    expect(accentColor.g).toBeCloseTo(accentColor.r, 5);
+    expect(accentColor.b).toBeCloseTo(accentColor.r, 5);
   });
 });

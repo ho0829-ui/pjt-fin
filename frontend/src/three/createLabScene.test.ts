@@ -207,6 +207,44 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
     }
   });
 
+  it("실험대가 13개면 12개만 배치하고, setBenches가 다시 불려도 개발 모드 경고는 1회뿐이다 (N3)", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const canvas = document.createElement("canvas");
+    Object.defineProperty(canvas, "clientWidth", { value: 1440 });
+    Object.defineProperty(canvas, "clientHeight", { value: 640 });
+
+    const benches = Array.from({ length: 13 }, (_, idx) => ({
+      slug: `exp-${idx + 1}`,
+      title: `실험 ${idx + 1}`,
+      type_key: "panel",
+      is_flagship: idx === 0,
+      status: "not_started" as const,
+    }));
+    const handle = createLabScene(canvas, { theme: "engine_room", quality: "high", benches });
+    handle.setBenches(benches.map((b) => ({ ...b, status: "completed" as const })));
+
+    const benchWarnings = warnSpy.mock.calls.filter((args) => String(args[0]).includes("[S12]"));
+    expect(benchWarnings).toHaveLength(1);
+    expect(String(benchWarnings[0]![0])).toContain("13");
+
+    // 장면의 실험대 받침(InstancedMesh, BoxGeometry 1.15×0.85×0.85) 인스턴스 수는 12개다
+    rafCallback?.(16);
+    const renderedScene = rendererInstances[0]!.lastScene as THREE.Scene;
+    const pedestalCounts: number[] = [];
+    renderedScene.traverse((obj) => {
+      if (
+        obj instanceof THREE.InstancedMesh &&
+        obj.geometry instanceof THREE.BoxGeometry &&
+        obj.geometry.parameters.width === 1.15
+      ) {
+        pedestalCounts.push(obj.count);
+      }
+    });
+    expect(pedestalCounts).toEqual([12]);
+    handle.dispose();
+    warnSpy.mockRestore();
+  });
+
   it("초기 quality가 low이면 생성 직후부터 소품 인스턴스 밀도를 절반으로 줄인다 (M32)", () => {
     const canvas = document.createElement("canvas");
     Object.defineProperty(canvas, "clientWidth", { value: 800 });
