@@ -11,7 +11,10 @@ import { EmptyState, ErrorState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
 
 import BuildingPin from "./BuildingPin.vue";
+import { GOLDEN_BELL_POLL_INTERVAL_MS, pickGoldenBellBanner } from "./goldenBellBanner";
+import GoldenBellBanner from "./GoldenBellBanner.vue";
 import { getMapSlot, MAP_SLOTS, type MapSlotPosition } from "./mapSlots";
+import MobileBuildingList from "./MobileBuildingList.vue";
 
 const SERVICE_NAME = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
 
@@ -21,6 +24,7 @@ const auth = useAuthStore();
 
 const buildings = ref<CampusMapBuilding[]>([]);
 const goldenBellEvents = ref<GbEvent[]>([]);
+const bannerDismissed = ref(false);
 const loading = ref(true);
 const mapError = ref<ApiError | null>(null);
 const noticeMessage = ref<string | null>(null);
@@ -28,6 +32,11 @@ const noticeMessage = ref<string | null>(null);
 let mapAbort: AbortController | null = null;
 let gbAbort: AbortController | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+const activeBanner = computed(() =>
+  bannerDismissed.value ? null : pickGoldenBellBanner(goldenBellEvents.value),
+);
 
 interface PositionedBuilding {
   building: CampusMapBuilding;
@@ -111,12 +120,46 @@ async function loadGoldenBell(): Promise<void> {
   }
 }
 
+function stopGoldenBellPolling(): void {
+  if (pollTimer !== null) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function startGoldenBellPolling(): void {
+  stopGoldenBellPolling();
+  if (document.hidden) return;
+  pollTimer = setInterval(() => {
+    if (!document.hidden) {
+      void loadGoldenBell();
+    }
+  }, GOLDEN_BELL_POLL_INTERVAL_MS);
+}
+
+function handleVisibilityChange(): void {
+  if (document.hidden) {
+    stopGoldenBellPolling();
+  } else {
+    void loadGoldenBell();
+    startGoldenBellPolling();
+  }
+}
+
+function dismissBanner(): void {
+  bannerDismissed.value = true;
+}
+
 onMounted(() => {
   void loadMap();
   void loadGoldenBell();
+  startGoldenBellPolling();
+  document.addEventListener("visibilitychange", handleVisibilityChange);
 });
 
 onBeforeUnmount(() => {
+  stopGoldenBellPolling();
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
   mapAbort?.abort();
   gbAbort?.abort();
   if (noticeTimer !== null) {
@@ -156,6 +199,10 @@ onBeforeUnmount(() => {
         </RouterLink>
       </nav>
     </header>
+
+    <div v-if="activeBanner" class="campus-banner-bar px-3 px-md-4 pt-2">
+      <GoldenBellBanner :banner="activeBanner" @dismiss="dismissBanner" />
+    </div>
 
     <div
       class="campus-map-viewport flex-grow-1 position-relative d-flex flex-column align-items-center justify-content-md-center"
@@ -219,6 +266,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <MobileBuildingList
+        v-if="!loading && !mapError && sortedBuildings.length > 0"
+        :buildings="sortedBuildings"
+        :events="goldenBellEvents"
+        @notice="showNotice"
+      />
+
       <div
         v-if="noticeMessage"
         role="status"
@@ -273,6 +327,12 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background-color: var(--color-live);
   flex-shrink: 0;
+}
+
+.campus-banner-bar {
+  position: relative;
+  z-index: 15;
+  background-color: var(--color-base);
 }
 
 .campus-map-viewport {
