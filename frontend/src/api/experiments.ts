@@ -15,6 +15,8 @@ export type QuestionAttemptResult = components["schemas"]["QuestionAttemptResult
 export type QuizKind = components["schemas"]["KindEnum"];
 export type QuizContext = components["schemas"]["ContextEnum"];
 export type MyAttemptItem = components["schemas"]["MyAttemptItem"];
+export type MyProgressItem = components["schemas"]["MyProgressItem"];
+export type MyProgressResponse = components["schemas"]["MyProgressResponse"];
 
 export interface MyAttemptsQuery {
   experiment_slug?: string;
@@ -100,4 +102,15 @@ export async function getMyAttempts(params: MyAttemptsQuery = {}): Promise<MyAtt
     attempts: body.data.attempts,
     nextCursor,
   };
+}
+
+export async function getMyProgress(buildingSlug?: string): Promise<MyProgressItem[]> {
+  const params: Record<string, string> = {};
+  if (buildingSlug) {
+    params.building_slug = buildingSlug;
+  }
+  const res = await apiClient.get<ApiEnvelope<MyProgressResponse>>("/me/progress", {
+    params,
+  });
+  return unwrap(res).data.progress;
 }

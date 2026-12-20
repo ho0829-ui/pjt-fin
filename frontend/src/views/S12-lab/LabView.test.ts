@@ -1,0 +1,324 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import * as buildingsApi from "@/api/buildings";
+import { ApiError } from "@/api/errors";
+import * as experimentsApi from "@/api/experiments";
+import { useAuthStore } from "@/stores/auth";
+
+import { LAB_VIEW_MODE_STORAGE_KEY } from "./labHelpers";
+import LabView from "./LabView.vue";
+
+vi.mock("@/api/buildings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/buildings")>();
+  return {
+    ...actual,
+    getBuilding: vi.fn(),
+  };
+});
+
+vi.mock("@/api/experiments", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/experiments")>();
+  return {
+    ...actual,
+    getMyProgress: vi.fn(),
+  };
+});
+
+function makeBuilding(
+  overrides: Partial<buildingsApi.BuildingDetail> = {},
+): buildingsApi.BuildingDetail {
+  return {
+    id: 1,
+    slug: "os",
+    kind: "lab",
+    name: "운영체제 연구동",
+    status: "open",
+    map_slot: "os",
+    theme: "engine_room",
+    module_key: null,
+    color: "#F28C38",
+    sort_order: 1,
+    experiments: [
+      {
+        id: 11,
+        slug: "process-states",
+        title: "프로세스 상태 전이",
+        type_key: "panel",
+        is_flagship: false,
+        difficulty: 1,
+        sort_order: 1,
+        concepts: [],
+      },
+      {
+        id: 12,
+        slug: "cpu-scheduling",
+        title: "CPU 스케줄링",
+        type_key: "cpu_scheduler",
+        is_flagship: true,
+        difficulty: 2,
+        sort_order: 2,
+        concepts: [],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+async function mountLab(
+  path = "/labs/os",
+  options: { authenticated?: boolean; viewportWidth?: number } = {},
+) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+
+  if (options.viewportWidth !== undefined) {
+    Object.defineProperty(window, "innerWidth", {
+      writable: true,
+      configurable: true,
+      value: options.viewportWidth,
+    });
+  } else {
+    Object.defineProperty(window, "innerWidth", {
+      writable: true,
+      configurable: true,
+      value: 1440,
+    });
+  }
+
+  if (options.authenticated) {
+    const authStore = useAuthStore();
+    authStore.setSession({
+      access_token: "test-token",
+      token_type: "Bearer",
+      expires_in: 900,
+      user: {
+        id: 1,
+        email: "lab@example.com",
+        nickname: "연구실테스터",
+        role: "user",
+        email_verified: true,
+        auth_provider: "local",
+        created_at: "2026-12-20T00:00:00Z",
+      },
+    });
+  }
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/labs/:slug", name: "S12", component: LabView },
+      { path: "/campus", name: "S10", component: { template: "<div />" } },
+      { path: "/campus/sites/:slug", name: "S25", component: { template: "<div />" } },
+      { path: "/experiments/:slug", name: "S13", component: { template: "<div />" } },
+    ],
+  });
+  await router.push(path);
+  await router.isReady();
+
+  const wrapper = mount(LabView, {
+    global: { plugins: [pinia, router] },
+  });
+  return { wrapper, router };
+}
+
+describe("S12 LabView", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  it("로딩·404·에러 상태를 올바르게 표시하고 재시도로 복구한다", async () => {
+    let resolveDetail!: (detail: buildingsApi.BuildingDetail) => void;
+    vi.mocked(buildingsApi.getBuilding).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDetail = resolve;
+        }),
+    );
+
+    const { wrapper: loadingWrap } = await mountLab("/labs/os");
+    expect(loadingWrap.find("[data-testid='s12-loading']").exists()).toBe(true);
+    resolveDetail(makeBuilding());
+    await flushPromises();
+    expect(loadingWrap.find("[data-testid='s12-building-name']").text()).toBe("운영체제 연구동");
+    expect(document.title).toBe("운영체제 연구동 · 연구실");
+
+    vi.mocked(buildingsApi.getBuilding).mockRejectedValueOnce(
+      new ApiError({ status: 404, code: "NOT_FOUND", message: "없음" }),
+    );
+    const { wrapper: notFoundWrap } = await mountLab("/labs/unknown");
+    await flushPromises();
+    expect(notFoundWrap.find("[data-testid='s12-not-found']").exists()).toBe(true);
+    expect(notFoundWrap.find("[data-testid='s12-back-campus']").attributes("href")).toBe("/campus");
+
+    vi.mocked(buildingsApi.getBuilding)
+      .mockRejectedValueOnce(new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "실패" }))
+      .mockResolvedValueOnce(makeBuilding());
+    const { wrapper: errWrap } = await mountLab("/labs/os");
+    await flushPromises();
+    expect(errWrap.find("[data-testid='s12-error']").exists()).toBe(true);
+    await errWrap.find("[data-testid='error-retry']").trigger("click");
+    await flushPromises();
+    expect(errWrap.find("[data-testid='s12-building-name']").text()).toBe("운영체제 연구동");
+  });
+
+  it("시설 slug는 /campus로, 공사·예정 연구동은 /campus/sites/:slug로 리다이렉트하고 실험 0개는 EmptyState를 보여 준다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValueOnce(
+      makeBuilding({ slug: "lounge", kind: "facility", name: "라운지" }),
+    );
+    const facility = await mountLab("/labs/lounge");
+    await flushPromises();
+    expect(facility.router.currentRoute.value.path).toBe("/campus");
+
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValueOnce(
+      makeBuilding({ slug: "arch", kind: "lab", status: "planned", name: "컴퓨터구조 연구동" }),
+    );
+    const planned = await mountLab("/labs/arch");
+    await flushPromises();
+    expect(planned.router.currentRoute.value.path).toBe("/campus/sites/arch");
+
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValueOnce(makeBuilding({ experiments: [] }));
+    const empty = await mountLab("/labs/os");
+    await flushPromises();
+    expect(empty.wrapper.find("[data-testid='s12-empty']").text()).toContain(
+      "아직 열린 실험이 없어요",
+    );
+    expect(empty.wrapper.find("[data-testid='s12-empty-campus']").attributes("href")).toBe(
+      "/campus",
+    );
+  });
+
+  it("로그인 시 진행 상태를 매핑(시작 전·진행 중·완료+점수)하고, 비로그인·진행 API 실패 시 표시 없이 정상 동작한다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(
+      makeBuilding({
+        experiments: [
+          {
+            id: 1,
+            slug: "exp-done",
+            title: "완료 실험",
+            type_key: "cpu_scheduler",
+            is_flagship: true,
+            difficulty: 2,
+            sort_order: 1,
+            concepts: [],
+          },
+          {
+            id: 2,
+            slug: "exp-ing",
+            title: "진행 중 실험",
+            type_key: "panel",
+            is_flagship: false,
+            difficulty: 1,
+            sort_order: 2,
+            concepts: [],
+          },
+          {
+            id: 3,
+            slug: "exp-new",
+            title: "시작 전 실험",
+            type_key: "panel",
+            is_flagship: false,
+            difficulty: 3,
+            sort_order: 3,
+            concepts: [],
+          },
+        ],
+      }),
+    );
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValueOnce([
+      {
+        experiment_id: 1,
+        experiment_slug: "exp-done",
+        building_slug: "os",
+        status: "completed",
+        best_score: 95,
+      },
+      {
+        experiment_id: 2,
+        experiment_slug: "exp-ing",
+        building_slug: "os",
+        status: "in_progress",
+        best_score: null,
+      },
+    ]);
+
+    window.localStorage.setItem(LAB_VIEW_MODE_STORAGE_KEY, "2d");
+    const loggedIn = await mountLab("/labs/os", { authenticated: true });
+    await flushPromises();
+
+    expect(loggedIn.wrapper.find("[data-testid='lab-progress-summary']").text()).toContain("1 / 3");
+    expect(loggedIn.wrapper.find("[data-testid='lab-2d-status-exp-done']").text()).toContain(
+      "완료",
+    );
+    expect(loggedIn.wrapper.find("[data-testid='lab-2d-status-exp-done']").text()).toContain(
+      "95점",
+    );
+    expect(loggedIn.wrapper.find("[data-testid='lab-2d-status-exp-ing']").text()).toContain(
+      "진행 중",
+    );
+    expect(loggedIn.wrapper.find("[data-testid='lab-2d-status-exp-new']").text()).toContain(
+      "시작 전",
+    );
+
+    // 비로그인: getMyProgress 미호출, 진행 표시 숨김
+    vi.clearAllMocks();
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+    const anon = await mountLab("/labs/os", { authenticated: false });
+    await flushPromises();
+    expect(experimentsApi.getMyProgress).not.toHaveBeenCalled();
+    expect(anon.wrapper.find("[data-testid='lab-progress-summary']").exists()).toBe(false);
+
+    // 로그인 + 진행 API 실패: 오류 없이 정상 화면 표시
+    vi.mocked(experimentsApi.getMyProgress).mockRejectedValueOnce(
+      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "실패" }),
+    );
+    const failedProgress = await mountLab("/labs/os", { authenticated: true });
+    await flushPromises();
+    expect(failedProgress.wrapper.find("[data-testid='s12-building-name']").text()).toBe(
+      "운영체제 연구동",
+    );
+    expect(failedProgress.wrapper.find("[data-testid='lab-progress-summary']").exists()).toBe(
+      false,
+    );
+  });
+
+  it("2D 목록은 대표 실험을 먼저 배치하고 카드 링크를 제공하며, 모바일 기본 2D 및 전환 버튼 localStorage 저장·복원이 동작한다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+
+    // 모바일(< 768px)은 기본값이 2D
+    const mobile = await mountLab("/labs/os", { viewportWidth: 375 });
+    await flushPromises();
+
+    expect(mobile.wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+    const titles = mobile.wrapper.findAll("[data-testid='lab-2d-title']").map((el) => el.text());
+    expect(titles).toEqual(["CPU 스케줄링", "프로세스 상태 전이"]);
+    expect(
+      mobile.wrapper.find("[data-testid='lab-2d-card-cpu-scheduling']").attributes("href"),
+    ).toBe("/experiments/cpu-scheduling");
+    expect(mobile.wrapper.find("[data-testid='lab-mode-toggle']").text()).toBe("3D로 보기");
+
+    // 3D로 전환 -> localStorage에 "3d" 저장
+    await mobile.wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+    await flushPromises();
+    expect(window.localStorage.getItem(LAB_VIEW_MODE_STORAGE_KEY)).toBe("3d");
+    expect(mobile.wrapper.find("[data-testid='lab-3d-shell']").exists()).toBe(true);
+
+    // 측면 목록 선택 -> 정보 카드 표시 및 CTA 링크 확인
+    await mobile.wrapper.find("[data-testid='lab-side-item-cpu-scheduling']").trigger("click");
+    expect(mobile.wrapper.find("[data-testid='lab-info-title']").text()).toBe("CPU 스케줄링");
+    expect(mobile.wrapper.find("[data-testid='lab-info-start']").attributes("href")).toBe(
+      "/experiments/cpu-scheduling",
+    );
+
+    // 다시 2D로 전환 -> localStorage에 "2d" 저장 후 다음 마운트에 복원
+    await mobile.wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+    expect(window.localStorage.getItem(LAB_VIEW_MODE_STORAGE_KEY)).toBe("2d");
+
+    const restoredDesktop = await mountLab("/labs/os", { viewportWidth: 1440 });
+    await flushPromises();
+    expect(restoredDesktop.wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+  });
+});
