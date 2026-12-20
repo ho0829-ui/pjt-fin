@@ -1,0 +1,374 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { RouterLink, RouterView } from "vue-router";
+
+import { getCampusMap, type CampusMapBuilding } from "@/api/campus";
+import { ApiError, normalizeApiError } from "@/api/errors";
+import { getGoldenBellEvents, type GbEvent } from "@/api/goldenBell";
+import aerialUrl from "@/assets/campus/aerial-v1.webp";
+import Panel from "@/components/Panel.vue";
+import { EmptyState, ErrorState } from "@/components/states";
+import { useAuthStore } from "@/stores/auth";
+
+import BuildingPin from "./BuildingPin.vue";
+import { getMapSlot, MAP_SLOTS, type MapSlotPosition } from "./mapSlots";
+
+const SERVICE_NAME = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
+
+const SKELETON_SLOTS = ["lab-1", "lab-2", "lab-3", "lab-4", "facility-1", "facility-2"] as const;
+
+const auth = useAuthStore();
+
+const buildings = ref<CampusMapBuilding[]>([]);
+const goldenBellEvents = ref<GbEvent[]>([]);
+const loading = ref(true);
+const mapError = ref<ApiError | null>(null);
+const noticeMessage = ref<string | null>(null);
+
+let mapAbort: AbortController | null = null;
+let gbAbort: AbortController | null = null;
+let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+interface PositionedBuilding {
+  building: CampusMapBuilding;
+  position: MapSlotPosition;
+}
+
+const sortedBuildings = computed(() =>
+  [...buildings.value].sort(
+    (a, b) => (a.sort_order ?? 100) - (b.sort_order ?? 100) || a.slug.localeCompare(b.slug),
+  ),
+);
+
+const positionedBuildings = computed<PositionedBuilding[]>(() => {
+  const result: PositionedBuilding[] = [];
+  for (const building of sortedBuildings.value) {
+    const position = getMapSlot(building.map_slot);
+    if (position) {
+      result.push({ building, position });
+    }
+  }
+  return result;
+});
+
+const skeletonPositions = SKELETON_SLOTS.map((slot) => ({
+  slot,
+  position: MAP_SLOTS[slot]!,
+}));
+
+function showNotice(message: string): void {
+  noticeMessage.value = message;
+  if (noticeTimer !== null) {
+    clearTimeout(noticeTimer);
+  }
+  noticeTimer = setTimeout(() => {
+    noticeMessage.value = null;
+    noticeTimer = null;
+  }, 5000);
+}
+
+function dismissNotice(): void {
+  noticeMessage.value = null;
+  if (noticeTimer !== null) {
+    clearTimeout(noticeTimer);
+    noticeTimer = null;
+  }
+}
+
+async function loadMap(): Promise<void> {
+  mapAbort?.abort();
+  mapAbort = new AbortController();
+  loading.value = true;
+  mapError.value = null;
+
+  try {
+    const items = await getCampusMap(mapAbort.signal);
+    for (const item of items) {
+      if (!getMapSlot(item.map_slot)) {
+        console.warn(`[S10] Unknown map_slot "${item.map_slot}" for building "${item.slug}"`);
+      }
+    }
+    buildings.value = items;
+  } catch (err) {
+    const normalized = err instanceof ApiError ? err : normalizeApiError(err);
+    if (normalized.code === "CANCELED") {
+      return;
+    }
+    mapError.value = normalized;
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function loadGoldenBell(): Promise<void> {
+  gbAbort?.abort();
+  gbAbort = new AbortController();
+  try {
+    goldenBellEvents.value = await getGoldenBellEvents(gbAbort.signal);
+  } catch {
+    // 골든벨 조회 실패 시 배너만 숨기고 지도는 정상 유지
+    goldenBellEvents.value = [];
+  }
+}
+
+onMounted(() => {
+  void loadMap();
+  void loadGoldenBell();
+});
+
+onBeforeUnmount(() => {
+  mapAbort?.abort();
+  gbAbort?.abort();
+  if (noticeTimer !== null) {
+    clearTimeout(noticeTimer);
+  }
+});
+</script>
+
+<template>
+  <div class="campus-shell min-vh-100 d-flex flex-column" data-testid="campus-shell">
+    <header
+      class="campus-header px-3 px-md-4 py-2 d-flex align-items-center justify-content-between"
+    >
+      <div class="d-flex align-items-center gap-2">
+        <span class="campus-brand-dot" aria-hidden="true" />
+        <h1 class="h5 mb-0 fw-bold text-ink-strong" data-testid="campus-service-name">
+          {{ SERVICE_NAME }}
+        </h1>
+      </div>
+
+      <nav class="d-flex align-items-center gap-2" aria-label="캠퍼스 상단 메뉴">
+        <RouterLink
+          v-if="!auth.isAuthenticated"
+          to="/login?redirect=/campus"
+          class="btn btn-outline-light btn-sm px-3"
+          data-testid="campus-login-link"
+        >
+          로그인
+        </RouterLink>
+        <RouterLink
+          v-else
+          to="/my-lab"
+          class="btn btn-outline-light btn-sm px-3"
+          data-testid="campus-mylab-link"
+        >
+          {{ auth.me?.nickname ?? "내 연구실" }}
+        </RouterLink>
+      </nav>
+    </header>
+
+    <div
+      class="campus-map-viewport flex-grow-1 position-relative d-flex flex-column align-items-center justify-content-md-center"
+      data-testid="campus-map"
+    >
+      <div class="campus-map-stage position-relative" data-testid="campus-map-stage">
+        <img
+          :src="aerialUrl"
+          alt=""
+          aria-hidden="true"
+          draggable="false"
+          class="campus-map-aerial"
+        />
+
+        <div
+          v-if="loading"
+          class="campus-skeleton-layer position-absolute top-0 start-0 w-100 h-100"
+          aria-busy="true"
+          aria-label="캠퍼스 지도를 불러오는 중"
+          data-testid="campus-map-loading"
+        >
+          <span class="visually-hidden">캠퍼스 지도를 불러오는 중</span>
+          <span
+            v-for="item in skeletonPositions"
+            :key="item.slot"
+            class="campus-skeleton-pin position-absolute"
+            :style="{ left: `${item.position.x}%`, top: `${item.position.y}%` }"
+            aria-hidden="true"
+            data-testid="map-skeleton-pin"
+          />
+        </div>
+
+        <template v-else-if="!mapError && positionedBuildings.length > 0">
+          <BuildingPin
+            v-for="item in positionedBuildings"
+            :key="item.building.id"
+            :building="item.building"
+            :position="item.position"
+            :events="goldenBellEvents"
+            @notice="showNotice"
+          />
+        </template>
+
+        <div
+          v-if="!loading && (mapError || buildings.length === 0)"
+          class="campus-overlay position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
+        >
+          <Panel class="campus-state-panel p-0">
+            <ErrorState
+              v-if="mapError"
+              :error="mapError"
+              title="지도를 불러오지 못했어요"
+              @retry="loadMap"
+            />
+            <EmptyState
+              v-else
+              title="캠퍼스 준비 중"
+              description="캠퍼스 건물 정보를 준비하고 있어요. 잠시 후 다시 들러 주세요."
+            />
+          </Panel>
+        </div>
+      </div>
+
+      <div
+        v-if="noticeMessage"
+        role="status"
+        aria-live="polite"
+        class="campus-toast panel px-3 py-2 d-flex align-items-center gap-3"
+        data-testid="campus-notice"
+      >
+        <span class="small text-ink-strong">{{ noticeMessage }}</span>
+        <button
+          type="button"
+          class="btn btn-outline-light btn-sm px-2"
+          aria-label="안내 닫기"
+          @click="dismissNotice"
+        >
+          닫기
+        </button>
+      </div>
+    </div>
+
+    <div class="campus-terminal-fab">
+      <RouterLink
+        to="/campus/terminal/home"
+        class="btn btn-dark campus-terminal-btn px-3"
+        data-testid="open-terminal-btn"
+      >
+        연구원 단말기
+      </RouterLink>
+    </div>
+
+    <RouterView />
+  </div>
+</template>
+
+<style scoped>
+.campus-shell {
+  background-color: var(--color-base);
+}
+
+.campus-header {
+  min-height: 3.75rem;
+  background-color: var(--panel-bg);
+  border-bottom: 1px solid var(--panel-border);
+  backdrop-filter: blur(12px);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.campus-brand-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background-color: var(--color-live);
+  flex-shrink: 0;
+}
+
+.campus-map-viewport {
+  background-color: var(--color-base);
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.campus-map-stage {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background-color: var(--color-device);
+  overflow: hidden;
+}
+
+@media (min-width: 768px) {
+  .campus-map-stage {
+    max-width: min(100%, calc((100dvh - 4.25rem) * 16 / 9));
+  }
+}
+
+.campus-map-aerial {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+.campus-skeleton-layer {
+  z-index: 3;
+  pointer-events: none;
+}
+
+.campus-skeleton-pin {
+  transform: translate(-50%, -50%);
+  width: 6.5rem;
+  height: var(--touch-min);
+  border-radius: var(--panel-radius-sm);
+  border: 1px solid var(--panel-border);
+  background-color: var(--panel-bg);
+  opacity: 0.75;
+  animation: campus-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes campus-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.campus-overlay {
+  z-index: 10;
+}
+
+.campus-state-panel {
+  width: 100%;
+  max-width: 24rem;
+}
+
+.campus-toast {
+  position: fixed;
+  bottom: 5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  max-width: calc(100vw - 2rem);
+}
+
+.campus-terminal-fab {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 25;
+}
+
+.campus-terminal-btn {
+  background-color: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  color: var(--color-ink-strong);
+  border-radius: var(--panel-radius);
+  backdrop-filter: blur(12px);
+  font-weight: 600;
+}
+
+.campus-terminal-btn:hover {
+  border-color: var(--color-ink-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campus-skeleton-pin {
+    animation: none;
+  }
+}
+</style>

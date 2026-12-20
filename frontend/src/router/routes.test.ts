@@ -175,64 +175,107 @@ describe("routing & terminal frame behavior", () => {
   });
 
   it("preserves S10 shell DOM node across terminal open/tab-switch/close and handles ESC/focus accessibility", async () => {
-    const router = createCampusRouter(createMemoryHistory());
-    await router.push("/campus");
-    await router.isReady();
+    const originalAdapter = apiClient.defaults.adapter;
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url?.includes("/campus/map")) {
+        return {
+          data: {
+            data: {
+              buildings: [
+                {
+                  id: 1,
+                  slug: "os",
+                  kind: "lab",
+                  name: "운영체제 연구동",
+                  status: "open",
+                  map_slot: "lab-1",
+                  theme: "engine_room",
+                  module_key: null,
+                  color: "#F28C38",
+                  sort_order: 1,
+                },
+              ],
+            },
+            meta: {},
+          },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      return {
+        data: { data: { events: [] }, meta: {} },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
 
-    const wrapper = mount(App, {
-      global: {
-        plugins: [createPinia(), router],
-      },
-      attachTo: document.body,
-    });
-    await flushPromises();
+    try {
+      const router = createCampusRouter(createMemoryHistory());
+      await router.push("/campus");
+      await router.isReady();
 
-    const shellBeforeOpen = wrapper.find("[data-testid='campus-shell']").element;
-    const openLink = wrapper.find("a[href='/campus/terminal/home']").element as HTMLElement;
-    openLink.focus();
-    expect(document.activeElement).toBe(openLink);
+      const wrapper = mount(App, {
+        global: {
+          plugins: [createPinia(), router],
+        },
+        attachTo: document.body,
+      });
+      await flushPromises();
 
-    await router.push("/campus/terminal/home");
-    await flushPromises();
+      const shellBeforeOpen = wrapper.find("[data-testid='campus-shell']").element;
+      const openLink = wrapper.find("a[href='/campus/terminal/home']").element as HTMLElement;
+      openLink.focus();
+      expect(document.activeElement).toBe(openLink);
 
-    const frame = wrapper.find("[data-testid='terminal-frame']");
-    expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
-    expect(frame.exists()).toBe(true);
-    expect(frame.attributes("aria-modal")).toBe("true");
-    expect(document.activeElement).toBe(frame.element);
-    expect(wrapper.text()).toContain("S10");
-    expect(wrapper.text()).toContain("T1");
-    expect(wrapper.text()).toContain("단말기 홈");
+      await router.push("/campus/terminal/home");
+      await flushPromises();
 
-    // Tab switch keeps the same S10 shell node
-    await router.push("/campus/terminal/metro");
-    await flushPromises();
-    expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
-    expect(wrapper.text()).toContain("T4");
+      const frame = wrapper.find("[data-testid='terminal-frame']");
+      expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
+      expect(frame.exists()).toBe(true);
+      expect(frame.attributes("aria-modal")).toBe("true");
+      expect(document.activeElement).toBe(frame.element);
+      expect(wrapper.find("[data-testid='campus-map']").exists()).toBe(true);
+      expect(wrapper.find("[data-testid='building-pin']").exists()).toBe(true);
+      expect(wrapper.text()).toContain("T1");
+      expect(wrapper.text()).toContain("단말기 홈");
 
-    // IME composing ESC must not close terminal
-    const imeEsc = new KeyboardEvent("keydown", { key: "Escape", isComposing: true });
-    window.dispatchEvent(imeEsc);
-    await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/campus/terminal/metro");
+      // Tab switch keeps the same S10 shell node
+      await router.push("/campus/terminal/metro");
+      await flushPromises();
+      expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
+      expect(wrapper.text()).toContain("T4");
 
-    // Already defaultPrevented ESC must not close terminal
-    const preventedEsc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
-    preventedEsc.preventDefault();
-    window.dispatchEvent(preventedEsc);
-    await flushPromises();
-    expect(router.currentRoute.value.path).toBe("/campus/terminal/metro");
+      // IME composing ESC must not close terminal
+      const imeEsc = new KeyboardEvent("keydown", { key: "Escape", isComposing: true });
+      window.dispatchEvent(imeEsc);
+      await flushPromises();
+      expect(router.currentRoute.value.path).toBe("/campus/terminal/metro");
 
-    // Normal ESC closes terminal back to /campus, keeps S10 shell node, and restores focus
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
-    await flushPromises();
+      // Already defaultPrevented ESC must not close terminal
+      const preventedEsc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+      preventedEsc.preventDefault();
+      window.dispatchEvent(preventedEsc);
+      await flushPromises();
+      expect(router.currentRoute.value.path).toBe("/campus/terminal/metro");
 
-    expect(router.currentRoute.value.path).toBe("/campus");
-    expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(false);
-    expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
-    expect(document.activeElement).toBe(openLink);
+      // Normal ESC closes terminal back to /campus, keeps S10 shell node, and restores focus
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await flushPromises();
 
-    wrapper.unmount();
+      expect(router.currentRoute.value.path).toBe("/campus");
+      expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(false);
+      expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
+      expect(document.activeElement).toBe(openLink);
+
+      wrapper.unmount();
+    } finally {
+      apiClient.defaults.adapter = originalAdapter;
+    }
   });
 
   it("routes /errors/ai-budget to E02 (ignoring ?hint= query, allowing history.state.hint, safe back fallback) and /maintenance to E03", async () => {
