@@ -530,6 +530,54 @@ describe("S12 LabView", () => {
     );
   });
 
+  it("탭이 숨겨지면(visibilitychange hidden) fps 창을 버려 돌아온 뒤 품질이 그대로이고, 언마운트 때 리스너를 뗀다 (Must 1)", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+    const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
+    await flushPromises();
+    expect(wrapper.find("[data-testid='lab-quality-badge']").text()).toContain("높음");
+
+    const onFrame = lastSceneOptions!.onFrame!;
+    const stats = { calls: 12, geometries: 8, textures: 0, fps: 60 };
+    const feed = (startMs: number, seconds: number, fps: number): number => {
+      const total = Math.round(fps * seconds);
+      let t = startMs;
+      for (let i = 1; i <= total; i += 1) {
+        t = startMs + (i * seconds * 1000) / total;
+        onFrame(t, stats);
+      }
+      return t;
+    };
+    const setHidden = (hidden: boolean) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => (hidden ? "hidden" : "visible"),
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+
+    try {
+      let now = 0;
+      onFrame(now, stats);
+      now = feed(now, 1, 60); // 워밍업
+      now = feed(now, 4.5, 30); // 숨기기 직전은 느렸다(창이 끝나지 않음)
+      setHidden(true);
+      setHidden(false);
+      now = feed(now + 400, 6, 60); // 짧은 전환 뒤 정상 fps
+      await flushPromises();
+      expect(wrapper.find("[data-testid='lab-quality-badge']").text()).toContain("높음");
+      expect(wrapper.find("[data-testid='lab-suggest-2d-toast']").exists()).toBe(false);
+
+      const removeSpy = vi.spyOn(document, "removeEventListener");
+      wrapper.unmount();
+      expect(removeSpy).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    } finally {
+      // jsdom 기본값으로 되돌린다
+      delete (document as unknown as Record<string, unknown>).hidden;
+      delete (document as unknown as Record<string, unknown>).visibilityState;
+    }
+  });
+
   it("늦은 getBuilding 응답이 최신 연구동을 덮어쓰지 않는다 (M16)", async () => {
     let resolveOs!: (detail: buildingsApi.BuildingDetail) => void;
     vi.mocked(buildingsApi.getBuilding).mockImplementation((slug) => {

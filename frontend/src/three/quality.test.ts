@@ -267,7 +267,8 @@ describe("createFpsMonitor", () => {
     let now = 0;
     monitor.recordFrame(now);
     now = simulateSeconds(monitor, now, 1, 60); // 워밍업
-    now = simulateSeconds(monitor, now, 4, 60);
+    // 탭을 숨기기 직전 4.5초는 느렸다(30fps). reset이 없으면 이 창이 그대로 판정돼 하향된다.
+    now = simulateSeconds(monitor, now, 4.5, 30);
     monitor.reset(); // hidden 시 창 초기화
     now += 400; // 500ms 미만 짧은 전환이라도 reset으로 창 폐기
     monitor.recordFrame(now);
@@ -275,6 +276,7 @@ describe("createFpsMonitor", () => {
 
     expect(onDowngrade).not.toHaveBeenCalled();
     expect(onSuggest2D).not.toHaveBeenCalled();
+    expect(monitor.getState().quality).toBe("high");
   });
 
   it("데스크톱 low 30fps이면 제안이 없고, 20fps이면 제안이 1회 있다", () => {
