@@ -421,4 +421,41 @@ describe("S12 LabView", () => {
     expect(mockCreateLabScene).toHaveBeenCalledTimes(1);
     expect(wrapper.find("[data-testid='lab-3d-canvas']").exists()).toBe(true);
   });
+
+  it("3D 모드에서 4번째 목록 항목에 포커스하면 바로 다음 Tab 대상이 그 항목의 실험 시작 링크이고 정보 카드에 aria-live=polite가 있다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(
+      makeBuilding({
+        experiments: [1, 2, 3, 4, 5].map((n) => ({
+          id: n,
+          slug: `exp-${n}`,
+          title: `실험 ${n}`,
+          type_key: "panel",
+          is_flagship: n === 1,
+          difficulty: 1,
+          sort_order: n,
+          concepts: [],
+        })),
+      }),
+    );
+
+    const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
+    await flushPromises();
+
+    const fourthBtn = wrapper.find("[data-testid='lab-side-item-exp-4']");
+    await fourthBtn.trigger("focus");
+    await flushPromises();
+
+    const focusables = wrapper
+      .find("[data-testid='lab-side-list']")
+      .findAll("button, a[href]")
+      .map((el) => el.attributes("data-testid"));
+    const fourthIdx = focusables.indexOf("lab-side-item-exp-4");
+    expect(fourthIdx).toBeGreaterThanOrEqual(0);
+    expect(focusables[fourthIdx + 1]).toBe("lab-side-start-exp-4");
+
+    const startLink = wrapper.find("[data-testid='lab-side-start-exp-4']");
+    expect(startLink.attributes("href")).toBe("/experiments/exp-4");
+    expect(startLink.attributes("aria-label")).toContain("실험 4");
+    expect(wrapper.find("[data-testid='lab-info-card']").attributes("aria-live")).toBe("polite");
+  });
 });

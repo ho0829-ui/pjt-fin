@@ -28,6 +28,8 @@ const ctaLabel = computed(() =>
   <aside
     class="info-card p-3 p-md-4 d-flex flex-column gap-3"
     aria-label="선택한 실험대 정보"
+    aria-live="polite"
+    aria-atomic="true"
     data-testid="lab-info-card"
   >
     <div class="d-flex align-items-start justify-content-between gap-2">

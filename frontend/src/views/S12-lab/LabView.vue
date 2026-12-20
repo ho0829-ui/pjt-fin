@@ -183,6 +183,12 @@ function selectExperiment(expSlug: string): void {
   selectedSlug.value = expSlug;
 }
 
+function sideCtaLabel(expSlug: string): string {
+  return showProgress.value && progressBySlug.value[expSlug]?.status === "in_progress"
+    ? "이어서 하기"
+    : "실험 시작";
+}
+
 function clearSelection(): void {
   selectedSlug.value = null;
 }
@@ -504,6 +510,15 @@ onBeforeUnmount(() => {
                         </span>
                       </span>
                     </button>
+                    <RouterLink
+                      v-if="selectedSlug === exp.slug"
+                      :to="`/experiments/${encodeURIComponent(exp.slug)}`"
+                      class="btn side-start-link mt-2 w-100"
+                      :aria-label="`${exp.title} ${sideCtaLabel(exp.slug)}`"
+                      :data-testid="`lab-side-start-${exp.slug}`"
+                    >
+                      {{ sideCtaLabel(exp.slug) }} →
+                    </RouterLink>
                   </li>
                 </ul>
               </Panel>
@@ -581,6 +596,17 @@ onBeforeUnmount(() => {
   );
   border: 1px solid var(--lab-accent, var(--color-building-os));
   color: var(--color-ink-strong);
+  font-weight: 700;
+}
+
+.side-start-link {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--lab-accent, var(--color-building-os));
+  border-color: var(--lab-accent, var(--color-building-os));
+  color: var(--color-base);
   font-weight: 700;
 }
 </style>
