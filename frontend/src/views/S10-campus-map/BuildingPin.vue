@@ -170,16 +170,32 @@ function handleNoticeClick(): void {
 
 @media (max-width: 767.98px) {
   .campus-pin {
-    padding: 0.25rem 0.45rem;
-    gap: 0.3rem;
+    padding: 0;
+    gap: 0;
+    width: var(--touch-min);
+    height: var(--touch-min);
+    justify-content: center;
+    background-color: transparent;
+    border-color: transparent;
+    backdrop-filter: none;
   }
 
-  .campus-pin__name {
-    font-size: 0.72rem;
+  .campus-pin__dot {
+    width: 0.9rem;
+    height: 0.9rem;
+    border: 2px solid var(--color-base);
+    box-shadow: 0 0 0 1.5px var(--pin-accent);
   }
 
-  .campus-pin__badge {
-    font-size: 0.62rem;
+  .campus-pin--inactive .campus-pin__dot {
+    border-style: dashed;
+    border-color: var(--pin-accent);
+    background-color: var(--panel-bg);
+    box-shadow: none;
+  }
+
+  .campus-pin__text {
+    display: none;
   }
 }
 
