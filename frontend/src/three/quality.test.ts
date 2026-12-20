@@ -90,6 +90,28 @@ describe("detectDeviceQuality (실제 detect-gpu + fetch 모킹)", () => {
     expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
   });
 
+  it("본문이 정상 벤치마크 JSON이어도 상태가 ok가 아니거나 content-type이 JSON이 아니면 실패로 본다", async () => {
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(appleBenchmarkJson, {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    expect((await detectDeviceQuality({ isMobile: false })).quality).toBe("2d");
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(appleBenchmarkJson, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    );
+    expect((await detectDeviceQuality({ isMobile: false })).quality).toBe("2d");
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
   it("SPA 폴백 HTML 200 응답이면 실패로 간주해 2d로 보내고 캐시하지 않는다", async () => {
     mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
     globalThis.fetch = vi.fn().mockResolvedValue(
@@ -116,8 +138,16 @@ describe("detectDeviceQuality (실제 detect-gpu + fetch 모킹)", () => {
         }),
     );
 
-    const pending = detectDeviceQuality({ isMobile: false });
-    await vi.advanceTimersByTimeAsync(DETECT_GPU_TIMEOUT_MS);
+    let settled = false;
+    const pending = detectDeviceQuality({ isMobile: false }).then((value) => {
+      settled = true;
+      return value;
+    });
+    // 지시서 기준 3초를 숫자로 고정한다: 2.9초에는 아직 판별 중, 3초가 되면 2d.
+    expect(DETECT_GPU_TIMEOUT_MS).toBe(3000);
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(100);
     const res = await pending;
     expect(res.quality).toBe("2d");
     expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
