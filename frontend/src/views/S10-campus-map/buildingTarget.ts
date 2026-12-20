@@ -1,6 +1,8 @@
 import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
 
+import { pickGoldenBellState } from "./goldenBellBanner";
+
 export type BuildingTarget = { type: "link"; to: string } | { type: "notice"; message: string };
 
 const FACILITY_ROUTES: Readonly<Record<string, string>> = {
@@ -10,6 +12,8 @@ const FACILITY_ROUTES: Readonly<Record<string, string>> = {
   lounge: "/lounge",
   conference: "/conference",
 };
+
+export const STARTING_NOTICE = "골든벨이 곧 시작해요.";
 
 const KST_DATETIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul",
@@ -24,13 +28,6 @@ export function formatKstDateTime(iso: string): string | null {
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return null;
   return KST_DATETIME_FORMATTER.format(new Date(ts));
-}
-
-function findLiveGoldenBell(events: readonly GbEvent[]): GbEvent | null {
-  const live = events
-    .filter((ev) => ev.status === "live")
-    .sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at) || a.id - b.id);
-  return live[0] ?? null;
 }
 
 function findNextScheduledGoldenBell(events: readonly GbEvent[], nowMs: number): GbEvent | null {
@@ -49,7 +46,8 @@ function findNextScheduledGoldenBell(events: readonly GbEvent[], nowMs: number):
  * - 공사·예정 부지(`status !== "open"`) → S25 (`/campus/sites/:slug`)
  * - 운영 중인 연구동(`kind === "lab"`) → S12 (`/labs/:slug`)
  *   (S11 진입 전환 화면 구현 후 `/campus/enter/${building.slug}` 한 줄만 교체)
- * - 대강당(`module_key === "golden_bell"`) → 진행 중 회차가 있으면 `/golden-bell/:id`, 없으면 안내
+ * - 대강당(`module_key === "golden_bell"`) → 진행 중 회차가 있으면 `/golden-bell/:id`,
+ *   시작 시각이 지난 `scheduled` 회차(2시간 이내)가 있으면 "곧 시작" 안내, 없으면 다음 예정 안내
  * - 기타 지원 시설 → 각 시설 화면, 미지원 `module_key` → 준비 중 안내
  */
 export function buildingTarget(
@@ -65,9 +63,12 @@ export function buildingTarget(
     return { type: "link", to: `/labs/${building.slug}` };
   }
   if (building.module_key === "golden_bell") {
-    const liveEvent = findLiveGoldenBell(events);
-    if (liveEvent) {
-      return { type: "link", to: `/golden-bell/${liveEvent.id}` };
+    const state = pickGoldenBellState(events, nowMs);
+    if (state?.kind === "live") {
+      return { type: "link", to: `/golden-bell/${state.event.id}` };
+    }
+    if (state?.kind === "starting") {
+      return { type: "notice", message: STARTING_NOTICE };
     }
     const nextEvent = findNextScheduledGoldenBell(events, nowMs);
     const nextTime = nextEvent ? formatKstDateTime(nextEvent.scheduled_at) : null;

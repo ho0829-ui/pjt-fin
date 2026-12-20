@@ -1,5 +1,11 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
+import {
+  AxiosError,
+  AxiosHeaders,
+  type AxiosResponse,
+  CanceledError,
+  type InternalAxiosRequestConfig,
+} from "axios";
 import { createPinia } from "pinia";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
@@ -106,6 +112,29 @@ function makeHttpError(
     headers: new AxiosHeaders(),
     config,
   });
+}
+
+function okResponse<T>(config: InternalAxiosRequestConfig, data: T): AxiosResponse {
+  return { data: { data, meta: {} }, status: 200, statusText: "OK", headers: {}, config };
+}
+
+function makeGbEvent(overrides: Partial<GbEvent>): GbEvent {
+  return {
+    id: 1,
+    title: "CS 골든벨",
+    scheduled_at: "2026-12-20T12:00:00Z",
+    status: "scheduled",
+    question_count: 10,
+    time_limit_sec: 15,
+    participant_count: 0,
+    join_url: "https://external.example.com/gb/1",
+    ...overrides,
+  };
+}
+
+function setDocumentHidden(hidden: boolean): void {
+  Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+  document.dispatchEvent(new Event("visibilitychange"));
 }
 
 async function mountMap() {
@@ -500,5 +529,165 @@ describe("CampusMapView (S10)", () => {
     expect(wrapper.find("[data-testid='campus-map']").element).toBe(mapElement);
 
     wrapper.unmount();
+  });
+
+  it("shows 곧 시작 banner and hall notice for an overdue scheduled event, then switches to live (Minor 3)", async () => {
+    vi.useFakeTimers();
+    const fixedNow = Date.parse("2026-12-20T09:00:00Z");
+    vi.setSystemTime(fixedNow);
+    let events: GbEvent[] = [
+      makeGbEvent({
+        id: 31,
+        title: "데모 골든벨",
+        scheduled_at: new Date(fixedNow - 5 * 60_000).toISOString(),
+      }),
+    ];
+    apiClient.defaults.adapter = async (config) =>
+      config.url?.includes("/campus/map")
+        ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+        : okResponse(config, { events });
+
+    try {
+      const { wrapper } = await mountMap();
+      await flushPromises();
+
+      const banner = wrapper.find("[data-testid='golden-bell-banner']");
+      expect(banner.attributes("data-kind")).toBe("starting");
+      expect(banner.text()).toContain("골든벨 곧 시작 · 데모 골든벨");
+      expect(wrapper.find("[data-testid='golden-bell-enter']").exists()).toBe(false);
+
+      const hallPin = wrapper.find("[data-testid='building-pin'][data-slug='hall']");
+      await hallPin.find("button").trigger("click");
+      expect(wrapper.find("[data-testid='campus-notice']").text()).toContain(
+        "골든벨이 곧 시작해요",
+      );
+
+      events = [{ ...events[0]!, status: "live", participant_count: 4 }];
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+      expect(
+        wrapper.find("[data-testid='building-pin'][data-slug='hall'] a").attributes("href"),
+      ).toBe("/golden-bell/31");
+
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the banner when an overlapping golden bell request is canceled (Minor 4)", async () => {
+    const liveEvent = makeGbEvent({ id: 41, title: "진행 회차", status: "live" });
+    const pending: Array<{
+      config: InternalAxiosRequestConfig;
+      resolve: (res: AxiosResponse) => void;
+    }> = [];
+    let gbCalls = 0;
+    apiClient.defaults.adapter = (config) => {
+      if (config.url?.includes("/campus/map")) {
+        return Promise.resolve(okResponse(config, { buildings: SAMPLE_BUILDINGS }));
+      }
+      gbCalls += 1;
+      if (gbCalls === 1) {
+        return Promise.resolve(okResponse(config, { events: [liveEvent] }));
+      }
+      // 이후 요청은 붙잡아 두고, 취소되면 CanceledError로 거절한다
+      return new Promise((resolve, reject) => {
+        const signal = config.signal as AbortSignal | undefined;
+        signal?.addEventListener("abort", () => {
+          reject(new CanceledError(undefined, undefined, config));
+        });
+        pending.push({ config, resolve });
+      });
+    };
+
+    try {
+      const { wrapper } = await mountMap();
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+
+      // 탭 숨김→복귀를 두 번 빠르게: 두 번째 복귀가 첫 요청을 취소한다
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await flushPromises();
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await flushPromises();
+
+      expect(pending).toHaveLength(2);
+      expect((pending[0]!.config.signal as AbortSignal).aborted).toBe(true);
+      expect((pending[1]!.config.signal as AbortSignal).aborted).toBe(false);
+      // 취소된 요청이 배너를 지우지 않는다
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+      expect(
+        wrapper.find("[data-testid='building-pin'][data-slug='hall'] a").attributes("href"),
+      ).toBe("/golden-bell/41");
+
+      pending[1]!.resolve(okResponse(pending[1]!.config, { events: [liveEvent] }));
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+
+      wrapper.unmount();
+    } finally {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    }
+  });
+
+  it("remembers dismissal per kind:event.id so a dismissed scheduled banner reappears as live (Nit 1)", async () => {
+    vi.useFakeTimers();
+    const fixedNow = Date.parse("2026-12-20T09:00:00Z");
+    vi.setSystemTime(fixedNow);
+    const scheduled = makeGbEvent({
+      id: 61,
+      title: "저녁 골든벨",
+      scheduled_at: "2026-12-20T11:30:00Z",
+    });
+    let events: GbEvent[] = [scheduled];
+    apiClient.defaults.adapter = async (config) =>
+      config.url?.includes("/campus/map")
+        ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+        : okResponse(config, { events });
+
+    try {
+      const { wrapper } = await mountMap();
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "scheduled",
+      );
+
+      await wrapper.find("[data-testid='golden-bell-banner-close']").trigger("click");
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+      // 같은 예정 회차가 다시 와도 닫힌 상태를 유지한다
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+      // 같은 회차가 진행 중이 되면 다시 보인다
+      events = [{ ...scheduled, status: "live", participant_count: 9 }];
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      const banner = wrapper.find("[data-testid='golden-bell-banner']");
+      expect(banner.attributes("data-kind")).toBe("live");
+      expect(banner.text()).toContain("골든벨 진행 중 · 저녁 골든벨 · 참가 9명");
+
+      // live 배너를 닫으면 live:61이 숨겨진다
+      await wrapper.find("[data-testid='golden-bell-banner-close']").trigger("click");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

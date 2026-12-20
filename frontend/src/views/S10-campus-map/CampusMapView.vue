@@ -11,7 +11,11 @@ import { EmptyState, ErrorState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
 
 import BuildingPin from "./BuildingPin.vue";
-import { GOLDEN_BELL_POLL_INTERVAL_MS, pickGoldenBellBanner } from "./goldenBellBanner";
+import {
+  GOLDEN_BELL_POLL_INTERVAL_MS,
+  goldenBellBannerKey,
+  pickGoldenBellBanner,
+} from "./goldenBellBanner";
 import GoldenBellBanner from "./GoldenBellBanner.vue";
 import { getMapSlot, MAP_SLOTS, type MapSlotPosition } from "./mapSlots";
 import MobileBuildingList from "./MobileBuildingList.vue";
@@ -24,7 +28,8 @@ const auth = useAuthStore();
 
 const buildings = ref<CampusMapBuilding[]>([]);
 const goldenBellEvents = ref<GbEvent[]>([]);
-const bannerDismissed = ref(false);
+/** 닫은 배너 키(`{kind}:{event.id}`). 같은 마운트 동안 기억하고, 종류·회차가 바뀌면 다시 보인다. */
+const dismissedBannerKeys = ref<ReadonlySet<string>>(new Set());
 const loading = ref(true);
 const mapError = ref<ApiError | null>(null);
 const noticeMessage = ref<string | null>(null);
@@ -34,9 +39,11 @@ let gbAbort: AbortController | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
-const activeBanner = computed(() =>
-  bannerDismissed.value ? null : pickGoldenBellBanner(goldenBellEvents.value),
-);
+const activeBanner = computed(() => {
+  const banner = pickGoldenBellBanner(goldenBellEvents.value);
+  if (!banner || dismissedBannerKeys.value.has(goldenBellBannerKey(banner))) return null;
+  return banner;
+});
 
 interface PositionedBuilding {
   building: CampusMapBuilding;
@@ -114,7 +121,11 @@ async function loadGoldenBell(): Promise<void> {
   gbAbort = new AbortController();
   try {
     goldenBellEvents.value = await getGoldenBellEvents(gbAbort.signal);
-  } catch {
+  } catch (err) {
+    // 겹친 요청을 취소한 경우: 새 요청이 곧 값을 채우므로 지금 상태를 건드리지 않는다(깜빡임 방지)
+    if (normalizeApiError(err).code === "CANCELED") {
+      return;
+    }
     // 골든벨 조회 실패 시 배너만 숨기고 지도는 정상 유지
     goldenBellEvents.value = [];
   }
@@ -147,7 +158,9 @@ function handleVisibilityChange(): void {
 }
 
 function dismissBanner(): void {
-  bannerDismissed.value = true;
+  const banner = activeBanner.value;
+  if (!banner) return;
+  dismissedBannerKeys.value = new Set([...dismissedBannerKeys.value, goldenBellBannerKey(banner)]);
 }
 
 onMounted(() => {

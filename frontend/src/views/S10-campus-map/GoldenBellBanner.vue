@@ -17,7 +17,7 @@ const emit = defineEmits<{
 <template>
   <aside
     class="gb-banner panel px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
-    :class="banner.kind === 'live' ? 'gb-banner--live' : 'gb-banner--scheduled'"
+    :class="`gb-banner--${banner.kind}`"
     role="region"
     aria-label="골든벨 안내"
     data-testid="golden-bell-banner"
@@ -31,6 +31,9 @@ const emit = defineEmits<{
       />
       <p v-if="banner.kind === 'live'" class="mb-0 small fw-semibold text-ink-strong">
         골든벨 진행 중 · {{ banner.event.title }} · 참가 {{ banner.event.participant_count }}명
+      </p>
+      <p v-else-if="banner.kind === 'starting'" class="mb-0 small fw-semibold text-ink-strong">
+        골든벨 곧 시작 · {{ banner.event.title }}
       </p>
       <p v-else class="mb-0 small fw-semibold text-ink-strong">
         골든벨 {{ banner.kstTime }} 시작 예정 · {{ banner.event.title }}
@@ -65,7 +68,8 @@ const emit = defineEmits<{
   background-color: var(--panel-bg);
 }
 
-.gb-banner--live {
+.gb-banner--live,
+.gb-banner--starting {
   border-width: 1.5px;
 }
 

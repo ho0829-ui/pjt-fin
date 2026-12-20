@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
 
-import { buildingTarget } from "./buildingTarget";
+import { buildingTarget, STARTING_NOTICE } from "./buildingTarget";
+import { GOLDEN_BELL_STARTING_GRACE_MS } from "./goldenBellBanner";
 
 function makeBuilding(overrides: Partial<CampusMapBuilding>): CampusMapBuilding {
   return {
@@ -131,6 +132,59 @@ describe("buildingTarget", () => {
       expect(withScheduled.message).toContain("지금 열린 골든벨이 없어요");
       expect(withScheduled.message).toContain("20:30");
     }
+  });
+
+  describe("golden_bell with a scheduled event whose start time has passed (Minor 3)", () => {
+    const hall = makeBuilding({
+      slug: "hall",
+      kind: "facility",
+      name: "대강당",
+      status: "open",
+      module_key: "golden_bell",
+    });
+    const nowMs = Date.parse("2026-12-20T09:00:00Z");
+    const iso = (ms: number) => new Date(ms).toISOString();
+
+    it("shows 곧 시작 notice for an overdue scheduled event (now - 1ms and exactly now - 2h)", () => {
+      expect(STARTING_NOTICE).toBe("골든벨이 곧 시작해요.");
+      for (const ts of [nowMs - 1, nowMs - GOLDEN_BELL_STARTING_GRACE_MS]) {
+        expect(buildingTarget(hall, [makeEvent({ id: 50, scheduled_at: iso(ts) })], nowMs)).toEqual(
+          { type: "notice", message: "골든벨이 곧 시작해요." },
+        );
+      }
+    });
+
+    it("treats scheduled_at == now as the next scheduled event (with KST time)", () => {
+      expect(
+        buildingTarget(hall, [makeEvent({ id: 51, scheduled_at: iso(nowMs) })], nowMs),
+      ).toEqual({
+        type: "notice",
+        message: "지금 열린 골든벨이 없어요. 다음 예정: 12. 20. 18:00 (KST)",
+      });
+    });
+
+    it("ignores scheduled events that started more than 2 hours ago (now - 2h - 1ms)", () => {
+      expect(
+        buildingTarget(
+          hall,
+          [makeEvent({ id: 52, scheduled_at: iso(nowMs - GOLDEN_BELL_STARTING_GRACE_MS - 1) })],
+          nowMs,
+        ),
+      ).toEqual({ type: "notice", message: "지금 열린 골든벨이 없어요." });
+    });
+
+    it("still routes to /golden-bell/:id once a live event exists", () => {
+      expect(
+        buildingTarget(
+          hall,
+          [
+            makeEvent({ id: 53, scheduled_at: iso(nowMs - 60_000) }),
+            makeEvent({ id: 54, status: "live", scheduled_at: iso(nowMs - 30_000) }),
+          ],
+          nowMs,
+        ),
+      ).toEqual({ type: "link", to: "/golden-bell/54" });
+    });
   });
 
   it("returns preparing notice for unsupported or missing module_key", () => {
