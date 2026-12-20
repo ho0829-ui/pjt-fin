@@ -34,6 +34,23 @@ describe("MAP_SLOTS", () => {
     }
   });
 
+  it("pins all 12 slot coordinates (same as v1 mapSlots.ts)", () => {
+    expect(MAP_SLOTS).toStrictEqual({
+      "lab-1": { x: 26.5, y: 21 },
+      "lab-2": { x: 66.8, y: 21 },
+      "lab-3": { x: 20.7, y: 69 },
+      "lab-4": { x: 70.7, y: 69 },
+      "lab-5": { x: 89, y: 24 },
+      "facility-1": { x: 47, y: 28 },
+      "facility-2": { x: 44.5, y: 75 },
+      "facility-3": { x: 37, y: 45 },
+      "facility-4": { x: 20.3, y: 46 },
+      "facility-5": { x: 56, y: 46 },
+      "facility-6": { x: 73, y: 46 },
+      "facility-7": { x: 92, y: 62 },
+    });
+  });
+
   it("returns null for unknown slots and prototype keys", () => {
     expect(getMapSlot("unknown-99")).toBeNull();
     expect(getMapSlot("constructor")).toBeNull();

@@ -736,4 +736,166 @@ describe("CampusMapView (S10)", () => {
 
     wrapper.unmount();
   });
+
+  describe("survived mutation guards", () => {
+    it("restarts 60s polling after the tab becomes visible again and stops after unmount (M17, M20)", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.parse("2026-12-20T09:00:00Z"));
+      let gbCalls = 0;
+      apiClient.defaults.adapter = async (config) => {
+        if (config.url?.includes("/campus/map")) {
+          return okResponse(config, { buildings: SAMPLE_BUILDINGS });
+        }
+        gbCalls += 1;
+        return okResponse(config, { events: [] });
+      };
+
+      try {
+        const { wrapper } = await mountMap();
+        await flushPromises();
+        expect(gbCalls).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(2);
+
+        setDocumentHidden(true);
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(gbCalls).toBe(2);
+
+        // 복귀 즉시 1회, 이후 60초마다 다시 호출한다
+        setDocumentHidden(false);
+        await flushPromises();
+        expect(gbCalls).toBe(3);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(4);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(5);
+
+        // 언마운트 뒤에는 타이머도 리스너도 남지 않는다
+        wrapper.unmount();
+        await vi.advanceTimersByTimeAsync(180_000);
+        expect(gbCalls).toBe(5);
+        setDocumentHidden(true);
+        setDocumentHidden(false);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(5);
+      } finally {
+        Object.defineProperty(document, "hidden", { configurable: true, value: false });
+        vi.useRealTimers();
+      }
+    });
+
+    it("hides a live banner when the next golden bell request fails (M23)", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.parse("2026-12-20T09:00:00Z"));
+      let fail = false;
+      apiClient.defaults.adapter = async (config) => {
+        if (config.url?.includes("/campus/map")) {
+          return okResponse(config, { buildings: SAMPLE_BUILDINGS });
+        }
+        if (fail) {
+          throw makeHttpError(config, 503, "SERVICE_UNAVAILABLE", "일시 오류", "tr_gb_fail");
+        }
+        return okResponse(config, {
+          events: [makeGbEvent({ id: 71, title: "진행 회차", status: "live" })],
+        });
+      };
+
+      try {
+        const { wrapper } = await mountMap();
+        await flushPromises();
+        expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+          "live",
+        );
+        expect(
+          wrapper.find("[data-testid='building-pin'][data-slug='hall'] a").attributes("href"),
+        ).toBe("/golden-bell/71");
+
+        fail = true;
+        await vi.advanceTimersByTimeAsync(60_000);
+        await flushPromises();
+        expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='building-pin'][data-slug='hall'] button").exists()).toBe(
+          true,
+        );
+        expect(wrapper.findAll("[data-testid='building-pin']")).toHaveLength(5);
+
+        wrapper.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not refetch the map while opening, switching, and closing the terminal (M26)", async () => {
+      let mapCalls = 0;
+      apiClient.defaults.adapter = async (config) => {
+        if (config.url?.includes("/campus/map")) {
+          mapCalls += 1;
+          return okResponse(config, { buildings: SAMPLE_BUILDINGS });
+        }
+        return okResponse(config, { events: [] });
+      };
+
+      const { wrapper, router } = await mountMap();
+      await flushPromises();
+      expect(mapCalls).toBe(1);
+
+      await router.push("/campus/terminal/home");
+      await flushPromises();
+      expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(true);
+      await router.push("/campus/terminal/metro");
+      await flushPromises();
+
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await flushPromises();
+      expect(router.currentRoute.value.path).toBe("/campus");
+      expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(false);
+      expect(mapCalls).toBe(1);
+
+      wrapper.unmount();
+    });
+
+    it("breaks sort_order ties by slug regardless of API order (M30)", async () => {
+      const tieA: CampusMapBuilding = {
+        ...SAMPLE_BUILDINGS[1]!,
+        id: 20,
+        slug: "network",
+        map_slot: "lab-2",
+        sort_order: 3,
+      };
+      const tieB: CampusMapBuilding = {
+        ...SAMPLE_BUILDINGS[1]!,
+        id: 10,
+        slug: "os",
+        map_slot: "lab-1",
+        sort_order: 3,
+      };
+      const tieC: CampusMapBuilding = {
+        ...SAMPLE_BUILDINGS[1]!,
+        id: 30,
+        slug: "db",
+        name: "데이터베이스 연구동",
+        map_slot: "lab-3",
+        sort_order: 3,
+      };
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings: [tieB, tieA, tieC] })
+          : okResponse(config, { events: [] });
+
+      const { wrapper } = await mountMap();
+      await flushPromises();
+
+      expect(
+        wrapper.findAll("[data-testid='building-pin']").map((p) => p.attributes("data-slug")),
+      ).toEqual(["db", "network", "os"]);
+      expect(
+        wrapper
+          .findAll("[data-testid='mobile-building-item']")
+          .map((item) => item.find("a").attributes("href")),
+      ).toEqual(["/labs/db", "/labs/network", "/labs/os"]);
+
+      wrapper.unmount();
+    });
+  });
 });
