@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import { layoutBenches, MAX_BENCH_SLOTS } from "./layout";
+import { buildThemeSkin } from "./themes";
 import { readCssTokenColor } from "./tokens";
 import type {
   ActiveQualityTier,
@@ -31,6 +32,13 @@ const CAMERA_HEIGHT = 5.2;
 const LOOK_AT_Y = 0.75;
 const LOOK_AT_Z = -0.9;
 
+function resolveDpr(quality: ActiveQualityTier): number {
+  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+  if (quality === "high") return Math.min(dpr, 2);
+  if (quality === "medium") return Math.min(dpr, 1.5);
+  return 1;
+}
+
 function disposeObject3D(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
@@ -53,32 +61,10 @@ function disposeObject3D(root: THREE.Object3D): void {
   for (const mat of materials) mat.dispose();
 }
 
-function buildDefaultTheme(): ThemeBuildOutput {
-  const accentColor = readCssTokenColor("--color-building-os", { h: 0.08, s: 0.85, l: 0.58 });
-  const baseColor = readCssTokenColor("--color-base", { h: 0.6, s: 0.25, l: 0.07 });
-  const cardColor = readCssTokenColor("--color-card", { h: 0.6, s: 0.28, l: 0.14 });
-  const warmLightColor = readCssTokenColor("--color-building-hall", { h: 0.11, s: 0.9, l: 0.68 });
-  return {
-    group: new THREE.Group(),
-    accentColor,
-    warmLightColor,
-    wallColor: cardColor.clone().lerp(accentColor, 0.08),
-    floorColor: baseColor.clone().lerp(cardColor, 0.45),
-    setPropDensity: () => {},
-  };
-}
-
-function resolveDpr(quality: ActiveQualityTier): number {
-  const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
-  if (quality === "high") return Math.min(dpr, 2);
-  if (quality === "medium") return Math.min(dpr, 1.5);
-  return 1;
-}
-
 export function createLabScene(
   canvas: HTMLCanvasElement,
   options: LabSceneOptions,
-  themeBuilder: ThemeBuilderFn = buildDefaultTheme,
+  themeBuilder: ThemeBuilderFn = buildThemeSkin,
 ): LabSceneHandle {
   let quality: ActiveQualityTier = options.quality;
   const reducedMotion = Boolean(options.prefersReducedMotion);

@@ -1,0 +1,102 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import * as THREE from "three";
+import { describe, expect, it, vi } from "vitest";
+
+import { buildThemeSkin } from "./themes";
+import type { LabThemeKey } from "./types";
+
+const threeDir = resolve(dirname(fileURLToPath(import.meta.url)));
+
+function collectThreeTsFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const fullPath = join(dir, entry);
+    const stat = statSync(fullPath);
+    if (stat.isDirectory()) {
+      results.push(...collectThreeTsFiles(fullPath));
+    } else if (entry.endsWith(".ts") && !entry.endsWith(".test.ts")) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+describe("Three.js lab theme skins", () => {
+  it("4종 연구동 테마가 각각의 CSS 변수·인스턴싱 소품에 매핑되고 밀도 절반 축소가 동작한다", () => {
+    const cases: Array<{ theme: LabThemeKey; expectedVar: string }> = [
+      { theme: "engine_room", expectedVar: "--color-building-os" },
+      { theme: "harbor_post_office", expectedVar: "--color-building-network" },
+      { theme: "archive_stacks", expectedVar: "--color-building-db" },
+      { theme: "locker_room", expectedVar: "--color-building-ds" },
+    ];
+
+    for (const { theme, expectedVar } of cases) {
+      const built = buildThemeSkin(theme);
+      expect(built.resolvedTheme).toBe(theme);
+      expect(built.accentVar).toBe(expectedVar);
+      expect(built.instancedMeshes.length).toBeGreaterThan(0);
+
+      for (const mesh of built.instancedMeshes) {
+        expect(mesh).toBeInstanceOf(THREE.InstancedMesh);
+      }
+
+      const beforeCounts = built.instancedMeshes.map((m) => m.count);
+      built.setPropDensity(0.5);
+      const afterCounts = built.instancedMeshes.map((m) => m.count);
+      for (let i = 0; i < beforeCounts.length; i += 1) {
+        expect(afterCounts[i]).toBe(Math.max(1, Math.floor(beforeCounts[i]! * 0.5)));
+      }
+    }
+  });
+
+  it("알 수 없는 테마는 경고를 남기고 중립 스킨을 돌려준다", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const built = buildThemeSkin("unknown_theme_xyz");
+      expect(built.resolvedTheme).toBe("neutral");
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(built.instancedMeshes.length).toBeGreaterThan(0);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("런타임 CSS 디자인 토큰 값을 읽어 THREE.Color로 변환한다", () => {
+    const prev = document.documentElement.style.getPropertyValue("--color-building-os");
+    try {
+      document.documentElement.style.setProperty("--color-building-os", "hsl(24, 90%, 55%)");
+      const built = buildThemeSkin("engine_room");
+      const expected = new THREE.Color().setStyle("hsl(24, 90%, 55%)");
+      expect(built.accentColor.r).toBeCloseTo(expected.r, 3);
+      expect(built.accentColor.g).toBeCloseTo(expected.g, 3);
+      expect(built.accentColor.b).toBeCloseTo(expected.b, 3);
+    } finally {
+      if (prev) {
+        document.documentElement.style.setProperty("--color-building-os", prev);
+      } else {
+        document.documentElement.style.removeProperty("--color-building-os");
+      }
+    }
+  });
+
+  it("src/three/**/*.ts 코드에 HEX·rgb() 하드코딩 색상이 없다", () => {
+    const files = collectThreeTsFiles(threeDir);
+    expect(files.length).toBeGreaterThan(0);
+
+    const hexPattern = /#[0-9a-fA-F]{3,8}\b/g;
+    const rgbPattern = /\brgba?\s*\(/gi;
+
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      const hexMatches = content.match(hexPattern) ?? [];
+      const rgbMatches = content.match(rgbPattern) ?? [];
+      expect(hexMatches, `Found HEX color in ${file}: ${hexMatches.join(", ")}`).toEqual([]);
+      expect(rgbMatches, `Found rgb()/rgba() color in ${file}: ${rgbMatches.join(", ")}`).toEqual(
+        [],
+      );
+    }
+  });
+});
