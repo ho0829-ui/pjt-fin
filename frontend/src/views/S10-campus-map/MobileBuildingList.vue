@@ -38,7 +38,7 @@ function handleNotice(message: string): void {
 
 <template>
   <section
-    class="mobile-building-list d-md-none w-100 px-3 pt-3 pb-5"
+    class="mobile-building-list d-md-none w-100 px-3 pt-3 pb-3"
     aria-label="캠퍼스 건물 목록"
     data-testid="mobile-building-list"
   >

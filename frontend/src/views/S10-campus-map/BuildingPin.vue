@@ -187,11 +187,28 @@ function handleNoticeClick(): void {
     box-shadow: 0 0 0 1.5px var(--pin-accent);
   }
 
+  /*
+   * 공사·예정 원형 마커: 흐림(opacity·saturate)을 빼고
+   * 바깥 밝은 링(+ 어두운 테두리) → 안쪽 점선 건물색 링 → 가운데 건물색 점 순서로 그린다.
+   * 잔디·콘크리트·어두운 바탕 어디서나 링과 점선이 보이게 한다. 터치 영역(44px)은 그대로다.
+   */
+  .campus-pin--inactive {
+    filter: none;
+    opacity: 1;
+  }
+
   .campus-pin--inactive .campus-pin__dot {
-    border-style: dashed;
-    border-color: var(--pin-accent);
-    background-color: var(--panel-bg);
-    box-shadow: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 2px dashed var(--pin-accent);
+    background: radial-gradient(
+      circle,
+      var(--pin-accent) 0 30%,
+      var(--color-base) calc(30% + 0.5px) 100%
+    );
+    box-shadow:
+      0 0 0 2px var(--color-ink-strong),
+      0 0 0 3px var(--color-base);
   }
 
   .campus-pin__text {

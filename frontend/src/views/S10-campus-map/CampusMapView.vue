@@ -341,6 +341,16 @@ onBeforeUnmount(() => {
   overflow-x: hidden;
 }
 
+/*
+ * 모바일: 화면 아래 고정된 "연구원 단말기" 버튼(bottom 1.25rem + 높이 --touch-min)이
+ * 맨 아래까지 스크롤한 마지막 목록 항목을 가리지 않도록 버튼 높이보다 큰 아래 여백을 둔다.
+ */
+@media (max-width: 767.98px) {
+  .campus-map-viewport {
+    padding-bottom: calc(var(--touch-min) + 2.5rem + env(safe-area-inset-bottom));
+  }
+}
+
 .campus-map-stage {
   width: 100%;
   aspect-ratio: 16 / 9;
@@ -409,7 +419,7 @@ onBeforeUnmount(() => {
 .campus-terminal-fab {
   position: fixed;
   right: 1.25rem;
-  bottom: 1.25rem;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
   z-index: 25;
 }
 
