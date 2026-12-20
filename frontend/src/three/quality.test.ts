@@ -1,18 +1,36 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import * as detectGpu from "detect-gpu";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createFpsMonitor,
   DETECT_GPU_BENCHMARKS_URL,
+  DETECT_GPU_TIMEOUT_MS,
   detectDeviceQuality,
   GPU_TIER_CACHE_KEY,
   pickQuality,
 } from "./quality";
 
-vi.mock("detect-gpu", () => ({
-  getGPUTier: vi.fn(),
-}));
+const appleBenchmarkJson = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../public/detect-gpu/d-apple.json"),
+  "utf8",
+);
+
+const UNMASKED_RENDERER_ENUM = 37446;
+
+function mockWebGLRenderer(rendererName: string) {
+  return vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    RENDERER: 7937,
+    getExtension: (name: string) =>
+      name === "WEBGL_debug_renderer_info"
+        ? { UNMASKED_RENDERER_WEBGL: UNMASKED_RENDERER_ENUM }
+        : null,
+    getParameter: (param: number) =>
+      param === UNMASKED_RENDERER_ENUM || param === 7937 ? rendererName : "",
+  } as unknown as WebGLRenderingContext);
+}
 
 describe("pickQuality", () => {
   it("품질 단계 표의 모든 조건과 사용자 2D 우선, WebGL 미지원·detect-gpu 실패를 정확히 판별한다", () => {
@@ -40,45 +58,108 @@ describe("pickQuality", () => {
   });
 });
 
-describe("detectDeviceQuality", () => {
+describe("detectDeviceQuality (실제 detect-gpu + fetch 모킹)", () => {
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
   });
 
-  it("자체 호스팅 /detect-gpu 경로로 판별하고 sessionStorage에 캐시하며 실패 시 2d로 폴백한다", async () => {
-    const getContextSpy = vi
-      .spyOn(HTMLCanvasElement.prototype, "getContext")
-      .mockReturnValue({ getExtension: () => null } as unknown as WebGLRenderingContext);
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
-    try {
-      vi.mocked(detectGpu.getGPUTier).mockResolvedValueOnce({
-        tier: 3,
-        type: "BENCHMARK",
-        isMobile: false,
-        gpu: "apple m2",
-      });
+  it("404 응답이면 2d로 폴백하고 sessionStorage에 캐시하지 않는다", async () => {
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("Not Found", {
+        status: 404,
+        headers: { "content-type": "text/plain" },
+      }),
+    );
 
-      const first = await detectDeviceQuality({ isMobile: false });
-      expect(first.quality).toBe("high");
-      expect(detectGpu.getGPUTier).toHaveBeenCalledWith({
-        benchmarksURL: DETECT_GPU_BENCHMARKS_URL,
-      });
-      expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toContain('"tier":3');
+    const res = await detectDeviceQuality({ isMobile: false });
+    expect(res.quality).toBe("2d");
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      `${DETECT_GPU_BENCHMARKS_URL}/d-apple.json`,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
 
-      // 두 번째 호출은 sessionStorage 캐시를 재사용한다
-      const second = await detectDeviceQuality({ isMobile: false });
-      expect(second.quality).toBe("high");
-      expect(detectGpu.getGPUTier).toHaveBeenCalledTimes(1);
+  it("SPA 폴백 HTML 200 응답이면 실패로 간주해 2d로 보내고 캐시하지 않는다", async () => {
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("<!doctype html><html><body>SPA</body></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+    );
 
-      // 캐시가 없고 detect-gpu 호출이 실패하면 2d로 폴백한다
-      window.sessionStorage.clear();
-      vi.mocked(detectGpu.getGPUTier).mockRejectedValueOnce(new Error("benchmark load failed"));
-      const failed = await detectDeviceQuality({ isMobile: false });
-      expect(failed.quality).toBe("2d");
-    } finally {
-      getContextSpy.mockRestore();
-    }
+    const res = await detectDeviceQuality({ isMobile: false });
+    expect(res.quality).toBe("2d");
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
+  it("벤치마크 응답이 3초 동안 오지 않으면 시간 초과로 2d를 반환하고 늦은 응답도 캐시하지 않는다", async () => {
+    vi.useFakeTimers();
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+
+    let resolveLate!: (resp: Response) => void;
+    globalThis.fetch = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveLate = resolve;
+        }),
+    );
+
+    const pending = detectDeviceQuality({ isMobile: false });
+    await vi.advanceTimersByTimeAsync(DETECT_GPU_TIMEOUT_MS);
+    const res = await pending;
+    expect(res.quality).toBe("2d");
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+
+    // 시간 초과 뒤 늦게 도착한 응답은 무시되고 캐시되지 않는다.
+    resolveLate(
+      new Response(appleBenchmarkJson, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await vi.runAllTimersAsync();
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
+  it("알 수 없는 GPU(FALLBACK)이면 2d로 보내고 캐시하지 않는다", async () => {
+    mockWebGLRenderer("Unknown Custom Software Renderer");
+    globalThis.fetch = vi.fn();
+
+    const res = await detectDeviceQuality({ isMobile: false });
+    expect(res.quality).toBe("2d");
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
+  it("정상 tier 3 벤치마크는 high를 반환하고 s12-gpu-tier:v2에 캐시해 재사용한다", async () => {
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(appleBenchmarkJson, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const first = await detectDeviceQuality({ isMobile: false });
+    expect(first.quality).toBe("high");
+    expect(first.tier).toBe(3);
+    expect(GPU_TIER_CACHE_KEY).toBe("s12-gpu-tier:v2");
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toContain('"tier":3');
+
+    const second = await detectDeviceQuality({ isMobile: false });
+    expect(second.quality).toBe("high");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 });
 

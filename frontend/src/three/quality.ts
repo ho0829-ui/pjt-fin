@@ -1,9 +1,10 @@
-import { getGPUTier } from "detect-gpu";
+import { getGPUTier, type ModelEntry, type TierResult } from "detect-gpu";
 
 import type { ActiveQualityTier, QualityTier } from "./types";
 
-export const GPU_TIER_CACHE_KEY = "s12-gpu-tier";
+export const GPU_TIER_CACHE_KEY = "s12-gpu-tier:v2";
 export const DETECT_GPU_BENCHMARKS_URL = "/detect-gpu";
+export const DETECT_GPU_TIMEOUT_MS = 3000;
 export const FPS_WINDOW_MS = 5000;
 export const FPS_TARGET_DESKTOP = 50;
 export const FPS_TARGET_MOBILE = 25;
@@ -123,8 +124,65 @@ export async function detectDeviceQuality(options: {
     };
   }
 
+  let benchmarkLoadFailed = false;
+  let timedOut = false;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+
+  const loadBenchmarks = async (file: string): Promise<ModelEntry[]> => {
+    try {
+      const res = await fetch(`${DETECT_GPU_BENCHMARKS_URL}/${file}`, {
+        signal: controller?.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Benchmark HTTP ${res.status}`);
+      }
+      const contentType = res.headers.get("content-type") ?? "";
+      if (!contentType.toLowerCase().includes("application/json")) {
+        throw new Error(`Unexpected benchmark content-type: ${contentType}`);
+      }
+      const parsed: unknown = await res.json();
+      if (!Array.isArray(parsed) || typeof parsed[0] !== "string") {
+        throw new Error("Invalid benchmark payload format");
+      }
+      const versionHeader = parsed.shift() as string;
+      const majorVersion = Number.parseInt(versionHeader.split(".")[0] ?? "", 10);
+      if (!Number.isFinite(majorVersion) || majorVersion < 4) {
+        throw new Error(`Unsupported benchmark version: ${versionHeader}`);
+      }
+      return parsed as ModelEntry[];
+    } catch (err) {
+      benchmarkLoadFailed = true;
+      throw err;
+    }
+  };
+
   try {
-    const result = await getGPUTier({ benchmarksURL: DETECT_GPU_BENCHMARKS_URL });
+    const tierPromise = getGPUTier({
+      benchmarksURL: DETECT_GPU_BENCHMARKS_URL,
+      override: { loadBenchmarks },
+    });
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timerId = setTimeout(() => {
+        timedOut = true;
+        controller?.abort();
+        resolve(null);
+      }, DETECT_GPU_TIMEOUT_MS);
+    });
+
+    const result: TierResult | null = await Promise.race([tierPromise, timeoutPromise]);
+    // 시간 초과 뒤 늦게 끝난 판별 결과는 무시하고 캐시하지 않는다.
+    if (
+      timedOut ||
+      result === null ||
+      benchmarkLoadFailed ||
+      result.type === "FALLBACK" ||
+      result.type === "WEBGL_UNSUPPORTED" ||
+      result.type === "SSR"
+    ) {
+      return { quality: "2d", tier: null };
+    }
+
     const entry: CachedGpuTier = {
       tier: result.tier,
       isMobile: Boolean(result.isMobile),
@@ -144,6 +202,10 @@ export async function detectDeviceQuality(options: {
     };
   } catch {
     return { quality: "2d", tier: null };
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
   }
 }
 

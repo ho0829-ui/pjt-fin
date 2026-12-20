@@ -394,12 +394,17 @@ describe("S12 LabView", () => {
     expect(mockSceneHandle.dispose).toHaveBeenCalledTimes(2);
   });
 
-  it("detectDeviceQuality가 2d를 반환하면 3D를 만들지 않고 2D 대체 목록으로 전환한다", async () => {
+  it("detectDeviceQuality가 2d를 반환하면 3D를 만들지 않고 2D 대체 목록으로 전환하며, 3D로 보기 버튼으로 재시도할 수 있다", async () => {
     vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
-    vi.mocked(qualityModule.detectDeviceQuality).mockResolvedValueOnce({
-      quality: "2d",
-      tier: 0,
-    });
+    vi.mocked(qualityModule.detectDeviceQuality)
+      .mockResolvedValueOnce({
+        quality: "2d",
+        tier: 0,
+      })
+      .mockResolvedValueOnce({
+        quality: "high",
+        tier: 3,
+      });
 
     const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
     await flushPromises();
@@ -407,5 +412,13 @@ describe("S12 LabView", () => {
     expect(mockCreateLabScene).not.toHaveBeenCalled();
     expect(wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
     expect(wrapper.find("[data-testid='lab-context-lost-notice']").text()).toContain("2D 목록");
+    expect(wrapper.find("[data-testid='lab-mode-toggle']").text()).toBe("3D로 보기");
+
+    // 실패는 캐시되지 않으므로 '3D로 보기' 클릭 시 다시 판별해 3D로 진입한다.
+    await wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+    await flushPromises();
+    expect(qualityModule.detectDeviceQuality).toHaveBeenCalledTimes(2);
+    expect(mockCreateLabScene).toHaveBeenCalledTimes(1);
+    expect(wrapper.find("[data-testid='lab-3d-canvas']").exists()).toBe(true);
   });
 });
