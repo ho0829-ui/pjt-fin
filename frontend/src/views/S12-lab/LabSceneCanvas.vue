@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
+import { MAX_BENCH_SLOTS } from "@/three/layout";
 import type {
   ActiveQualityTier,
   LabBenchInput,
@@ -14,7 +15,16 @@ const props = defineProps<{
   benches: LabBenchInput[];
   highlightedSlug: string | null;
   quality: ActiveQualityTier;
+  loadSceneModule?: () => Promise<typeof import("@/three/createLabScene")>;
 }>();
+
+const placedBenchCount = computed(() => Math.min(props.benches.length, MAX_BENCH_SLOTS));
+const canvasAriaLabel = computed(() => {
+  if (props.benches.length > MAX_BENCH_SLOTS) {
+    return `${props.buildingName} 3D 연구실, 실험대 ${placedBenchCount.value}개 (목록에는 ${props.benches.length}개)`;
+  }
+  return `${props.buildingName} 3D 연구실, 실험대 ${placedBenchCount.value}개`;
+});
 
 const emit = defineEmits<{
   select: [slug: string];
@@ -51,7 +61,8 @@ onMounted(async () => {
   if (!canvas) return;
   try {
     // Three.js는 S12 3D 진입 시점에만 동적 import하여 첫 화면 번들에서 분리한다.
-    const { createLabScene } = await import("@/three/createLabScene");
+    const loadModule = props.loadSceneModule ?? (() => import("@/three/createLabScene"));
+    const { createLabScene } = await loadModule();
     if (unmounted) return;
     sceneHandle = createLabScene(canvas, {
       theme: props.theme,
@@ -110,7 +121,7 @@ onBeforeUnmount(() => {
       ref="canvasRef"
       class="lab-canvas d-block w-100 h-100"
       role="img"
-      :aria-label="`${buildingName} 3D 연구실, 실험대 ${benches.length}개`"
+      :aria-label="canvasAriaLabel"
       data-testid="lab-3d-canvas"
     />
   </div>

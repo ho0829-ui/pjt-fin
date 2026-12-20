@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { FLAGSHIP_SCALE, layoutBenches, MAX_BENCH_SLOTS, MIN_BENCH_DISTANCE } from "./layout";
+import { layoutBenches, MAX_BENCH_SLOTS, MIN_BENCH_DISTANCE } from "./layout";
 
 function minPairwiseDistance(points: Array<{ x: number; z: number }>): number {
   let min = Number.POSITIVE_INFINITY;
@@ -25,7 +25,7 @@ describe("layoutBenches", () => {
       const flagship = placements[flagshipIndex]!;
       expect(flagship.isFlagship).toBe(true);
       expect(flagship.x).toBe(0);
-      expect(flagship.scale).toBe(FLAGSHIP_SCALE);
+      expect(flagship.scale).toBe(1.3);
 
       for (let i = 0; i < placements.length; i += 1) {
         if (i === flagshipIndex) continue;

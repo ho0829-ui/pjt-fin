@@ -28,11 +28,11 @@ export function difficultyLabel(level?: number): string {
   return "난이도 3 · 심화";
 }
 
-export function buildingAccentSlug(slug?: string | null): BuildingSlug {
+export function buildingAccentSlug(slug?: string | null): BuildingSlug | null {
   if (slug && (BUILDING_SLUGS as readonly string[]).includes(slug)) {
     return slug as BuildingSlug;
   }
-  return "os";
+  return null;
 }
 
 /**

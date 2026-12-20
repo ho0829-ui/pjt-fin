@@ -23,9 +23,11 @@ export function layoutBenches(count: number, flagshipIndex = 0): BenchPlacement[
 
   let effectiveCount = safeCount;
   if (effectiveCount > MAX_BENCH_SLOTS) {
-    console.warn(
-      `[S12] 실험대 수(${effectiveCount})가 최대 슬롯(${MAX_BENCH_SLOTS})을 넘어 앞 ${MAX_BENCH_SLOTS}개만 배치합니다.`,
-    );
+    if (import.meta.env?.DEV) {
+      console.warn(
+        `[S12] 실험대 수(${effectiveCount})가 최대 슬롯(${MAX_BENCH_SLOTS})을 넘어 앞 ${MAX_BENCH_SLOTS}개만 배치합니다.`,
+      );
+    }
     effectiveCount = MAX_BENCH_SLOTS;
   }
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import * as buildingsApi from "@/api/buildings";
+import { apiClient } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import * as experimentsApi from "@/api/experiments";
 import { useAuthStore } from "@/stores/auth";
@@ -98,7 +99,7 @@ function makeBuilding(
 
 async function mountLab(
   path = "/labs/os",
-  options: { authenticated?: boolean; viewportWidth?: number } = {},
+  options: { authenticated?: boolean; viewportWidth?: number; deferAuthReady?: boolean } = {},
 ) {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -117,8 +118,8 @@ async function mountLab(
     });
   }
 
+  const authStore = useAuthStore();
   if (options.authenticated) {
-    const authStore = useAuthStore();
     authStore.setSession({
       access_token: "test-token",
       token_type: "Bearer",
@@ -133,6 +134,16 @@ async function mountLab(
         created_at: "2026-12-20T00:00:00Z",
       },
     });
+  } else if (!options.deferAuthReady) {
+    const prevAdapter = apiClient.defaults.adapter;
+    apiClient.defaults.adapter = async () => {
+      throw new ApiError({ status: 401, code: "AUTH_REQUIRED", message: "없음" });
+    };
+    try {
+      await authStore.restoreSession();
+    } finally {
+      apiClient.defaults.adapter = prevAdapter;
+    }
   }
 
   const router = createRouter({
@@ -150,7 +161,7 @@ async function mountLab(
   const wrapper = mount(LabView, {
     global: { plugins: [pinia, router] },
   });
-  return { wrapper, router };
+  return { wrapper, router, authStore };
 }
 
 describe("S12 LabView", () => {
@@ -457,5 +468,64 @@ describe("S12 LabView", () => {
     expect(startLink.attributes("href")).toBe("/experiments/exp-4");
     expect(startLink.attributes("aria-label")).toContain("실험 4");
     expect(wrapper.find("[data-testid='lab-info-card']").attributes("aria-live")).toBe("polite");
+    // N4: 내부 키 type_key 미노출
+    expect(wrapper.find("[data-testid='lab-info-type']").exists()).toBe(false);
+  });
+
+  it("세션 복구(authStore.ready)를 기다린 뒤 getBuilding을 1회만 호출하고, 13개 초과·알 수 없는 slug 표시를 맞춘다 (N3·N5·N6)", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(
+      makeBuilding({
+        slug: "quantum",
+        name: "양자 연구동",
+        theme: "unknown_theme",
+        experiments: Array.from({ length: 13 }, (_, idx) => ({
+          id: idx + 1,
+          slug: `exp-${idx + 1}`,
+          title: `실험 ${idx + 1}`,
+          type_key: "panel",
+          is_flagship: idx === 0,
+          difficulty: 1,
+          sort_order: idx + 1,
+          concepts: [],
+        })),
+      }),
+    );
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
+
+    // N6: 아직 세션 복구 전이면 getBuilding이 호출되지 않는다.
+    const { wrapper, authStore } = await mountLab("/labs/quantum", {
+      deferAuthReady: true,
+      viewportWidth: 1440,
+    });
+    await flushPromises();
+    expect(buildingsApi.getBuilding).not.toHaveBeenCalled();
+
+    // 세션 복구 완료 -> getBuilding 정확히 1회
+    authStore.setSession({
+      access_token: "test-token",
+      token_type: "Bearer",
+      expires_in: 900,
+      user: {
+        id: 1,
+        email: "lab@example.com",
+        nickname: "연구실테스터",
+        role: "user",
+        email_verified: true,
+        auth_provider: "local",
+        created_at: "2026-12-20T00:00:00Z",
+      },
+    });
+    await flushPromises();
+
+    expect(buildingsApi.getBuilding).toHaveBeenCalledTimes(1);
+    expect(experimentsApi.getMyProgress).toHaveBeenCalledTimes(1);
+    // N3: 13개 중 12개 배치 표시
+    expect(wrapper.find("[data-testid='lab-3d-canvas']").attributes("aria-label")).toBe(
+      "양자 연구동 3D 연구실, 실험대 12개 (목록에는 13개)",
+    );
+    // N5: 알 수 없는 연구동 slug는 중립 토큰 사용
+    expect(wrapper.find("[data-testid='view-s12']").attributes("style")).toContain(
+      "--lab-accent: var(--color-ink-muted)",
+    );
   });
 });

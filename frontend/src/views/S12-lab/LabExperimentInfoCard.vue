@@ -72,10 +72,7 @@ const ctaLabel = computed(() =>
       </button>
     </div>
 
-    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-      <span class="small text-ink-muted font-mono" data-testid="lab-info-type">
-        {{ experiment.type_key }}
-      </span>
+    <div class="d-flex flex-wrap align-items-center justify-content-end gap-2">
       <RouterLink
         :to="`/experiments/${encodeURIComponent(experiment.slug)}`"
         class="btn info-start-btn"

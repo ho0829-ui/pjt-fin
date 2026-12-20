@@ -28,8 +28,8 @@ const YAW_LIMIT = 0.52;
 const DRAG_SENSITIVITY = 0.0055;
 const CLICK_DRAG_THRESHOLD_PX = 6;
 const LOW_FPS_INTERVAL_MS = 1000 / LOW_QUALITY_FPS_CAP;
-const CAMERA_RADIUS = 9.4;
-const CAMERA_HEIGHT = 5.2;
+const CAMERA_RADIUS = 12.2;
+const CAMERA_HEIGHT = 6.2;
 const LOOK_AT_Y = 0.75;
 const LOOK_AT_Z = -0.9;
 
@@ -78,7 +78,7 @@ export function createLabScene(
   });
   renderer.setPixelRatio(resolveDpr(quality));
   renderer.shadowMap.enabled = quality === "high";
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
 
@@ -91,7 +91,7 @@ export function createLabScene(
   const height = canvas.clientHeight || canvas.height || 540;
   renderer.setSize(width, height, false);
 
-  const camera = new THREE.PerspectiveCamera(44, width / Math.max(height, 1), 0.1, 60);
+  const camera = new THREE.PerspectiveCamera(46, width / Math.max(height, 1), 0.1, 60);
 
   // 따뜻한 실내 조명 (07 §2)
   const hemiLight = new THREE.HemisphereLight(
@@ -175,10 +175,10 @@ export function createLabScene(
   scene.add(benchGroup);
 
   // 선택 / 호버 강조 링 (1개 재사용)
-  const inkStrongColor = readCssTokenColor("--color-ink-strong", { h: 0.6, s: 0.15, l: 0.96 });
-  const liveColor = readCssTokenColor("--color-live", { h: 0.39, s: 0.72, l: 0.58 });
-  const deviceColor = readCssTokenColor("--color-device", { h: 0.6, s: 0.26, l: 0.1 });
-  const lineColor = readCssTokenColor("--color-line", { h: 0.6, s: 0.22, l: 0.25 });
+  const inkStrongColor = readCssTokenColor("--color-ink-strong", 0.92);
+  const liveColor = readCssTokenColor("--color-live", 0.6);
+  const deviceColor = readCssTokenColor("--color-device", 0.14);
+  const lineColor = readCssTokenColor("--color-line", 0.28);
 
   const selectionRingGeo = new THREE.RingGeometry(0.76, 0.94, 32);
   selectionRingGeo.rotateX(-Math.PI / 2);
@@ -227,7 +227,7 @@ export function createLabScene(
     const clamped = nextBenches.slice(0, MAX_BENCH_SLOTS);
     activeBenches = clamped;
     const flagshipIdx = clamped.findIndex((b) => Boolean(b.is_flagship));
-    const placements = layoutBenches(clamped.length, flagshipIdx);
+    const placements = layoutBenches(nextBenches.length, flagshipIdx);
     activePlacements = placements;
 
     if (clamped.length === 0) {
@@ -236,7 +236,7 @@ export function createLabScene(
     }
 
     const dummy = new THREE.Object3D();
-    const whiteColor = new THREE.Color().setHSL(0, 0, 1);
+    const whiteColor = new THREE.Color().setScalar(1);
 
     // 1. 실험대 받침 InstancedMesh (모든 실험대 1 draw call)
     const pedestalGeo = new THREE.BoxGeometry(1.15, 0.85, 0.85);
@@ -647,6 +647,7 @@ export function createLabScene(
       }
 
       disposeObject3D(scene);
+      renderer.forceContextLoss();
       renderer.dispose();
     },
   };

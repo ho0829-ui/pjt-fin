@@ -59,7 +59,7 @@ let fpsMonitor: FpsMonitor | null = null;
 const slug = computed(() => String(route.params.slug ?? ""));
 const accentSlug = computed(() => buildingAccentSlug(building.value?.slug));
 const rootStyle = computed(() => ({
-  "--lab-accent": buildingColorVar(accentSlug.value),
+  "--lab-accent": accentSlug.value ? buildingColorVar(accentSlug.value) : "var(--color-ink-muted)",
 }));
 
 const experiments = computed<BuildingExperimentItem[]>(() => building.value?.experiments ?? []);
@@ -205,6 +205,9 @@ async function loadLab(): Promise<void> {
   progressAvailable.value = false;
   selectedSlug.value = null;
 
+  await authStore.ready;
+  if (mySeq !== loadSeq) return;
+
   try {
     const detail = await getBuilding(targetSlug);
     if (mySeq !== loadSeq) return;
@@ -255,8 +258,9 @@ async function loadLab(): Promise<void> {
 }
 
 watch(
-  [slug, () => authStore.isAuthenticated],
-  () => {
+  [slug, () => authStore.initialized, () => authStore.isAuthenticated],
+  ([, ready]) => {
+    if (!ready) return;
     void loadLab();
   },
   { immediate: true },
@@ -410,7 +414,11 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <Panel v-if="experiments.length === 0" :accent="accentSlug" data-testid="s12-empty">
+        <Panel
+          v-if="experiments.length === 0"
+          :accent="accentSlug ?? undefined"
+          data-testid="s12-empty"
+        >
           <EmptyState
             title="아직 열린 실험이 없어요"
             description="다른 연구동의 실험을 먼저 둘러보세요."
@@ -428,7 +436,7 @@ onBeforeUnmount(() => {
         </Panel>
 
         <template v-else-if="viewMode === '2d'">
-          <Panel :accent="accentSlug" as="section">
+          <Panel :accent="accentSlug ?? undefined" as="section">
             <LabExperimentList2D
               :experiments="experiments"
               :progress-by-slug="progressBySlug"
@@ -467,7 +475,11 @@ onBeforeUnmount(() => {
             </div>
 
             <aside class="col-12 col-lg-4" aria-label="실험대 목록" data-testid="lab-side-panel">
-              <Panel :accent="accentSlug" as="section" class="d-flex flex-column gap-3">
+              <Panel
+                :accent="accentSlug ?? undefined"
+                as="section"
+                class="d-flex flex-column gap-3"
+              >
                 <div class="d-flex align-items-center justify-content-between gap-2">
                   <h2 class="h6 mb-0 text-ink-strong">실험대 목록 ({{ experiments.length }})</h2>
                   <button

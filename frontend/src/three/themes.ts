@@ -1,7 +1,7 @@
 import * as THREE from "three";
 
 import type { ThemeBuildOutput } from "./createLabScene";
-import { readCssTokenColor, type HslTuple } from "./tokens";
+import { readCssTokenColor } from "./tokens";
 import type { LabThemeKey } from "./types";
 
 export type ResolvedThemeKey = LabThemeKey | "neutral";
@@ -9,48 +9,36 @@ export type ResolvedThemeKey = LabThemeKey | "neutral";
 export interface ThemeSpec {
   key: ResolvedThemeKey;
   accentVar: string;
-  accentFallback: HslTuple;
   warmTintVar: string;
-  warmTintFallback: HslTuple;
 }
 
 export const THEME_SPECS: Record<LabThemeKey, ThemeSpec> = {
   engine_room: {
     key: "engine_room",
     accentVar: "--color-building-os",
-    accentFallback: { h: 0.075, s: 0.88, l: 0.58 },
     warmTintVar: "--color-building-hall",
-    warmTintFallback: { h: 0.11, s: 0.92, l: 0.65 },
   },
   harbor_post_office: {
     key: "harbor_post_office",
     accentVar: "--color-building-network",
-    accentFallback: { h: 0.59, s: 0.82, l: 0.58 },
     warmTintVar: "--color-building-library",
-    warmTintFallback: { h: 0.1, s: 0.48, l: 0.7 },
   },
   archive_stacks: {
     key: "archive_stacks",
     accentVar: "--color-building-db",
-    accentFallback: { h: 0.42, s: 0.59, l: 0.45 },
     warmTintVar: "--color-building-library",
-    warmTintFallback: { h: 0.1, s: 0.48, l: 0.7 },
   },
   locker_room: {
     key: "locker_room",
     accentVar: "--color-building-ds",
-    accentFallback: { h: 0.73, s: 0.72, l: 0.66 },
     warmTintVar: "--color-building-my-lab",
-    warmTintFallback: { h: 0.59, s: 0.35, l: 0.9 },
   },
 };
 
 const NEUTRAL_SPEC: ThemeSpec = {
   key: "neutral",
   accentVar: "--color-ink-muted",
-  accentFallback: { h: 0.59, s: 0.13, l: 0.68 },
   warmTintVar: "--color-ink-strong",
-  warmTintFallback: { h: 0.58, s: 0.2, l: 0.96 },
 };
 
 export interface BuiltThemeSkin extends ThemeBuildOutput {
@@ -214,7 +202,7 @@ function buildHarborPostOfficeProps(
   // 쌓인 상자 / 소포 (InstancedMesh)
   const crateMatrices: THREE.Matrix4[] = [];
   const crateColors: THREE.Color[] = [];
-  const white = new THREE.Color().setHSL(0, 0, 1);
+  const white = new THREE.Color().setScalar(1);
   const cratePositions: Array<[number, number, number, number]> = [
     [-6.0, 2.02, -6.75, 0.75],
     [-4.8, 1.98, -6.75, 0.68],
@@ -298,7 +286,7 @@ function buildArchiveStacksProps(
   // 반복 책장 칸 / 책 더미 (InstancedMesh)
   const bookMatrices: THREE.Matrix4[] = [];
   const bookColors: THREE.Color[] = [];
-  const white = new THREE.Color().setHSL(0, 0, 1);
+  const white = new THREE.Color().setScalar(1);
   for (const x of [-6.6, -3.3, 0, 3.3, 6.6]) {
     for (const y of [1.1, 2.2, 3.3, 4.4]) {
       dummy.position.set(x, y, -6.4);
@@ -336,7 +324,7 @@ function buildLockerRoomProps(
   // 사물함 격자 벽 (InstancedMesh)
   const lockerMatrices: THREE.Matrix4[] = [];
   const lockerColors: THREE.Color[] = [];
-  const white = new THREE.Color().setHSL(0, 0, 1);
+  const white = new THREE.Color().setScalar(1);
   const cols = 8;
   const rows = 3;
   for (let c = 0; c < cols; c += 1) {
@@ -422,12 +410,12 @@ function buildNeutralProps(
 
 export function buildThemeSkin(theme: string | null | undefined): BuiltThemeSkin {
   const spec = resolveThemeSpec(theme);
-  const accentColor = readCssTokenColor(spec.accentVar, spec.accentFallback);
-  const warmLightColor = readCssTokenColor(spec.warmTintVar, spec.warmTintFallback);
-  const baseColor = readCssTokenColor("--color-base", { h: 0.6, s: 0.25, l: 0.07 });
-  const cardColor = readCssTokenColor("--color-card", { h: 0.6, s: 0.28, l: 0.14 });
-  const lineColor = readCssTokenColor("--color-line", { h: 0.6, s: 0.22, l: 0.25 });
-  const woodTone = readCssTokenColor("--color-building-library", { h: 0.1, s: 0.48, l: 0.7 });
+  const accentColor = readCssTokenColor(spec.accentVar);
+  const warmLightColor = readCssTokenColor(spec.warmTintVar, 0.85);
+  const baseColor = readCssTokenColor("--color-base", 0.12);
+  const cardColor = readCssTokenColor("--color-card", 0.18);
+  const lineColor = readCssTokenColor("--color-line", 0.28);
+  const woodTone = readCssTokenColor("--color-building-library", 0.65);
 
   const wallColor = cardColor.clone().lerp(accentColor, 0.11);
   const floorColor = baseColor.clone().lerp(cardColor, 0.55);
