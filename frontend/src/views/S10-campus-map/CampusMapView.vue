@@ -194,8 +194,17 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="d-flex align-items-center gap-2" aria-label="캠퍼스 상단 메뉴">
+        <!-- 세션 복구가 끝나기 전에는 로그인·닉네임 모두 숨기고 같은 크기의 자리만 둔다(깜빡임 방지) -->
+        <span
+          v-if="!auth.initialized"
+          class="btn btn-outline-light btn-sm px-3 campus-auth-placeholder"
+          aria-hidden="true"
+          data-testid="campus-auth-placeholder"
+        >
+          로그인
+        </span>
         <RouterLink
-          v-if="!auth.isAuthenticated"
+          v-else-if="!auth.isAuthenticated"
           to="/login?redirect=/campus"
           class="btn btn-outline-light btn-sm px-3"
           data-testid="campus-login-link"
@@ -447,6 +456,16 @@ onBeforeUnmount(() => {
 
 .campus-terminal-btn:hover {
   border-color: var(--color-ink-strong);
+}
+
+.campus-terminal-btn:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
+}
+
+.campus-auth-placeholder {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

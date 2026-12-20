@@ -16,6 +16,7 @@ import { apiClient } from "@/api/client";
 import type { GbEvent } from "@/api/goldenBell";
 import App from "@/App.vue";
 import { createCampusRouter } from "@/router";
+import { useAuthStore } from "@/stores/auth";
 
 beforeAll(() => {
   window.scrollTo = () => {};
@@ -137,17 +138,21 @@ function setDocumentHidden(hidden: boolean): void {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
-async function mountMap() {
+async function mountMap({ authInitialized = true }: { authInitialized?: boolean } = {}) {
   const router = createCampusRouter(createMemoryHistory());
   await router.push("/campus");
   await router.isReady();
+  const pinia = createPinia();
+  const auth = useAuthStore(pinia);
+  // 앱 시작 시 main.ts의 restoreSession()이 끝난 상태(비로그인)를 기본으로 둔다
+  auth.initialized = authInitialized;
   const wrapper = mount(App, {
     global: {
-      plugins: [createPinia(), router],
+      plugins: [pinia, router],
     },
   });
   await nextTick();
-  return { wrapper, router };
+  return { wrapper, router, auth };
 }
 
 describe("CampusMapView (S10)", () => {
@@ -689,5 +694,46 @@ describe("CampusMapView (S10)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("hides both login and nickname until auth is initialized, keeping a same-size placeholder (Nit 3)", async () => {
+    apiClient.defaults.adapter = async (config) =>
+      config.url?.includes("/campus/map")
+        ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+        : okResponse(config, { events: [] });
+
+    const { wrapper, auth } = await mountMap({ authInitialized: false });
+    await flushPromises();
+
+    const placeholder = wrapper.find("[data-testid='campus-auth-placeholder']");
+    expect(placeholder.exists()).toBe(true);
+    expect(placeholder.attributes("aria-hidden")).toBe("true");
+    expect(placeholder.classes()).toEqual(
+      expect.arrayContaining(["btn", "btn-sm", "px-3", "campus-auth-placeholder"]),
+    );
+    expect(wrapper.find("[data-testid='campus-login-link']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='campus-mylab-link']").exists()).toBe(false);
+
+    // 세션 복구 완료(로그인) → 닉네임 링크만 보인다
+    auth.setSession({
+      access_token: "placeholder",
+      token_type: "Bearer",
+      expires_in: 900,
+      user: {
+        id: 1,
+        email: "nit3@example.com",
+        nickname: "연구원",
+        role: "user",
+        email_verified: true,
+        auth_provider: "local",
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    });
+    await nextTick();
+    expect(wrapper.find("[data-testid='campus-auth-placeholder']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='campus-login-link']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='campus-mylab-link']").text()).toBe("연구원");
+
+    wrapper.unmount();
   });
 });

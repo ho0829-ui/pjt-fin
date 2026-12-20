@@ -2,6 +2,7 @@ import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
 
 import { pickGoldenBellState } from "./goldenBellBanner";
+import { KST_DATETIME_FORMATTER } from "./kstTime";
 
 export type BuildingTarget = { type: "link"; to: string } | { type: "notice"; message: string };
 
@@ -14,15 +15,6 @@ const FACILITY_ROUTES: Readonly<Record<string, string>> = {
 };
 
 export const STARTING_NOTICE = "골든벨이 곧 시작해요.";
-
-const KST_DATETIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
 
 export function formatKstDateTime(iso: string): string | null {
   const ts = Date.parse(iso);

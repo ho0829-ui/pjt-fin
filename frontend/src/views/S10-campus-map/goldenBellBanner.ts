@@ -1,5 +1,7 @@
 import type { GbEvent } from "@/api/goldenBell";
 
+import { KST_TIME_FORMATTER } from "./kstTime";
+
 export const GOLDEN_BELL_UPCOMING_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** 시작 시각이 지났는데 아직 `scheduled`인 회차를 "곧 시작"으로 보는 시간 */
 export const GOLDEN_BELL_STARTING_GRACE_MS = 2 * 60 * 60 * 1000;
@@ -31,13 +33,6 @@ export type GoldenBellState =
   | { kind: "starting"; event: GbEvent }
   | { kind: "scheduled"; event: GbEvent }
   | null;
-
-const KST_TIME_FORMATTER = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
 
 export function formatKstTime(iso: string): string {
   const ts = Date.parse(iso);
