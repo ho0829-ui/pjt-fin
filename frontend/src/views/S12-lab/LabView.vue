@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { getBuilding, type BuildingDetail, type BuildingExperimentItem } from "@/api/buildings";
@@ -155,6 +155,12 @@ function handleSceneFrame(nowMs: number): void {
   fpsMonitor?.recordFrame(nowMs);
 }
 
+function handleVisibilityChange(): void {
+  if (typeof document !== "undefined" && document.hidden) {
+    fpsMonitor?.reset();
+  }
+}
+
 function handleContextLost(): void {
   qualitySeq += 1;
   qualityResolved.value = false;
@@ -264,10 +270,19 @@ watch(
   { immediate: true },
 );
 
+onMounted(() => {
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+  }
+});
+
 onBeforeUnmount(() => {
   loadSeq += 1;
   qualitySeq += 1;
   fpsMonitor = null;
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }
 });
 </script>
 

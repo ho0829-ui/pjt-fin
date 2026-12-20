@@ -7,6 +7,10 @@ export const DETECT_GPU_BENCHMARKS_URL = "/detect-gpu";
 export const FPS_WINDOW_MS = 5000;
 export const FPS_TARGET_DESKTOP = 50;
 export const FPS_TARGET_MOBILE = 25;
+export const LOW_QUALITY_FPS_CAP = 30;
+export const FPS_TARGET_LOW = 25;
+export const FPS_MAX_FRAME_GAP_MS = 500;
+export const FPS_WARMUP_MS = 1000;
 export const MAX_FPS_DOWNGRADES = 2;
 
 export interface QualityInput {
@@ -152,30 +156,74 @@ export interface FpsMonitorOptions {
 
 export interface FpsMonitor {
   recordFrame(nowMs: number): void;
+  reset(): void;
   getState(): { quality: ActiveQualityTier; downgrades: number; suggested2D: boolean };
 }
 
 /**
- * 5초 평균 fps가 목표(데스크톱 50 / 모바일 25) 미만이면 단계적으로 품질을 낮춘다.
- * 최대 2회 하향하며, "낮음"에서도 부족하면 자동 전환하지 않고 2D 제안만 1회 호출한다.
+ * 5초 평균 fps가 목표(데스크톱 50 / 모바일 25 / low 25) 미만이면 단계적으로 품질을 낮춘다.
+ * - 장면 시작 후 첫 1초(셰이더 컴파일 구간)는 판정에서 제외한다.
+ * - 직전 프레임과 간격이 500ms를 넘거나 탭이 숨겨지면 현재 창을 버리고 새로 시작한다.
+ * - 최대 2회 하향하며, "낮음"에서도 25fps 미만일 때만 자동 전환 없이 2D 제안을 1회 호출한다.
  */
 export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
   let quality: ActiveQualityTier = options.initialQuality;
   let downgrades = 0;
   let suggested2D = false;
+  let firstFrameMs: number | null = null;
+  let warmedUp = false;
   let windowStartMs: number | null = null;
+  let lastFrameMs: number | null = null;
   let frames = 0;
 
-  const targetFps = options.isMobile ? FPS_TARGET_MOBILE : FPS_TARGET_DESKTOP;
+  function currentTargetFps(): number {
+    if (quality === "low") return FPS_TARGET_LOW;
+    return options.isMobile ? FPS_TARGET_MOBILE : FPS_TARGET_DESKTOP;
+  }
+
+  function resetWindow(): void {
+    windowStartMs = null;
+    lastFrameMs = null;
+    frames = 0;
+  }
 
   return {
     recordFrame(nowMs: number): void {
-      if (windowStartMs === null) {
+      if (firstFrameMs === null) {
+        firstFrameMs = nowMs;
+        lastFrameMs = nowMs;
+        return;
+      }
+
+      // 장면 시작 뒤 첫 1초(셰이더 컴파일) 구간은 판정에서 제외한다.
+      if (!warmedUp) {
+        if (nowMs - firstFrameMs < FPS_WARMUP_MS) {
+          lastFrameMs = nowMs;
+          return;
+        }
+        warmedUp = true;
         windowStartMs = nowMs;
+        lastFrameMs = nowMs;
         frames = 0;
         return;
       }
 
+      // 탭 전환 등으로 프레임 간격이 500ms를 넘으면 현재 창을 버리고 새 창을 시작한다.
+      if (lastFrameMs !== null && nowMs - lastFrameMs > FPS_MAX_FRAME_GAP_MS) {
+        windowStartMs = nowMs;
+        lastFrameMs = nowMs;
+        frames = 0;
+        return;
+      }
+
+      if (windowStartMs === null) {
+        windowStartMs = nowMs;
+        lastFrameMs = nowMs;
+        frames = 0;
+        return;
+      }
+
+      lastFrameMs = nowMs;
       frames += 1;
       const elapsed = nowMs - windowStartMs;
       if (elapsed < FPS_WINDOW_MS) return;
@@ -184,7 +232,7 @@ export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
       windowStartMs = nowMs;
       frames = 0;
 
-      if (avgFps < targetFps) {
+      if (avgFps < currentTargetFps()) {
         const next = downgrades < MAX_FPS_DOWNGRADES ? stepDownQuality(quality) : null;
         if (next !== null) {
           downgrades += 1;
@@ -195,6 +243,9 @@ export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
           options.onSuggest2D();
         }
       }
+    },
+    reset(): void {
+      resetWindow();
     },
     getState() {
       return { quality, downgrades, suggested2D };

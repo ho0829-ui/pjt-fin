@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import { layoutBenches, MAX_BENCH_SLOTS } from "./layout";
+import { LOW_QUALITY_FPS_CAP } from "./quality";
 import { buildThemeSkin } from "./themes";
 import { readCssTokenColor } from "./tokens";
 import type {
@@ -26,7 +27,7 @@ export type ThemeBuilderFn = (theme: string | null | undefined) => ThemeBuildOut
 const YAW_LIMIT = 0.52;
 const DRAG_SENSITIVITY = 0.0055;
 const CLICK_DRAG_THRESHOLD_PX = 6;
-const LOW_FPS_INTERVAL_MS = 1000 / 30;
+const LOW_FPS_INTERVAL_MS = 1000 / LOW_QUALITY_FPS_CAP;
 const CAMERA_RADIUS = 9.4;
 const CAMERA_HEIGHT = 5.2;
 const LOOK_AT_Y = 0.75;
