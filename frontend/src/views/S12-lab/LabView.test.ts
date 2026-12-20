@@ -7,9 +7,29 @@ import * as buildingsApi from "@/api/buildings";
 import { ApiError } from "@/api/errors";
 import * as experimentsApi from "@/api/experiments";
 import { useAuthStore } from "@/stores/auth";
+import type { LabSceneHandle, LabSceneOptions } from "@/three/types";
 
 import { LAB_VIEW_MODE_STORAGE_KEY } from "./labHelpers";
 import LabView from "./LabView.vue";
+
+const mockSceneHandle: LabSceneHandle = {
+  setBenches: vi.fn(),
+  setHighlight: vi.fn(),
+  setQuality: vi.fn(),
+  getStats: vi.fn(() => ({ calls: 12, geometries: 8, textures: 0, fps: 60 })),
+  dispose: vi.fn(),
+};
+let lastSceneOptions: LabSceneOptions | null = null;
+const mockCreateLabScene = vi.fn(
+  (_canvas: HTMLCanvasElement, options: LabSceneOptions): LabSceneHandle => {
+    lastSceneOptions = options;
+    return mockSceneHandle;
+  },
+);
+
+vi.mock("@/three/createLabScene", () => ({
+  createLabScene: (...args: [HTMLCanvasElement, LabSceneOptions]) => mockCreateLabScene(...args),
+}));
 
 vi.mock("@/api/buildings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/buildings")>();
@@ -127,6 +147,7 @@ async function mountLab(
 describe("S12 LabView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    lastSceneOptions = null;
     window.localStorage.clear();
   });
 
@@ -320,5 +341,42 @@ describe("S12 LabView", () => {
     const restoredDesktop = await mountLab("/labs/os", { viewportWidth: 1440 });
     await flushPromises();
     expect(restoredDesktop.wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+  });
+
+  it("3D 모드에서 마운트 시 createLabScene, 목록 포커스 시 setHighlight, webglcontextlost 시 2D 전환, 언마운트 시 dispose를 호출한다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+
+    const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
+    await flushPromises();
+
+    expect(mockCreateLabScene).toHaveBeenCalledTimes(1);
+    const canvas = wrapper.find("[data-testid='lab-3d-canvas']");
+    expect(canvas.attributes("role")).toBe("img");
+    expect(canvas.attributes("aria-label")).toBe("운영체제 연구동 3D 연구실, 실험대 2개");
+
+    // 목록 항목 포커스 -> 3D setHighlight 호출 + 정보 카드 표시
+    await wrapper.find("[data-testid='lab-side-item-cpu-scheduling']").trigger("focus");
+    await flushPromises();
+    expect(mockSceneHandle.setHighlight).toHaveBeenCalledWith("cpu-scheduling");
+    expect(wrapper.find("[data-testid='lab-info-title']").text()).toBe("CPU 스케줄링");
+
+    // 3D 실험대 클릭 콜백 -> 정보 카드 갱신
+    lastSceneOptions?.onSelect?.("process-states");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='lab-info-title']").text()).toBe("프로세스 상태 전이");
+
+    // webglcontextlost -> 즉시 2D 목록 전환 + 안내 표시 + dispose 호출
+    lastSceneOptions?.onContextLost?.();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='lab-context-lost-notice']").text()).toContain("2D 목록");
+    expect(mockSceneHandle.dispose).toHaveBeenCalledTimes(1);
+
+    // 다시 3D 모드로 전환 후 언마운트 시 dispose 호출 확인
+    await wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+    await flushPromises();
+    expect(mockCreateLabScene).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+    expect(mockSceneHandle.dispose).toHaveBeenCalledTimes(2);
   });
 });

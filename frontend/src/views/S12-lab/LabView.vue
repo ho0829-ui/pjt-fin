@@ -9,14 +9,17 @@ import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
 import { buildingColorVar } from "@/styles/tokens";
+import type { ActiveQualityTier, LabBenchInput } from "@/three/types";
 
 import LabExperimentInfoCard from "./LabExperimentInfoCard.vue";
 import LabExperimentList2D from "./LabExperimentList2D.vue";
+import LabSceneCanvas from "./LabSceneCanvas.vue";
 import {
   buildingAccentSlug,
   difficultyLabel,
   formatProgressSummary,
   isMobileViewport,
+  normalizeProgressStatus,
   readSavedViewMode,
   saveViewMode,
   type LabViewMode,
@@ -35,6 +38,8 @@ const progressAvailable = ref(false);
 
 const userPrefMode = ref<LabViewMode | null>(readSavedViewMode());
 const viewMode = ref<LabViewMode>(userPrefMode.value ?? (isMobileViewport() ? "2d" : "3d"));
+const activeQuality = ref<ActiveQualityTier>("high");
+const contextLostMessage = ref<string | null>(null);
 
 const selectedSlug = ref<string | null>(null);
 const sideListOpen = ref(true);
@@ -48,6 +53,18 @@ const rootStyle = computed(() => ({
 }));
 
 const experiments = computed<BuildingExperimentItem[]>(() => building.value?.experiments ?? []);
+
+const labBenches = computed<LabBenchInput[]>(() =>
+  experiments.value.map((exp) => ({
+    slug: exp.slug,
+    title: exp.title,
+    type_key: exp.type_key,
+    is_flagship: Boolean(exp.is_flagship),
+    status: showProgress.value
+      ? normalizeProgressStatus(progressBySlug.value[exp.slug]?.status)
+      : "not_started",
+  })),
+);
 
 const selectedExperiment = computed<BuildingExperimentItem | null>(() => {
   if (!selectedSlug.value) return null;
@@ -70,7 +87,20 @@ function toggleViewMode(): void {
   const next: LabViewMode = viewMode.value === "3d" ? "2d" : "3d";
   userPrefMode.value = next;
   viewMode.value = next;
+  if (next === "3d") {
+    contextLostMessage.value = null;
+  }
   saveViewMode(next);
+}
+
+function handleContextLost(): void {
+  contextLostMessage.value = "3D 그래픽 연결이 끊겨 2D 목록으로 전환했어요.";
+  viewMode.value = "2d";
+}
+
+function handleSceneInitError(): void {
+  contextLostMessage.value = "이 기기에서 3D 연구실을 열지 못해 2D 목록으로 보여 드려요.";
+  viewMode.value = "2d";
 }
 
 function selectExperiment(expSlug: string): void {
@@ -228,6 +258,15 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
+        <div
+          v-if="contextLostMessage"
+          class="lab-notice-bar px-3 py-2 small text-ink-strong d-flex align-items-center justify-content-between gap-2"
+          role="status"
+          data-testid="lab-context-lost-notice"
+        >
+          <span>{{ contextLostMessage }}</span>
+        </div>
+
         <Panel v-if="experiments.length === 0" :accent="accentSlug" data-testid="s12-empty">
           <EmptyState
             title="아직 열린 실험이 없어요"
@@ -258,11 +297,17 @@ onBeforeUnmount(() => {
         <template v-else>
           <div class="lab-3d-layout row g-3 align-items-start" data-testid="lab-3d-shell">
             <div class="col-12 col-lg-8 d-flex flex-column gap-3">
-              <div class="lab-stage-shell position-relative" data-testid="lab-stage-placeholder">
-                <div class="p-4 text-center text-ink-muted small">
-                  3D 연구실 장면을 준비하고 있어요.
-                </div>
-              </div>
+              <LabSceneCanvas
+                :key="building.slug"
+                :building-name="building.name"
+                :theme="building.theme"
+                :benches="labBenches"
+                :highlighted-slug="selectedSlug"
+                :quality="activeQuality"
+                @select="selectExperiment"
+                @context-lost="handleContextLost"
+                @init-error="handleSceneInitError"
+              />
 
               <LabExperimentInfoCard
                 v-if="selectedExperiment"
@@ -354,19 +399,15 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
-.progress-pill {
+.progress-pill,
+.lab-notice-bar {
   background-color: var(--color-card);
   border: 1px solid var(--color-line);
   border-radius: var(--panel-radius-sm);
 }
 
-.lab-stage-shell {
-  min-height: 420px;
-  background-color: var(--color-device);
-  border: 1px solid
-    color-mix(in srgb, var(--lab-accent, var(--color-building-os)) 40%, var(--color-line));
-  border-radius: var(--panel-radius);
-  overflow: hidden;
+.lab-notice-bar {
+  border-color: var(--lab-accent, var(--color-building-os));
 }
 
 .side-item-btn {
