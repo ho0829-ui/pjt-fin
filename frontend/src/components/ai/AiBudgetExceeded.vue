@@ -25,7 +25,7 @@ withDefaults(defineProps<Props>(), {
       class="w-100 rounded border border-line bg-surface-card p-3"
       data-testid="ai-fallback-hint"
     >
-      <p class="small text-ink-subtle mb-1">대신 정적 힌트를 보여드려요</p>
+      <p class="small text-ink-subtle mb-1">대신 기본 힌트를 보여 드려요</p>
       <p class="small text-ink mb-0">{{ fallbackHint }}</p>
     </div>
 
