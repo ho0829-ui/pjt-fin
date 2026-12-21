@@ -318,6 +318,7 @@ describe("S12 LabView", () => {
         building_slug: "os",
         status: "completed",
         best_score: 95,
+        concept_slugs: [],
       },
       {
         experiment_id: 2,
@@ -325,6 +326,7 @@ describe("S12 LabView", () => {
         building_slug: "os",
         status: "in_progress",
         best_score: null,
+        concept_slugs: [],
       },
     ]);
 
@@ -733,6 +735,7 @@ describe("S12 LabView", () => {
         building_slug: "os",
         status: "in_progress",
         best_score: null,
+        concept_slugs: [],
       },
     ]);
 

@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [network-layering, packet-encapsulation, tcp-ip-stack]
-status: draft
+status: published
 sort_order: 2
 config:
   steps:
@@ -52,7 +52,7 @@ quizzes:
       - "정답은 세그먼트(전송) → 패킷(네트워크) → 프레임(데이터 링크)입니다."
     explanation: "캡슐화 과정에서 전송 계층(TCP)은 포트 번호와 순서 번호를 붙여 세그먼트(UDP는 데이터그램), 네트워크 계층(IP)은 IP 주소를 붙여 패킷, 데이터 링크 계층(이더넷)은 MAC 주소와 오류 검출 트레일러를 붙여 프레임으로 포장한다."
     concepts: [packet-encapsulation]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q2
     kind: ox
     body: "내 컴퓨터가 외부 인터넷의 웹 서버로 패킷을 보낼 때, 최초 이더넷 프레임의 목적지 MAC 주소에는 최종 웹 서버의 MAC 주소가 기록된다."
@@ -77,7 +77,7 @@ quizzes:
     explanation: "TCP/IP 4계층 모델은 OSI 1·2계층(물리·데이터 링크)을 네트워크 인터페이스 계층으로, 3계층을 인터넷 계층, 4계층을 전송 계층으로 대응시키며, 5·6·7계층(세션·표현·응용)을 모두 응용 계층으로 통합한다."
     misconception: osi-and-tcpip-same-layers
     concepts: [tcp-ip-stack]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개
