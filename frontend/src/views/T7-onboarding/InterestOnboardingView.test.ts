@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
+import { apiClient } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import * as recApi from "@/api/recommendations";
 import { OPEN_LABS } from "@/constants/labs";
@@ -28,10 +29,33 @@ const savedResponse = {
   updated_at: "2026-12-21T00:00:00Z",
 };
 
-async function mountT7(path = "/campus/terminal/onboarding", authenticated = true) {
+type AuthMode = "authenticated" | "anonymous" | "pending";
+
+async function mountT7(
+  path = "/campus/terminal/onboarding",
+  authenticated: boolean | AuthMode = true,
+) {
+  const mode: AuthMode =
+    authenticated === true
+      ? "authenticated"
+      : authenticated === false
+        ? "anonymous"
+        : authenticated;
   const pinia = createPinia();
   setActivePinia(pinia);
-  if (authenticated) {
+  if (mode === "anonymous") {
+    // 세션 복구가 실패로 끝난 비로그인 상태(initialized = true)
+    const prevAdapter = apiClient.defaults.adapter;
+    apiClient.defaults.adapter = async () => {
+      throw new ApiError({ status: 401, code: "AUTH_REQUIRED", message: "없음" });
+    };
+    try {
+      await useAuthStore().restoreSession();
+    } finally {
+      apiClient.defaults.adapter = prevAdapter;
+    }
+  }
+  if (mode === "authenticated") {
     useAuthStore().setSession({
       access_token: "test-token",
       token_type: "Bearer",
@@ -107,7 +131,8 @@ describe("T7 InterestOnboardingView", () => {
 
   it("requires goal and level but allows zero labs, keeping answers when going back", async () => {
     const { wrapper } = await mountT7();
-    expect(q(wrapper, "t7-progress").attributes("aria-label")).toBe("3단계 중 1단계");
+    expect(q(wrapper, "t7-progress").attributes("role")).toBe("status");
+    expect(q(wrapper, "t7-progress").find(".visually-hidden").text()).toBe("3단계 중 1단계");
     expect(q(wrapper, "t7-lab-summary").text()).toContain("아직 모르겠어요");
     expect(q(wrapper, "t7-next").attributes("disabled")).toBeUndefined();
 
@@ -176,6 +201,25 @@ describe("T7 InterestOnboardingView", () => {
     expect(q(wrapper, "t7-field-error").text()).toContain("운영 중인 연구동만");
   });
 
+  it("shows a nested 400 detail message, falling back to the error message", async () => {
+    putInterests.mockRejectedValueOnce(
+      new ApiError({
+        status: 400,
+        code: "VALIDATION_FAILED",
+        message: "입력값을 확인해 주세요.",
+        details: { preferred_buildings: { "0": ["올바른 연구동이 아니에요"] }, goal: {} },
+      }),
+    );
+    const { wrapper } = await mountT7();
+    await answerAll(wrapper, ["os"]);
+    await q(wrapper, "t7-save").trigger("click");
+    await flushPromises();
+    expect(q(wrapper, "t7-step-1").exists()).toBe(true);
+    expect(q(wrapper, "t7-field-error").text()).toBe("올바른 연구동이 아니에요");
+    await q(wrapper, "t7-next").trigger("click");
+    expect(q(wrapper, "t7-field-error").text()).toBe("입력값을 확인해 주세요.");
+  });
+
   it("switches to the login prompt on 401", async () => {
     putInterests.mockRejectedValueOnce(
       new ApiError({ status: 401, code: "AUTH_REQUIRED", message: "x" }),
@@ -202,6 +246,82 @@ describe("T7 InterestOnboardingView", () => {
     expect(putInterests).toHaveBeenCalledTimes(2);
     expect(putInterests.mock.calls[1]![0]).toEqual(putInterests.mock.calls[0]![0]);
     expect(q(wrapper, "t7-done").exists()).toBe(true);
+  });
+
+  it("offers 'later' under the save error", async () => {
+    putInterests.mockRejectedValueOnce(
+      new ApiError({ status: 0, code: "NETWORK_ERROR", message: "x" }),
+    );
+    const { wrapper, router } = await mountT7("/campus/terminal/onboarding?next=/labs/db");
+    await answerAll(wrapper);
+    await q(wrapper, "t7-save").trigger("click");
+    await flushPromises();
+    await q(wrapper, "t7-error-later").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/labs/db");
+  });
+
+  it("disables 'later' while saving", async () => {
+    let resolveSave!: (v: typeof savedResponse) => void;
+    putInterests.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveSave = res;
+      }),
+    );
+    const { wrapper, router } = await mountT7();
+    const push = vi.spyOn(router, "push");
+    await answerAll(wrapper);
+    await q(wrapper, "t7-save").trigger("click");
+    expect(q(wrapper, "t7-later").attributes("disabled")).toBeDefined();
+    await q(wrapper, "t7-later").trigger("click");
+    expect(push).not.toHaveBeenCalled();
+    resolveSave(savedResponse);
+    await flushPromises();
+  });
+
+  it("does not navigate when the save finishes after leaving the screen", async () => {
+    vi.useFakeTimers();
+    let resolveSave!: (v: typeof savedResponse) => void;
+    putInterests.mockReturnValueOnce(
+      new Promise((res) => {
+        resolveSave = res;
+      }),
+    );
+    const { wrapper, router } = await mountT7();
+    const push = vi.spyOn(router, "push");
+    await answerAll(wrapper);
+    await q(wrapper, "t7-save").trigger("click");
+    wrapper.unmount();
+    resolveSave(savedResponse);
+    await flushPromises();
+    vi.advanceTimersByTime(5000);
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("waits for the session check instead of flashing the login prompt", async () => {
+    const { wrapper } = await mountT7("/campus/terminal/onboarding", "pending");
+    expect(q(wrapper, "t7-auth-loading").exists()).toBe(true);
+    expect(q(wrapper, "t7-anon").exists()).toBe(false);
+    expect(q(wrapper, "t7-step-title").exists()).toBe(false);
+
+    useAuthStore().setSession({
+      access_token: "test-token",
+      token_type: "Bearer",
+      expires_in: 900,
+      user: {
+        id: 1,
+        email: "t7@example.com",
+        nickname: "문답테스터",
+        role: "user",
+        email_verified: true,
+        auth_provider: "local",
+        created_at: "2026-12-19T00:00:00Z",
+      },
+    });
+    await flushPromises();
+    expect(q(wrapper, "t7-auth-loading").exists()).toBe(false);
+    expect(q(wrapper, "t7-step-title").exists()).toBe(true);
   });
 
   it("ignores repeat clicks while saving", async () => {

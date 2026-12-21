@@ -4,7 +4,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { normalizeApiError, type ApiError } from "@/api/errors";
 import { putInterests, type InterestGoal, type InterestLevel } from "@/api/recommendations";
-import { ErrorState } from "@/components/states";
+import { ErrorState, LoadingState } from "@/components/states";
 import { OPEN_LABS, type LabSlug } from "@/constants/labs";
 import { useAuthStore } from "@/stores/auth";
 import { buildingColorVar } from "@/styles/tokens";
@@ -54,6 +54,8 @@ const forceLoggedOut = ref(false);
 const headingRef = ref<HTMLElement | null>(null);
 
 let doneTimer: ReturnType<typeof setTimeout> | null = null;
+// 저장 응답이 오기 전에 화면을 떠났으면 응답을 무시한다(떠난 뒤 다른 화면으로 끌고 가지 않게).
+let unmounted = false;
 
 const isLoggedIn = computed(() => authStore.isAuthenticated && !forceLoggedOut.value);
 const nextPath = computed(() => safeRedirect(route.query.next, "/campus"));
@@ -97,27 +99,36 @@ function buildPayload() {
   return { preferred_buildings: preferred, goal: goal.value!, level: level.value! };
 }
 
+/** `"msg"`, `["msg"]`, `{"0": ["msg"]}`처럼 중첩된 details에서 첫 메시지를 찾는다. */
 function firstMessage(value: unknown): string | null {
   if (typeof value === "string") return value;
-  if (Array.isArray(value)) {
-    const first = value.find((v) => typeof v === "string");
-    return typeof first === "string" ? first : null;
+  const children = Array.isArray(value)
+    ? value
+    : value && typeof value === "object"
+      ? Object.values(value)
+      : [];
+  for (const child of children) {
+    const msg = firstMessage(child);
+    if (msg) return msg;
   }
   return null;
 }
 
 async function save(): Promise<void> {
   if (saving.value || goal.value === null || level.value === null) return;
+  const target = nextPath.value;
   saving.value = true;
   saveError.value = null;
   fieldErrors.value = {};
   try {
     await putInterests(buildPayload());
+    if (unmounted) return;
     done.value = true;
     doneTimer = setTimeout(() => {
-      void router.push(nextPath.value);
+      void router.push(target);
     }, DONE_DELAY_MS);
   } catch (err) {
+    if (unmounted) return;
     const e = normalizeApiError(err);
     if (e.status === 401) {
       forceLoggedOut.value = true;
@@ -126,7 +137,7 @@ async function save(): Promise<void> {
       let target: Step | null = null;
       for (const [field, value] of Object.entries(e.details ?? {})) {
         const s = FIELD_STEP[field] ?? 3;
-        const msg = firstMessage(value);
+        const msg = firstMessage(value) ?? e.message;
         if (msg && !errors[s]) errors[s] = msg;
         if (target === null || s < target) target = s;
       }
@@ -145,17 +156,23 @@ async function save(): Promise<void> {
 }
 
 function later(): void {
+  if (saving.value) return;
   void router.push(nextPath.value);
 }
 
 onBeforeUnmount(() => {
+  unmounted = true;
   if (doneTimer) clearTimeout(doneTimer);
 });
 </script>
 
 <template>
   <section class="onboarding d-flex flex-column gap-3" data-testid="view-t7">
-    <template v-if="!isLoggedIn">
+    <div v-if="!authStore.initialized" class="panel" data-testid="t7-auth-loading">
+      <LoadingState label="로그인 상태를 확인하는 중…" />
+    </div>
+
+    <template v-else-if="!isLoggedIn">
       <div class="panel p-3 d-flex flex-column gap-3" data-testid="t7-anon">
         <h2 class="h6 mb-0 text-ink-strong">관심사 문답</h2>
         <p class="small text-ink mb-0">로그인하면 맞춤 추천을 받을 수 있어요.</p>
@@ -190,20 +207,28 @@ onBeforeUnmount(() => {
         retry-label="다시 저장"
         @retry="save"
       />
+      <div class="px-4 pb-4">
+        <button
+          type="button"
+          class="btn btn-link btn-sm touch-btn later-link p-0"
+          data-testid="t7-error-later"
+          @click="later"
+        >
+          나중에 할게요
+        </button>
+      </div>
     </div>
 
     <template v-else>
       <div class="d-flex align-items-center justify-content-between gap-2">
-        <span
-          class="small text-ink-muted"
-          :aria-label="`${TOTAL_STEPS}단계 중 ${step}단계`"
-          data-testid="t7-progress"
-        >
-          {{ step }} / {{ TOTAL_STEPS }}
+        <span class="small text-ink-muted" role="status" data-testid="t7-progress">
+          <span aria-hidden="true">{{ step }} / {{ TOTAL_STEPS }}</span>
+          <span class="visually-hidden">{{ TOTAL_STEPS }}단계 중 {{ step }}단계</span>
         </span>
         <button
           type="button"
           class="btn btn-link btn-sm touch-btn later-link"
+          :disabled="saving"
           data-testid="t7-later"
           @click="later"
         >
