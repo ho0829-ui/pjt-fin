@@ -81,7 +81,7 @@ quizzes:
       - "정답은 크래시·정전 후 메타데이터 일관성을 빠르게 복구하기 위해입니다."
     explanation: "파일 시스템 연산은 아이노드·블록 비트맵·디렉토리 등 여러 메타데이터 블록을 수정한다. 저널링은 실제 위치에 반영하기 전에 변경 내역을 전용 저널 영역에 먼저 기록·커밋함으로써, 시스템 크래시가 발생해도 저널만 재생(replay)해 빠르게 일관된 상태로 복구한다."
     concepts: [file-system-journaling]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개

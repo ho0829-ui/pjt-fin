@@ -53,7 +53,7 @@ quizzes:
     explanation: "IP 라우터는 목적지 주소와 일치하는 여러 라우팅 항목 중 서브넷 접두사(마스크) 길이가 가장 긴 항목을 선택하는 최장 접두사 일치(LPM) 규칙을 따른다. `10.20.30.5`는 `/0`, `/16`, `/24` 모두에 일치하지만 `/24`가 가장 길므로 경로 C로 포워딩된다."
     misconception: routing-table-first-match
     concepts: [ip-routing-table]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q2
     kind: choice
     body: "IPv4 CIDR 블록 `10.0.0.0/26`에서 네트워크 주소와 브로드캐스트 주소를 제외하고 실제 호스트에 할당할 수 있는 IP 주소 개수는?"

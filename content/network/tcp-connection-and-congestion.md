@@ -53,7 +53,7 @@ quizzes:
     explanation: "TCP는 수신자 버퍼 초과를 막는 흐름 제어(`rwnd`)와 중간 네트워크 정체를 막는 혼잡 제어(`cwnd`)를 동시에 적용한다. 따라서 송신 윈도우 크기는 항상 `min(cwnd, rwnd)`로 제한된다."
     misconception: flow-and-congestion-control-same
     concepts: [tcp-flow-control, tcp-congestion-window]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q2
     kind: ox
     body: "고전 TCP Reno 기준으로, TCP 혼잡 제어의 느린 시작(Slow Start) 단계에서는 혼잡 윈도우(cwnd)가 임계치(ssthresh)에 도달할 때까지 매 RTT마다 약 2배씩 지수적으로 증가한다."
@@ -81,7 +81,7 @@ quizzes:
       - "정답은 마지막 ACK 유실 대응과 지연 패킷 혼선을 막기 위해입니다."
     explanation: "능동 종료(Active Close) 측이 마지막 ACK를 보낸 뒤 곧바로 소켓을 닫아 버리면, 그 ACK가 유실되어 상대방이 FIN을 재전송했을 때 RST가 나가 정상 종료에 실패한다. 또한 2 MSL 동안 `TIME_WAIT`를 유지함으로써 네트워크에 떠돌던 이전 연결의 지연 세그먼트가 동일한 4-튜플(IP·포트)의 새 연결을 오염시키는 일을 막는다."
     concepts: [tcp-handshake]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개

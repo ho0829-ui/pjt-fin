@@ -80,7 +80,7 @@ quizzes:
     explanation: "DNS는 조회 지연과 권한 서버 부하를 줄이기 위해 응답마다 TTL(초 단위 유효 시간)을 부여하고, 리졸버와 OS는 TTL이 끝날 때까지 권한 서버에 다시 묻지 않고 캐시된 구 IP를 돌려준다. 따라서 서버 이전 전에는 미리 TTL을 짧게(예: 60초) 낮춰 둔 뒤 IP를 교체해야 구 IP로 유입되는 트래픽을 빠르게 줄일 수 있다."
     misconception: dns-always-queries-root
     concepts: [dns-ttl-cache]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개
