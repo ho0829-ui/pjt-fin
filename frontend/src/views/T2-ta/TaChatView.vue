@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 
+import { isExperimentSlug } from "@/components/assistant/slug";
 import TaChat from "@/components/assistant/TaChat.vue";
 
 /**
@@ -9,7 +10,6 @@ import TaChat from "@/components/assistant/TaChat.vue";
  * - `?experiment=<slug>`: 그 실험 맥락으로 질문한다(없으면 일반 질문).
  * - `?conversation=<id>`: `GET /ta/conversations/{id}`로 기록을 불러와 이어서 묻는다.
  */
-const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const route = useRoute();
@@ -21,7 +21,7 @@ function firstQuery(value: unknown): string | null {
 
 const experimentSlug = computed(() => {
   const raw = firstQuery(route.query.experiment);
-  return raw && raw.length <= 160 && SLUG_RE.test(raw) ? raw : null;
+  return isExperimentSlug(raw) ? raw : null;
 });
 
 const conversationId = computed(() => {

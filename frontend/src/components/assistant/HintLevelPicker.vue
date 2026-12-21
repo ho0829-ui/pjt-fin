@@ -110,8 +110,8 @@ async function cancelConfirm(): Promise<void> {
 </template>
 
 <style scoped>
+/* 높이는 전역 .btn의 터치 최소 크기(--touch-min, 44px)를 따른다. */
 .hint-level-btn {
-  min-height: 36px;
   white-space: nowrap;
 }
 

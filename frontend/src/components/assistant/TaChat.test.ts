@@ -283,7 +283,13 @@ describe("TaChat — 오류 상태", () => {
     const answer = wrapper.find("[data-testid='ta-message-assistant']");
     expect(answer.attributes("data-status")).toBe("error");
     expect(answer.find("[data-testid='markdown-view']").text()).toContain("받은 부분");
-    expect(answer.find("[data-testid='ta-unavailable']").attributes("role")).toBe("alert");
+    // 끊김 안내는 대화 영역(aria-live=polite) 안에서 읽힌다. 안에 role="alert"를 두면 두 번 읽힌다.
+    const live = wrapper.find("[data-testid='ta-messages']");
+    expect(live.attributes("aria-live")).toBe("polite");
+    expect(live.find("[data-testid='ta-unavailable']").text()).toContain(
+      "조교 연결이 중간에 끊겼어요",
+    );
+    expect(live.find("[role='alert']").exists()).toBe(false);
     expect(answer.find("[data-testid='ta-fallback-hint']").text()).toContain("기본 힌트 문장");
 
     await answer.find("[data-testid='ta-retry']").trigger("click");
@@ -506,6 +512,204 @@ describe("TaChat — 힌트 단계", () => {
     await ask(wrapper, "정답 알려 주세요");
     expect(requests[1]!.body.hint_level).toBe(3);
     expect(wrapper.findAll("[data-testid='ta-message-user']")[1]!.text()).toContain("3단계");
+    wrapper.unmount();
+  });
+});
+
+describe("TaChat — 검수 반영(#70)", () => {
+  it("조교 답의 마크다운 이미지는 렌더링하지 않는다(외부 요청 없음)", async () => {
+    responder = () =>
+      okStream("앞 ![추적](http://evil.example/p.png) 뒤 [링크](https://example.com)");
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "질문");
+
+    const answer = wrapper.find("[data-testid='ta-message-assistant']");
+    expect(answer.attributes("data-status")).toBe("done");
+    expect(answer.find("[data-testid='markdown-view']").text()).toContain("앞");
+    expect(answer.find("img").exists()).toBe(false);
+    expect(answer.html()).not.toContain("evil.example");
+    expect(answer.find("[data-testid='markdown-view'] a").attributes("href")).toBe(
+      "https://example.com",
+    );
+    wrapper.unmount();
+  });
+
+  it("출처 slug가 형식에 맞지 않으면 링크 없이 제목만 보여 준다", async () => {
+    responder = () =>
+      sseResponse([
+        sseEvent("meta", { conversation_id: "c", cache_hit: false }),
+        sseEvent("token", { text: "답" }),
+        sseEvent("sources", [
+          { experiment_slug: "../admin", heading: "이상한 출처" },
+          { experiment_slug: "Hash Table", heading: "공백 slug" },
+          { experiment_slug: "hash-table", heading: "정상 출처" },
+        ]),
+        sseEvent("done", { tokens_in: 1, tokens_out: 1 }),
+      ]);
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "질문");
+
+    const items = wrapper.findAll("[data-testid='ta-source']");
+    expect(items.map((i) => i.text())).toEqual([
+      "이상한 출처",
+      "공백 slug",
+      "정상 출처 · hash-table",
+    ]);
+    const links = wrapper.findAll("[data-testid='ta-sources'] a");
+    expect(links).toHaveLength(1);
+    expect(links[0]!.attributes("href")).toBe("/experiments/hash-table");
+    wrapper.unmount();
+  });
+
+  it("meta를 받은 뒤 멈추면 남은 횟수를 다시 읽는다(서버가 환불하지 않음)", async () => {
+    let sse: ControlledSse | null = null;
+    responder = (req) => {
+      sse = controlledSseResponse(req.signal);
+      return sse.response;
+    };
+    const { wrapper } = await mountChat();
+    expect(wrapper.find("[data-testid='ta-usage']").text()).toContain("30 / 30");
+    const callsBefore = vi.mocked(assistantApi.getAiUsage).mock.calls.length;
+
+    await ask(wrapper, "긴 질문");
+    sse!.push(sseEvent("meta", { conversation_id: "c", cache_hit: false }));
+    await vi.waitFor(() => expect(wrapper.find("[data-testid='ta-thinking']").exists()).toBe(true));
+    await wrapper.find("[data-testid='ta-stop']").trigger("click");
+    await flushPromises();
+
+    expect(vi.mocked(assistantApi.getAiUsage).mock.calls.length).toBe(callsBefore + 1);
+    expect(wrapper.find("[data-testid='ta-usage']").text()).toContain("29 / 30");
+    wrapper.unmount();
+  });
+
+  it("meta 전에 멈추면 사용량을 다시 읽지 않는다", async () => {
+    let sse: ControlledSse | null = null;
+    responder = (req) => {
+      sse = controlledSseResponse(req.signal);
+      return sse.response;
+    };
+    const { wrapper } = await mountChat();
+    const callsBefore = vi.mocked(assistantApi.getAiUsage).mock.calls.length;
+    await ask(wrapper, "긴 질문");
+    await vi.waitFor(() => expect(sse).not.toBeNull());
+    await wrapper.find("[data-testid='ta-stop']").trigger("click");
+    await flushPromises();
+    expect(vi.mocked(assistantApi.getAiUsage).mock.calls.length).toBe(callsBefore);
+    wrapper.unmount();
+  });
+
+  it("갱신 뒤 다시 보낸 요청도 401이면 세션을 지우고 로그인 안내로 바꾼다", async () => {
+    vi.mocked(clientApi.refreshAuthSession).mockImplementation(async () => {
+      const next = session({}, "tok-2");
+      useAuthStore().setSession(next);
+      return next;
+    });
+    responder = () => jsonErrorResponse(401, "AUTH_TOKEN_INVALID");
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "질문");
+
+    expect(requests).toHaveLength(2);
+    const auth = useAuthStore();
+    expect(auth.isAuthenticated).toBe(false);
+    expect(auth.accessToken).toBeNull();
+    expect(wrapper.find("[data-testid='ai-access-notice']").text()).toContain(
+      "로그인하면 조교에게 물어볼 수 있어요",
+    );
+    wrapper.unmount();
+  });
+
+  it("S13 패널(panel)에서는 실험 404를 실험 안내로 보여 주고 실험 맥락을 유지한다", async () => {
+    responder = () => jsonErrorResponse(404, "NOT_FOUND", "실험을 찾을 수 없어요.");
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "질문");
+    expect(wrapper.find("[data-testid='ta-request-error']").text()).toContain(
+      "이 실험을 찾을 수 없어요",
+    );
+    responder = () => okStream();
+    await ask(wrapper, "다시");
+    expect(requests[1]!.body.experiment_slug).toBe("cpu-scheduling");
+    wrapper.unmount();
+  });
+
+  it("기록을 불러오는 동안 대화 영역을 aria-busy로 둔다", async () => {
+    let resolve!: (v: assistantApi.TaConversation) => void;
+    vi.mocked(assistantApi.getConversation).mockImplementation(
+      () => new Promise((r) => (resolve = r)),
+    );
+    const { wrapper } = await mountChat({
+      experimentSlug: null,
+      conversationId: "33333333-3333-4333-8333-333333333333",
+    });
+    expect(wrapper.find("[data-testid='ta-messages']").attributes("aria-busy")).toBe("true");
+    resolve({
+      conversation_id: "33333333-3333-4333-8333-333333333333",
+      experiment_slug: null,
+      messages: [{ role: "user", content: "예전 질문", hint_level: 1, cache_hit: false }],
+    } as unknown as assistantApi.TaConversation);
+    await flushPromises();
+    expect(wrapper.find("[data-testid='ta-messages']").attributes("aria-busy")).toBe("false");
+    expect(wrapper.find("[data-testid='ta-messages'] [role='status']").exists()).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+describe("TaChat — 자동 스크롤", () => {
+  /** jsdom은 레이아웃이 없어 스크롤 크기를 직접 정한다. */
+  function fakeScroller(el: HTMLElement, sizes: { scrollHeight: number; clientHeight: number }) {
+    Object.defineProperty(el, "scrollHeight", {
+      configurable: true,
+      get: () => sizes.scrollHeight,
+    });
+    Object.defineProperty(el, "clientHeight", {
+      configurable: true,
+      get: () => sizes.clientHeight,
+    });
+  }
+
+  it("맨 아래 근처일 때만 토큰을 따라 내리고, 새 질문을 보내면 다시 맨 아래로 내린다", async () => {
+    const streams: ControlledSse[] = [];
+    responder = (req) => {
+      const sse = controlledSseResponse(req.signal);
+      streams.push(sse);
+      return sse.response;
+    };
+    const { wrapper } = await mountChat();
+    const el = wrapper.find("[data-testid='ta-messages']").element as HTMLElement;
+    const sizes = { scrollHeight: 1000, clientHeight: 300 };
+    fakeScroller(el, sizes);
+
+    await ask(wrapper, "첫 질문");
+    expect(el.scrollTop).toBe(1000);
+
+    // 위로 올려 이전 답을 읽는 중
+    el.scrollTop = 200;
+    el.dispatchEvent(new Event("scroll"));
+    sizes.scrollHeight = 1200;
+    streams[0]!.push(sseEvent("meta", { conversation_id: "c", cache_hit: false }));
+    streams[0]!.push(sseEvent("token", { text: "토큰" }));
+    await vi.waitFor(() =>
+      expect(wrapper.find("[data-testid='ta-streaming-text']").exists()).toBe(true),
+    );
+    await flushPromises();
+    expect(el.scrollTop).toBe(200);
+
+    // 다시 맨 아래 근처(48px 이내)로 내리면 따라 내리기를 이어 간다
+    el.scrollTop = 1200 - 300 - 40;
+    el.dispatchEvent(new Event("scroll"));
+    sizes.scrollHeight = 1400;
+    streams[0]!.push(sseEvent("token", { text: "더" }));
+    await vi.waitFor(() => expect(el.scrollTop).toBe(1400));
+
+    streams[0]!.push(sseEvent("done", { tokens_in: 1, tokens_out: 1 }));
+    streams[0]!.close();
+    await flushPromises();
+
+    // 위로 올린 상태에서 새 질문을 보내면 강제로 맨 아래로 내린다
+    el.scrollTop = 100;
+    el.dispatchEvent(new Event("scroll"));
+    sizes.scrollHeight = 1600;
+    await ask(wrapper, "두 번째 질문");
+    expect(el.scrollTop).toBe(1600);
     wrapper.unmount();
   });
 });

@@ -9,6 +9,7 @@ import TaChat from "./TaChat.vue";
  * S13 조교 패널 — A 예외 소유 경로(`components/assistant/**`).
  * S13은 이 props 계약만 지킨다. 질문에는 `experiment_slug`와 현재 `simulator_state`(4KB 이내)를 싣는다.
  * 데스크톱 사이드 패널과 모바일 시트 양쪽에서 쓰이며, 높이가 넘치면 대화 영역 안에서 스크롤한다.
+ * 모바일 시트는 닫을 때 패널을 지우므로 대화는 패널 밖에 보관한다(`persist`).
  */
 const props = defineProps<{
   experimentSlug: string;
@@ -32,11 +33,14 @@ const stateSummary = computed(() =>
       <span class="small text-ink-subtle">힌트 3단계</span>
     </div>
 
+    <!-- 대화는 실험 slug별로 패널 밖(stores/taConversation)에 둔다. 시트를 닫았다 열어도 이어진다. -->
     <TaChat
+      :key="experimentSlug"
       class="assistant-chat"
       :experiment-slug="experimentSlug"
       :simulator-state="simulatorState"
       variant="panel"
+      persist
     />
 
     <div class="small text-ink-muted d-flex flex-column gap-1 border-top border-line pt-2">
@@ -71,8 +75,11 @@ const stateSummary = computed(() =>
 
 @media (min-width: 992px) {
   .assistant-panel {
-    /* 데스크톱 sticky 열(top 1.5rem) 기준 화면 높이 안에 맞춘다. */
-    max-height: calc(100vh - 3rem);
+    /*
+     * 데스크톱 sticky 열(top 1.5rem). 스크롤하기 전에는 패널이 머리글 아래(약 84px)에서 시작하므로
+     * 그 위치에서도 입력창·상태 요약이 화면 안에 들어오게 머리글 높이만큼 더 뺀다.
+     */
+    max-height: calc(100vh - 7rem);
   }
 }
 </style>

@@ -22,11 +22,17 @@ const props = withDefaults(
     /** 처음에 불러올 대화 ID (`GET /ta/conversations/{id}`) */
     conversationId?: string | null;
     variant?: "panel" | "page";
+    /**
+     * 대화를 실험 slug별로 패널 밖에 둔다(S13 패널). 언마운트·다시 마운트해도 대화가 이어진다.
+     * slug가 바뀌면 부모가 `:key`로 다시 만들어야 한다.
+     */
+    persist?: boolean;
   }>(),
   {
     simulatorState: null,
     conversationId: null,
     variant: "panel",
+    persist: false,
   },
 );
 
@@ -40,6 +46,9 @@ const route = useRoute();
 const chat = useTaChat({
   experimentSlug: () => props.experimentSlug,
   simulatorState: () => props.simulatorState,
+  persist: props.persist,
+  // T2 단말기: 없는 실험 slug면 일반 질문으로 바꾼다. S13 패널은 실험 맥락을 유지한다.
+  generalFallback: props.variant === "page",
 });
 
 const {
@@ -81,12 +90,36 @@ const lastAssistantId = computed(() => {
 
 const outOfQuestions = computed(() => usage.value !== null && usage.value.remaining <= 0);
 
+/** 맨 아래에서 이 거리(px) 안이면 "맨 아래에 있음"으로 본다. */
+const NEAR_BOTTOM_PX = 48;
+/** 사용자가 맨 아래 근처에 있으면 true. 위로 올려 읽는 중이면 토큰이 와도 끌어내리지 않는다. */
+let followBottom = true;
+let lastScrollTop = 0;
+
 function scrollToBottom(): void {
   const el = scrollerRef.value;
-  if (el) el.scrollTop = el.scrollHeight;
+  if (!el) return;
+  el.scrollTop = el.scrollHeight;
+  lastScrollTop = el.scrollTop;
 }
 
-// 새 메시지·토큰·끝난 뒤 출처/오류 안내가 붙을 때 맨 아래로 내린다.
+function onScroll(): void {
+  const el = scrollerRef.value;
+  if (!el) return;
+  const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+  // 내용이 늘어나도 scrollTop은 그대로라, 위로 올린 경우에만 따라 내리기를 멈춘다.
+  if (distance <= NEAR_BOTTOM_PX) followBottom = true;
+  else if (el.scrollTop < lastScrollTop) followBottom = false;
+  lastScrollTop = el.scrollTop;
+}
+
+/** 새 질문을 보낼 때는 어디에 있든 맨 아래로 내린다. */
+function forceFollowBottom(): void {
+  followBottom = true;
+  scrollToBottom();
+}
+
+// 새 메시지·토큰·끝난 뒤 출처/오류 안내가 붙을 때, 맨 아래 근처에 있으면 따라 내린다.
 watch(
   () => {
     const last = messages.value[messages.value.length - 1];
@@ -94,13 +127,14 @@ watch(
   },
   async () => {
     await nextTick();
-    scrollToBottom();
+    if (followBottom) scrollToBottom();
   },
 );
 
 watch(contextSlug, (slug) => emit("context", slug), { immediate: true });
 
 async function onSubmit(): Promise<void> {
+  forceFollowBottom();
   await chat.send();
   await nextTick();
   inputRef.value?.focus();
@@ -114,6 +148,11 @@ function onKeydown(event: KeyboardEvent): void {
   void onSubmit();
 }
 
+function onRetry(): void {
+  forceFollowBottom();
+  void chat.retry();
+}
+
 function startNewConversation(): void {
   chat.reset();
   void nextTick(() => inputRef.value?.focus());
@@ -121,6 +160,8 @@ function startNewConversation(): void {
 
 onMounted(() => {
   if (props.conversationId) void chat.loadConversation(props.conversationId);
+  // 다시 마운트된 패널(보관된 대화)은 마지막 답부터 보이게 한다.
+  else if (messages.value.length > 0) void nextTick(scrollToBottom);
 });
 
 defineExpose({ chat });
@@ -159,30 +200,32 @@ defineExpose({ chat });
     </div>
 
     <template v-else>
+      <!-- 안내는 라이브 영역 밖에 둬서 두 번 읽히지 않게 한다. -->
+      <LoadingState v-if="historyLoading" label="대화 기록을 불러오는 중…" />
+      <div
+        v-else-if="historyError"
+        role="alert"
+        class="small text-ink-muted p-2"
+        data-testid="ta-history-error"
+      >
+        {{
+          historyError.code === "NOT_FOUND"
+            ? "대화 기록을 찾을 수 없어요. 새 대화로 질문할 수 있어요."
+            : "대화 기록을 불러오지 못했어요. 새 대화로 질문할 수 있어요."
+        }}
+      </div>
+
+      <!-- 답변 중·기록을 불러오는 중에는 aria-busy로 한꺼번에 읽히지 않게 한다. -->
       <div
         ref="scrollerRef"
         class="ta-messages d-flex flex-column gap-2"
         aria-live="polite"
-        :aria-busy="sending ? 'true' : 'false'"
+        :aria-busy="sending || historyLoading ? 'true' : 'false'"
         aria-label="조교 대화"
         tabindex="0"
         data-testid="ta-messages"
+        @scroll.passive="onScroll"
       >
-        <LoadingState v-if="historyLoading" label="대화 기록을 불러오는 중…" />
-
-        <div
-          v-else-if="historyError"
-          role="alert"
-          class="small text-ink-muted p-2"
-          data-testid="ta-history-error"
-        >
-          {{
-            historyError.code === "NOT_FOUND"
-              ? "대화 기록을 찾을 수 없어요. 새 대화로 질문할 수 있어요."
-              : "대화 기록을 불러오지 못했어요. 새 대화로 질문할 수 있어요."
-          }}
-        </div>
-
         <div
           v-if="!historyLoading && messages.length === 0"
           class="ta-empty small text-ink-muted p-2"
@@ -203,7 +246,7 @@ defineExpose({ chat });
           :key="message.localId"
           :message="message"
           :can-retry="message.localId === lastAssistantId && !sending"
-          @retry="chat.retry"
+          @retry="onRetry"
         />
       </div>
 

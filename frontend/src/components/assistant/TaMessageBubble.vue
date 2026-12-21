@@ -3,8 +3,9 @@ import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 
 import AiBudgetExceeded from "@/components/ai/AiBudgetExceeded.vue";
-import MarkdownView from "@/components/markdown/MarkdownView.vue";
 
+import { isExperimentSlug } from "./slug";
+import TaMarkdown from "./TaMarkdown.vue";
 import type { ChatMessage } from "./useTaChat";
 
 const props = withDefaults(defineProps<{ message: ChatMessage; canRetry?: boolean }>(), {
@@ -30,15 +31,24 @@ const isBudget = computed(
 );
 const isUnavailable = computed(() => props.message.status === "error" && !isBudget.value);
 
-/** 같은 실험·소제목 출처는 한 번만 보여 준다. */
+/**
+ * 같은 실험·소제목 출처는 한 번만 보여 준다.
+ * slug 형식이 맞을 때만 실험 링크를 만들고, 아니면 제목만 보여 준다(서버 DB·의미 캐시 값도 검사).
+ */
 const uniqueSources = computed(() => {
   const seen = new Set<string>();
-  return props.message.sources.filter((s) => {
-    const key = `${s.experiment_slug}\u0000${s.heading}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return props.message.sources
+    .filter((s) => {
+      const key = `${s.experiment_slug}\u0000${s.heading}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((s) => ({
+      key: `${s.experiment_slug}:${s.heading}`,
+      heading: s.heading,
+      slug: isExperimentSlug(s.experiment_slug) ? s.experiment_slug : null,
+    }));
 });
 
 const budgetLink = computed(() => ({
@@ -104,7 +114,7 @@ const budgetLink = computed(() => ({
       >
         {{ message.content }}<span class="ta-caret" aria-hidden="true" />
       </p>
-      <MarkdownView v-else-if="message.content !== ''" :source="message.content" />
+      <TaMarkdown v-else-if="message.content !== ''" :source="message.content" />
 
       <p
         v-if="message.status === 'aborted'"
@@ -114,9 +124,9 @@ const budgetLink = computed(() => ({
         답변을 멈췄어요.
       </p>
 
+      <!-- 대화 영역(aria-live)이 읽어 주므로 role="alert"를 따로 두지 않는다(두 번 읽힘 방지). -->
       <div
         v-if="isUnavailable"
-        role="alert"
         class="ta-error mt-2 p-2 d-flex flex-column gap-2"
         data-testid="ta-unavailable"
       >
@@ -149,14 +159,14 @@ const budgetLink = computed(() => ({
     >
       <p class="ta-bubble-meta mb-1">출처</p>
       <ul class="list-unstyled small mb-0 d-flex flex-column gap-1">
-        <li v-for="source in uniqueSources" :key="`${source.experiment_slug}:${source.heading}`">
-          <RouterLink
-            :to="`/experiments/${encodeURIComponent(source.experiment_slug)}`"
-            class="ta-source-link"
-          >
-            {{ source.heading }}
-          </RouterLink>
-          <span class="text-ink-subtle font-mono"> · {{ source.experiment_slug }}</span>
+        <li v-for="source in uniqueSources" :key="source.key" data-testid="ta-source">
+          <template v-if="source.slug">
+            <RouterLink :to="`/experiments/${source.slug}`" class="ta-source-link">
+              {{ source.heading }}
+            </RouterLink>
+            <span class="text-ink-subtle font-mono"> · {{ source.slug }}</span>
+          </template>
+          <span v-else class="text-ink">{{ source.heading }}</span>
         </li>
       </ul>
     </div>
@@ -186,6 +196,11 @@ const budgetLink = computed(() => ({
 .ta-bubble-meta {
   font-size: 0.75rem;
   color: var(--color-ink-subtle);
+}
+
+/* 사용자 말풍선 배경은 카드보다 밝아 subtle(3.98:1)로는 부족하다. */
+.ta-bubble-user .ta-bubble-meta {
+  color: var(--color-ink-muted);
 }
 
 .ta-plain {
@@ -221,7 +236,9 @@ const budgetLink = computed(() => ({
   background-color: var(--color-device);
 }
 
+/* 건물 색(--exp-accent)은 자료구조 보라에서 4.30:1이라 밝은 글자 + 밑줄로 둔다. */
 .ta-source-link {
-  color: var(--exp-accent, var(--color-building-os));
+  color: var(--color-ink-strong);
+  text-decoration: underline;
 }
 </style>

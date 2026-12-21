@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import * as assistantApi from "@/api/assistant";
 import { ApiError } from "@/api/errors";
 import {
+  jsonErrorResponse,
   recordRequest,
   sseEvent,
   sseResponse,
@@ -196,5 +197,128 @@ describe("T2 조교 채팅 화면", () => {
     expect(wrapper.findAll("[data-testid='ta-message-assistant']")).toHaveLength(0);
     await ask(wrapper, "인덱스 질문");
     expect(requests[1]!.body).toMatchObject({ experiment_slug: "db-index", conversation_id: null });
+  });
+
+  it("없거나 draft인 ?experiment=면 실험 맥락을 빼고 일반 질문으로 바꾼다(막다른 길 없음)", async () => {
+    let missingExperiment = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = recordRequest(input, init);
+        requests.push(req);
+        if (missingExperiment && req.body.experiment_slug === "no-such-exp") {
+          return jsonErrorResponse(404, "NOT_FOUND", "실험을 찾을 수 없어요.");
+        }
+        return sseResponse([
+          sseEvent("meta", { conversation_id: CONV_ID, cache_hit: false }),
+          sseEvent("token", { text: "일반 답" }),
+          sseEvent("done", { tokens_in: 1, tokens_out: 1 }),
+        ]);
+      }),
+    );
+    const { wrapper } = await mountT2("/campus/terminal/ta?experiment=no-such-exp");
+    expect(wrapper.find("[data-testid='t2-context'] a").attributes("href")).toBe(
+      "/experiments/no-such-exp",
+    );
+
+    await ask(wrapper, "스택과 큐 차이?");
+    const notice = wrapper.find("[data-testid='ta-request-error']");
+    expect(notice.text()).toContain("실험을 찾을 수 없어 일반 질문으로 바꿨어요");
+    expect(notice.text()).not.toContain("단말기 조교를 이용해 주세요");
+    expect(wrapper.find("[data-testid='t2-context']").text()).toContain("일반 CS 질문");
+    expect(wrapper.find("[data-testid='t2-context'] a").exists()).toBe(false);
+    expect((wrapper.find("[data-testid='ta-input']").element as HTMLTextAreaElement).value).toBe(
+      "스택과 큐 차이?",
+    );
+
+    // 다시 시도하면 일반 질문으로 간다.
+    await wrapper.find("[data-testid='ta-request-retry']").trigger("click");
+    await flushPromises();
+    expect(requests[1]!.body).toMatchObject({
+      experiment_slug: null,
+      conversation_id: null,
+      message: "스택과 큐 차이?",
+    });
+    expect(wrapper.find("[data-testid='ta-message-assistant']").text()).toContain("일반 답");
+
+    // "새 대화"를 눌러도 없는 실험으로 되돌아가지 않는다.
+    await wrapper.find("[data-testid='ta-new-conversation']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='t2-context']").text()).toContain("일반 CS 질문");
+    await ask(wrapper, "또 질문");
+    expect(requests[2]!.body.experiment_slug).toBeNull();
+    missingExperiment = false;
+  });
+
+  it("불러온 대화의 실험이 draft가 됐으면 실험 404로 보고 일반 질문 새 대화로 바꾼다", async () => {
+    vi.mocked(assistantApi.getConversation).mockResolvedValue({
+      conversation_id: CONV_ID,
+      experiment_slug: "hash-table",
+      messages: [],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = recordRequest(input, init);
+        requests.push(req);
+        return req.body.experiment_slug === "hash-table"
+          ? jsonErrorResponse(404, "NOT_FOUND", "실험을 찾을 수 없어요.")
+          : sseResponse([
+              sseEvent("meta", {
+                conversation_id: "55555555-5555-4555-8555-555555555555",
+                cache_hit: false,
+              }),
+              sseEvent("done", { tokens_in: 1, tokens_out: 1 }),
+            ]);
+      }),
+    );
+    const { wrapper } = await mountT2(`/campus/terminal/ta?conversation=${CONV_ID}`);
+    await ask(wrapper, "이어서");
+
+    expect(wrapper.find("[data-testid='ta-request-error']").text()).toContain(
+      "실험을 찾을 수 없어 일반 질문으로 바꿨어요",
+    );
+    expect(wrapper.find("[data-testid='ta-request-error']").text()).not.toContain("이전 대화");
+    await wrapper.find("[data-testid='ta-request-retry']").trigger("click");
+    await flushPromises();
+    expect(requests[1]!.body).toMatchObject({ experiment_slug: null, conversation_id: null });
+  });
+
+  it("실험은 있는데 대화가 없으면(404 대화) 실험 맥락은 두고 새 대화로 바꾼다", async () => {
+    vi.mocked(assistantApi.getConversation).mockResolvedValue({
+      conversation_id: CONV_ID,
+      experiment_slug: "hash-table",
+      messages: [],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = recordRequest(input, init);
+        requests.push(req);
+        return req.body.conversation_id
+          ? jsonErrorResponse(404, "NOT_FOUND", "대화를 찾을 수 없어요.")
+          : sseResponse([
+              sseEvent("meta", {
+                conversation_id: "55555555-5555-4555-8555-555555555555",
+                cache_hit: false,
+              }),
+              sseEvent("done", { tokens_in: 1, tokens_out: 1 }),
+            ]);
+      }),
+    );
+    const { wrapper } = await mountT2(`/campus/terminal/ta?conversation=${CONV_ID}`);
+    await ask(wrapper, "이어서");
+
+    expect(wrapper.find("[data-testid='ta-request-error']").text()).toContain(
+      "이전 대화를 찾을 수 없어 새 대화로 바꿨어요",
+    );
+    expect(wrapper.find("[data-testid='t2-context'] a").attributes("href")).toBe(
+      "/experiments/hash-table",
+    );
+    await ask(wrapper, "다시");
+    expect(requests[1]!.body).toMatchObject({
+      experiment_slug: "hash-table",
+      conversation_id: null,
+    });
   });
 });
