@@ -1,0 +1,2852 @@
+[
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T00:00:00Z",
+      "email": "sample01@example.com",
+      "nickname": "커널탐험가",
+      "role": "user",
+      "email_verified_at": "2026-12-14T00:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T00:00:00Z",
+      "updated_at": "2026-12-14T00:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T01:00:00Z",
+      "email": "sample02@example.com",
+      "nickname": "패킷여행자",
+      "role": "user",
+      "email_verified_at": "2026-12-14T01:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T01:00:00Z",
+      "updated_at": "2026-12-14T01:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T02:00:00Z",
+      "email": "sample03@example.com",
+      "nickname": "인덱스장인",
+      "role": "user",
+      "email_verified_at": "2026-12-14T02:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T02:00:00Z",
+      "updated_at": "2026-12-14T02:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T03:00:00Z",
+      "email": "sample04@example.com",
+      "nickname": "해시요리사",
+      "role": "user",
+      "email_verified_at": "2026-12-14T03:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T03:00:00Z",
+      "updated_at": "2026-12-14T03:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T04:00:00Z",
+      "email": "sample05@example.com",
+      "nickname": "스케줄러",
+      "role": "user",
+      "email_verified_at": "2026-12-14T04:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T04:00:00Z",
+      "updated_at": "2026-12-14T04:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T05:00:00Z",
+      "email": "sample06@example.com",
+      "nickname": "데드락해결사",
+      "role": "user",
+      "email_verified_at": "2026-12-14T05:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T05:00:00Z",
+      "updated_at": "2026-12-14T05:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T06:00:00Z",
+      "email": "sample07@example.com",
+      "nickname": "캐시히트",
+      "role": "user",
+      "email_verified_at": "2026-12-14T06:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T06:00:00Z",
+      "updated_at": "2026-12-14T06:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T07:00:00Z",
+      "email": "sample08@example.com",
+      "nickname": "라운드로빈",
+      "role": "user",
+      "email_verified_at": "2026-12-14T07:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T07:00:00Z",
+      "updated_at": "2026-12-14T07:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T08:00:00Z",
+      "email": "sample09@example.com",
+      "nickname": "비트연구원",
+      "role": "user",
+      "email_verified_at": "2026-12-14T08:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T08:00:00Z",
+      "updated_at": "2026-12-14T08:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "accounts.user",
+    "fields": {
+      "password": "!",
+      "last_login": null,
+      "is_superuser": false,
+      "first_name": "",
+      "last_name": "",
+      "is_staff": false,
+      "is_active": true,
+      "date_joined": "2026-12-14T09:00:00Z",
+      "email": "sample10@example.com",
+      "nickname": "트리워커",
+      "role": "user",
+      "email_verified_at": "2026-12-14T09:00:00Z",
+      "deleted_at": null,
+      "created_at": "2026-12-14T09:00:00Z",
+      "updated_at": "2026-12-14T09:00:00Z",
+      "groups": [],
+      "user_permissions": []
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9001,
+    "fields": {
+      "user": [
+        "sample05@example.com"
+      ],
+      "category": "conference",
+      "title": "RR 퀀텀 1 vs 4: 문맥 교환 비용이 평균 반환 시간을 뒤집는 순간",
+      "body": "학회 발표 토론 글입니다.\n\n같은 프로세스 4개에 문맥 교환 비용 2를 주고 RR 퀀텀을 1과 4로 비교했습니다. 퀀텀이 작으면 응답성은 좋아지지만 교환 비용이 누적돼 평균 반환 시간이 FCFS보다 나빠집니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 17,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T00:00:00Z",
+      "updated_at": "2026-12-15T00:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9002,
+    "fields": {
+      "user": [
+        "sample01@example.com"
+      ],
+      "category": "conference",
+      "title": "SRTF에서 긴 작업이 굶는 장면 재현하기",
+      "body": "학회 발표 토론 글입니다.\n\n실행 시간이 짧은 프로세스가 계속 도착하면 SRTF는 긴 작업 P1을 계속 미룹니다. 기아(starvation)가 생기는 조건을 설정 하나로 볼 수 있게 만들었습니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 24,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T03:00:00Z",
+      "updated_at": "2026-12-15T03:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9003,
+    "fields": {
+      "user": [
+        "sample03@example.com"
+      ],
+      "category": "conference",
+      "title": "행 100만 개에서 B+트리가 이기는 선택도 경계",
+      "body": "학회 발표 토론 글입니다.\n\nrange 쿼리의 선택도를 0.001부터 올려 가며 전체 스캔과 B+트리 페이지 읽기를 비교했습니다. 선택도가 커지면 인덱스를 타는 쪽이 오히려 느려지는 지점이 있습니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 31,
+      "like_count": 2,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T06:00:00Z",
+      "updated_at": "2026-12-15T06:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9004,
+    "fields": {
+      "user": [
+        "sample04@example.com"
+      ],
+      "category": "conference",
+      "title": "나쁜 해시 함수가 만드는 한 줄짜리 체인",
+      "body": "학회 발표 토론 글입니다.\n\n모든 키를 같은 칸으로 보내는 bad 해시와 mod 해시를 같은 키 집합으로 비교했습니다. 체이닝에서 한 칸에 몰리면 탐색이 사실상 연결 리스트가 됩니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 38,
+      "like_count": 3,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T09:00:00Z",
+      "updated_at": "2026-12-15T09:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9005,
+    "fields": {
+      "user": [
+        "sample02@example.com"
+      ],
+      "category": "conference",
+      "title": "패킷 손실 10%에서 keep-alive가 아끼는 왕복 시간",
+      "body": "학회 발표 토론 글입니다.\n\nRTT 120ms, 손실률 0.1 환경에서 keep-alive를 켜고 끈 두 번의 URL 여행을 비교했습니다. 연결을 재사용하면 TCP·TLS 핸드셰이크가 빠져 체감 시간이 크게 줄어듭니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 45,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T12:00:00Z",
+      "updated_at": "2026-12-15T12:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9006,
+    "fields": {
+      "user": [
+        "sample06@example.com"
+      ],
+      "category": "question",
+      "title": "교착 상태 4가지 조건 중 하나만 깨도 되나요?",
+      "body": "상호 배제, 점유 대기, 비선점, 순환 대기 중 하나만 없애도 교착 상태가 안 생긴다고 배웠는데, 실제 운영체제는 어떤 조건을 주로 깨나요?",
+      "simulator_state": null,
+      "accepted_comment": 9011,
+      "view_count": 52,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T15:00:00Z",
+      "updated_at": "2026-12-15T15:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9007,
+    "fields": {
+      "user": [
+        "sample08@example.com"
+      ],
+      "category": "question",
+      "title": "RR 퀀텀은 어떻게 정하는 게 좋나요?",
+      "body": "실험에서 퀀텀을 1로 하니 문맥 교환이 너무 많았고 10으로 하니 FCFS랑 비슷했어요. 실제로는 기준이 있나요?",
+      "simulator_state": null,
+      "accepted_comment": 9013,
+      "view_count": 59,
+      "like_count": 2,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T17:00:00Z",
+      "updated_at": "2026-12-15T17:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9008,
+    "fields": {
+      "user": [
+        "sample07@example.com"
+      ],
+      "category": "question",
+      "title": "DNS 캐시가 있으면 TTL이 지나기 전엔 변경이 안 보이나요?",
+      "body": "도메인 IP를 바꿨는데 어떤 사람은 예전 서버로 접속된다고 합니다. 캐시 TTL 때문인가요?",
+      "simulator_state": null,
+      "accepted_comment": 9015,
+      "view_count": 66,
+      "like_count": 3,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T19:00:00Z",
+      "updated_at": "2026-12-15T19:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9009,
+    "fields": {
+      "user": [
+        "sample09@example.com"
+      ],
+      "category": "question",
+      "title": "가상 메모리 페이지 크기가 크면 무조건 좋은가요?",
+      "body": "페이지가 크면 페이지 테이블이 작아진다는데 단점은 없나요?",
+      "simulator_state": null,
+      "accepted_comment": 9017,
+      "view_count": 73,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T21:00:00Z",
+      "updated_at": "2026-12-15T21:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9010,
+    "fields": {
+      "user": [
+        "sample10@example.com"
+      ],
+      "category": "question",
+      "title": "B+트리 리프 노드끼리 연결된 이유가 뭔가요?",
+      "body": "B트리와 B+트리의 차이를 보다가 리프가 연결 리스트로 이어져 있는 게 궁금해졌어요.",
+      "simulator_state": null,
+      "accepted_comment": 9019,
+      "view_count": 80,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-15T23:00:00Z",
+      "updated_at": "2026-12-15T23:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9011,
+    "fields": {
+      "user": [
+        "sample01@example.com"
+      ],
+      "category": "question",
+      "title": "TCP 3-way 핸드셰이크에서 왜 2번은 안 되나요?",
+      "body": "SYN, SYN-ACK만 하면 될 것 같은데 마지막 ACK가 꼭 필요한 이유가 궁금합니다.",
+      "simulator_state": null,
+      "accepted_comment": 9021,
+      "view_count": 87,
+      "like_count": 2,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T01:00:00Z",
+      "updated_at": "2026-12-16T01:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9012,
+    "fields": {
+      "user": [
+        "sample04@example.com"
+      ],
+      "category": "question",
+      "title": "선형 탐사에서 삭제는 어떻게 하나요?",
+      "body": "그냥 비우면 뒤에 있는 키를 못 찾는다고 들었어요. 실험에서 삭제가 안 되는 이유가 이건가요?",
+      "simulator_state": null,
+      "accepted_comment": 9023,
+      "view_count": 94,
+      "like_count": 3,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T03:00:00Z",
+      "updated_at": "2026-12-16T03:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9013,
+    "fields": {
+      "user": [
+        "sample03@example.com"
+      ],
+      "category": "question",
+      "title": "인덱스를 많이 만들면 왜 쓰기가 느려지나요?",
+      "body": "조회가 빨라지니까 컬럼마다 다 만들면 안 되나 싶어서요.",
+      "simulator_state": null,
+      "accepted_comment": 9025,
+      "view_count": 11,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T05:00:00Z",
+      "updated_at": "2026-12-16T05:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9014,
+    "fields": {
+      "user": [
+        "sample02@example.com"
+      ],
+      "category": "question",
+      "title": "HTTPS인데도 도메인 이름은 보이나요?",
+      "body": "TLS로 암호화되면 어떤 사이트에 접속하는지도 숨겨지는지 궁금합니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 18,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T07:00:00Z",
+      "updated_at": "2026-12-16T07:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9015,
+    "fields": {
+      "user": [
+        "sample05@example.com"
+      ],
+      "category": "question",
+      "title": "SJF는 실행 시간을 어떻게 미리 아나요?",
+      "body": "실험에서는 burst를 직접 넣는데 실제 운영체제는 미래 실행 시간을 모르잖아요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 25,
+      "like_count": 2,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T09:00:00Z",
+      "updated_at": "2026-12-16T09:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9016,
+    "fields": {
+      "user": [
+        "sample07@example.com"
+      ],
+      "category": "question",
+      "title": "시스템 콜과 인터럽트는 같은 건가요?",
+      "body": "둘 다 커널 모드로 들어간다는데 차이가 헷갈립니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 32,
+      "like_count": 3,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T11:00:00Z",
+      "updated_at": "2026-12-16T11:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9017,
+    "fields": {
+      "user": [
+        "sample08@example.com"
+      ],
+      "category": "question",
+      "title": "스레드가 프로세스보다 가벼운 이유",
+      "body": "같은 주소 공간을 공유해서라는데, 문맥 교환 때 구체적으로 뭐가 줄어드나요?",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 39,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T13:00:00Z",
+      "updated_at": "2026-12-16T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9018,
+    "fields": {
+      "user": [
+        "sample10@example.com"
+      ],
+      "category": "question",
+      "title": "해시 테이블 적재율 0.75는 어디서 나온 숫자인가요?",
+      "body": "자바 HashMap 기본값이라던데 실험에서 0.5와 1.0을 비교해 보니 차이가 컸어요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 46,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T15:00:00Z",
+      "updated_at": "2026-12-16T15:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9019,
+    "fields": {
+      "user": [
+        "sample09@example.com"
+      ],
+      "category": "question",
+      "title": "혼잡 제어에서 슬로 스타트가 왜 '느린' 시작인가요?",
+      "body": "윈도가 지수로 늘어나는데 이름이 느린 시작인 게 이상해요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 53,
+      "like_count": 2,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T17:00:00Z",
+      "updated_at": "2026-12-16T17:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9020,
+    "fields": {
+      "user": [
+        "sample06@example.com"
+      ],
+      "category": "question",
+      "title": "세마포어와 뮤텍스 차이를 한 줄로?",
+      "body": "면접에서 자주 나온다고 해서요. 실험 예시로 설명할 수 있을까요?",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 60,
+      "like_count": 3,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T19:00:00Z",
+      "updated_at": "2026-12-16T19:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9021,
+    "fields": {
+      "user": [
+        "sample03@example.com"
+      ],
+      "category": "free",
+      "title": "오늘 DB 연구동 실험 3개 완료!",
+      "body": "인덱스 실험에서 선택도 바꿔 보는 게 제일 재밌었어요. 다들 몇 개 했나요?",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 67,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T21:00:00Z",
+      "updated_at": "2026-12-16T21:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9022,
+    "fields": {
+      "user": [
+        "sample01@example.com"
+      ],
+      "category": "free",
+      "title": "골든벨 대비 같이 공부하실 분",
+      "body": "매일 저녁 9시에 OS 개념 5개씩 퀴즈 내기 해요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 74,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-16T23:00:00Z",
+      "updated_at": "2026-12-16T23:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9023,
+    "fields": {
+      "user": [
+        "sample05@example.com"
+      ],
+      "category": "free",
+      "title": "CPU 스케줄링 간트 차트 보는 팁",
+      "body": "문맥 교환 구간(빗금)부터 세면 평균 반환 시간 계산이 쉬워져요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 81,
+      "like_count": 2,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T01:00:00Z",
+      "updated_at": "2026-12-17T01:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9024,
+    "fields": {
+      "user": [
+        "sample07@example.com"
+      ],
+      "category": "free",
+      "title": "지도교수 복습 알림 꽤 괜찮네요",
+      "body": "틀린 문제를 며칠 뒤에 다시 내주니까 기억에 오래 남아요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 88,
+      "like_count": 3,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T03:00:00Z",
+      "updated_at": "2026-12-17T03:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9025,
+    "fields": {
+      "user": [
+        "sample02@example.com"
+      ],
+      "category": "free",
+      "title": "네트워크 연구동 추천 순서",
+      "body": "OSI → IP 주소 → TCP 연결 → DNS → HTTP 순서로 하니 흐름이 이어졌어요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 95,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T05:00:00Z",
+      "updated_at": "2026-12-17T05:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9026,
+    "fields": {
+      "user": [
+        "sample04@example.com"
+      ],
+      "category": "free",
+      "title": "해시 테이블 실험 소감",
+      "body": "bad 해시 넣어 보면 왜 좋은 해시 함수가 중요한지 바로 보여요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 12,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T07:00:00Z",
+      "updated_at": "2026-12-17T07:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9027,
+    "fields": {
+      "user": [
+        "sample09@example.com"
+      ],
+      "category": "free",
+      "title": "3D 연구실 분위기 좋아요",
+      "body": "실험대 사이를 돌아다니는 느낌이 있어서 공부할 맛이 납니다.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 19,
+      "like_count": 2,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T09:00:00Z",
+      "updated_at": "2026-12-17T09:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9028,
+    "fields": {
+      "user": [
+        "sample10@example.com"
+      ],
+      "category": "free",
+      "title": "자료구조 연구동은 언제 열리나요?",
+      "body": "트리 실험이 빨리 나오면 좋겠어요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 26,
+      "like_count": 3,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T11:00:00Z",
+      "updated_at": "2026-12-17T11:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9029,
+    "fields": {
+      "user": [
+        "sample06@example.com"
+      ],
+      "category": "free",
+      "title": "교착 상태 실험 아이디어",
+      "body": "식사하는 철학자 문제를 시뮬레이터로 보면 재밌을 것 같아요.",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 33,
+      "like_count": 0,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T13:00:00Z",
+      "updated_at": "2026-12-17T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.post",
+    "pk": 9030,
+    "fields": {
+      "user": [
+        "sample08@example.com"
+      ],
+      "category": "free",
+      "title": "라운드로빈이라 닉네임 정했습니다",
+      "body": "퀀텀은 2가 제일 좋아요. 반갑습니다!",
+      "simulator_state": null,
+      "accepted_comment": null,
+      "view_count": 40,
+      "like_count": 1,
+      "comment_count": 2,
+      "deleted_at": null,
+      "created_at": "2026-12-17T15:00:00Z",
+      "updated_at": "2026-12-17T15:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9001,
+    "fields": {
+      "post": 9001,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T01:00:00Z",
+      "updated_at": "2026-12-15T01:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9002,
+    "fields": {
+      "post": 9001,
+      "user": [
+        "sample05@example.com"
+      ],
+      "parent": 9001,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T02:00:00Z",
+      "updated_at": "2026-12-15T02:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9003,
+    "fields": {
+      "post": 9002,
+      "user": [
+        "sample03@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T04:00:00Z",
+      "updated_at": "2026-12-15T04:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9004,
+    "fields": {
+      "post": 9002,
+      "user": [
+        "sample04@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T05:00:00Z",
+      "updated_at": "2026-12-15T05:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9005,
+    "fields": {
+      "post": 9003,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T07:00:00Z",
+      "updated_at": "2026-12-15T07:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9006,
+    "fields": {
+      "post": 9003,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T08:00:00Z",
+      "updated_at": "2026-12-15T08:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9007,
+    "fields": {
+      "post": 9004,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T10:00:00Z",
+      "updated_at": "2026-12-15T10:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9008,
+    "fields": {
+      "post": 9004,
+      "user": [
+        "sample04@example.com"
+      ],
+      "parent": 9007,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T11:00:00Z",
+      "updated_at": "2026-12-15T11:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9009,
+    "fields": {
+      "post": 9005,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T13:00:00Z",
+      "updated_at": "2026-12-15T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9010,
+    "fields": {
+      "post": 9005,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T14:00:00Z",
+      "updated_at": "2026-12-15T14:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9011,
+    "fields": {
+      "post": 9006,
+      "user": [
+        "sample02@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T16:00:00Z",
+      "updated_at": "2026-12-15T16:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9012,
+    "fields": {
+      "post": 9006,
+      "user": [
+        "sample03@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T17:00:00Z",
+      "updated_at": "2026-12-15T17:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9013,
+    "fields": {
+      "post": 9007,
+      "user": [
+        "sample05@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T18:00:00Z",
+      "updated_at": "2026-12-15T18:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9014,
+    "fields": {
+      "post": 9007,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": 9013,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T19:00:00Z",
+      "updated_at": "2026-12-15T19:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9015,
+    "fields": {
+      "post": 9008,
+      "user": [
+        "sample05@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T20:00:00Z",
+      "updated_at": "2026-12-15T20:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9016,
+    "fields": {
+      "post": 9008,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T21:00:00Z",
+      "updated_at": "2026-12-15T21:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9017,
+    "fields": {
+      "post": 9009,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T22:00:00Z",
+      "updated_at": "2026-12-15T22:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9018,
+    "fields": {
+      "post": 9009,
+      "user": [
+        "sample10@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-15T23:00:00Z",
+      "updated_at": "2026-12-15T23:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9019,
+    "fields": {
+      "post": 9010,
+      "user": [
+        "sample01@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T00:00:00Z",
+      "updated_at": "2026-12-16T00:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9020,
+    "fields": {
+      "post": 9010,
+      "user": [
+        "sample10@example.com"
+      ],
+      "parent": 9019,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T01:00:00Z",
+      "updated_at": "2026-12-16T01:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9021,
+    "fields": {
+      "post": 9011,
+      "user": [
+        "sample02@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T02:00:00Z",
+      "updated_at": "2026-12-16T02:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9022,
+    "fields": {
+      "post": 9011,
+      "user": [
+        "sample03@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T03:00:00Z",
+      "updated_at": "2026-12-16T03:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9023,
+    "fields": {
+      "post": 9012,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T04:00:00Z",
+      "updated_at": "2026-12-16T04:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9024,
+    "fields": {
+      "post": 9012,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T05:00:00Z",
+      "updated_at": "2026-12-16T05:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9025,
+    "fields": {
+      "post": 9013,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T06:00:00Z",
+      "updated_at": "2026-12-16T06:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9026,
+    "fields": {
+      "post": 9013,
+      "user": [
+        "sample03@example.com"
+      ],
+      "parent": 9025,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T07:00:00Z",
+      "updated_at": "2026-12-16T07:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9027,
+    "fields": {
+      "post": 9014,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T08:00:00Z",
+      "updated_at": "2026-12-16T08:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9028,
+    "fields": {
+      "post": 9014,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T09:00:00Z",
+      "updated_at": "2026-12-16T09:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9029,
+    "fields": {
+      "post": 9015,
+      "user": [
+        "sample10@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T10:00:00Z",
+      "updated_at": "2026-12-16T10:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9030,
+    "fields": {
+      "post": 9015,
+      "user": [
+        "sample01@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T11:00:00Z",
+      "updated_at": "2026-12-16T11:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9031,
+    "fields": {
+      "post": 9016,
+      "user": [
+        "sample03@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T12:00:00Z",
+      "updated_at": "2026-12-16T12:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9032,
+    "fields": {
+      "post": 9016,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": 9031,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T13:00:00Z",
+      "updated_at": "2026-12-16T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9033,
+    "fields": {
+      "post": 9017,
+      "user": [
+        "sample05@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T14:00:00Z",
+      "updated_at": "2026-12-16T14:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9034,
+    "fields": {
+      "post": 9017,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T15:00:00Z",
+      "updated_at": "2026-12-16T15:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9035,
+    "fields": {
+      "post": 9018,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T16:00:00Z",
+      "updated_at": "2026-12-16T16:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9036,
+    "fields": {
+      "post": 9018,
+      "user": [
+        "sample09@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T17:00:00Z",
+      "updated_at": "2026-12-16T17:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9037,
+    "fields": {
+      "post": 9019,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T18:00:00Z",
+      "updated_at": "2026-12-16T18:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9038,
+    "fields": {
+      "post": 9019,
+      "user": [
+        "sample09@example.com"
+      ],
+      "parent": 9037,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T19:00:00Z",
+      "updated_at": "2026-12-16T19:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9039,
+    "fields": {
+      "post": 9020,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T20:00:00Z",
+      "updated_at": "2026-12-16T20:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9040,
+    "fields": {
+      "post": 9020,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T21:00:00Z",
+      "updated_at": "2026-12-16T21:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9041,
+    "fields": {
+      "post": 9021,
+      "user": [
+        "sample04@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T22:00:00Z",
+      "updated_at": "2026-12-16T22:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9042,
+    "fields": {
+      "post": 9021,
+      "user": [
+        "sample05@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-16T23:00:00Z",
+      "updated_at": "2026-12-16T23:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9043,
+    "fields": {
+      "post": 9022,
+      "user": [
+        "sample03@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T00:00:00Z",
+      "updated_at": "2026-12-17T00:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9044,
+    "fields": {
+      "post": 9022,
+      "user": [
+        "sample01@example.com"
+      ],
+      "parent": 9043,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T01:00:00Z",
+      "updated_at": "2026-12-17T01:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9045,
+    "fields": {
+      "post": 9023,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T02:00:00Z",
+      "updated_at": "2026-12-17T02:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9046,
+    "fields": {
+      "post": 9023,
+      "user": [
+        "sample09@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T03:00:00Z",
+      "updated_at": "2026-12-17T03:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9047,
+    "fields": {
+      "post": 9024,
+      "user": [
+        "sample01@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T04:00:00Z",
+      "updated_at": "2026-12-17T04:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9048,
+    "fields": {
+      "post": 9024,
+      "user": [
+        "sample02@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T05:00:00Z",
+      "updated_at": "2026-12-17T05:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9049,
+    "fields": {
+      "post": 9025,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T06:00:00Z",
+      "updated_at": "2026-12-17T06:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9050,
+    "fields": {
+      "post": 9025,
+      "user": [
+        "sample02@example.com"
+      ],
+      "parent": 9049,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T07:00:00Z",
+      "updated_at": "2026-12-17T07:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9051,
+    "fields": {
+      "post": 9026,
+      "user": [
+        "sample10@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T08:00:00Z",
+      "updated_at": "2026-12-17T08:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9052,
+    "fields": {
+      "post": 9026,
+      "user": [
+        "sample01@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T09:00:00Z",
+      "updated_at": "2026-12-17T09:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9053,
+    "fields": {
+      "post": 9027,
+      "user": [
+        "sample06@example.com"
+      ],
+      "parent": null,
+      "body": "교재에서는 보통 이렇게 설명해요: 비용과 이득의 균형 문제입니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T10:00:00Z",
+      "updated_at": "2026-12-17T10:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9054,
+    "fields": {
+      "post": 9027,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T11:00:00Z",
+      "updated_at": "2026-12-17T11:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9055,
+    "fields": {
+      "post": 9028,
+      "user": [
+        "sample08@example.com"
+      ],
+      "parent": null,
+      "body": "저도 같은 부분이 헷갈렸는데, 시뮬레이터에서 한 단계씩 넘겨 보니 이해됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T12:00:00Z",
+      "updated_at": "2026-12-17T12:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9056,
+    "fields": {
+      "post": 9028,
+      "user": [
+        "sample10@example.com"
+      ],
+      "parent": 9055,
+      "body": "감사합니다! 덕분에 이해했어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T13:00:00Z",
+      "updated_at": "2026-12-17T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9057,
+    "fields": {
+      "post": 9029,
+      "user": [
+        "sample05@example.com"
+      ],
+      "parent": null,
+      "body": "실제 시스템은 예측값(지수 평균 같은 것)을 쓰는 경우가 많다고 해요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T14:00:00Z",
+      "updated_at": "2026-12-17T14:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9058,
+    "fields": {
+      "post": 9029,
+      "user": [
+        "sample07@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T15:00:00Z",
+      "updated_at": "2026-12-17T15:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9059,
+    "fields": {
+      "post": 9030,
+      "user": [
+        "sample09@example.com"
+      ],
+      "parent": null,
+      "body": "조교한테 물어보니 개념 힌트부터 차근차근 알려줘서 도움이 됐어요.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T16:00:00Z",
+      "updated_at": "2026-12-17T16:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.comment",
+    "pk": 9060,
+    "fields": {
+      "post": 9030,
+      "user": [
+        "sample09@example.com"
+      ],
+      "parent": null,
+      "body": "좋은 질문이에요. 실험 설정을 바꿔 보면서 비교해 보면 감이 옵니다.",
+      "deleted_at": null,
+      "created_at": "2026-12-17T17:00:00Z",
+      "updated_at": "2026-12-17T17:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9001,
+    "fields": {
+      "post": 9002,
+      "user": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-15T06:00:00Z",
+      "updated_at": "2026-12-15T06:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9002,
+    "fields": {
+      "post": 9003,
+      "user": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-15T09:00:00Z",
+      "updated_at": "2026-12-15T09:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9003,
+    "fields": {
+      "post": 9003,
+      "user": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-15T10:00:00Z",
+      "updated_at": "2026-12-15T10:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9004,
+    "fields": {
+      "post": 9004,
+      "user": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-15T12:00:00Z",
+      "updated_at": "2026-12-15T12:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9005,
+    "fields": {
+      "post": 9004,
+      "user": [
+        "sample07@example.com"
+      ],
+      "created_at": "2026-12-15T13:00:00Z",
+      "updated_at": "2026-12-15T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9006,
+    "fields": {
+      "post": 9004,
+      "user": [
+        "sample08@example.com"
+      ],
+      "created_at": "2026-12-15T14:00:00Z",
+      "updated_at": "2026-12-15T14:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9007,
+    "fields": {
+      "post": 9006,
+      "user": [
+        "sample08@example.com"
+      ],
+      "created_at": "2026-12-15T18:00:00Z",
+      "updated_at": "2026-12-15T18:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9008,
+    "fields": {
+      "post": 9007,
+      "user": [
+        "sample10@example.com"
+      ],
+      "created_at": "2026-12-15T20:00:00Z",
+      "updated_at": "2026-12-15T20:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9009,
+    "fields": {
+      "post": 9007,
+      "user": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-15T21:00:00Z",
+      "updated_at": "2026-12-15T21:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9010,
+    "fields": {
+      "post": 9008,
+      "user": [
+        "sample09@example.com"
+      ],
+      "created_at": "2026-12-15T22:00:00Z",
+      "updated_at": "2026-12-15T22:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9011,
+    "fields": {
+      "post": 9008,
+      "user": [
+        "sample10@example.com"
+      ],
+      "created_at": "2026-12-15T23:00:00Z",
+      "updated_at": "2026-12-15T23:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9012,
+    "fields": {
+      "post": 9008,
+      "user": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-16T00:00:00Z",
+      "updated_at": "2026-12-16T00:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9013,
+    "fields": {
+      "post": 9010,
+      "user": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-16T02:00:00Z",
+      "updated_at": "2026-12-16T02:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9014,
+    "fields": {
+      "post": 9011,
+      "user": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-16T04:00:00Z",
+      "updated_at": "2026-12-16T04:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9015,
+    "fields": {
+      "post": 9011,
+      "user": [
+        "sample04@example.com"
+      ],
+      "created_at": "2026-12-16T05:00:00Z",
+      "updated_at": "2026-12-16T05:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9016,
+    "fields": {
+      "post": 9012,
+      "user": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-16T06:00:00Z",
+      "updated_at": "2026-12-16T06:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9017,
+    "fields": {
+      "post": 9012,
+      "user": [
+        "sample07@example.com"
+      ],
+      "created_at": "2026-12-16T07:00:00Z",
+      "updated_at": "2026-12-16T07:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9018,
+    "fields": {
+      "post": 9012,
+      "user": [
+        "sample08@example.com"
+      ],
+      "created_at": "2026-12-16T08:00:00Z",
+      "updated_at": "2026-12-16T08:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9019,
+    "fields": {
+      "post": 9014,
+      "user": [
+        "sample04@example.com"
+      ],
+      "created_at": "2026-12-16T10:00:00Z",
+      "updated_at": "2026-12-16T10:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9020,
+    "fields": {
+      "post": 9015,
+      "user": [
+        "sample07@example.com"
+      ],
+      "created_at": "2026-12-16T12:00:00Z",
+      "updated_at": "2026-12-16T12:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9021,
+    "fields": {
+      "post": 9015,
+      "user": [
+        "sample08@example.com"
+      ],
+      "created_at": "2026-12-16T13:00:00Z",
+      "updated_at": "2026-12-16T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9022,
+    "fields": {
+      "post": 9016,
+      "user": [
+        "sample09@example.com"
+      ],
+      "created_at": "2026-12-16T14:00:00Z",
+      "updated_at": "2026-12-16T14:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9023,
+    "fields": {
+      "post": 9016,
+      "user": [
+        "sample10@example.com"
+      ],
+      "created_at": "2026-12-16T15:00:00Z",
+      "updated_at": "2026-12-16T15:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9024,
+    "fields": {
+      "post": 9016,
+      "user": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-16T16:00:00Z",
+      "updated_at": "2026-12-16T16:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9025,
+    "fields": {
+      "post": 9018,
+      "user": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-16T18:00:00Z",
+      "updated_at": "2026-12-16T18:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9026,
+    "fields": {
+      "post": 9019,
+      "user": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-16T20:00:00Z",
+      "updated_at": "2026-12-16T20:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9027,
+    "fields": {
+      "post": 9019,
+      "user": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-16T21:00:00Z",
+      "updated_at": "2026-12-16T21:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9028,
+    "fields": {
+      "post": 9020,
+      "user": [
+        "sample08@example.com"
+      ],
+      "created_at": "2026-12-16T22:00:00Z",
+      "updated_at": "2026-12-16T22:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9029,
+    "fields": {
+      "post": 9020,
+      "user": [
+        "sample09@example.com"
+      ],
+      "created_at": "2026-12-16T23:00:00Z",
+      "updated_at": "2026-12-16T23:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9030,
+    "fields": {
+      "post": 9020,
+      "user": [
+        "sample10@example.com"
+      ],
+      "created_at": "2026-12-17T00:00:00Z",
+      "updated_at": "2026-12-17T00:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9031,
+    "fields": {
+      "post": 9022,
+      "user": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-17T02:00:00Z",
+      "updated_at": "2026-12-17T02:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9032,
+    "fields": {
+      "post": 9023,
+      "user": [
+        "sample07@example.com"
+      ],
+      "created_at": "2026-12-17T04:00:00Z",
+      "updated_at": "2026-12-17T04:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9033,
+    "fields": {
+      "post": 9023,
+      "user": [
+        "sample08@example.com"
+      ],
+      "created_at": "2026-12-17T05:00:00Z",
+      "updated_at": "2026-12-17T05:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9034,
+    "fields": {
+      "post": 9024,
+      "user": [
+        "sample09@example.com"
+      ],
+      "created_at": "2026-12-17T06:00:00Z",
+      "updated_at": "2026-12-17T06:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9035,
+    "fields": {
+      "post": 9024,
+      "user": [
+        "sample10@example.com"
+      ],
+      "created_at": "2026-12-17T07:00:00Z",
+      "updated_at": "2026-12-17T07:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9036,
+    "fields": {
+      "post": 9024,
+      "user": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-17T08:00:00Z",
+      "updated_at": "2026-12-17T08:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9037,
+    "fields": {
+      "post": 9026,
+      "user": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-17T10:00:00Z",
+      "updated_at": "2026-12-17T10:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9038,
+    "fields": {
+      "post": 9027,
+      "user": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-17T12:00:00Z",
+      "updated_at": "2026-12-17T12:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9039,
+    "fields": {
+      "post": 9027,
+      "user": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-17T13:00:00Z",
+      "updated_at": "2026-12-17T13:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9040,
+    "fields": {
+      "post": 9028,
+      "user": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-17T14:00:00Z",
+      "updated_at": "2026-12-17T14:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9041,
+    "fields": {
+      "post": 9028,
+      "user": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-17T15:00:00Z",
+      "updated_at": "2026-12-17T15:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9042,
+    "fields": {
+      "post": 9028,
+      "user": [
+        "sample04@example.com"
+      ],
+      "created_at": "2026-12-17T16:00:00Z",
+      "updated_at": "2026-12-17T16:00:00Z"
+    }
+  },
+  {
+    "model": "lounge.postlike",
+    "pk": 9043,
+    "fields": {
+      "post": 9030,
+      "user": [
+        "sample10@example.com"
+      ],
+      "created_at": "2026-12-17T18:00:00Z",
+      "updated_at": "2026-12-17T18:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submission",
+    "pk": 9001,
+    "fields": {
+      "user": [
+        "sample05@example.com"
+      ],
+      "title": "RR 퀀텀 1 vs 4: 문맥 교환 비용이 평균 반환 시간을 뒤집는 순간",
+      "abstract": "같은 프로세스 4개에 문맥 교환 비용 2를 주고 RR 퀀텀을 1과 4로 비교했습니다. 퀀텀이 작으면 응답성은 좋아지지만 교환 비용이 누적돼 평균 반환 시간이 FCFS보다 나빠집니다.",
+      "type": "cpu_scheduler",
+      "config": {
+        "algorithm": "RR",
+        "quantum": 1,
+        "context_switch": 2,
+        "processes": [
+          {
+            "id": "P1",
+            "arrival": 0,
+            "burst": 8
+          },
+          {
+            "id": "P2",
+            "arrival": 1,
+            "burst": 4
+          },
+          {
+            "id": "P3",
+            "arrival": 2,
+            "burst": 9
+          },
+          {
+            "id": "P4",
+            "arrival": 3,
+            "burst": 5
+          }
+        ]
+      },
+      "status": "accepted",
+      "review_note": "",
+      "post": 9001,
+      "like_count": 5,
+      "created_at": "2026-12-14T20:00:00Z",
+      "updated_at": "2026-12-15T00:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submission",
+    "pk": 9002,
+    "fields": {
+      "user": [
+        "sample01@example.com"
+      ],
+      "title": "SRTF에서 긴 작업이 굶는 장면 재현하기",
+      "abstract": "실행 시간이 짧은 프로세스가 계속 도착하면 SRTF는 긴 작업 P1을 계속 미룹니다. 기아(starvation)가 생기는 조건을 설정 하나로 볼 수 있게 만들었습니다.",
+      "type": "cpu_scheduler",
+      "config": {
+        "algorithm": "SRTF",
+        "quantum": 2,
+        "context_switch": 0,
+        "processes": [
+          {
+            "id": "P1",
+            "arrival": 0,
+            "burst": 20
+          },
+          {
+            "id": "P2",
+            "arrival": 1,
+            "burst": 2
+          },
+          {
+            "id": "P3",
+            "arrival": 3,
+            "burst": 2
+          },
+          {
+            "id": "P4",
+            "arrival": 5,
+            "burst": 2
+          },
+          {
+            "id": "P5",
+            "arrival": 7,
+            "burst": 2
+          }
+        ]
+      },
+      "status": "accepted",
+      "review_note": "",
+      "post": 9002,
+      "like_count": 4,
+      "created_at": "2026-12-14T23:00:00Z",
+      "updated_at": "2026-12-15T03:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submission",
+    "pk": 9003,
+    "fields": {
+      "user": [
+        "sample03@example.com"
+      ],
+      "title": "행 100만 개에서 B+트리가 이기는 선택도 경계",
+      "abstract": "range 쿼리의 선택도를 0.001부터 올려 가며 전체 스캔과 B+트리 페이지 읽기를 비교했습니다. 선택도가 커지면 인덱스를 타는 쪽이 오히려 느려지는 지점이 있습니다.",
+      "type": "db_index",
+      "config": {
+        "rows": 1000000,
+        "index": "btree",
+        "query": "range",
+        "selectivity": 0.2,
+        "fanout": 100,
+        "rows_per_page": 100
+      },
+      "status": "accepted",
+      "review_note": "",
+      "post": 9003,
+      "like_count": 3,
+      "created_at": "2026-12-15T02:00:00Z",
+      "updated_at": "2026-12-15T06:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submission",
+    "pk": 9004,
+    "fields": {
+      "user": [
+        "sample04@example.com"
+      ],
+      "title": "나쁜 해시 함수가 만드는 한 줄짜리 체인",
+      "abstract": "모든 키를 같은 칸으로 보내는 bad 해시와 mod 해시를 같은 키 집합으로 비교했습니다. 체이닝에서 한 칸에 몰리면 탐색이 사실상 연결 리스트가 됩니다.",
+      "type": "hash_table",
+      "config": {
+        "capacity": 8,
+        "hash": "bad",
+        "collision": "chaining",
+        "max_load_factor": 0.75,
+        "keys": [
+          12,
+          7,
+          33,
+          21,
+          5,
+          18,
+          40
+        ]
+      },
+      "status": "accepted",
+      "review_note": "",
+      "post": 9004,
+      "like_count": 2,
+      "created_at": "2026-12-15T05:00:00Z",
+      "updated_at": "2026-12-15T09:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submission",
+    "pk": 9005,
+    "fields": {
+      "user": [
+        "sample02@example.com"
+      ],
+      "title": "패킷 손실 10%에서 keep-alive가 아끼는 왕복 시간",
+      "abstract": "RTT 120ms, 손실률 0.1 환경에서 keep-alive를 켜고 끈 두 번의 URL 여행을 비교했습니다. 연결을 재사용하면 TCP·TLS 핸드셰이크가 빠져 체감 시간이 크게 줄어듭니다.",
+      "type": "url_journey",
+      "config": {
+        "url": "https://campus.example/lab",
+        "dns_cached": false,
+        "https": true,
+        "tls_version": "1.3",
+        "rtt_ms": 120,
+        "packet_loss": 0.1,
+        "keep_alive": true,
+        "seed": 7
+      },
+      "status": "accepted",
+      "review_note": "",
+      "post": 9005,
+      "like_count": 1,
+      "created_at": "2026-12-15T08:00:00Z",
+      "updated_at": "2026-12-15T12:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9001,
+    "fields": {
+      "submission": 9001,
+      "user": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-15T06:00:00Z",
+      "updated_at": "2026-12-15T06:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9002,
+    "fields": {
+      "submission": 9001,
+      "user": [
+        "sample07@example.com"
+      ],
+      "created_at": "2026-12-15T07:00:00Z",
+      "updated_at": "2026-12-15T07:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9003,
+    "fields": {
+      "submission": 9001,
+      "user": [
+        "sample08@example.com"
+      ],
+      "created_at": "2026-12-15T08:00:00Z",
+      "updated_at": "2026-12-15T08:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9004,
+    "fields": {
+      "submission": 9001,
+      "user": [
+        "sample09@example.com"
+      ],
+      "created_at": "2026-12-15T09:00:00Z",
+      "updated_at": "2026-12-15T09:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9005,
+    "fields": {
+      "submission": 9001,
+      "user": [
+        "sample10@example.com"
+      ],
+      "created_at": "2026-12-15T10:00:00Z",
+      "updated_at": "2026-12-15T10:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9006,
+    "fields": {
+      "submission": 9002,
+      "user": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-15T09:00:00Z",
+      "updated_at": "2026-12-15T09:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9007,
+    "fields": {
+      "submission": 9002,
+      "user": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-15T10:00:00Z",
+      "updated_at": "2026-12-15T10:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9008,
+    "fields": {
+      "submission": 9002,
+      "user": [
+        "sample04@example.com"
+      ],
+      "created_at": "2026-12-15T11:00:00Z",
+      "updated_at": "2026-12-15T11:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9009,
+    "fields": {
+      "submission": 9002,
+      "user": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-15T12:00:00Z",
+      "updated_at": "2026-12-15T12:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9010,
+    "fields": {
+      "submission": 9003,
+      "user": [
+        "sample04@example.com"
+      ],
+      "created_at": "2026-12-15T12:00:00Z",
+      "updated_at": "2026-12-15T12:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9011,
+    "fields": {
+      "submission": 9003,
+      "user": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-15T13:00:00Z",
+      "updated_at": "2026-12-15T13:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9012,
+    "fields": {
+      "submission": 9003,
+      "user": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-15T14:00:00Z",
+      "updated_at": "2026-12-15T14:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9013,
+    "fields": {
+      "submission": 9004,
+      "user": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-15T15:00:00Z",
+      "updated_at": "2026-12-15T15:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9014,
+    "fields": {
+      "submission": 9004,
+      "user": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-15T16:00:00Z",
+      "updated_at": "2026-12-15T16:00:00Z"
+    }
+  },
+  {
+    "model": "conference.submissionlike",
+    "pk": 9015,
+    "fields": {
+      "submission": 9005,
+      "user": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-15T18:00:00Z",
+      "updated_at": "2026-12-15T18:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9001,
+    "fields": {
+      "follower": [
+        "sample01@example.com"
+      ],
+      "following": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-15T16:00:00Z",
+      "updated_at": "2026-12-15T16:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9002,
+    "fields": {
+      "follower": [
+        "sample01@example.com"
+      ],
+      "following": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-15T17:00:00Z",
+      "updated_at": "2026-12-15T17:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9003,
+    "fields": {
+      "follower": [
+        "sample02@example.com"
+      ],
+      "following": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-15T18:00:00Z",
+      "updated_at": "2026-12-15T18:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9004,
+    "fields": {
+      "follower": [
+        "sample02@example.com"
+      ],
+      "following": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-15T19:00:00Z",
+      "updated_at": "2026-12-15T19:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9005,
+    "fields": {
+      "follower": [
+        "sample03@example.com"
+      ],
+      "following": [
+        "sample04@example.com"
+      ],
+      "created_at": "2026-12-15T20:00:00Z",
+      "updated_at": "2026-12-15T20:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9006,
+    "fields": {
+      "follower": [
+        "sample03@example.com"
+      ],
+      "following": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-15T21:00:00Z",
+      "updated_at": "2026-12-15T21:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9007,
+    "fields": {
+      "follower": [
+        "sample04@example.com"
+      ],
+      "following": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-15T22:00:00Z",
+      "updated_at": "2026-12-15T22:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9008,
+    "fields": {
+      "follower": [
+        "sample05@example.com"
+      ],
+      "following": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-15T23:00:00Z",
+      "updated_at": "2026-12-15T23:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9009,
+    "fields": {
+      "follower": [
+        "sample06@example.com"
+      ],
+      "following": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-16T00:00:00Z",
+      "updated_at": "2026-12-16T00:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9010,
+    "fields": {
+      "follower": [
+        "sample06@example.com"
+      ],
+      "following": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-16T01:00:00Z",
+      "updated_at": "2026-12-16T01:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9011,
+    "fields": {
+      "follower": [
+        "sample07@example.com"
+      ],
+      "following": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-16T02:00:00Z",
+      "updated_at": "2026-12-16T02:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9012,
+    "fields": {
+      "follower": [
+        "sample08@example.com"
+      ],
+      "following": [
+        "sample05@example.com"
+      ],
+      "created_at": "2026-12-16T03:00:00Z",
+      "updated_at": "2026-12-16T03:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9013,
+    "fields": {
+      "follower": [
+        "sample08@example.com"
+      ],
+      "following": [
+        "sample06@example.com"
+      ],
+      "created_at": "2026-12-16T04:00:00Z",
+      "updated_at": "2026-12-16T04:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9014,
+    "fields": {
+      "follower": [
+        "sample09@example.com"
+      ],
+      "following": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-16T05:00:00Z",
+      "updated_at": "2026-12-16T05:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9015,
+    "fields": {
+      "follower": [
+        "sample09@example.com"
+      ],
+      "following": [
+        "sample04@example.com"
+      ],
+      "created_at": "2026-12-16T06:00:00Z",
+      "updated_at": "2026-12-16T06:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9016,
+    "fields": {
+      "follower": [
+        "sample10@example.com"
+      ],
+      "following": [
+        "sample03@example.com"
+      ],
+      "created_at": "2026-12-16T07:00:00Z",
+      "updated_at": "2026-12-16T07:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9017,
+    "fields": {
+      "follower": [
+        "sample10@example.com"
+      ],
+      "following": [
+        "sample01@example.com"
+      ],
+      "created_at": "2026-12-16T08:00:00Z",
+      "updated_at": "2026-12-16T08:00:00Z"
+    }
+  },
+  {
+    "model": "conference.follow",
+    "pk": 9018,
+    "fields": {
+      "follower": [
+        "sample04@example.com"
+      ],
+      "following": [
+        "sample02@example.com"
+      ],
+      "created_at": "2026-12-16T09:00:00Z",
+      "updated_at": "2026-12-16T09:00:00Z"
+    }
+  }
+]
