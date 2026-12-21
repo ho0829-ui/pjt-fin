@@ -2015,6 +2015,22 @@ export interface components {
                 next_cursor: string | null;
             };
         };
+        PaginatedCommentsCommentList: {
+            data: {
+                comments: components["schemas"]["Comment"][];
+            };
+            meta: {
+                next_cursor: string | null;
+            };
+        };
+        PaginatedPostsPostListItemList: {
+            data: {
+                posts: components["schemas"]["PostListItem"][];
+            };
+            meta: {
+                next_cursor: string | null;
+            };
+        };
         PaginatedResearchersFollowResearcherItemList: {
             data: {
                 researchers: components["schemas"]["FollowResearcherItem"][];
@@ -5361,12 +5377,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        data: components["schemas"]["PostListItem"][];
-                        meta: {
-                            [key: string]: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["PaginatedPostsPostListItemList"];
                 };
             };
             /** @description Client error response */
@@ -5670,12 +5681,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        data: components["schemas"]["Comment"][];
-                        meta: {
-                            [key: string]: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["PaginatedCommentsCommentList"];
                 };
             };
             /** @description Client error response */
