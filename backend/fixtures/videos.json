@@ -1,1 +1,497 @@
-[]
+[
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "cidr-subnetting"
+      ],
+      "youtube_id": "vPDQ4BpfymI",
+      "title": "[정보처리 필기 특강] 서브넷 | 서브넷 마스크",
+      "channel": "흥달쌤",
+      "published_at": "2022-04-15T08:28:02Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "context-switch"
+      ],
+      "youtube_id": "tF4t5C0JeaM",
+      "title": "문맥교환 (Context Switching)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-28T13:42:26Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "cpu-scheduling"
+      ],
+      "youtube_id": "w1z6WCyMdhQ",
+      "title": "[컴퓨터 공학 기초 강의] 32강. CPU 스케줄링 알고리즘",
+      "channel": "한빛미디어",
+      "published_at": "2023-01-09T02:15:02Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "deadlock-conditions"
+      ],
+      "youtube_id": "6CN3JLuntMM",
+      "title": "💻계리직 컴퓨터일반｜🔒교착상태(Deadlock) 4가지 조건, 🔄시험에 나오는 핵심만 총정리｜이상미 교수",
+      "channel": "에듀피디",
+      "published_at": "2026-08-14T07:11:05Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "digital-certificate"
+      ],
+      "youtube_id": "tfpSz4sfaug",
+      "title": "[IS] 04. 공개키기반 구조",
+      "channel": "민서빠",
+      "published_at": "2020-03-19T12:49:24Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "dns-hierarchy"
+      ],
+      "youtube_id": "4IgMXuE0-tk",
+      "title": "DNS 프로토콜의 동작과정을 알아보자",
+      "channel": "IT핥기 [IT Bites]",
+      "published_at": "2020-10-27T09:05:20Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "dns-resolution"
+      ],
+      "youtube_id": "iM07I1X7qkg",
+      "title": "WEB2-Domain Name System-6.DNS의 원리",
+      "channel": "생활코딩",
+      "published_at": "2018-04-11T02:30:34Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "dns-ttl-cache"
+      ],
+      "youtube_id": "fve3lJ1ppN8",
+      "title": "How DNS caching and TTL work #shorts #systemdesign",
+      "channel": "SDE Skills",
+      "published_at": "2026-12-10T02:57:48Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "file-allocation"
+      ],
+      "youtube_id": "CZJ1eVZdKfU",
+      "title": "디스크 할당기법",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-03-31T15:00:27Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "file-system-journaling"
+      ],
+      "youtube_id": "Z1gE-w_t_YI",
+      "title": "파일 시스템 완벽 가이드",
+      "channel": "Codedeck",
+      "published_at": "2026-01-04T23:35:46Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "hardware-interrupt"
+      ],
+      "youtube_id": "stCZ7DvsfLU",
+      "title": "EP06/08 — 인터럽트는 CPU를 어떻게 움직일까?",
+      "channel": "김경태",
+      "published_at": "2026-11-16T06:24:33Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "http-keep-alive"
+      ],
+      "youtube_id": "S9GEPaQ1lFs",
+      "title": "2.2 The Web and HTTP (part 1)",
+      "channel": "JimKurose",
+      "published_at": "2022-01-15T21:54:17Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "http-semantics"
+      ],
+      "youtube_id": "Zt2RKCDfl6w",
+      "title": "기본적으로 알아야 할 HTTP 메서드와 상태 코드에 대하여",
+      "channel": "개발자 팀",
+      "published_at": "2026-04-30T06:02:55Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "inode-structure"
+      ],
+      "youtube_id": "tMVj22EWg6A",
+      "title": "Inode Structure",
+      "channel": "Udacity",
+      "published_at": "2015-02-23T19:52:01Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ip-routing-table"
+      ],
+      "youtube_id": "9x_u839WDcs",
+      "title": "Think Like a Router: Mastering Longest Prefix Match Logic",
+      "channel": "Wendell Odom's Network Upskill",
+      "published_at": "2026-03-04T14:00:12Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "kernel-user-mode"
+      ],
+      "youtube_id": "Eer2JSjGLYU",
+      "title": "사용자 모드와 커널 모드 완벽 가이드",
+      "channel": "Codedeck",
+      "published_at": "2026-01-04T23:34:15Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "mutex-and-semaphore"
+      ],
+      "youtube_id": "NL9JQh5bbZ8",
+      "title": "[10분 테코톡] 오션의 뮤텍스와 세마포어",
+      "channel": "우아한테크",
+      "published_at": "2023-10-27T05:00:16Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "nat-translation"
+      ],
+      "youtube_id": "SJgnp7JZ3xE",
+      "title": "[네트워크 기초 강의] 23강. 공인 IP 주소와 사설 IP 주소",
+      "channel": "한빛미디어",
+      "published_at": "2024-08-06T01:41:07Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "network-layering"
+      ],
+      "youtube_id": "w903b3QLkrQ",
+      "title": "[Q&A] 네트워크 | OSI 7계층",
+      "channel": "흥달쌤",
+      "published_at": "2023-06-25T13:29:02Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "packet-encapsulation"
+      ],
+      "youtube_id": "9Z-cVlxZ_SE",
+      "title": "패킷은 왜 겹겹이 포장될까 캡슐화 | IT 기초 51편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-11-24T23:00:17Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "page-replacement"
+      ],
+      "youtube_id": "iwAeOjBVcsw",
+      "title": "[Q&A] 페이지 교체 알고리즘 | FIFO",
+      "channel": "흥달쌤",
+      "published_at": "2023-07-03T13:37:21Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "pcb-state"
+      ],
+      "youtube_id": "8rdq4goEDQk",
+      "title": "프로세스 상태 전이",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-28T13:44:17Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "process"
+      ],
+      "youtube_id": "Jjfah3t_xWk",
+      "title": "[컴퓨터 공학 기초 강의] 26강. 프로세스 개요",
+      "channel": "한빛미디어",
+      "published_at": "2022-12-28T05:30:03Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "round-robin"
+      ],
+      "youtube_id": "z4wbl7hWIWU",
+      "title": "[정보처리특강] 프로세스 스케줄링 - 라운드 로빈(Round Robin)",
+      "channel": "흥달쌤",
+      "published_at": "2023-04-08T14:34:35Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "syscall-mechanism"
+      ],
+      "youtube_id": "0dwmxiMrP3s",
+      "title": "[리눅스 커널의 구조와 원리] 11.1.1 시스템 콜이란?",
+      "channel": "Austin Kim",
+      "published_at": "2021-09-02T12:00:00Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tcp-congestion-window"
+      ],
+      "youtube_id": "zEZbCULOQdY",
+      "title": "[네트워크 기초 강의] 32강. TCP의 오류·흐름·혼잡 제어",
+      "channel": "한빛미디어",
+      "published_at": "2024-11-12T10:01:01Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tcp-flow-control"
+      ],
+      "youtube_id": "zEZbCULOQdY",
+      "title": "[네트워크 기초 강의] 32강. TCP의 오류·흐름·혼잡 제어",
+      "channel": "한빛미디어",
+      "published_at": "2024-11-12T10:01:01Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tcp-handshake"
+      ],
+      "youtube_id": "6F6xCkSKjeM",
+      "title": "[네트워크] TCP 3-way handshake(19~20p)",
+      "channel": "현아",
+      "published_at": "2025-10-27T05:26:53Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tcp-ip-stack"
+      ],
+      "youtube_id": "KF6rJG4aSVI",
+      "title": "TCP/IP stack 데이터 전송 (Part 1)",
+      "channel": "쉬운코드",
+      "published_at": "2024-12-02T06:00:09Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "thread-model"
+      ],
+      "youtube_id": "zUGvpUtNlwI",
+      "title": "[컴퓨터 공학 기초 강의] 28강. 스레드",
+      "channel": "한빛미디어",
+      "published_at": "2022-12-28T05:40:00Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tlb-and-thrashing"
+      ],
+      "youtube_id": "tPTaLXIHY2U",
+      "title": "[개발자 면접질문] 운영체제 - 스레싱",
+      "channel": "개발자 장고",
+      "published_at": "2022-04-27T09:00:32Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tls-handshake"
+      ],
+      "youtube_id": "UJ_PRvn8MQk",
+      "title": "CS 면접 대비 (네트워크편) - 5.3. TLS Handshake 답변 이해를 위한 핵심 개념 정리",
+      "channel": "JSCODE 박재성",
+      "published_at": "2026-07-01T05:00:22Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "virtual-memory-paging"
+      ],
+      "youtube_id": "8ufliWkgqMo",
+      "title": "[컴퓨터 공학 기초 강의] 38강. 페이징을 통한 가상 메모리 관리",
+      "channel": "한빛미디어",
+      "published_at": "2023-02-15T03:16:26Z",
+      "fetched_at": "2026-12-21T00:00:00Z",
+      "created_at": "2026-12-21T00:00:00Z",
+      "updated_at": "2026-12-21T00:00:00Z"
+    }
+  }
+]
