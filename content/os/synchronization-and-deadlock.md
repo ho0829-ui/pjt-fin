@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [thread-model, mutex-and-semaphore, deadlock-conditions]
-status: draft
+status: published
 sort_order: 3
 config:
   steps:
@@ -52,7 +52,7 @@ quizzes:
       - "정답은 선점(Preemption)입니다. 교착 상태의 4가지 필요조건은 상호 배제, 점유와 대기, 비선점(No Preemption), 순환 대기입니다."
     explanation: "코프만(Coffman)의 교착 상태 4가지 필요조건은 상호 배제(Mutual Exclusion), 점유와 대기(Hold and Wait), 비선점(No Preemption), 순환 대기(Circular Wait)다. 자원을 강제로 회수할 수 있는 선점(Preemption)이 허용되면 교착 상태를 해소할 수 있다."
     concepts: [deadlock-conditions]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q2
     kind: ox
     body: "뮤텍스(Mutex)와 이진 세마포어(초기값 1)는 모두 소유권(Ownership)을 가지므로 락을 획득한 스레드만 해제할 수 있다."
@@ -77,7 +77,7 @@ quizzes:
     explanation: "락에 전역적인 획득 순서를 부여해도 상호 배제·점유와 대기·비선점은 그대로 남는다. 그러나 큰 번호의 락을 쥔 스레드가 작은 번호의 락을 요청하는 일이 금지되므로 대기 관계에 사이클이 형성될 수 없어 순환 대기 조건이 깨진다."
     misconception: deadlock-needs-all-conditions-false
     concepts: [deadlock-conditions]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개

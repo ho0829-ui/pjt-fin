@@ -6,7 +6,7 @@ type: url_journey
 flagship: true
 difficulty: 2
 concepts: [dns-resolution, tcp-handshake, tls-handshake, http-keep-alive]
-status: draft
+status: published
 sort_order: 1
 config:
   url: "https://campus.example/lab"
@@ -97,7 +97,7 @@ quizzes:
 
 ## 개념 소개
 
-브라우저 주소창에 URL을 입력하고 엔터를 누르면 화면에 페이지가 뜨기까지 여러 네트워크 계층의 약속이 차례로 실행된다. 먼저 브라우저는 사람이 읽는 도메인 이름을 실제 서버의 IP 주소로 바꾸는 DNS(Domain Name System) 조회를 수행한다. IP를 얻으면 신뢰성 있는 바이트 스트림을 보장하기 위해 TCP 3-way 핸드셰이크로 연결을 수립하고, HTTPS 주소라면 그 위에서 TLS 핸드셰이크를 거쳐 암호화 키와 서버 인증서를 검증한다. 이 모든 준비가 끝난 뒤에야 비로소 HTTP GET 요청을 보내 HTML 문서와 후속 리소스를 내려받는다. 각 단계는 클라이언트와 서버 사이를 최소 한 번 이상 왕복(RTT)해야 하므로, 연결 설정 비용을 줄이는 것이 웹 체감 속도의 핵심이다.
+브라우저 주소창에 URL을 입력하고 엔터를 누르면 화면에 페이지가 뜨기까지 여러 네트워크 계층의 약속이 차례로 실행된다. 먼저 브라우저는 사람이 읽는 도메인 이름을 실제 서버의 IP 주소로 바꾸는 DNS(Domain Name System) 조회를 수행한다. IP를 얻으면 신뢰성 있는 바이트 스트림을 보장하기 위해 TCP 3-way 핸드셰이크로 연결을 수립하고, HTTPS 주소라면 그 위에서 TLS 핸드셰이크를 거쳐 암호화 키를 합의하고 서버 인증서를 검증한다. 이 모든 준비가 끝난 뒤에야 비로소 HTTP GET 요청을 보내 HTML 문서와 후속 리소스를 내려받는다. 각 단계는 클라이언트와 서버 사이를 최소 한 번 이상 왕복(RTT)해야 하므로, 연결 설정 비용을 줄이는 것이 웹 체감 속도의 핵심이다.
 
 ## 실험 방법
 

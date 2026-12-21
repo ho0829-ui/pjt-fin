@@ -6,7 +6,7 @@ type: cpu_scheduler
 flagship: true
 difficulty: 2
 concepts: [process, cpu-scheduling, round-robin, context-switch]
-status: draft
+status: published
 sort_order: 1
 config:
   algorithm: FCFS

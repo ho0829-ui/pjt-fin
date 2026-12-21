@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [process, thread-model, pcb-state, context-switch]
-status: draft
+status: published
 sort_order: 2
 config:
   steps:
@@ -81,7 +81,7 @@ quizzes:
     explanation: "같은 프로세스 안의 스레드들은 가상 주소 공간과 메모리 보호 경계를 공유한다. 따라서 한 스레드가 세그먼테이션 폴트 같은 치명적 메모리 오류를 일으키면 운영체제는 프로세스 전체를 종료시켜 같은 프로세스의 다른 스레드도 함께 중단된다."
     misconception: thread-crash-isolated
     concepts: [process, thread-model]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개
