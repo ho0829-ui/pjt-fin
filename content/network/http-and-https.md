@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [http-semantics, http-keep-alive, tls-handshake, digital-certificate]
-status: draft
+status: published
 sort_order: 5
 config:
   steps:
@@ -65,7 +65,7 @@ quizzes:
     explanation: "HTTP 표준에서 401은 유효한 인증 자격 증명이 없음을(인증 실패), 403은 서버가 요청자를 식별했으나 권한이 없어 요청을 거부함을(인가 실패) 뜻한다."
     misconception: status-401-and-403-interchangeable
     concepts: [http-semantics]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q3
     kind: choice
     body: "HTTP 표준 메서드 중 동일한 요청을 여러 번 반복 실행해도 서버 리소스의 최종 상태가 한 번 실행했을 때와 같다는 '멱등성(Idempotency)'이 일반적으로 보장되지 않는 메서드는?"
@@ -77,7 +77,7 @@ quizzes:
       - "정답은 POST입니다. POST는 호출할 때마다 새 리소스를 생성하는 용도로 쓰이므로 기본적으로 멱등성이 보장되지 않습니다."
     explanation: "GET은 서버 상태를 바꾸지 않는 안전한 멱등 메서드이며, PUT(동일 데이터로 전체 교체)과 DELETE(특정 리소스 삭제)도 반복 호출 시 최종 서버 상태가 동일하다. 반면 POST는 요청마다 새로운 리소스를 생성할 수 있어 멱등하지 않으므로 중복 전송 시 별도 멱등 키 설계가 필요하다."
     concepts: [http-semantics]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개

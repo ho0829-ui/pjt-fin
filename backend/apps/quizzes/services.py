@@ -1,20 +1,27 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
+from datetime import datetime, time, timedelta
 from typing import Any
 
+from django.apps import apps as django_apps
+from django.core.exceptions import FieldError
 from django.db import IntegrityError, transaction
+from django.db.models import Count, Max, Q
 
 from apps.accounts.models import User
+from apps.campus.models import Building, BuildingKind, BuildingStatus
 from apps.common.exceptions import NotFound, ValidationFailed
 from apps.common.tasks import publish_on_commit
-from apps.common.time import utc_now
+from apps.common.time import service_date, service_timezone, utc_now
 from apps.labs.models import Experiment, ExperimentStatus
 from apps.quizzes.models import (
     AttemptContext,
     ExperimentProgress,
     ProgressStatus,
     Question,
+    QuestionConcept,
     QuestionKind,
     QuestionSource,
     QuizAttempt,
@@ -338,4 +345,169 @@ def get_question_hint(*, question_id: int, level: int) -> dict[str, Any]:
         "hint": hints[level - 1],
         "max_level": max_level,
         "has_next": level < max_level,
+    }
+
+
+# ---------------------------------------------------------------------------
+# F-MYLAB: GET /me/lab 요약 (S20 내 연구실, T5 단말기 요약)
+# ---------------------------------------------------------------------------
+
+WEAK_CONCEPT_WINDOW_DAYS = 30
+WEAK_CONCEPT_LIMIT = 5
+RECENT_EXPERIMENT_LIMIT = 5
+
+
+def _percent(completed: int, total: int) -> int:
+    """반올림 정수 퍼센트(0.5는 올림). total이 0이면 0."""
+    if total <= 0:
+        return 0
+    return (completed * 200 + total) // (total * 2)
+
+
+def _lab_progress(user: User) -> dict[str, Any]:
+    buildings = list(
+        Building.objects.filter(kind=BuildingKind.LAB, status=BuildingStatus.OPEN)
+        .annotate(
+            published_total=Count(
+                "experiments",
+                filter=Q(experiments__status=ExperimentStatus.PUBLISHED),
+                distinct=True,
+            )
+        )
+        .order_by("sort_order", "slug")
+    )
+    completed_by_building = dict(
+        ExperimentProgress.objects.filter(
+            user=user,
+            status=ProgressStatus.COMPLETED,
+            experiment__status=ExperimentStatus.PUBLISHED,
+            experiment__building__in=buildings,
+        )
+        .values("experiment__building_id")
+        .annotate(n=Count("id"))
+        .values_list("experiment__building_id", "n")
+    )
+    items: list[dict[str, Any]] = []
+    overall_completed = 0
+    overall_total = 0
+    for b in buildings:
+        total = int(b.published_total)
+        completed = int(completed_by_building.get(b.pk, 0))
+        overall_completed += completed
+        overall_total += total
+        items.append(
+            {
+                "slug": b.slug,
+                "name": b.name,
+                "completed": completed,
+                "total": total,
+                "percent": _percent(completed, total),
+            }
+        )
+    return {
+        "overall": {
+            "completed": overall_completed,
+            "total": overall_total,
+            "percent": _percent(overall_completed, overall_total),
+        },
+        "buildings": items,
+    }
+
+
+def _recent_experiments(user: User) -> list[dict[str, Any]]:
+    rows = (
+        ExperimentProgress.objects.select_related("experiment__building")
+        .filter(
+            user=user,
+            experiment__status=ExperimentStatus.PUBLISHED,
+            last_visited_at__isnull=False,
+        )
+        .order_by("-last_visited_at", "-id")[:RECENT_EXPERIMENT_LIMIT]
+    )
+    return [
+        {
+            "slug": p.experiment.slug,
+            "title": p.experiment.title,
+            "building_slug": p.experiment.building.slug,
+            "status": p.status,
+            "best_score": p.best_score,
+            "last_visited_at": p.last_visited_at,
+        }
+        for p in rows
+    ]
+
+
+def _weak_concepts(user: User, *, now: datetime) -> list[dict[str, Any]]:
+    """최근 30일 오답을 개념별로 센다. 같은 문제를 그 뒤에 맞혔으면 그 오답은 뺀다."""
+    since = now - timedelta(days=WEAK_CONCEPT_WINDOW_DAYS)
+    wrong = list(
+        QuizAttempt.objects.filter(user=user, is_correct=False, created_at__gte=since).values_list(
+            "question_id", "created_at"
+        )
+    )
+    if not wrong:
+        return []
+    question_ids = {qid for qid, _ in wrong}
+    last_correct = dict(
+        QuizAttempt.objects.filter(user=user, is_correct=True, question_id__in=question_ids)
+        .values("question_id")
+        .annotate(last=Max("created_at"))
+        .values_list("question_id", "last")
+    )
+    remaining = [
+        (qid, at) for qid, at in wrong if last_correct.get(qid) is None or last_correct[qid] <= at
+    ]
+    if not remaining:
+        return []
+    concepts_by_question: dict[int, list[tuple[str, str]]] = defaultdict(list)
+    for qid, slug, name in QuestionConcept.objects.filter(
+        question_id__in={qid for qid, _ in remaining}
+    ).values_list("question_id", "concept__slug", "concept__name"):
+        concepts_by_question[qid].append((slug, name))
+
+    stats: dict[str, dict[str, Any]] = {}
+    for qid, at in remaining:
+        for slug, name in concepts_by_question.get(qid, []):
+            entry = stats.setdefault(
+                slug, {"slug": slug, "name": name, "wrong_count": 0, "last_wrong_at": at}
+            )
+            entry["wrong_count"] += 1
+            if at > entry["last_wrong_at"]:
+                entry["last_wrong_at"] = at
+    ordered = sorted(
+        stats.values(),
+        key=lambda e: (-e["wrong_count"], -e["last_wrong_at"].timestamp(), e["slug"]),
+    )
+    return ordered[:WEAK_CONCEPT_LIMIT]
+
+
+def _optional_count(app_label: str, model_name: str, **filters: Any) -> int:
+    """다른 앱 모델 개수. 모델·필드가 없으면 0(F-MYLAB §4)."""
+    try:
+        model = django_apps.get_model(app_label, model_name)
+        return int(model._default_manager.filter(**filters).count())
+    except (LookupError, FieldError):
+        return 0
+
+
+def _tomorrow_start_kst(now: datetime) -> datetime:
+    tomorrow = service_date(now) + timedelta(days=1)
+    return datetime.combine(tomorrow, time.min, tzinfo=service_timezone())
+
+
+def get_my_lab_summary(*, user: User, now: datetime | None = None) -> dict[str, Any]:
+    current = utc_now() if now is None else now
+    return {
+        "progress": _lab_progress(user),
+        "recent_experiments": _recent_experiments(user),
+        "weak_concepts": _weak_concepts(user, now=current),
+        "due_reviews_count": _optional_count(
+            "advisor",
+            "ReviewSchedule",
+            user=user,
+            next_review_at__lt=_tomorrow_start_kst(current),
+        ),
+        "posts_count": _optional_count("lounge", "Post", user=user, deleted_at__isnull=True),
+        "following_count": _optional_count("conference", "Follow", follower=user),
+        "followers_count": _optional_count("conference", "Follow", following=user),
     }

@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [dns-resolution, dns-hierarchy, dns-ttl-cache]
-status: draft
+status: published
 sort_order: 4
 config:
   steps:
@@ -74,13 +74,13 @@ quizzes:
       - "루트 네임서버가 하루 한 번만 레코드 변경을 반영하기 때문"
     answer: "리졸버와 OS가 이전 TTL 동안 구 IP를 캐시하기 때문"
     hints:
-      - "DNS 응답을 받은 리졸버는 매번 권한 서버에 다시 물어보지 않고 일정 시간 동안 결과를 기억해 둡니다. 이 유효 기간을 무엇이라 부르나요?"
+      - "권한 서버의 기록이 바뀌었다는 사실을, 이미 예전 답을 받아 둔 리졸버와 OS는 언제 알게 될까요?"
       - "권한 서버가 기록을 바꿔도, 이미 캐시된 리졸버는 TTL이 0이 될 때까지 새 값을 다시 가져가지 않습니다."
       - "정답은 리졸버와 OS가 이전 TTL 동안 구 IP를 캐시하기 때문입니다."
-    explanation: "DNS는 전 세계 트래픽을 분산하기 위해 응답마다 TTL(초 단위 유효 시간)을 부여해 캐싱한다. 따라서 서버 이전 전에는 미리 TTL을 짧게(예: 60초) 낮춰 둔 뒤 IP를 교체해야 구 IP로 유입되는 트래픽을 빠르게 줄일 수 있다."
+    explanation: "DNS는 조회 지연과 권한 서버 부하를 줄이기 위해 응답마다 TTL(초 단위 유효 시간)을 부여하고, 리졸버와 OS는 TTL이 끝날 때까지 권한 서버에 다시 묻지 않고 캐시된 구 IP를 돌려준다. 따라서 서버 이전 전에는 미리 TTL을 짧게(예: 60초) 낮춰 둔 뒤 IP를 교체해야 구 IP로 유입되는 트래픽을 빠르게 줄일 수 있다."
     misconception: dns-always-queries-root
     concepts: [dns-ttl-cache]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개
