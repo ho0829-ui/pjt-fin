@@ -52,6 +52,9 @@ _CURSOR_PARAMS = [
 
 class PostListCreateView(_PublicReadVerifiedWrite):
     http_method_names = ["get", "post", "options"]
+    # APIView ignores pagination_class at runtime; drf-spectacular reads it (with
+    # pagination_domain_key) to declare the real ``{data: {posts: [...]}, meta: {next_cursor}}``.
+    pagination_class = DomainCursorPagination
     pagination_domain_key = "posts"
     cursor_ordering = "-id"
 
@@ -83,7 +86,7 @@ class PostListCreateView(_PublicReadVerifiedWrite):
             ),
             user=request.user,
         )
-        paginator = DomainCursorPagination()
+        paginator = self.pagination_class()
         page = paginator.paginate_queryset(qs, request, view=self)
         assert page is not None
         return paginator.get_paginated_response(s.PostListItemSerializer(page, many=True).data)
@@ -142,6 +145,8 @@ class PostDetailView(_PublicReadVerifiedWrite):
 
 class PostCommentListCreateView(_PublicReadVerifiedWrite):
     http_method_names = ["get", "post", "options"]
+    # Schema-only, see PostListCreateView: ``{data: {comments: [...]}, meta: {next_cursor}}``.
+    pagination_class = DomainCursorPagination
     pagination_domain_key = "comments"
     cursor_ordering = "id"
 
@@ -153,7 +158,7 @@ class PostCommentListCreateView(_PublicReadVerifiedWrite):
     )
     def get(self, request: Request, post_id: int) -> Response:
         qs = services.list_comments(post_id)
-        paginator = DomainCursorPagination()
+        paginator = self.pagination_class()
         page = paginator.paginate_queryset(qs, request, view=self)
         assert page is not None
         return paginator.get_paginated_response(s.CommentSerializer(page, many=True).data)
