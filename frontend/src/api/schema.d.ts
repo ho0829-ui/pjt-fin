@@ -904,6 +904,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get my lab summary
+         * @description S20 내 연구실·T5 단말기 요약용. 열린 연구동별 published 실험 진척도, 최근 실험 5개, 최근 30일 약점 개념 5개(뒤에 맞힌 오답 제외), 오늘(KST)까지 복습할 개념 수, 내 글·팔로잉·팔로워 수를 반환합니다.
+         */
+        get: operations["quizzes_me_lab_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/progress": {
         parameters: {
             query?: never;
@@ -1954,6 +1974,48 @@ export interface components {
             /** Format: date-time */
             readonly created_at: string;
         };
+        MyLabBuildingProgress: {
+            completed: number;
+            total: number;
+            percent: number;
+            slug: string;
+            name: string;
+        };
+        MyLabPercent: {
+            completed: number;
+            total: number;
+            percent: number;
+        };
+        MyLabProgress: {
+            overall: components["schemas"]["MyLabPercent"];
+            buildings: components["schemas"]["MyLabBuildingProgress"][];
+        };
+        MyLabRecentExperiment: {
+            slug: string;
+            title: string;
+            building_slug: string;
+            /** @description not_started | in_progress | completed */
+            status: string;
+            best_score: number | null;
+            /** Format: date-time */
+            last_visited_at: string;
+        };
+        MyLabSummary: {
+            progress: components["schemas"]["MyLabProgress"];
+            recent_experiments: components["schemas"]["MyLabRecentExperiment"][];
+            weak_concepts: components["schemas"]["MyLabWeakConcept"][];
+            due_reviews_count: number;
+            posts_count: number;
+            following_count: number;
+            followers_count: number;
+        };
+        MyLabWeakConcept: {
+            slug: string;
+            name: string;
+            wrong_count: number;
+            /** Format: date-time */
+            last_wrong_at: string;
+        };
         MyProgressItem: {
             readonly experiment_id: number;
             readonly experiment_slug: string;
@@ -1964,6 +2026,8 @@ export interface components {
             attempts?: number;
             /** Format: date-time */
             last_visited_at?: string | null;
+            /** @description 이 실험의 개념 slug 목록(정렬) */
+            readonly concept_slugs: string[];
         };
         MyProgressResponse: {
             progress: components["schemas"]["MyProgressItem"][];
@@ -5192,6 +5256,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    quizzes_me_lab_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description My lab summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["MyLabSummary"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
                 };
             };
             /** @description Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`) */
