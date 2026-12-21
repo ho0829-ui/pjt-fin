@@ -136,7 +136,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/labs/:slug",
     name: "S12",
-    component: placeholderView,
+    component: () => import("@/views/S12-lab/LabView.vue"),
     meta: { screenIds: ["S12"], title: "3D 연구실", owner: "B", layout: "default" },
   },
   {

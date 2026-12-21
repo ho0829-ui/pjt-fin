@@ -1,0 +1,635 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import { getBuilding, type BuildingDetail, type BuildingExperimentItem } from "@/api/buildings";
+import { normalizeApiError, type ApiError } from "@/api/errors";
+import { getMyProgress, type MyProgressItem } from "@/api/experiments";
+import Panel from "@/components/Panel.vue";
+import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { useAuthStore } from "@/stores/auth";
+import { buildingColorVar } from "@/styles/tokens";
+import {
+  createFpsMonitor,
+  detectDeviceQuality,
+  qualityLabel,
+  type FpsMonitor,
+  type QualityReason,
+} from "@/three/quality";
+import type { ActiveQualityTier, LabBenchInput } from "@/three/types";
+
+import LabExperimentInfoCard from "./LabExperimentInfoCard.vue";
+import LabExperimentList2D from "./LabExperimentList2D.vue";
+import LabSceneCanvas from "./LabSceneCanvas.vue";
+import {
+  buildingAccentSlug,
+  difficultyLabel,
+  formatProgressSummary,
+  isMobileViewport,
+  normalizeProgressStatus,
+  readSavedViewMode,
+  saveViewMode,
+  type LabViewMode,
+} from "./labHelpers";
+
+const route = useRoute();
+const router = useRouter();
+const authStore = useAuthStore();
+
+const loading = ref(true);
+const loadError = ref<ApiError | null>(null);
+const notFound = ref(false);
+const building = ref<BuildingDetail | null>(null);
+const progressBySlug = ref<Record<string, MyProgressItem>>({});
+const progressAvailable = ref(false);
+
+const userPrefMode = ref<LabViewMode | null>(readSavedViewMode());
+const viewMode = ref<LabViewMode>(userPrefMode.value ?? (isMobileViewport() ? "2d" : "3d"));
+const activeQuality = ref<ActiveQualityTier>("high");
+const qualityResolved = ref(false);
+const contextLostMessage = ref<string | null>(null);
+const suggest2DVisible = ref(false);
+
+const selectedSlug = ref<string | null>(null);
+const sideListOpen = ref(true);
+
+let loadSeq = 0;
+let qualitySeq = 0;
+let fpsMonitor: FpsMonitor | null = null;
+
+const slug = computed(() => String(route.params.slug ?? ""));
+const accentSlug = computed(() => buildingAccentSlug(building.value?.slug));
+const rootStyle = computed(() => ({
+  "--lab-accent": accentSlug.value ? buildingColorVar(accentSlug.value) : "var(--color-ink-muted)",
+}));
+
+const experiments = computed<BuildingExperimentItem[]>(() => building.value?.experiments ?? []);
+
+const labBenches = computed<LabBenchInput[]>(() =>
+  experiments.value.map((exp) => ({
+    slug: exp.slug,
+    title: exp.title,
+    type_key: exp.type_key,
+    is_flagship: Boolean(exp.is_flagship),
+    status: showProgress.value
+      ? normalizeProgressStatus(progressBySlug.value[exp.slug]?.status)
+      : "not_started",
+  })),
+);
+
+const selectedExperiment = computed<BuildingExperimentItem | null>(() => {
+  if (!selectedSlug.value) return null;
+  return experiments.value.find((item) => item.slug === selectedSlug.value) ?? null;
+});
+
+const completedCount = computed(() => {
+  let count = 0;
+  for (const exp of experiments.value) {
+    if (progressBySlug.value[exp.slug]?.status === "completed") {
+      count += 1;
+    }
+  }
+  return count;
+});
+
+const showProgress = computed(() => authStore.isAuthenticated && progressAvailable.value);
+
+function fallback2DMessage(reason: QualityReason | undefined): string {
+  if (reason === "webgl-unsupported") {
+    return "이 브라우저는 3D(WebGL)를 지원하지 않아 2D 목록으로 보여 드려요.";
+  }
+  if (reason === "detect-failed") {
+    return "기기 성능을 확인하지 못해 2D 목록으로 보여 드려요. 3D로 보기를 누르면 3D로 열어요.";
+  }
+  return "기기 성능이 3D에 충분하지 않아 2D 목록으로 보여 드려요.";
+}
+
+async function resolveQualityFor3D(): Promise<void> {
+  const mySeq = ++qualitySeq;
+  qualityResolved.value = false;
+  suggest2DVisible.value = false;
+  fpsMonitor = null;
+
+  const mobile = isMobileViewport();
+  const detected = await detectDeviceQuality({
+    isMobile: mobile,
+    userPref: userPrefMode.value,
+  });
+  if (mySeq !== qualitySeq) return;
+
+  if (detected.quality === "2d") {
+    contextLostMessage.value = fallback2DMessage(detected.reason);
+    viewMode.value = "2d";
+    return;
+  }
+
+  activeQuality.value = detected.quality;
+  fpsMonitor = createFpsMonitor({
+    isMobile: mobile,
+    initialQuality: detected.quality,
+    onDowngrade: (next) => {
+      activeQuality.value = next;
+    },
+    onSuggest2D: () => {
+      suggest2DVisible.value = true;
+    },
+  });
+  qualityResolved.value = true;
+}
+
+function toggleViewMode(): void {
+  const next: LabViewMode = viewMode.value === "3d" ? "2d" : "3d";
+  userPrefMode.value = next;
+  viewMode.value = next;
+  suggest2DVisible.value = false;
+  if (next === "3d") {
+    contextLostMessage.value = null;
+  } else {
+    qualitySeq += 1;
+    qualityResolved.value = false;
+    fpsMonitor = null;
+  }
+  saveViewMode(next);
+}
+
+function switchTo2DFromToast(): void {
+  suggest2DVisible.value = false;
+  userPrefMode.value = "2d";
+  viewMode.value = "2d";
+  qualitySeq += 1;
+  qualityResolved.value = false;
+  fpsMonitor = null;
+  saveViewMode("2d");
+}
+
+function handleSceneFrame(nowMs: number): void {
+  fpsMonitor?.recordFrame(nowMs);
+}
+
+function handleVisibilityChange(): void {
+  if (typeof document !== "undefined" && document.hidden) {
+    fpsMonitor?.reset();
+  }
+}
+
+function handleContextLost(): void {
+  qualitySeq += 1;
+  qualityResolved.value = false;
+  fpsMonitor = null;
+  suggest2DVisible.value = false;
+  contextLostMessage.value = "3D 그래픽 연결이 끊겨 2D 목록으로 전환했어요.";
+  viewMode.value = "2d";
+}
+
+function handleSceneInitError(): void {
+  qualitySeq += 1;
+  qualityResolved.value = false;
+  fpsMonitor = null;
+  suggest2DVisible.value = false;
+  contextLostMessage.value = "이 기기에서 3D 연구실을 열지 못해 2D 목록으로 보여 드려요.";
+  viewMode.value = "2d";
+}
+
+function selectExperiment(expSlug: string): void {
+  selectedSlug.value = expSlug;
+}
+
+function sideCtaLabel(expSlug: string): string {
+  return showProgress.value && progressBySlug.value[expSlug]?.status === "in_progress"
+    ? "이어서 하기"
+    : "실험 시작";
+}
+
+function clearSelection(): void {
+  selectedSlug.value = null;
+}
+
+async function loadLab(): Promise<void> {
+  const mySeq = ++loadSeq;
+  const targetSlug = slug.value;
+
+  loading.value = true;
+  loadError.value = null;
+  notFound.value = false;
+  building.value = null;
+  progressBySlug.value = {};
+  progressAvailable.value = false;
+  selectedSlug.value = null;
+
+  await authStore.ready;
+  if (mySeq !== loadSeq) return;
+
+  try {
+    const detail = await getBuilding(targetSlug);
+    if (mySeq !== loadSeq) return;
+
+    if (detail.kind !== "lab") {
+      await router.replace("/campus");
+      return;
+    }
+
+    if (detail.status !== "open") {
+      await router.replace(`/campus/sites/${encodeURIComponent(detail.slug)}`);
+      return;
+    }
+
+    building.value = detail;
+    document.title = `${detail.name} · 연구실`;
+
+    if (authStore.isAuthenticated) {
+      try {
+        const items = await getMyProgress(detail.slug);
+        if (mySeq !== loadSeq) return;
+        const map: Record<string, MyProgressItem> = {};
+        for (const item of items) {
+          map[item.experiment_slug] = item;
+        }
+        progressBySlug.value = map;
+        progressAvailable.value = true;
+      } catch {
+        // 진행 API 실패 시 진행 표시만 끄고 화면은 정상 표시한다.
+        if (mySeq !== loadSeq) return;
+        progressBySlug.value = {};
+        progressAvailable.value = false;
+      }
+    }
+  } catch (err: unknown) {
+    if (mySeq !== loadSeq) return;
+    const apiErr = normalizeApiError(err);
+    if (apiErr.status === 404 || apiErr.code === "NOT_FOUND") {
+      notFound.value = true;
+    } else {
+      loadError.value = apiErr;
+    }
+  } finally {
+    if (mySeq === loadSeq) {
+      loading.value = false;
+    }
+  }
+}
+
+watch(
+  [slug, () => authStore.initialized, () => authStore.isAuthenticated],
+  ([, ready]) => {
+    if (!ready) return;
+    void loadLab();
+  },
+  { immediate: true },
+);
+
+watch(
+  [() => viewMode.value, () => building.value?.slug, () => experiments.value.length],
+  ([mode, currentSlug, expCount]) => {
+    if (mode === "3d" && currentSlug && expCount > 0) {
+      void resolveQualityFor3D();
+    } else {
+      qualitySeq += 1;
+      qualityResolved.value = false;
+      fpsMonitor = null;
+    }
+  },
+  { immediate: true },
+);
+
+onMounted(() => {
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+  }
+});
+
+onBeforeUnmount(() => {
+  loadSeq += 1;
+  qualitySeq += 1;
+  fpsMonitor = null;
+  if (typeof document !== "undefined") {
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }
+});
+</script>
+
+<template>
+  <div class="lab-page min-vh-100 py-4" :style="rootStyle" data-testid="view-s12">
+    <div class="container-xl d-flex flex-column gap-4">
+      <Panel v-if="loading" data-testid="s12-loading">
+        <LoadingState label="연구실을 준비하는 중…" variant="skeleton" />
+      </Panel>
+
+      <Panel v-else-if="notFound" data-testid="s12-not-found">
+        <EmptyState
+          title="없는 연구동이에요"
+          description="요청한 연구동을 찾을 수 없어요. 캠퍼스 지도에서 열린 연구동을 선택해 주세요."
+        >
+          <template #action>
+            <RouterLink
+              to="/campus"
+              class="btn btn-outline-light btn-sm touch-btn"
+              data-testid="s12-back-campus"
+            >
+              캠퍼스 지도로
+            </RouterLink>
+          </template>
+        </EmptyState>
+      </Panel>
+
+      <Panel v-else-if="loadError" data-testid="s12-error">
+        <ErrorState :error="loadError" title="연구동 정보를 불러오지 못했어요" @retry="loadLab" />
+      </Panel>
+
+      <template v-else-if="building">
+        <header
+          class="d-flex flex-wrap align-items-center justify-content-between gap-3"
+          data-testid="s12-header"
+        >
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            <RouterLink
+              to="/campus"
+              class="btn btn-outline-light btn-sm touch-btn"
+              data-testid="s12-campus-link"
+            >
+              ← 캠퍼스
+            </RouterLink>
+            <div class="d-flex align-items-center gap-2">
+              <span class="building-dot" aria-hidden="true" />
+              <h1 class="h4 mb-0 text-ink-strong" data-testid="s12-building-name">
+                {{ building.name }}
+              </h1>
+            </div>
+          </div>
+
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <div
+              v-if="showProgress && experiments.length > 0"
+              class="progress-pill px-3 py-2 d-inline-flex align-items-center gap-2"
+              data-testid="lab-progress-summary"
+            >
+              <span class="small text-ink-muted">완료</span>
+              <strong class="font-mono text-ink-strong">
+                {{ completedCount }} / {{ experiments.length }}
+              </strong>
+            </div>
+
+            <span
+              v-if="viewMode === '3d' && qualityResolved && experiments.length > 0"
+              class="progress-pill px-3 py-2 small text-ink-muted d-inline-flex align-items-center gap-1"
+              data-testid="lab-quality-badge"
+            >
+              <span>품질</span>
+              <strong class="text-ink-strong">{{ qualityLabel(activeQuality) }}</strong>
+            </span>
+
+            <button
+              v-if="experiments.length > 0"
+              type="button"
+              class="btn btn-outline-light btn-sm touch-btn"
+              data-testid="lab-mode-toggle"
+              @click="toggleViewMode"
+            >
+              {{ viewMode === "3d" ? "2D 목록으로 보기" : "3D로 보기" }}
+            </button>
+          </div>
+        </header>
+
+        <div
+          v-if="contextLostMessage"
+          class="lab-notice-bar px-3 py-2 small text-ink-strong d-flex align-items-center justify-content-between gap-2"
+          role="status"
+          data-testid="lab-context-lost-notice"
+        >
+          <span>{{ contextLostMessage }}</span>
+        </div>
+
+        <div
+          v-if="suggest2DVisible && viewMode === '3d'"
+          class="lab-notice-bar px-3 py-2 small text-ink-strong d-flex flex-wrap align-items-center justify-content-between gap-2"
+          role="status"
+          data-testid="lab-suggest-2d-toast"
+        >
+          <span>화면이 다소 느리게 동작하고 있어요. 2D 목록으로 전환할까요?</span>
+          <div class="d-flex align-items-center gap-2">
+            <button
+              type="button"
+              class="btn btn-outline-light btn-sm touch-btn"
+              data-testid="lab-suggest-2d-accept"
+              @click="switchTo2DFromToast"
+            >
+              2D 목록으로 전환
+            </button>
+            <button
+              type="button"
+              class="btn btn-outline-light btn-sm touch-btn"
+              data-testid="lab-suggest-2d-dismiss"
+              @click="suggest2DVisible = false"
+            >
+              유지
+            </button>
+          </div>
+        </div>
+
+        <Panel
+          v-if="experiments.length === 0"
+          :accent="accentSlug ?? undefined"
+          data-testid="s12-empty"
+        >
+          <EmptyState
+            title="아직 열린 실험이 없어요"
+            description="다른 연구동의 실험을 먼저 둘러보세요."
+          >
+            <template #action>
+              <RouterLink
+                to="/campus"
+                class="btn btn-outline-light btn-sm touch-btn"
+                data-testid="s12-empty-campus"
+              >
+                캠퍼스 지도로
+              </RouterLink>
+            </template>
+          </EmptyState>
+        </Panel>
+
+        <template v-else-if="viewMode === '2d'">
+          <Panel :accent="accentSlug ?? undefined" as="section">
+            <LabExperimentList2D
+              :experiments="experiments"
+              :progress-by-slug="progressBySlug"
+              :show-progress="showProgress"
+            />
+          </Panel>
+        </template>
+
+        <template v-else>
+          <div class="lab-3d-layout row g-3 align-items-start" data-testid="lab-3d-shell">
+            <div class="col-12 col-lg-8 d-flex flex-column gap-3">
+              <LabSceneCanvas
+                v-if="qualityResolved"
+                :key="building.slug"
+                :building-name="building.name"
+                :theme="building.theme"
+                :benches="labBenches"
+                :highlighted-slug="selectedSlug"
+                :quality="activeQuality"
+                @select="selectExperiment"
+                @frame="handleSceneFrame"
+                @context-lost="handleContextLost"
+                @init-error="handleSceneInitError"
+              />
+              <Panel v-else data-testid="lab-quality-loading">
+                <LoadingState label="기기 그래픽 성능을 확인하는 중…" variant="skeleton" />
+              </Panel>
+
+              <LabExperimentInfoCard
+                v-if="selectedExperiment"
+                :experiment="selectedExperiment"
+                :progress="progressBySlug[selectedExperiment.slug]"
+                :show-progress="showProgress"
+                @close="clearSelection"
+              />
+            </div>
+
+            <aside class="col-12 col-lg-4" aria-label="실험대 목록" data-testid="lab-side-panel">
+              <Panel
+                :accent="accentSlug ?? undefined"
+                as="section"
+                class="d-flex flex-column gap-3"
+              >
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                  <h2 class="h6 mb-0 text-ink-strong">실험대 목록 ({{ experiments.length }})</h2>
+                  <button
+                    type="button"
+                    class="btn btn-outline-light btn-sm side-toggle-btn"
+                    :aria-expanded="sideListOpen"
+                    data-testid="lab-side-toggle"
+                    @click="sideListOpen = !sideListOpen"
+                  >
+                    {{ sideListOpen ? "접기" : "펼치기" }}
+                  </button>
+                </div>
+
+                <ul
+                  v-if="sideListOpen"
+                  class="list-unstyled d-flex flex-column gap-2 mb-0"
+                  data-testid="lab-side-list"
+                >
+                  <li v-for="exp in experiments" :key="exp.slug">
+                    <button
+                      type="button"
+                      class="side-item-btn w-100 text-start p-3 d-flex flex-column gap-1"
+                      :class="{ 'side-item-selected': selectedSlug === exp.slug }"
+                      :data-testid="`lab-side-item-${exp.slug}`"
+                      @focus="selectExperiment(exp.slug)"
+                      @click="selectExperiment(exp.slug)"
+                    >
+                      <span
+                        class="d-flex flex-wrap align-items-center justify-content-between gap-2"
+                      >
+                        <span class="fw-semibold text-ink-strong">{{ exp.title }}</span>
+                        <span v-if="exp.is_flagship" class="badge side-flagship-badge"> 대표 </span>
+                      </span>
+                      <span
+                        class="d-flex flex-wrap align-items-center justify-content-between gap-2 small text-ink-muted"
+                      >
+                        <span class="font-mono">{{ difficultyLabel(exp.difficulty) }}</span>
+                        <span v-if="showProgress">
+                          {{ formatProgressSummary(progressBySlug[exp.slug]).label }}
+                        </span>
+                      </span>
+                    </button>
+                    <RouterLink
+                      v-if="selectedSlug === exp.slug"
+                      :to="`/experiments/${encodeURIComponent(exp.slug)}`"
+                      class="btn side-start-link mt-2 w-100"
+                      :aria-label="`${exp.title} ${sideCtaLabel(exp.slug)}`"
+                      :data-testid="`lab-side-start-${exp.slug}`"
+                    >
+                      {{ sideCtaLabel(exp.slug) }} →
+                    </RouterLink>
+                  </li>
+                </ul>
+              </Panel>
+            </aside>
+          </div>
+        </template>
+      </template>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.lab-page {
+  background:
+    radial-gradient(
+      circle at 20% 10%,
+      color-mix(in srgb, var(--lab-accent, var(--color-building-os)) 16%, transparent),
+      transparent 52%
+    ),
+    var(--color-base);
+}
+
+.building-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 999px;
+  background-color: var(--lab-accent, var(--color-building-os));
+  flex-shrink: 0;
+}
+
+.touch-btn,
+.side-toggle-btn {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.progress-pill,
+.lab-notice-bar {
+  background-color: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--panel-radius-sm);
+}
+
+.lab-notice-bar {
+  border-color: var(--lab-accent, var(--color-building-os));
+}
+
+.side-item-btn {
+  min-height: 44px;
+  background-color: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--panel-radius-sm);
+  color: var(--color-ink);
+  transition: border-color 0.15s ease;
+}
+
+.side-item-btn:hover,
+.side-item-btn:focus-visible,
+.side-item-selected {
+  border-color: var(--lab-accent, var(--color-building-os));
+  background-color: color-mix(
+    in srgb,
+    var(--lab-accent, var(--color-building-os)) 12%,
+    var(--color-card)
+  );
+  outline: none;
+}
+
+.side-flagship-badge {
+  background-color: color-mix(
+    in srgb,
+    var(--lab-accent, var(--color-building-os)) 24%,
+    transparent
+  );
+  border: 1px solid var(--lab-accent, var(--color-building-os));
+  color: var(--color-ink-strong);
+  font-weight: 700;
+}
+
+.side-start-link {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--lab-accent, var(--color-building-os));
+  border-color: var(--lab-accent, var(--color-building-os));
+  color: var(--color-base);
+  font-weight: 700;
+}
+</style>
