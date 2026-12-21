@@ -28,6 +28,8 @@ const YAW_LIMIT = 0.52;
 const DRAG_SENSITIVITY = 0.0055;
 const CLICK_DRAG_THRESHOLD_PX = 6;
 const LOW_FPS_INTERVAL_MS = 1000 / LOW_QUALITY_FPS_CAP;
+/** rAF 시각 양자화·vsync 흔들림 때문에 간격이 조금 모자라도 그리도록 두는 허용 오차. */
+const LOW_FPS_TOLERANCE_MS = 1;
 const CAMERA_RADIUS = 12.2;
 const CAMERA_HEIGHT = 6.2;
 const LOOK_AT_Y = 0.75;
@@ -591,10 +593,16 @@ export function createLabScene(
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
 
-    if (quality === "low" && now - lastRenderTime < LOW_FPS_INTERVAL_MS) {
-      return;
+    if (quality === "low") {
+      // 고정 간격 누적: 남은 시간을 다음 프레임으로 넘겨 60Hz에서도 30fps를 유지한다.
+      // 너무 뒤처졌으면(탭 복귀 등) 현재 시각 기준으로 다시 맞춘다.
+      if (now - lastRenderTime < LOW_FPS_INTERVAL_MS - LOW_FPS_TOLERANCE_MS) {
+        return;
+      }
+      lastRenderTime = Math.max(lastRenderTime + LOW_FPS_INTERVAL_MS, now - LOW_FPS_INTERVAL_MS);
+    } else {
+      lastRenderTime = now;
     }
-    lastRenderTime = now;
 
     if (reducedMotion) {
       currentYaw = targetYaw;

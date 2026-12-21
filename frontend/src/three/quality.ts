@@ -11,6 +11,8 @@ export const FPS_TARGET_MOBILE = 25;
 export const LOW_QUALITY_FPS_CAP = 30;
 export const FPS_TARGET_LOW = 25;
 export const FPS_MAX_FRAME_GAP_MS = 500;
+/** 500ms 넘는 간격이 이만큼 연속되면 숨은 탭이 아니라 실제로 느린 기기로 보고 판정에 넣는다. */
+export const FPS_SLOW_GAP_STREAK = 3;
 export const FPS_WARMUP_MS = 1000;
 export const MAX_FPS_DOWNGRADES = 2;
 
@@ -226,6 +228,7 @@ export interface FpsMonitor {
  * 5초 평균 fps가 목표(데스크톱 50 / 모바일 25 / low 25) 미만이면 단계적으로 품질을 낮춘다.
  * - 장면 시작 후 첫 1초(셰이더 컴파일 구간)는 판정에서 제외한다.
  * - 직전 프레임과 간격이 500ms를 넘거나 탭이 숨겨지면 현재 창을 버리고 새로 시작한다.
+ *   단, 500ms 넘는 간격이 3회 이상 연속되면 실제로 느린 기기로 보고 판정에 넣는다.
  * - 최대 2회 하향하며, "낮음"에서도 25fps 미만일 때만 자동 전환 없이 2D 제안을 1회 호출한다.
  */
 export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
@@ -237,6 +240,7 @@ export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
   let windowStartMs: number | null = null;
   let lastFrameMs: number | null = null;
   let frames = 0;
+  let longGapStreak = 0;
 
   function currentTargetFps(): number {
     if (quality === "low") return FPS_TARGET_LOW;
@@ -247,6 +251,7 @@ export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
     windowStartMs = null;
     lastFrameMs = null;
     frames = 0;
+    longGapStreak = 0;
   }
 
   return {
@@ -270,12 +275,18 @@ export function createFpsMonitor(options: FpsMonitorOptions): FpsMonitor {
         return;
       }
 
-      // 탭 전환 등으로 프레임 간격이 500ms를 넘으면 현재 창을 버리고 새 창을 시작한다.
+      // 단발로 프레임 간격이 500ms를 넘으면(탭 전환·일시 정지) 현재 창을 버리고 새 창을 시작한다.
+      // 같은 간격이 3회 이상 연속되면 실제로 느린 기기(2fps 미만)이므로 버리지 않고 판정에 넣는다.
       if (lastFrameMs !== null && nowMs - lastFrameMs > FPS_MAX_FRAME_GAP_MS) {
-        windowStartMs = nowMs;
-        lastFrameMs = nowMs;
-        frames = 0;
-        return;
+        longGapStreak += 1;
+        if (longGapStreak < FPS_SLOW_GAP_STREAK) {
+          windowStartMs = nowMs;
+          lastFrameMs = nowMs;
+          frames = 0;
+          return;
+        }
+      } else {
+        longGapStreak = 0;
       }
 
       if (windowStartMs === null) {
