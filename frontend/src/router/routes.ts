@@ -120,7 +120,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "onboarding",
             name: "T7",
-            component: placeholderView,
+            component: () => import("@/views/T7-onboarding/InterestOnboardingView.vue"),
             meta: { screenIds: ["T7"], title: "관심사 문답", owner: "B", layout: "terminal" },
           },
         ],
