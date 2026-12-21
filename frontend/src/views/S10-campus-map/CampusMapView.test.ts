@@ -1,0 +1,901 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import {
+  AxiosError,
+  AxiosHeaders,
+  type AxiosResponse,
+  CanceledError,
+  type InternalAxiosRequestConfig,
+} from "axios";
+import { createPinia } from "pinia";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
+import { createMemoryHistory } from "vue-router";
+
+import type { CampusMapBuilding } from "@/api/campus";
+import { apiClient } from "@/api/client";
+import type { GbEvent } from "@/api/goldenBell";
+import App from "@/App.vue";
+import { createCampusRouter } from "@/router";
+import { useAuthStore } from "@/stores/auth";
+
+beforeAll(() => {
+  window.scrollTo = () => {};
+});
+
+const SAMPLE_BUILDINGS: CampusMapBuilding[] = [
+  {
+    id: 2,
+    slug: "network",
+    kind: "lab",
+    name: "네트워크 연구동",
+    status: "open",
+    map_slot: "lab-2",
+    theme: "harbor_post_office",
+    module_key: null,
+    color: "#3B8BEB",
+    sort_order: 2,
+  },
+  {
+    id: 1,
+    slug: "os",
+    kind: "lab",
+    name: "운영체제 연구동",
+    status: "open",
+    map_slot: "lab-1",
+    theme: "engine_room",
+    module_key: null,
+    color: "#F28C38",
+    sort_order: 1,
+  },
+  {
+    id: 7,
+    slug: "hall",
+    kind: "facility",
+    name: "대강당",
+    status: "open",
+    map_slot: "facility-2",
+    theme: null,
+    module_key: "golden_bell",
+    color: "#FFC24B",
+    sort_order: 7,
+  },
+  {
+    id: 5,
+    slug: "arch",
+    kind: "lab",
+    name: "컴퓨터구조 연구동",
+    status: "planned",
+    map_slot: "lab-5",
+    theme: null,
+    module_key: null,
+    color: "#788DA4",
+    sort_order: 5,
+  },
+  {
+    id: 12,
+    slug: "interview-hall",
+    kind: "facility",
+    name: "모의 면접장",
+    status: "construction",
+    map_slot: "facility-7",
+    theme: null,
+    module_key: "interview_hall",
+    color: "#A69E92",
+    sort_order: 12,
+  },
+];
+
+const originalAdapter = apiClient.defaults.adapter;
+
+afterEach(() => {
+  apiClient.defaults.adapter = originalAdapter;
+  vi.restoreAllMocks();
+});
+
+function makeHttpError(
+  config: InternalAxiosRequestConfig,
+  status: number,
+  code: string,
+  message: string,
+  traceId: string,
+): AxiosError {
+  return new AxiosError(message, AxiosError.ERR_BAD_RESPONSE, config, undefined, {
+    data: {
+      error: {
+        code,
+        message,
+        details: {},
+        trace_id: traceId,
+      },
+    },
+    status,
+    statusText: String(status),
+    headers: new AxiosHeaders(),
+    config,
+  });
+}
+
+function okResponse<T>(config: InternalAxiosRequestConfig, data: T): AxiosResponse {
+  return { data: { data, meta: {} }, status: 200, statusText: "OK", headers: {}, config };
+}
+
+function makeGbEvent(overrides: Partial<GbEvent>): GbEvent {
+  return {
+    id: 1,
+    title: "CS 골든벨",
+    scheduled_at: "2026-12-20T12:00:00Z",
+    status: "scheduled",
+    question_count: 10,
+    time_limit_sec: 15,
+    participant_count: 0,
+    join_url: "https://external.example.com/gb/1",
+    ...overrides,
+  };
+}
+
+function setDocumentHidden(hidden: boolean): void {
+  Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+async function mountMap({ authInitialized = true }: { authInitialized?: boolean } = {}) {
+  const router = createCampusRouter(createMemoryHistory());
+  await router.push("/campus");
+  await router.isReady();
+  const pinia = createPinia();
+  const auth = useAuthStore(pinia);
+  // 앱 시작 시 main.ts의 restoreSession()이 끝난 상태(비로그인)를 기본으로 둔다
+  auth.initialized = authInitialized;
+  const wrapper = mount(App, {
+    global: {
+      plugins: [pinia, router],
+    },
+  });
+  await nextTick();
+  return { wrapper, router, auth };
+}
+
+describe("CampusMapView (S10)", () => {
+  it("shows skeleton pins while loading, then renders sorted pins with coordinates, tokens, and aria-labels", async () => {
+    let resolveMap: ((items: CampusMapBuilding[]) => void) | null = null;
+    apiClient.defaults.adapter = (config) => {
+      if (config.url?.includes("/campus/map")) {
+        return new Promise((resolve) => {
+          resolveMap = (buildings) =>
+            resolve({
+              data: { data: { buildings }, meta: {} },
+              status: 200,
+              statusText: "OK",
+              headers: {},
+              config,
+            });
+        });
+      }
+      return Promise.resolve({
+        data: { data: { events: [] as GbEvent[] }, meta: {} },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      });
+    };
+
+    const { wrapper } = await mountMap();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='campus-map-loading']").exists()).toBe(true);
+    expect(wrapper.findAll("[data-testid='map-skeleton-pin']").length).toBeGreaterThan(0);
+
+    resolveMap!(SAMPLE_BUILDINGS);
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='campus-map-loading']").exists()).toBe(false);
+    const pins = wrapper.findAll("[data-testid='building-pin']");
+    expect(pins).toHaveLength(5);
+
+    // Tab order matches sort_order (1, 2, 5, 7, 12)
+    expect(pins.map((p) => p.attributes("data-slug"))).toEqual([
+      "os",
+      "network",
+      "arch",
+      "hall",
+      "interview-hall",
+    ]);
+
+    // Position matches mapSlots.ts and color uses CSS variable token (not HEX)
+    const osPin = pins[0]!;
+    const osStyle = osPin.attributes("style") ?? "";
+    expect(osStyle).toContain("left: 26.5%");
+    expect(osStyle).toContain("top: 21%");
+    expect(osStyle).toContain("--pin-accent: var(--color-building-os)");
+    expect(osStyle.toLowerCase()).not.toContain("#f28c38");
+    expect(osPin.find("a").attributes("href")).toBe("/labs/os");
+    expect(osPin.find("a").attributes("aria-label")).toBe("운영체제 연구동, 운영 중");
+
+    // Construction & planned pins have dashed/inactive class and status text
+    const archPin = pins[2]!;
+    expect(archPin.find("a").classes()).toContain("campus-pin--inactive");
+    expect(archPin.text()).toContain("예정");
+    expect(archPin.find("a").attributes("href")).toBe("/campus/sites/arch");
+    expect(archPin.find("a").attributes("aria-label")).toBe("컴퓨터구조 연구동, 예정");
+
+    const interviewPin = pins[4]!;
+    expect(interviewPin.find("a").classes()).toContain("campus-pin--inactive");
+    expect(interviewPin.text()).toContain("공사 중");
+    expect(interviewPin.find("a").attributes("href")).toBe("/campus/sites/interview-hall");
+    expect(interviewPin.find("a").attributes("aria-label")).toBe("모의 면접장, 공사 중");
+
+    // Clicking hall when no live golden bell shows notice toast
+    const hallButton = pins[3]!.find("button");
+    expect(hallButton.exists()).toBe(true);
+    await hallButton.trigger("click");
+    expect(wrapper.find("[data-testid='campus-notice']").text()).toContain(
+      "지금 열린 골든벨이 없어요",
+    );
+
+    // Unauthenticated header shows login link pointing to /login?redirect=/campus
+    expect(wrapper.find("[data-testid='campus-login-link']").attributes("href")).toBe(
+      "/login?redirect=/campus",
+    );
+
+    wrapper.unmount();
+  });
+
+  it("omits pins with unknown map_slot and logs console.warn", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url?.includes("/campus/map")) {
+        return {
+          data: {
+            data: {
+              buildings: [
+                SAMPLE_BUILDINGS[1]!,
+                {
+                  ...SAMPLE_BUILDINGS[0]!,
+                  id: 99,
+                  slug: "mystery",
+                  name: "알 수 없는 건물",
+                  map_slot: "slot-does-not-exist",
+                },
+              ],
+            },
+            meta: {},
+          },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      return {
+        data: { data: { events: [] }, meta: {} },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    const { wrapper } = await mountMap();
+    await flushPromises();
+
+    const pins = wrapper.findAll("[data-testid='building-pin']");
+    expect(pins).toHaveLength(1);
+    expect(pins[0]!.attributes("data-slug")).toBe("os");
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("slot-does-not-exist"));
+
+    wrapper.unmount();
+  });
+
+  it("renders ErrorState on map load failure and reloads on retry", async () => {
+    let attempts = 0;
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url?.includes("/campus/map")) {
+        attempts += 1;
+        if (attempts === 1) {
+          throw makeHttpError(config, 500, "INTERNAL_ERROR", "일시적 오류", "tr_map_err");
+        }
+        return {
+          data: { data: { buildings: [SAMPLE_BUILDINGS[1]!] }, meta: {} },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      return {
+        data: { data: { events: [] }, meta: {} },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    const { wrapper } = await mountMap();
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='error-state']").exists()).toBe(true);
+    await wrapper.find("[data-testid='error-retry']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='error-state']").exists()).toBe(false);
+    expect(wrapper.findAll("[data-testid='building-pin']")).toHaveLength(1);
+    expect(attempts).toBe(2);
+
+    wrapper.unmount();
+  });
+
+  it("renders EmptyState when building list is empty", async () => {
+    apiClient.defaults.adapter = async (config) => ({
+      data: {
+        data: config.url?.includes("/campus/map") ? { buildings: [] } : { events: [] },
+        meta: {},
+      },
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      config,
+    });
+
+    const { wrapper } = await mountMap();
+    await flushPromises();
+
+    const empty = wrapper.find("[data-testid='empty-state']");
+    expect(empty.exists()).toBe(true);
+    expect(empty.text()).toContain("캠퍼스 준비 중");
+
+    wrapper.unmount();
+  });
+
+  it("renders live Golden Bell banner with enter link and supports session dismiss", async () => {
+    const liveEvent: GbEvent = {
+      id: 77,
+      title: "겨울 CS 골든벨",
+      scheduled_at: new Date(Date.now() - 60_000).toISOString(),
+      status: "live",
+      question_count: 10,
+      time_limit_sec: 15,
+      participant_count: 18,
+      join_url: "https://external.example.com/do-not-use",
+    };
+
+    apiClient.defaults.adapter = async (config) => ({
+      data: {
+        data: config.url?.includes("/campus/map")
+          ? { buildings: SAMPLE_BUILDINGS }
+          : { events: [liveEvent] },
+        meta: {},
+      },
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      config,
+    });
+
+    const { wrapper } = await mountMap();
+    await flushPromises();
+
+    const banner = wrapper.find("[data-testid='golden-bell-banner']");
+    expect(banner.exists()).toBe(true);
+    expect(banner.attributes("data-kind")).toBe("live");
+    expect(banner.text()).toContain("골든벨 진행 중 · 겨울 CS 골든벨 · 참가 18명");
+    expect(wrapper.find("[data-testid='golden-bell-enter']").attributes("href")).toBe(
+      "/golden-bell/77",
+    );
+
+    // Hall pin now links directly to live event
+    const hallPin = wrapper.find("[data-testid='building-pin'][data-slug='hall']");
+    expect(hallPin.find("a").attributes("href")).toBe("/golden-bell/77");
+
+    // Dismiss hides banner
+    await wrapper.find("[data-testid='golden-bell-banner-close']").trigger("click");
+    expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it("shows scheduled banner only within 24 hours, hides banner on API error while keeping map, and pauses polling when tab is hidden", async () => {
+    vi.useFakeTimers();
+    const fixedNow = Date.parse("2026-12-20T09:00:00Z");
+    vi.setSystemTime(fixedNow);
+
+    let gbCalls = 0;
+    let mode: "within24h" | "over24h" | "error" = "within24h";
+
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url?.includes("/campus/map")) {
+        return {
+          data: { data: { buildings: SAMPLE_BUILDINGS }, meta: {} },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        };
+      }
+      gbCalls += 1;
+      if (mode === "error") {
+        throw makeHttpError(config, 503, "SERVICE_UNAVAILABLE", "일시 오류", "tr_gb");
+      }
+      const events: GbEvent[] =
+        mode === "within24h"
+          ? [
+              {
+                id: 11,
+                title: "저녁 골든벨",
+                scheduled_at: "2026-12-20T11:30:00Z", // 2.5h later -> 20:30 KST
+                status: "scheduled",
+                question_count: 10,
+                time_limit_sec: 15,
+                participant_count: 0,
+                join_url: "https://example.com/gb/11",
+              },
+            ]
+          : [
+              {
+                id: 12,
+                title: "내일 모레 골든벨",
+                scheduled_at: "2026-12-21T10:00:00Z", // 25h later -> hidden
+                status: "scheduled",
+                question_count: 10,
+                time_limit_sec: 15,
+                participant_count: 0,
+                join_url: "https://example.com/gb/12",
+              },
+            ];
+      return {
+        data: { data: { events }, meta: {} },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        config,
+      };
+    };
+
+    try {
+      const { wrapper } = await mountMap();
+      await flushPromises();
+
+      expect(gbCalls).toBe(1);
+      const banner = wrapper.find("[data-testid='golden-bell-banner']");
+      expect(banner.exists()).toBe(true);
+      expect(banner.text()).toContain("골든벨 20:30 시작 예정 · 저녁 골든벨");
+
+      // After 60s, polls again -> over24h hides banner
+      mode = "over24h";
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      expect(gbCalls).toBe(2);
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+      // Hide tab -> polling stops even after 180s
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(180_000);
+      await flushPromises();
+      expect(gbCalls).toBe(2);
+
+      // Show tab again with API error -> banner stays hidden, map pins remain healthy
+      mode = "error";
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await flushPromises();
+      expect(gbCalls).toBe(3);
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+      expect(wrapper.findAll("[data-testid='building-pin']")).toHaveLength(5);
+
+      wrapper.unmount();
+    } finally {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens terminal at /campus/terminal/home via FAB while keeping map mounted, and renders mobile building list", async () => {
+    apiClient.defaults.adapter = async (config) => ({
+      data: {
+        data: config.url?.includes("/campus/map")
+          ? { buildings: SAMPLE_BUILDINGS }
+          : { events: [] },
+        meta: {},
+      },
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      config,
+    });
+
+    const { wrapper, router } = await mountMap();
+    await flushPromises();
+
+    // Mobile building list (d-md-none) renders all 5 buildings in sort_order with same target rules
+    const mobileList = wrapper.find("[data-testid='mobile-building-list']");
+    expect(mobileList.exists()).toBe(true);
+    expect(mobileList.classes()).toContain("d-md-none");
+    const mobileItems = mobileList.findAll("[data-testid='mobile-building-item']");
+    expect(mobileItems).toHaveLength(5);
+    expect(mobileItems[0]!.find("a").attributes("href")).toBe("/labs/os");
+    expect(mobileItems[2]!.find("a").attributes("href")).toBe("/campus/sites/arch");
+    expect(mobileItems[4]!.find("a").attributes("href")).toBe("/campus/sites/interview-hall");
+
+    // Clicking hall row in mobile list emits the same notice toast
+    await mobileItems[3]!.find("button").trigger("click");
+    expect(wrapper.find("[data-testid='campus-notice']").text()).toContain(
+      "지금 열린 골든벨이 없어요",
+    );
+
+    // Terminal FAB links to /campus/terminal/home and keeps map shell mounted behind TerminalFrame
+    const terminalLink = wrapper.find("[data-testid='open-terminal-btn']");
+    expect(terminalLink.attributes("href")).toBe("/campus/terminal/home");
+    const mapElement = wrapper.find("[data-testid='campus-map']").element;
+
+    await router.push("/campus/terminal/home");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='campus-map']").element).toBe(mapElement);
+
+    wrapper.unmount();
+  });
+
+  it("shows 곧 시작 banner and hall notice for an overdue scheduled event, then switches to live (Minor 3)", async () => {
+    vi.useFakeTimers();
+    const fixedNow = Date.parse("2026-12-20T09:00:00Z");
+    vi.setSystemTime(fixedNow);
+    let events: GbEvent[] = [
+      makeGbEvent({
+        id: 31,
+        title: "데모 골든벨",
+        scheduled_at: new Date(fixedNow - 5 * 60_000).toISOString(),
+      }),
+    ];
+    apiClient.defaults.adapter = async (config) =>
+      config.url?.includes("/campus/map")
+        ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+        : okResponse(config, { events });
+
+    try {
+      const { wrapper } = await mountMap();
+      await flushPromises();
+
+      const banner = wrapper.find("[data-testid='golden-bell-banner']");
+      expect(banner.attributes("data-kind")).toBe("starting");
+      expect(banner.text()).toContain("골든벨 곧 시작 · 데모 골든벨");
+      expect(wrapper.find("[data-testid='golden-bell-enter']").exists()).toBe(false);
+
+      const hallPin = wrapper.find("[data-testid='building-pin'][data-slug='hall']");
+      await hallPin.find("button").trigger("click");
+      expect(wrapper.find("[data-testid='campus-notice']").text()).toContain(
+        "골든벨이 곧 시작해요",
+      );
+
+      events = [{ ...events[0]!, status: "live", participant_count: 4 }];
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+      expect(
+        wrapper.find("[data-testid='building-pin'][data-slug='hall'] a").attributes("href"),
+      ).toBe("/golden-bell/31");
+
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the banner when an overlapping golden bell request is canceled (Minor 4)", async () => {
+    const liveEvent = makeGbEvent({ id: 41, title: "진행 회차", status: "live" });
+    const pending: Array<{
+      config: InternalAxiosRequestConfig;
+      resolve: (res: AxiosResponse) => void;
+    }> = [];
+    let gbCalls = 0;
+    apiClient.defaults.adapter = (config) => {
+      if (config.url?.includes("/campus/map")) {
+        return Promise.resolve(okResponse(config, { buildings: SAMPLE_BUILDINGS }));
+      }
+      gbCalls += 1;
+      if (gbCalls === 1) {
+        return Promise.resolve(okResponse(config, { events: [liveEvent] }));
+      }
+      // 이후 요청은 붙잡아 두고, 취소되면 CanceledError로 거절한다
+      return new Promise((resolve, reject) => {
+        const signal = config.signal as AbortSignal | undefined;
+        signal?.addEventListener("abort", () => {
+          reject(new CanceledError(undefined, undefined, config));
+        });
+        pending.push({ config, resolve });
+      });
+    };
+
+    try {
+      const { wrapper } = await mountMap();
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+
+      // 탭 숨김→복귀를 두 번 빠르게: 두 번째 복귀가 첫 요청을 취소한다
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await flushPromises();
+      setDocumentHidden(true);
+      setDocumentHidden(false);
+      await flushPromises();
+
+      expect(pending).toHaveLength(2);
+      expect((pending[0]!.config.signal as AbortSignal).aborted).toBe(true);
+      expect((pending[1]!.config.signal as AbortSignal).aborted).toBe(false);
+      // 취소된 요청이 배너를 지우지 않는다
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+      expect(
+        wrapper.find("[data-testid='building-pin'][data-slug='hall'] a").attributes("href"),
+      ).toBe("/golden-bell/41");
+
+      pending[1]!.resolve(okResponse(pending[1]!.config, { events: [liveEvent] }));
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "live",
+      );
+
+      wrapper.unmount();
+    } finally {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    }
+  });
+
+  it("remembers dismissal per kind:event.id so a dismissed scheduled banner reappears as live (Nit 1)", async () => {
+    vi.useFakeTimers();
+    const fixedNow = Date.parse("2026-12-20T09:00:00Z");
+    vi.setSystemTime(fixedNow);
+    const scheduled = makeGbEvent({
+      id: 61,
+      title: "저녁 골든벨",
+      scheduled_at: "2026-12-20T11:30:00Z",
+    });
+    let events: GbEvent[] = [scheduled];
+    apiClient.defaults.adapter = async (config) =>
+      config.url?.includes("/campus/map")
+        ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+        : okResponse(config, { events });
+
+    try {
+      const { wrapper } = await mountMap();
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+        "scheduled",
+      );
+
+      await wrapper.find("[data-testid='golden-bell-banner-close']").trigger("click");
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+      // 같은 예정 회차가 다시 와도 닫힌 상태를 유지한다
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+      // 같은 회차가 진행 중이 되면 다시 보인다
+      events = [{ ...scheduled, status: "live", participant_count: 9 }];
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      const banner = wrapper.find("[data-testid='golden-bell-banner']");
+      expect(banner.attributes("data-kind")).toBe("live");
+      expect(banner.text()).toContain("골든벨 진행 중 · 저녁 골든벨 · 참가 9명");
+
+      // live 배너를 닫으면 live:61이 숨겨진다
+      await wrapper.find("[data-testid='golden-bell-banner-close']").trigger("click");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("hides both login and nickname until auth is initialized, keeping a same-size placeholder (Nit 3)", async () => {
+    apiClient.defaults.adapter = async (config) =>
+      config.url?.includes("/campus/map")
+        ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+        : okResponse(config, { events: [] });
+
+    const { wrapper, auth } = await mountMap({ authInitialized: false });
+    await flushPromises();
+
+    const placeholder = wrapper.find("[data-testid='campus-auth-placeholder']");
+    expect(placeholder.exists()).toBe(true);
+    expect(placeholder.attributes("aria-hidden")).toBe("true");
+    expect(placeholder.classes()).toEqual(
+      expect.arrayContaining(["btn", "btn-sm", "px-3", "campus-auth-placeholder"]),
+    );
+    expect(wrapper.find("[data-testid='campus-login-link']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='campus-mylab-link']").exists()).toBe(false);
+
+    // 세션 복구 완료(로그인) → 닉네임 링크만 보인다
+    auth.setSession({
+      access_token: "placeholder",
+      token_type: "Bearer",
+      expires_in: 900,
+      user: {
+        id: 1,
+        email: "nit3@example.com",
+        nickname: "연구원",
+        role: "user",
+        email_verified: true,
+        auth_provider: "local",
+        created_at: "2026-12-01T00:00:00Z",
+      },
+    });
+    await nextTick();
+    expect(wrapper.find("[data-testid='campus-auth-placeholder']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='campus-login-link']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='campus-mylab-link']").text()).toBe("연구원");
+
+    wrapper.unmount();
+  });
+
+  describe("survived mutation guards", () => {
+    it("restarts 60s polling after the tab becomes visible again and stops after unmount (M17, M20)", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.parse("2026-12-20T09:00:00Z"));
+      let gbCalls = 0;
+      apiClient.defaults.adapter = async (config) => {
+        if (config.url?.includes("/campus/map")) {
+          return okResponse(config, { buildings: SAMPLE_BUILDINGS });
+        }
+        gbCalls += 1;
+        return okResponse(config, { events: [] });
+      };
+
+      try {
+        const { wrapper } = await mountMap();
+        await flushPromises();
+        expect(gbCalls).toBe(1);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(2);
+
+        setDocumentHidden(true);
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(gbCalls).toBe(2);
+
+        // 복귀 즉시 1회, 이후 60초마다 다시 호출한다
+        setDocumentHidden(false);
+        await flushPromises();
+        expect(gbCalls).toBe(3);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(4);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(5);
+
+        // 언마운트 뒤에는 타이머도 리스너도 남지 않는다
+        wrapper.unmount();
+        await vi.advanceTimersByTimeAsync(180_000);
+        expect(gbCalls).toBe(5);
+        setDocumentHidden(true);
+        setDocumentHidden(false);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(gbCalls).toBe(5);
+      } finally {
+        Object.defineProperty(document, "hidden", { configurable: true, value: false });
+        vi.useRealTimers();
+      }
+    });
+
+    it("hides a live banner when the next golden bell request fails (M23)", async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.parse("2026-12-20T09:00:00Z"));
+      let fail = false;
+      apiClient.defaults.adapter = async (config) => {
+        if (config.url?.includes("/campus/map")) {
+          return okResponse(config, { buildings: SAMPLE_BUILDINGS });
+        }
+        if (fail) {
+          throw makeHttpError(config, 503, "SERVICE_UNAVAILABLE", "일시 오류", "tr_gb_fail");
+        }
+        return okResponse(config, {
+          events: [makeGbEvent({ id: 71, title: "진행 회차", status: "live" })],
+        });
+      };
+
+      try {
+        const { wrapper } = await mountMap();
+        await flushPromises();
+        expect(wrapper.find("[data-testid='golden-bell-banner']").attributes("data-kind")).toBe(
+          "live",
+        );
+        expect(
+          wrapper.find("[data-testid='building-pin'][data-slug='hall'] a").attributes("href"),
+        ).toBe("/golden-bell/71");
+
+        fail = true;
+        await vi.advanceTimersByTimeAsync(60_000);
+        await flushPromises();
+        expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+        expect(wrapper.find("[data-testid='building-pin'][data-slug='hall'] button").exists()).toBe(
+          true,
+        );
+        expect(wrapper.findAll("[data-testid='building-pin']")).toHaveLength(5);
+
+        wrapper.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not refetch the map while opening, switching, and closing the terminal (M26)", async () => {
+      let mapCalls = 0;
+      apiClient.defaults.adapter = async (config) => {
+        if (config.url?.includes("/campus/map")) {
+          mapCalls += 1;
+          return okResponse(config, { buildings: SAMPLE_BUILDINGS });
+        }
+        return okResponse(config, { events: [] });
+      };
+
+      const { wrapper, router } = await mountMap();
+      await flushPromises();
+      expect(mapCalls).toBe(1);
+
+      await router.push("/campus/terminal/home");
+      await flushPromises();
+      expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(true);
+      await router.push("/campus/terminal/metro");
+      await flushPromises();
+
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+      await flushPromises();
+      expect(router.currentRoute.value.path).toBe("/campus");
+      expect(wrapper.find("[data-testid='terminal-frame']").exists()).toBe(false);
+      expect(mapCalls).toBe(1);
+
+      wrapper.unmount();
+    });
+
+    it("breaks sort_order ties by slug regardless of API order (M30)", async () => {
+      const tieA: CampusMapBuilding = {
+        ...SAMPLE_BUILDINGS[1]!,
+        id: 20,
+        slug: "network",
+        map_slot: "lab-2",
+        sort_order: 3,
+      };
+      const tieB: CampusMapBuilding = {
+        ...SAMPLE_BUILDINGS[1]!,
+        id: 10,
+        slug: "os",
+        map_slot: "lab-1",
+        sort_order: 3,
+      };
+      const tieC: CampusMapBuilding = {
+        ...SAMPLE_BUILDINGS[1]!,
+        id: 30,
+        slug: "db",
+        name: "데이터베이스 연구동",
+        map_slot: "lab-3",
+        sort_order: 3,
+      };
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings: [tieB, tieA, tieC] })
+          : okResponse(config, { events: [] });
+
+      const { wrapper } = await mountMap();
+      await flushPromises();
+
+      expect(
+        wrapper.findAll("[data-testid='building-pin']").map((p) => p.attributes("data-slug")),
+      ).toEqual(["db", "network", "os"]);
+      expect(
+        wrapper
+          .findAll("[data-testid='mobile-building-item']")
+          .map((item) => item.find("a").attributes("href")),
+      ).toEqual(["/labs/db", "/labs/network", "/labs/os"]);
+
+      wrapper.unmount();
+    });
+  });
+});

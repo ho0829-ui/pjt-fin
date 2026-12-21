@@ -18,7 +18,7 @@ const signupView = () => import("@/views/S03-signup/SignupView.vue");
 const verifyEmailView = () => import("@/views/S04-verify-email/VerifyEmailView.vue");
 const passwordResetView = () => import("@/views/S05-password/PasswordResetView.vue");
 const googleDoneView = () => import("@/views/S06-google-done/GoogleDoneView.vue");
-const campusShellView = () => import("@/views/S10-campus/CampusShellView.vue");
+const campusMapView = () => import("@/views/S10-campus-map/CampusMapView.vue");
 const terminalFrameView = () => import("@/components/terminal/TerminalFrame.vue");
 const notFoundView = () => import("@/views/E01-not-found/NotFoundView.vue");
 const aiBudgetView = () => import("@/views/E02-ai-budget/AiBudgetView.vue");
@@ -71,7 +71,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/campus",
     name: "S10",
-    component: campusShellView,
+    component: campusMapView,
     meta: { screenIds: ["S10"], title: "캠퍼스 지도", owner: "B", layout: "default" },
     children: [
       {
