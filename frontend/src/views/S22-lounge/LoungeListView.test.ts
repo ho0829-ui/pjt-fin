@@ -4,9 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as loungeApi from "@/api/lounge";
 
 import LoungeListView from "./LoungeListView.vue";
-import { formatKstDateTime, summarizeSimulatorState } from "./loungeFormat";
+import {
+  formatKstDateTime,
+  SIMULATOR_SUMMARY_MAX_LENGTH,
+  summarizeSimulatorState,
+} from "./loungeFormat";
 import {
   apiError,
+  deferred,
   makeListItem,
   makeLoungeRouter,
   setupAuth,
@@ -80,9 +85,12 @@ describe("S22 LoungeListView", () => {
       q: undefined,
       author: undefined,
     });
-    expect(wrapper.find("[data-testid='s22-tab-question']").attributes("aria-selected")).toBe(
+    expect(wrapper.find("[data-testid='s22-tab-question']").attributes("aria-pressed")).toBe(
       "true",
     );
+    expect(wrapper.find("[data-testid='s22-tab-all']").attributes("aria-pressed")).toBe("false");
+    // 필터 버튼이다: 탭 패턴(role="tab")을 흉내 내지 않는다
+    expect(wrapper.find("[data-testid='s22-tab-question']").attributes("role")).toBeUndefined();
 
     await wrapper.find("[data-testid='s22-tab-all']").trigger("click");
     await flushPromises();
@@ -107,7 +115,7 @@ describe("S22 LoungeListView", () => {
     expect(
       (restored.wrapper.find("[data-testid='s22-search-input']").element as HTMLInputElement).value,
     ).toBe("B+트리");
-    expect(restored.wrapper.find("[data-testid='s22-tab-free']").attributes("aria-selected")).toBe(
+    expect(restored.wrapper.find("[data-testid='s22-tab-free']").attributes("aria-pressed")).toBe(
       "true",
     );
     expect(listPosts).toHaveBeenCalledWith({ category: "free", q: "B+트리", author: undefined });
@@ -144,6 +152,47 @@ describe("S22 LoungeListView", () => {
     expect(wrapper.findAll("[data-testid='s22-post']")).toHaveLength(2);
     expect(wrapper.text()).toContain("둘째 쪽");
     expect(wrapper.find("[data-testid='s22-more']").exists()).toBe(false);
+  });
+
+  it("더 보기 요청 중에 필터를 바꿔도 새 목록의 더 보기가 막히지 않는다", async () => {
+    const stale = deferred<Awaited<ReturnType<typeof loungeApi.listPosts>>>();
+    listPosts
+      .mockResolvedValueOnce({ items: [makeListItem({ id: 30 })], nextCursor: "all-1" })
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ items: [makeListItem({ id: 20 })], nextCursor: "question-1" })
+      .mockResolvedValueOnce({ items: [makeListItem({ id: 30 })], nextCursor: "all-1" })
+      .mockResolvedValueOnce({
+        items: [makeListItem({ id: 29, title: "다음 쪽" })],
+        nextCursor: null,
+      });
+    const { wrapper } = await mountS22();
+
+    // 1) 전체에서 "더 보기"를 누르고 응답 전에 2) 질문 탭 3) 다시 전체
+    await wrapper.find("[data-testid='s22-more']").trigger("click");
+    expect(wrapper.find("[data-testid='s22-more']").text()).toBe("불러오는 중…");
+    await wrapper.find("[data-testid='s22-tab-question']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='s22-more']").attributes("disabled")).toBeUndefined();
+    await wrapper.find("[data-testid='s22-tab-all']").trigger("click");
+    await flushPromises();
+
+    const more = wrapper.find("[data-testid='s22-more']");
+    expect(more.attributes("disabled")).toBeUndefined();
+    expect(more.text()).toBe("더 보기");
+
+    // 늦게 온 옛 응답은 버리고, 새 목록의 더 보기는 실제로 요청한다
+    stale.resolve({ items: [makeListItem({ id: 999, title: "옛 응답" })], nextCursor: null });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("옛 응답");
+    await wrapper.find("[data-testid='s22-more']").trigger("click");
+    await flushPromises();
+    expect(listPosts).toHaveBeenLastCalledWith({
+      category: undefined,
+      q: undefined,
+      author: undefined,
+      cursor: "all-1",
+    });
+    expect(wrapper.text()).toContain("다음 쪽");
   });
 
   it("더 보기 실패는 이미 받은 목록을 지우지 않고 다시 시도할 수 있다", async () => {
@@ -245,5 +294,26 @@ describe("loungeFormat", () => {
       typeLabel: "캐시 토글",
       summary: "",
     });
+  });
+
+  it("API로 직접 만든 긴 상태 값은 요약과 타입 이름을 말줄임으로 자른다", () => {
+    const long = summarizeSimulatorState({
+      type: "cpu_scheduler",
+      config: { algorithm: "A".repeat(200), quantum: 2 },
+      t: 1,
+    });
+    expect(long!.summary.length).toBe(SIMULATOR_SUMMARY_MAX_LENGTH);
+    expect(long!.summary.endsWith("…")).toBe(true);
+    expect(long!.summary.startsWith("AAAA")).toBe(true);
+
+    const unknownType = summarizeSimulatorState({ type: "x".repeat(200) });
+    expect(unknownType!.typeLabel.length).toBeLessThanOrEqual(SIMULATOR_SUMMARY_MAX_LENGTH);
+    expect(unknownType!.typeLabel.endsWith("…")).toBe(true);
+
+    // 짧은 요약은 그대로
+    expect(
+      summarizeSimulatorState({ type: "cpu_scheduler", config: { algorithm: "FCFS" }, t: 0 })!
+        .summary,
+    ).toBe("FCFS · t=0");
   });
 });

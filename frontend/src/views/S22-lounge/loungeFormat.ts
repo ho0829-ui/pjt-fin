@@ -71,6 +71,19 @@ export function isExperimentSlug(value: unknown): value is string {
   return typeof value === "string" && value.length <= 100 && EXPERIMENT_SLUG_RE.test(value);
 }
 
+/**
+ * 첨부 요약·타입 이름의 최대 글자 수. 서버는 `config` 안 값의 길이를 검사하지 않으므로
+ * API로 직접 만든 긴 값이 레이아웃을 밀어내지 않게 자른다.
+ */
+export const SIMULATOR_SUMMARY_MAX_LENGTH = 80;
+
+/** 최대 길이를 넘으면 끝을 "…"로 바꿔 `max` 글자에 맞춘다(코드 포인트 기준). */
+export function truncateText(text: string, max: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  return `${chars.slice(0, Math.max(0, max - 1)).join("")}…`;
+}
+
 export interface SimulatorAttachmentSummary {
   typeKey: string;
   typeLabel: string;
@@ -102,8 +115,11 @@ export function summarizeSimulatorState(raw: unknown): SimulatorAttachmentSummar
   const slug = record[ATTACHED_EXPERIMENT_SLUG_KEY];
   return {
     typeKey,
-    typeLabel: SIMULATOR_TYPE_LABELS[typeKey] ?? typeKey,
-    summary,
+    typeLabel: truncateText(
+      SIMULATOR_TYPE_LABELS[typeKey] ?? typeKey,
+      SIMULATOR_SUMMARY_MAX_LENGTH,
+    ),
+    summary: truncateText(summary, SIMULATOR_SUMMARY_MAX_LENGTH),
     experimentSlug: isExperimentSlug(slug) ? slug : null,
   };
 }

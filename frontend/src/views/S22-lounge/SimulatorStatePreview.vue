@@ -26,15 +26,15 @@ const slug = computed(() => summary.value?.experimentSlug ?? props.experimentSlu
     class="sim-preview d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2"
     data-testid="sim-preview"
   >
-    <div class="d-flex flex-column gap-1">
+    <div class="sim-preview-body d-flex flex-column gap-1">
       <span class="small text-ink-muted">첨부한 시뮬레이터 상태</span>
       <span class="d-flex flex-wrap align-items-center gap-2">
-        <span class="badge sim-type-badge" data-testid="sim-preview-type">
+        <span class="badge sim-type-badge sim-wrap" data-testid="sim-preview-type">
           {{ summary.typeLabel }}
         </span>
         <span
           v-if="summary.summary"
-          class="font-mono text-ink-strong"
+          class="font-mono text-ink-strong sim-wrap"
           data-testid="sim-preview-summary"
         >
           {{ summary.summary }}
@@ -69,6 +69,21 @@ const slug = computed(() => summary.value?.experimentSlug ?? props.experimentSlu
   border: 1px solid var(--color-line);
   border-left: 3px solid var(--color-building-lounge);
   border-radius: var(--panel-radius-sm);
+}
+
+/* API로 직접 만든 공백 없는 긴 값도 줄을 바꿔 가로로 넘치지 않게 한다. */
+.sim-preview-body {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sim-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+  text-align: start;
 }
 
 .sim-type-badge {

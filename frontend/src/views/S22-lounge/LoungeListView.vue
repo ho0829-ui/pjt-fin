@@ -106,6 +106,8 @@ function currentFilters() {
 async function loadFirstPage(): Promise<void> {
   const mySeq = ++loadSeq;
   loading.value = true;
+  // 진행 중이던 "더 보기"는 새 목록과 상관없다. 그 응답은 seq가 달라 버려지므로 여기서 플래그를 내린다.
+  loadingMore.value = false;
   loadError.value = null;
   moreError.value = null;
   await authStore.ready;
@@ -192,15 +194,14 @@ onBeforeUnmount(() => {
 
       <section class="d-flex flex-column gap-3" aria-label="라운지 필터">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <div class="nav nav-pills lounge-tabs gap-1" role="tablist" aria-label="카테고리">
+          <div class="nav nav-pills lounge-tabs gap-1" role="group" aria-label="카테고리">
             <button
               v-for="tab in CATEGORY_TABS"
               :key="tab.key ?? 'all'"
               type="button"
-              role="tab"
               class="nav-link touch-btn"
               :class="{ active: category === tab.key }"
-              :aria-selected="category === tab.key"
+              :aria-pressed="category === tab.key"
               :data-testid="`s22-tab-${tab.key ?? 'all'}`"
               @click="selectCategory(tab.key)"
             >
