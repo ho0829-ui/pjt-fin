@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [thread-model, mutex-and-semaphore, deadlock-conditions]
-status: draft
+status: published
 sort_order: 3
 config:
   steps:

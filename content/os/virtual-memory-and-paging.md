@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [process, virtual-memory-paging, page-replacement, tlb-and-thrashing]
-status: draft
+status: published
 sort_order: 4
 config:
   steps:

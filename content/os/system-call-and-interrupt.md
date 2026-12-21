@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [process, kernel-user-mode, syscall-mechanism, hardware-interrupt]
-status: draft
+status: published
 sort_order: 6
 config:
   steps:

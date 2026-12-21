@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [process, thread-model, pcb-state, context-switch]
-status: draft
+status: published
 sort_order: 2
 config:
   steps:

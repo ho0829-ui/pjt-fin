@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 3
 concepts: [tcp-handshake, tcp-flow-control, tcp-congestion-window]
-status: draft
+status: published
 sort_order: 3
 config:
   steps:

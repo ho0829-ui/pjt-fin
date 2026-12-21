@@ -6,7 +6,7 @@ type: url_journey
 flagship: true
 difficulty: 2
 concepts: [dns-resolution, tcp-handshake, tls-handshake, http-keep-alive]
-status: draft
+status: published
 sort_order: 1
 config:
   url: "https://campus.example/lab"

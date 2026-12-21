@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [cidr-subnetting, ip-routing-table, nat-translation]
-status: draft
+status: published
 sort_order: 6
 config:
   steps:

@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [network-layering, packet-encapsulation, tcp-ip-stack]
-status: draft
+status: published
 sort_order: 2
 config:
   steps:

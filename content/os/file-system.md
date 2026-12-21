@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [inode-structure, file-allocation, file-system-journaling]
-status: draft
+status: published
 sort_order: 5
 config:
   steps:

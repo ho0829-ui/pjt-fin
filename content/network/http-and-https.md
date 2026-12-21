@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [http-semantics, http-keep-alive, tls-handshake, digital-certificate]
-status: draft
+status: published
 sort_order: 5
 config:
   steps:

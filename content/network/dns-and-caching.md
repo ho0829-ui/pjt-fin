@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [dns-resolution, dns-hierarchy, dns-ttl-cache]
-status: draft
+status: published
 sort_order: 4
 config:
   steps:
