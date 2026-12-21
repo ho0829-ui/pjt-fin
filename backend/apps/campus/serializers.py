@@ -63,3 +63,27 @@ class BuildingDetailSerializer(serializers.ModelSerializer[Building]):
             "sort_order",
             "experiments",
         )
+
+
+class CampusMapBuildingSerializer(serializers.ModelSerializer[Building]):
+    kind = serializers.CharField(read_only=True, help_text="lab | facility")
+    status = serializers.CharField(read_only=True, help_text="open | construction | planned")
+
+    class Meta:
+        model = Building
+        fields = (
+            "id",
+            "slug",
+            "kind",
+            "name",
+            "status",
+            "map_slot",
+            "theme",
+            "module_key",
+            "color",
+            "sort_order",
+        )
+
+
+class CampusMapResponseSerializer(serializers.Serializer):
+    buildings = CampusMapBuildingSerializer(many=True, read_only=True)

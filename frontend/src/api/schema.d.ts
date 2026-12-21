@@ -481,6 +481,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/campus/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List all campus buildings for the aerial map
+         * @description 캠퍼스 지도에 표시할 모든 연구동·시설(운영·공사·예정 포함)을 `sort_order`, `slug` 순으로 반환합니다. 공개 캐시 응답이며 인증을 사용하지 않습니다.
+         */
+        get: operations["campus_map_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comments/{comment_id}": {
         parameters: {
             query?: never;
@@ -1450,6 +1470,23 @@ export interface components {
             disabled_until: string | null;
             /** Format: date-time */
             changed_at: string;
+        };
+        CampusMapBuilding: {
+            readonly id: number;
+            slug: string;
+            /** @description lab | facility */
+            readonly kind: string;
+            name: string;
+            /** @description open | construction | planned */
+            readonly status: string;
+            map_slot: string;
+            theme?: string | null;
+            module_key?: string | null;
+            color: string;
+            sort_order?: number;
+        };
+        CampusMapResponse: {
+            readonly buildings: components["schemas"]["CampusMapBuilding"][];
         };
         /**
          * @description * `question` - 질문
@@ -3830,6 +3867,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    campus_map_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordered list of all campus buildings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["CampusMapResponse"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
                 };
             };
             /** @description Client error response */

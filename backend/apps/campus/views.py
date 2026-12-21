@@ -8,7 +8,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.campus.models import Building
-from apps.campus.serializers import BuildingDetailSerializer
+from apps.campus.serializers import (
+    BuildingDetailSerializer,
+    CampusMapBuildingSerializer,
+    CampusMapResponseSerializer,
+)
 from apps.common.cache import cached_public_get
 from apps.common.exceptions import NotFound
 from apps.common.schema import ErrorEnvelopeSchemaSerializer
@@ -60,3 +64,32 @@ class BuildingDetailView(APIView):
         if building is None:
             raise NotFound(message="건물을 찾을 수 없어요.")
         return Response(BuildingDetailSerializer(building).data)
+
+
+class CampusMapView(APIView):
+    """GET /api/v1/campus/map — Public cached list of all campus buildings."""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(
+        operation_id="campus_map_list",
+        tags=["campus"],
+        summary="List all campus buildings for the aerial map",
+        description=(
+            "캠퍼스 지도에 표시할 모든 연구동·시설(운영·공사·예정 포함)을 "
+            "`sort_order`, `slug` 순으로 반환합니다. 공개 캐시 응답이며 인증을 사용하지 않습니다."
+        ),
+        responses={
+            200: OpenApiResponse(
+                response=CampusMapResponseSerializer,
+                description="Ordered list of all campus buildings",
+            ),
+        },
+    )
+    @cached_public_get("campus")
+    def get(self, request: Request) -> Response:
+        del request
+        buildings = list(Building.objects.all().order_by("sort_order", "slug"))
+        return Response({"buildings": CampusMapBuildingSerializer(buildings, many=True).data})
