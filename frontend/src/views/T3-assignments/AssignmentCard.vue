@@ -191,6 +191,12 @@ function onComplete(): void {
   opacity: 0.9;
 }
 
+/* 완료 뒤 포커스가 이 링크로 오므로 위치가 분명히 보이게 한다. */
+.t3-start:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
+}
+
 .touch-btn {
   min-height: var(--touch-min);
   display: inline-flex;
