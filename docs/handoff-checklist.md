@@ -91,19 +91,29 @@
    uv run python manage.py sync_content --dry-run
    uv run python manage.py sync_content
    ```
-2. **실데이터 fixture 적재** (`backend/fixtures/concepts.json`, `backend/fixtures/concept_links.json`, `backend/fixtures/videos.json` — 자연 키 `slug` 참조이므로 `sync_content` 이후 실행):
+2. **실데이터·커뮤니티 fixture 적재** (`sync_content` 이후 실행):
    ```bash
    cd backend
    uv run python manage.py loaddata \
      fixtures/concepts.json \
      fixtures/concept_links.json \
-     fixtures/videos.json
+     fixtures/videos.json \
+     fixtures/community.json
    ```
-3. **RAG 임베딩** (`ai-proxy` 기동 상태에서 published 실험 청크 + `collected` 개념 summary 청크 조정):
+   - 2026-12-22 슬롯 1 확인: `Installed 2437 object(s) from 4 fixture(s)`(개념 600 + 출처 600, 선후 관계 970, 영상 86, 커뮤니티 181).
+   - **`sync_content` 뒤인 이유**: `concept_links.json`(3개)·`videos.json`(33개)이 `sync_content`가 만드는 실험 연계 개념(`origin=content`)을 자연 키 `slug`로 참조한다. `community.json`의 학회 제출물은 `sync_content`가 만드는 실험 타입(`experiment_types`)을 참조한다(#62).
+   - **`community.json`은 새 DB에 한 번만 적재한다** (#62 변경 요청). 다시 적재해도 행이 늘지는 않는다(사용자는 이메일 자연 키, 나머지는 pk `9001~`). 대신 샘플 행이 fixture 값으로 덮여 글·제출물의 `like_count`·`comment_count`가 되돌아가고, 그 사이 생긴 실제 좋아요·댓글 행과 어긋난다. 슬롯 1에서 좋아요 1개를 누른 뒤 다시 적재하자 `like_count` 1, 실제 좋아요 2가 됐다.
+   - 샘플 사용자도 fixture로 넣는다. `loaddata`는 행마다 저장하므로(`bulk_create` 아님) `role`·`is_staff` DB 제약이 그대로 적용된다(#62).
+   - `FIXTURE_DIRS` 설정이 없으므로 `fixtures/…` 경로를 그대로 쓴다.
+3. **RAG 임베딩** (`ai-proxy` 기동 상태에서 published 실험 청크 + `collected` 개념 summary 청크 조정, **반드시 2단계 `loaddata` 뒤**):
    ```bash
    cd backend
    uv run python manage.py embed_content
    ```
+   - **`loaddata` 뒤인 이유**: `embed_content`는 실험 청크와 함께 `collected` 개념 요약 청크(도서관 검색용, D57)도 조정한다. 개념 fixture보다 먼저 돌리면 개념 청크가 0개로 끝나고, 다시 돌려야 한다.
+   - 2026-12-22 슬롯 1 확인(mock): `[EMBED] model=mock dim=1536 experiments=12 concepts=600 … created=655`.
+   - 지금 임베딩 모델(`mock` ↔ live)과 다른 청크는 지우고 다시 만든다. mock으로 돌린 DB를 live로 시연하려면 live 설정으로 다시 실행한다.
+4. 시연 준비(계정·지도교수 과제·골든벨 배너)는 [`docs/demo-scenario.md`](demo-scenario.md) 2절을 따른다.
 
 ---
 
@@ -151,7 +161,7 @@
 - [ ] ✅ **기능 동결일**: **2026-12-20(일)** (이후 버그 수정만)
 - [ ] ✅ 12/15(화) 체크포인트에서 필수 요건 1차 충족 점검 및 범위 재판단
 - [ ] ✅ `loaddata` fixture(개념 500+·퀴즈 200+·커뮤니티 샘플) + 시연용 시드 데이터
-- [ ] ✅ **시연 백업 영상** 녹화
+- [ ] ✅ **시연 백업 영상** 녹화 — 대본·체크리스트: [`docs/demo-scenario.md`](demo-scenario.md)
 - [ ] ✅ 제출용 `README.md` 필수 항목 전체 작성 + `django-extensions graph_models` ERD + 커밋 스크린샷
 - [ ] 💡 골든벨 QR 접속 테스트 (현장 Wi-Fi·휴대폰 데이터)
 - [ ] 💡 k6 부하 테스트 개선 전/후 그래프 `docs/perf/` 저장
