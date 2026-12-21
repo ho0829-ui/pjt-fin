@@ -96,7 +96,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "assignments",
             name: "T3",
-            component: placeholderView,
+            component: () => import("@/views/T3-assignments/AssignmentsView.vue"),
             meta: { screenIds: ["T3"], title: "지도교수 과제함", owner: "A", layout: "terminal" },
           },
           {
