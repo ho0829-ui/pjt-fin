@@ -5,6 +5,7 @@ import type { GbEvent } from "@/api/goldenBell";
 
 import {
   buildingTarget,
+  FACILITY_SITE_NOT_READY_NOTICE,
   LAB_NOT_READY_NOTICE,
   SITE_NOT_READY_NOTICE,
   STARTING_NOTICE,
@@ -231,6 +232,17 @@ describe("buildingTarget — 대상 화면이 자리표시일 때", () => {
       message: SITE_NOT_READY_NOTICE,
     });
     expect(SITE_NOT_READY_NOTICE).toBe("공사 중인 연구동이에요. 곧 문을 열어요.");
+    // 공사 중인 시설 부지는 시설 문구
+    const facilitySite = makeBuilding({
+      slug: "interview-hall",
+      kind: "facility",
+      status: "construction",
+      module_key: "interview_hall",
+    });
+    expect(
+      buildingTarget(facilitySite, [], nowMs, placeholders("/campus/sites/interview-hall")),
+    ).toEqual({ type: "notice", message: FACILITY_SITE_NOT_READY_NOTICE });
+    expect(FACILITY_SITE_NOT_READY_NOTICE).toBe("공사 중인 시설이에요. 곧 문을 열어요.");
     // 준비되면 다시 링크
     expect(buildingTarget(site, [], nowMs, placeholders())).toEqual({
       type: "link",

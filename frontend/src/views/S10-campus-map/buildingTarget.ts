@@ -18,6 +18,8 @@ const FACILITY_ROUTES: Readonly<Record<string, string>> = {
 export const STARTING_NOTICE = "골든벨이 곧 시작해요.";
 /** 이동 대상 화면이 아직 자리표시일 때의 안내 */
 export const SITE_NOT_READY_NOTICE = "공사 중인 연구동이에요. 곧 문을 열어요.";
+/** 공사·예정 부지가 시설(`kind: facility`)일 때 */
+export const FACILITY_SITE_NOT_READY_NOTICE = "공사 중인 시설이에요. 곧 문을 열어요.";
 export const FACILITY_NOT_READY_NOTICE = "준비 중인 시설이에요.";
 export const LAB_NOT_READY_NOTICE = "준비 중인 연구동이에요.";
 export const GOLDEN_BELL_NOT_READY_NOTICE = GOLDEN_BELL_SCREEN_NOT_READY;
@@ -62,7 +64,10 @@ export function buildingTarget(
     isPlaceholder(to) ? { type: "notice", message: notReadyMessage } : { type: "link", to };
 
   if (building.status !== "open") {
-    return linkOr(`/campus/sites/${building.slug}`, SITE_NOT_READY_NOTICE);
+    return linkOr(
+      `/campus/sites/${building.slug}`,
+      building.kind === "facility" ? FACILITY_SITE_NOT_READY_NOTICE : SITE_NOT_READY_NOTICE,
+    );
   }
   if (building.kind === "lab") {
     // S11 진입 전환 화면이 준비되면 `/campus/enter/${building.slug}`로 한 줄만 변경한다.
