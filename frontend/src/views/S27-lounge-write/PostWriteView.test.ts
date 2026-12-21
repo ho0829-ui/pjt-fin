@@ -1,7 +1,11 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h } from "vue";
+import { RouterView } from "vue-router";
 
 import * as loungeApi from "@/api/lounge";
+import { stateByteLength } from "@/simulators/simulatorState";
+import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators/types";
 import { S27_HANDOFF_STORAGE_KEY, useExperimentHandoffStore } from "@/stores/experimentHandoff";
 
 import {
@@ -36,10 +40,19 @@ const CPU_STATE = {
   gantt: [],
 } as const;
 
+// 화면마다 window에 beforeunload 리스너를 다므로, 테스트가 끝나면 언마운트해 다음 테스트에 남지 않게 한다.
+enableAutoUnmount(afterEach);
+
+/** 라우트 이탈 가드(onBeforeRouteLeave)가 동작하도록 실제 앱처럼 RouterView 안에 띄운다. */
+const RoutedApp = defineComponent({ render: () => h(RouterView) });
+
 async function mountS27(
   path = "/lounge/write",
   auth: AuthMode = "user",
-  options: { handoff?: { experimentSlug: string; simulatorState: unknown } } = {},
+  options: {
+    handoff?: { experimentSlug: string; simulatorState: unknown };
+    attachTo?: HTMLElement;
+  } = {},
 ) {
   const pinia = await setupAuth(auth);
   if (options.handoff) {
@@ -49,9 +62,19 @@ async function mountS27(
   const router = makeLoungeRouter({ write: PostWriteView });
   await router.push(path);
   await router.isReady();
-  const wrapper = mount(PostWriteView, { global: { plugins: [pinia, router] } });
+  const wrapper = mount(RoutedApp, {
+    global: { plugins: [pinia, router] },
+    attachTo: options.attachTo,
+  });
   await flushPromises();
   return { wrapper, router };
+}
+
+/** 새로고침·탭 닫기 때 브라우저가 보내는 beforeunload를 흉내 내고, 경고를 요청했는지 돌려준다. */
+function fireBeforeUnload(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
 }
 
 async function fill(
@@ -200,7 +223,7 @@ describe("S27 PostWriteView", () => {
     expect((preview.element as HTMLElement).querySelector("img")).toBeNull();
   });
 
-  it("수정 모드: 기존 글을 불러와 바뀐 값만 PATCH하고 S26으로 이동한다", async () => {
+  it("수정 모드: 기존 글을 불러와 title·body는 항상, 첨부는 그대로 두고 PATCH한 뒤 S26으로 이동한다", async () => {
     api.getPost.mockResolvedValue(
       makePost({
         id: 7,
@@ -295,5 +318,172 @@ describe("S27 PostWriteView", () => {
     const unverified = await mountS27("/lounge/write", "unverified");
     expect(unverified.wrapper.find("[data-testid='s27-verify-required']").exists()).toBe(true);
     expect(unverified.wrapper.find("[data-testid='s27-form']").exists()).toBe(false);
+  });
+
+  describe("떠날 때 작성 중 경고", () => {
+    let confirmSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    });
+
+    const formlessCases: Array<{
+      name: string;
+      path: string;
+      auth: AuthMode;
+      testId: string;
+      setup?: () => void;
+    }> = [
+      {
+        name: "비로그인",
+        path: "/lounge/write?experiment=cpu-scheduling",
+        auth: "anon",
+        testId: "s27-login-required",
+      },
+      {
+        name: "이메일 미인증",
+        path: "/lounge/write",
+        auth: "unverified",
+        testId: "s27-verify-required",
+      },
+      {
+        name: "남의 글(403)",
+        path: "/lounge/posts/7/edit",
+        auth: "user",
+        testId: "s27-forbidden",
+        setup: () => api.getPost.mockResolvedValue(makePost({ id: 7, is_mine: false })),
+      },
+      {
+        name: "없는 글(404)",
+        path: "/lounge/posts/99/edit",
+        auth: "user",
+        testId: "s27-not-found",
+        setup: () => api.getPost.mockRejectedValue(apiError(404, "NOT_FOUND")),
+      },
+      {
+        name: "잘못된 id",
+        path: "/lounge/posts/abc/edit",
+        auth: "user",
+        testId: "s27-not-found",
+      },
+      {
+        name: "불러오기 오류",
+        path: "/lounge/posts/7/edit",
+        auth: "user",
+        testId: "s27-error",
+        setup: () => api.getPost.mockRejectedValue(apiError(500, "INTERNAL_ERROR")),
+      },
+    ];
+
+    it.each(formlessCases)(
+      "$name: 폼이 없으면 확인 창과 beforeunload 경고 없이 떠난다",
+      async ({ path, auth, testId, setup }) => {
+        setup?.();
+        const { wrapper, router } = await mountS27(path, auth);
+        expect(wrapper.find(`[data-testid='${testId}']`).exists()).toBe(true);
+        expect(wrapper.find("[data-testid='s27-form']").exists()).toBe(false);
+
+        expect(fireBeforeUnload()).toBe(false);
+        await router.push("/lounge");
+        await flushPromises();
+        expect(confirmSpy).not.toHaveBeenCalled();
+        expect(router.currentRoute.value.path).toBe("/lounge");
+      },
+    );
+
+    it("폼을 열고 아무것도 바꾸지 않았으면 경고 없이 떠난다", async () => {
+      const { router } = await mountS27("/lounge/write?experiment=cpu-scheduling", "user", {
+        handoff: { experimentSlug: "cpu-scheduling", simulatorState: CPU_STATE },
+      });
+      expect(fireBeforeUnload()).toBe(false);
+      await router.push("/lounge");
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(router.currentRoute.value.path).toBe("/lounge");
+    });
+
+    it("작성 중이면 확인 창과 beforeunload 경고가 뜨고, 취소하면 머문다", async () => {
+      const { wrapper, router } = await mountS27();
+      await wrapper.find("[data-testid='s27-title']").setValue("쓰는 중");
+
+      expect(fireBeforeUnload()).toBe(true);
+      await router.push("/lounge");
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(router.currentRoute.value.path).toBe("/lounge/write");
+
+      confirmSpy.mockReturnValue(true);
+      await router.push("/lounge");
+      expect(confirmSpy).toHaveBeenCalledTimes(2);
+      expect(router.currentRoute.value.path).toBe("/lounge");
+    });
+
+    it("수정 모드에서 값을 바꾸면 경고가 뜨고, 저장해 이동할 때는 뜨지 않는다", async () => {
+      api.getPost.mockResolvedValue(makePost({ id: 7, is_mine: true }));
+      api.updatePost.mockResolvedValue(makePost({ id: 7 }));
+      const { wrapper, router } = await mountS27("/lounge/posts/7/edit");
+      expect(fireBeforeUnload()).toBe(false);
+
+      await wrapper.find("[data-testid='s27-body']").setValue("고친 본문");
+      expect(fireBeforeUnload()).toBe(true);
+      await router.push("/lounge");
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(router.currentRoute.value.path).toBe("/lounge/posts/7/edit");
+
+      await wrapper.find("[data-testid='s27-form']").trigger("submit");
+      await flushPromises();
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(router.currentRoute.value.path).toBe("/lounge/posts/7");
+    });
+  });
+
+  it("검증에 실패하면 첫 오류 칸으로 포커스를 옮긴다(미리보기 중이면 편집으로 돌아간다)", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    try {
+      const { wrapper } = await mountS27("/lounge/write", "user", { attachTo: host });
+      await wrapper.find("[data-testid='s27-form']").trigger("submit");
+      await flushPromises();
+      expect(document.activeElement).toBe(wrapper.find("[data-testid='s27-title']").element);
+
+      await wrapper.find("[data-testid='s27-title']").setValue("제목");
+      await wrapper.find("[data-testid='s27-preview-toggle']").trigger("click");
+      expect(wrapper.find("[data-testid='s27-preview']").exists()).toBe(true);
+      await wrapper.find("[data-testid='s27-form']").trigger("submit");
+      await flushPromises();
+      expect(api.createPost).not.toHaveBeenCalled();
+      expect(wrapper.find("[data-testid='s27-preview']").exists()).toBe(false);
+      expect(document.activeElement).toBe(wrapper.find("[data-testid='s27-body']").element);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("실험 slug를 더하면 4KB를 넘는 첨부는 보내기 전에 안내하고, 첨부를 빼면 보낼 수 있다", async () => {
+    // 상태 자체는 4KB 안(S13·저장소 검사 통과)이지만 experiment_slug를 더하면 넘는 경계값
+    const nearLimit: Record<string, unknown> = { ...CPU_STATE, pad: "" };
+    nearLimit.pad = "x".repeat(SIMULATOR_STATE_MAX_BYTES - 10 - stateByteLength(nearLimit));
+    expect(stateByteLength(nearLimit)).toBeLessThanOrEqual(SIMULATOR_STATE_MAX_BYTES);
+    expect(stateByteLength({ ...nearLimit, experiment_slug: "cpu-scheduling" })).toBeGreaterThan(
+      SIMULATOR_STATE_MAX_BYTES,
+    );
+
+    api.createPost.mockResolvedValue(makePost({ id: 44 }));
+    const { wrapper } = await mountS27("/lounge/write?experiment=cpu-scheduling", "user", {
+      handoff: { experimentSlug: "cpu-scheduling", simulatorState: nearLimit },
+    });
+    expect(wrapper.find("[data-testid='s27-attachment']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='s27-error-simulator']").text()).toContain("4096바이트");
+
+    await fill(wrapper, "제목", "본문");
+    await wrapper.find("[data-testid='s27-form']").trigger("submit");
+    await flushPromises();
+    expect(api.createPost).not.toHaveBeenCalled();
+
+    await wrapper.find("[data-testid='sim-preview-remove']").trigger("click");
+    expect(wrapper.find("[data-testid='s27-error-simulator']").exists()).toBe(false);
+    await wrapper.find("[data-testid='s27-form']").trigger("submit");
+    await flushPromises();
+    expect(api.createPost).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "제목", simulator_state: null }),
+    );
   });
 });

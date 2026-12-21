@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, RouterLink, useRoute, useRouter } from "vue-router";
 
 import { fieldErrors, normalizeApiError, type ApiError } from "@/api/errors";
@@ -16,6 +16,8 @@ import {
 import MarkdownView from "@/components/markdown/MarkdownView.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { isStateWithinByteLimit } from "@/simulators/simulatorState";
+import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators/types";
 import { useAuthStore } from "@/stores/auth";
 import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
 
@@ -67,18 +69,44 @@ const formError = ref<string | null>(null);
 let loadSeq = 0;
 let disposed = false;
 let initialSnapshot = "";
+/**
+ * 폼을 실제로 보여 줄 때만 true다. 로그인·인증 안내, 403·404, 불러오기 오류처럼
+ * 폼이 없는 상태에서는 떠날 때 확인을 띄우지 않는다.
+ */
+const formReady = ref(false);
+
+const titleInput = ref<HTMLInputElement | null>(null);
+const bodyInput = ref<HTMLTextAreaElement | null>(null);
 
 const canWrite = computed(() => authStore.isAuthenticated && authStore.me?.email_verified === true);
 const isConferencePost = computed(() => original.value?.category === "conference");
 const pageTitle = computed(() => (isEdit.value ? "글 수정" : "글쓰기"));
+/**
+ * 새 글 첨부는 S13 상태에 실험 slug를 더해 보내므로 4KB 경계를 넘을 수 있다. 보내기 전에 알린다.
+ * 수정 모드의 기존 첨부는 서버가 이미 받은 값이고 다시 보내지 않으므로 검사하지 않는다.
+ */
+const attachmentTooLarge = computed(
+  () => !isEdit.value && attachment.value !== null && !isStateWithinByteLimit(attachment.value),
+);
+const ATTACHMENT_TOO_LARGE_MESSAGE = `첨부한 시뮬레이터 상태가 ${SIMULATOR_STATE_MAX_BYTES}바이트를 넘어요. '첨부 빼기'를 누른 뒤 올려 주세요.`;
 
 function snapshot(): string {
   return JSON.stringify([category.value, title.value, body.value, attachment.value !== null]);
 }
 
-const dirty = computed(() => !submitted.value && !loading.value && snapshot() !== initialSnapshot);
+const dirty = computed(
+  () => formReady.value && !submitted.value && !loading.value && snapshot() !== initialSnapshot,
+);
+
+/** 지금 값을 "바뀌지 않은" 기준으로 삼고 폼을 보여 줄 준비가 됐다고 표시한다. */
+function markFormReady(): void {
+  initialSnapshot = snapshot();
+  formReady.value = true;
+}
 
 function resetForm(): void {
+  formReady.value = false;
+  initialSnapshot = "";
   original.value = null;
   category.value = "question";
   title.value = "";
@@ -129,7 +157,7 @@ async function loadForm(): Promise<void> {
 
   if (!isEdit.value) {
     loadHandoffAttachment();
-    initialSnapshot = snapshot();
+    markFormReady();
     loading.value = false;
     return;
   }
@@ -156,7 +184,7 @@ async function loadForm(): Promise<void> {
       typeof state === "object" && state !== null && !Array.isArray(state)
         ? (state as Record<string, unknown>)
         : null;
-    initialSnapshot = snapshot();
+    markFormReady();
   } catch (err: unknown) {
     if (disposed || mySeq !== loadSeq) return;
     const apiError = normalizeApiError(err);
@@ -170,6 +198,7 @@ async function loadForm(): Promise<void> {
 function removeAttachment(): void {
   attachment.value = null;
   attachmentRemoved.value = true;
+  if (errors.value.simulator_state) errors.value = { ...errors.value, simulator_state: undefined };
   if (!isEdit.value) handoffStore.take();
 }
 
@@ -177,8 +206,17 @@ function validateLocally(): boolean {
   const next: Partial<Record<FieldKey, string>> = {};
   if (!title.value.trim()) next.title = "제목을 입력해 주세요.";
   if (!body.value.trim()) next.body = "본문을 입력해 주세요.";
+  if (attachmentTooLarge.value) next.simulator_state = ATTACHMENT_TOO_LARGE_MESSAGE;
   errors.value = next;
   return Object.keys(next).length === 0;
+}
+
+/** 검증에 실패하면 첫 오류 칸으로 포커스를 옮긴다(화면 위에서 아래 순서). */
+async function focusFirstError(): Promise<void> {
+  if (!errors.value.title && errors.value.body) showPreview.value = false;
+  await nextTick();
+  if (errors.value.title) titleInput.value?.focus();
+  else if (errors.value.body) bodyInput.value?.focus();
 }
 
 function applySubmitError(err: unknown): void {
@@ -204,6 +242,7 @@ function applySubmitError(err: unknown): void {
     formError.value =
       rest[0] ??
       (Object.keys(next).length === 0 ? apiError.message : "입력한 내용을 확인해 주세요.");
+    void focusFirstError();
     return;
   }
   if (apiError.code === "FORBIDDEN") {
@@ -220,7 +259,10 @@ function applySubmitError(err: unknown): void {
 async function submit(): Promise<void> {
   if (submitting.value || !canWrite.value) return;
   formError.value = null;
-  if (!validateLocally()) return;
+  if (!validateLocally()) {
+    void focusFirstError();
+    return;
+  }
 
   submitting.value = true;
   try {
@@ -395,6 +437,7 @@ onBeforeUnmount(() => {
             <label for="s27-title" class="form-label small text-ink-muted mb-0">제목</label>
             <input
               id="s27-title"
+              ref="titleInput"
               v-model="title"
               type="text"
               class="form-control lounge-input"
@@ -422,7 +465,7 @@ onBeforeUnmount(() => {
               >
               <button
                 type="button"
-                class="btn btn-sm btn-outline-light"
+                class="btn btn-sm btn-outline-light touch-btn"
                 :aria-pressed="showPreview"
                 data-testid="s27-preview-toggle"
                 @click="showPreview = !showPreview"
@@ -437,6 +480,7 @@ onBeforeUnmount(() => {
             <textarea
               v-show="!showPreview"
               id="s27-body"
+              ref="bodyInput"
               v-model="body"
               class="form-control lounge-input body-input"
               :class="{ 'is-invalid': errors.body }"
@@ -481,11 +525,11 @@ onBeforeUnmount(() => {
               >
             </p>
             <p
-              v-if="errors.simulator_state"
+              v-if="errors.simulator_state || attachmentTooLarge"
               class="small text-danger mb-0"
               data-testid="s27-error-simulator"
             >
-              {{ errors.simulator_state }}
+              {{ errors.simulator_state ?? ATTACHMENT_TOO_LARGE_MESSAGE }}
             </p>
           </div>
 
