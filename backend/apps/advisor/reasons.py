@@ -89,7 +89,7 @@ def build_lab_guidance(config_override: Mapping[str, Any] | None) -> str:
 
 
 def build_misconception_reason(answer: Any, config_override: Mapping[str, Any] | None) -> str:
-    """Rule-based assignment guidance: the chosen answer + what to check (never the misconception)."""
+    """Rule-based guidance: the chosen answer + what to check (never the misconception)."""
     label = format_answer_label(answer)
     head = f"퀴즈에서 '{label}'을(를) 골랐어요." if label else "퀴즈에서 이 문제를 틀렸어요."
     return f"{head} {build_lab_guidance(config_override)}"
