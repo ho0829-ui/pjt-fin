@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 3
 concepts: [tcp-handshake, tcp-flow-control, tcp-congestion-window]
-status: draft
+status: published
 sort_order: 3
 config:
   steps:
@@ -53,10 +53,10 @@ quizzes:
     explanation: "TCP는 수신자 버퍼 초과를 막는 흐름 제어(`rwnd`)와 중간 네트워크 정체를 막는 혼잡 제어(`cwnd`)를 동시에 적용한다. 따라서 송신 윈도우 크기는 항상 `min(cwnd, rwnd)`로 제한된다."
     misconception: flow-and-congestion-control-same
     concepts: [tcp-flow-control, tcp-congestion-window]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q2
     kind: ox
-    body: "TCP 혼잡 제어의 느린 시작(Slow Start) 단계에서는 혼잡 윈도우(cwnd)가 임계치(ssthresh)에 도달할 때까지 매 RTT마다 약 2배씩 지수적으로 증가한다."
+    body: "고전 TCP Reno 기준으로, TCP 혼잡 제어의 느린 시작(Slow Start) 단계에서는 혼잡 윈도우(cwnd)가 임계치(ssthresh)에 도달할 때까지 매 RTT마다 약 2배씩 지수적으로 증가한다."
     answer: true
     hints:
       - "느린 시작(Slow Start)은 `cwnd`가 임계치(`ssthresh`)에 닿기 전 구간입니다. ACK가 들어올 때마다 `cwnd`가 얼마나 늘어나나요?"
@@ -81,7 +81,7 @@ quizzes:
       - "정답은 마지막 ACK 유실 대응과 지연 패킷 혼선을 막기 위해입니다."
     explanation: "능동 종료(Active Close) 측이 마지막 ACK를 보낸 뒤 곧바로 소켓을 닫아 버리면, 그 ACK가 유실되어 상대방이 FIN을 재전송했을 때 RST가 나가 정상 종료에 실패한다. 또한 2 MSL 동안 `TIME_WAIT`를 유지함으로써 네트워크에 떠돌던 이전 연결의 지연 세그먼트가 동일한 4-튜플(IP·포트)의 새 연결을 오염시키는 일을 막는다."
     concepts: [tcp-handshake]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개
@@ -94,7 +94,7 @@ TCP 연결은 **SYN → SYN-ACK → ACK** 세 번의 메시지 교환(3-way 핸�
 
 ## 흐름 제어와 혼잡 제어
 
-송신자가 확인 응답을 기다리지 않고 연속해서 보낼 수 있는 바이트 수(송신 윈도우)는 두 가지 서로 다른 제약의 최솟값인 `min(cwnd, rwnd)`로 결정된다. 첫째, 흐름 제어의 `rwnd`(Receive Window)는 수신자가 TCP 헤더에 직접 실어 보내는 남은 수신 버퍼 공간으로, 수신자 애플리케이션이 읽는 속도보다 송신자가 지나치게 빨리 보내는 것을 막는다. 둘째, 혼잡 제어의 `cwnd`(Congestion Window)는 중간 라우터 큐의 포화를 막기 위해 송신자가 자체 유지하는 창이다. 연결 초기에는 작은 `cwnd`에서 시작해 매 RTT마다 2배씩 키우는 느린 시작(Slow Start)으로 가용 대역폭을 빠르게 탐색하고, 임계치(`ssthresh`)에 닿으면 매 RTT마다 1 MSS씩 늘리는 혼잡 회피(Congestion Avoidance)로 전환한다. 패킷 손실이 3 중복 ACK로 감지되면 TCP Reno 계열은 `cwnd`를 절반으로 줄여 빠르게 회복하고, 타임아웃(RTO)이 나면 심각한 정체로 보고 `cwnd`를 1 MSS로 되돌린다.
+송신자가 확인 응답을 기다리지 않고 연속해서 보낼 수 있는 바이트 수(송신 윈도우)는 두 가지 서로 다른 제약의 최솟값인 `min(cwnd, rwnd)`로 결정된다. 첫째, 흐름 제어의 `rwnd`(Receive Window)는 수신자가 TCP 헤더에 직접 실어 보내는 남은 수신 버퍼 공간으로, 수신자 애플리케이션이 읽는 속도보다 송신자가 지나치게 빨리 보내는 것을 막는다. 둘째, 혼잡 제어의 `cwnd`(Congestion Window)는 중간 라우터 큐의 포화를 막기 위해 송신자가 자체 유지하는 창이다. 연결 초기에는 작은 `cwnd`에서 시작해 매 RTT마다 2배씩 키우는 느린 시작(Slow Start)으로 가용 대역폭을 빠르게 탐색하고, 임계치(`ssthresh`)에 닿으면 매 RTT마다 1 MSS씩 늘리는 혼잡 회피(Congestion Avoidance)로 전환한다. 패킷 손실이 3 중복 ACK로 감지되면 TCP Reno 계열은 `cwnd`를 절반으로 줄여 빠르게 회복하고, 타임아웃(RTO)이 나면 심각한 정체로 보고 `cwnd`를 1 MSS로 되돌린다. 이 증감 규칙은 고전 TCP Reno 기준이며, 오늘날 리눅스의 기본 혼잡 제어 알고리즘은 CUBIC이고 구글처럼 BBR을 쓰는 곳도 있다.
 
 ## 자주 하는 오해
 
