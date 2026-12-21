@@ -203,7 +203,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/conference",
     name: "S23",
-    component: placeholderView,
+    component: () => import("@/views/S23-conference/ConferenceGalleryView.vue"),
     meta: { screenIds: ["S23"], title: "학회장 갤러리", owner: "B", layout: "default" },
   },
   {
