@@ -9,13 +9,19 @@ import {
 import { createPinia } from "pinia";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { createMemoryHistory } from "vue-router";
+import {
+  createMemoryHistory,
+  type RouteComponent,
+  type RouteRecordRaw,
+  type Router,
+} from "vue-router";
 
 import type { CampusMapBuilding } from "@/api/campus";
 import { apiClient } from "@/api/client";
 import type { GbEvent } from "@/api/goldenBell";
 import App from "@/App.vue";
 import { createCampusRouter } from "@/router";
+import { placeholderView } from "@/router/routes";
 import { useAuthStore } from "@/stores/auth";
 
 beforeAll(() => {
@@ -138,8 +144,45 @@ function setDocumentHidden(hidden: boolean): void {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
-async function mountMap({ authInitialized = true }: { authInitialized?: boolean } = {}) {
+const READY_STUB = { template: "<div data-testid='ready-stub' />" };
+
+/**
+ * 지정한 이름의 라우트 컴포넌트를 바꾼다(같은 이름으로 addRoute하면 교체된다).
+ * 자리표시 여부에 따라 링크가 바뀌므로, 링크·안내를 확인하는 테스트는 main의 현재 상태에 기대지 않고
+ * 대상 화면을 "준비됨"(READY_STUB) 또는 "자리표시"(placeholderView)로 정해 두고 확인한다.
+ */
+function replaceRouteComponents(
+  router: Router,
+  names: readonly string[],
+  component: RouteComponent | (() => Promise<unknown>),
+): void {
+  for (const name of names) {
+    const record = router.getRoutes().find((r) => r.name === name);
+    if (!record) throw new Error(`route ${name} not found`);
+    const replaced = { path: record.path, name, meta: record.meta, component } as RouteRecordRaw;
+    // 단말기 화면(T1~T7)은 `terminal` 자식 라우트라 부모 아래로 다시 넣는다.
+    if (record.path.startsWith("/campus/terminal/")) {
+      router.addRoute("terminal", replaced);
+    } else {
+      router.addRoute(replaced);
+    }
+  }
+}
+
+async function mountMap({
+  authInitialized = true,
+  readyRoutes = [],
+  placeholderRoutes = [],
+}: {
+  authInitialized?: boolean;
+  /** 실제 화면이 있는 것으로 바꿀 라우트 이름 */
+  readyRoutes?: readonly string[];
+  /** 자리표시로 되돌릴 라우트 이름 */
+  placeholderRoutes?: readonly string[];
+} = {}) {
   const router = createCampusRouter(createMemoryHistory());
+  replaceRouteComponents(router, readyRoutes, READY_STUB);
+  replaceRouteComponents(router, placeholderRoutes, placeholderView);
   await router.push("/campus");
   await router.isReady();
   const pinia = createPinia();
@@ -372,7 +415,7 @@ describe("CampusMapView (S10)", () => {
       config,
     });
 
-    const { wrapper } = await mountMap();
+    const { wrapper } = await mountMap({ readyRoutes: ["G1-G6"] });
     await flushPromises();
 
     const banner = wrapper.find("[data-testid='golden-bell-banner']");
@@ -702,7 +745,7 @@ describe("CampusMapView (S10)", () => {
         ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
         : okResponse(config, { events: [] });
 
-    const { wrapper, auth } = await mountMap({ authInitialized: false });
+    const { wrapper, auth } = await mountMap({ authInitialized: false, readyRoutes: ["S20"] });
     await flushPromises();
 
     const placeholder = wrapper.find("[data-testid='campus-auth-placeholder']");
@@ -895,6 +938,101 @@ describe("CampusMapView (S10)", () => {
           .map((item) => item.find("a").attributes("href")),
       ).toEqual(["/labs/db", "/labs/network", "/labs/os"]);
 
+      wrapper.unmount();
+    });
+  });
+
+  describe("자리표시 화면으로 가는 막다른 길", () => {
+    function mapAdapter(events: GbEvent[] = []) {
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+          : okResponse(config, { events });
+    }
+
+    function signIn(auth: ReturnType<typeof useAuthStore>): void {
+      auth.setSession({
+        access_token: "placeholder",
+        token_type: "Bearer",
+        expires_in: 900,
+        user: {
+          id: 1,
+          email: "deadend@example.com",
+          nickname: "막다른길",
+          role: "user",
+          email_verified: true,
+          auth_provider: "local",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      });
+    }
+
+    it("단말기 버튼은 준비된 첫 단말기 화면(홈 → 조교 → 과제)으로, 모두 자리표시면 홈으로 연다", async () => {
+      const TERMINAL = ["T1", "T2", "T3"];
+      const cases: Array<{ ready: string[]; expected: string }> = [
+        { ready: [], expected: "/campus/terminal/home" },
+        { ready: ["T3"], expected: "/campus/terminal/assignments" },
+        { ready: ["T2", "T3"], expected: "/campus/terminal/ta" },
+        { ready: ["T1", "T2"], expected: "/campus/terminal/home" },
+      ];
+      for (const { ready, expected } of cases) {
+        mapAdapter();
+        const { wrapper } = await mountMap({
+          readyRoutes: ready,
+          placeholderRoutes: TERMINAL.filter((name) => !ready.includes(name)),
+        });
+        await flushPromises();
+        expect(
+          wrapper.get("[data-testid='open-terminal-btn']").attributes("href"),
+          ready.join(",") || "none",
+        ).toBe(expected);
+        wrapper.unmount();
+      }
+    });
+
+    it("내 연구실(S20)이 자리표시면 닉네임은 링크가 아닌 글자로, 준비되면 링크로 보인다", async () => {
+      mapAdapter();
+      const { wrapper, auth } = await mountMap({ placeholderRoutes: ["S20"] });
+      signIn(auth);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='campus-mylab-link']").exists()).toBe(false);
+      const nickname = wrapper.get("[data-testid='campus-nickname']");
+      expect(nickname.element.tagName).toBe("SPAN");
+      expect(nickname.text()).toBe("막다른길");
+      wrapper.unmount();
+
+      mapAdapter();
+      const ready = await mountMap({ readyRoutes: ["S20"] });
+      signIn(ready.auth);
+      await flushPromises();
+      expect(ready.wrapper.get("[data-testid='campus-mylab-link']").attributes("href")).toBe(
+        "/my-lab",
+      );
+      expect(ready.wrapper.find("[data-testid='campus-nickname']").exists()).toBe(false);
+      ready.wrapper.unmount();
+    });
+
+    it("진행 중 골든벨의 입장 화면(G1)이 자리표시면 배너에 입장 버튼 대신 안내만 보인다", async () => {
+      const live = makeGbEvent({
+        id: 31,
+        status: "live",
+        title: "막다른 길 골든벨",
+        scheduled_at: new Date(Date.now() - 60_000).toISOString(),
+      });
+      mapAdapter([live]);
+      const { wrapper } = await mountMap({ placeholderRoutes: ["G1-G6"] });
+      await flushPromises();
+
+      const banner = wrapper.get("[data-testid='golden-bell-banner']");
+      expect(banner.attributes("data-kind")).toBe("live");
+      expect(banner.text()).toContain("골든벨 진행 중 · 막다른 길 골든벨");
+      expect(wrapper.find("[data-testid='golden-bell-enter']").exists()).toBe(false);
+      expect(wrapper.get("[data-testid='golden-bell-not-ready']").text()).toBe(
+        "골든벨 화면은 준비 중이에요.",
+      );
+      // 닫기는 그대로 동작
+      await wrapper.get("[data-testid='golden-bell-banner-close']").trigger("click");
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
       wrapper.unmount();
     });
   });

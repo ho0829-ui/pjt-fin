@@ -227,7 +227,8 @@ describe("routing & terminal frame behavior", () => {
       await flushPromises();
 
       const shellBeforeOpen = wrapper.find("[data-testid='campus-shell']").element;
-      const openLink = wrapper.find("a[href='/campus/terminal/home']").element as HTMLElement;
+      // 단말기 버튼의 대상은 준비된 첫 단말기 화면이라 바뀔 수 있으므로 href가 아닌 testid로 찾는다.
+      const openLink = wrapper.find("[data-testid='open-terminal-btn']").element as HTMLElement;
       openLink.focus();
       expect(document.activeElement).toBe(openLink);
 
