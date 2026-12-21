@@ -8,9 +8,27 @@ from django.conf import settings
 from apps.accounts.sessions import refresh_ttl_sec
 from apps.common.exceptions import ErrorCode, Forbidden
 
-REFRESH_COOKIE = "refresh_token"
+
+def slot_cookie_name(base: str, slot: object) -> str:
+    """Per-worktree cookie name: slot 0 (prod·CI default) keeps `base`, slot N gets `{base}_sN`.
+
+    Cookies are scoped by host, not port, so every local worktree slot (`localhost:5173`,
+    `localhost:5183`, …) would otherwise share one `refresh_token` cookie in the same browser.
+    A login or rotation in one slot then overwrites the other slot's cookie, whose next refresh
+    is rejected (`MISSING`) and whose 401 response clears the cookie for every slot.
+    """
+    try:
+        number = int(str(slot).strip())
+    except (TypeError, ValueError):
+        number = 0
+    return f"{base}_s{number}" if number > 0 else base
+
+
+_WORKTREE_SLOT = getattr(settings, "WORKTREE_SLOT", 0)
+
+REFRESH_COOKIE = slot_cookie_name("refresh_token", _WORKTREE_SLOT)
 AUTH_COOKIE_PATH = "/api/v1/auth"
-OAUTH_STATE_COOKIE = "oauth_state"
+OAUTH_STATE_COOKIE = slot_cookie_name("oauth_state", _WORKTREE_SLOT)
 OAUTH_STATE_COOKIE_PATH = "/api/v1/auth/google"
 OAUTH_STATE_TTL_SEC = 10 * 60
 _EXPIRED_COOKIE_DATE = "Thu, 01 Jan 1970 00:00:00 GMT"
