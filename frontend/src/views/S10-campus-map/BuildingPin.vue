@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 
 import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
+import { placeholderCheckFor } from "@/router/readiness";
 
 import {
   buildingStatusBadge,
@@ -27,7 +28,10 @@ const emit = defineEmits<{
   notice: [message: string];
 }>();
 
-const target = computed(() => buildingTarget(props.building, props.events));
+const isPlaceholder = placeholderCheckFor(useRouter());
+const target = computed(() =>
+  buildingTarget(props.building, props.events, undefined, isPlaceholder),
+);
 const isOpen = computed(() => props.building.status === "open");
 const badgeText = computed(() => buildingStatusBadge(props.building.status));
 const ariaLabel = computed(

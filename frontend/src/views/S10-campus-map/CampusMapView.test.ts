@@ -169,13 +169,30 @@ function replaceRouteComponents(
   }
 }
 
+/**
+ * 지도의 핀·목록·배너·단말기 버튼이 가리키는 화면. 링크 규칙을 확인하는 기존 테스트는
+ * 이 화면들이 "준비됨"이라고 두고 본다(main에서 아직 자리표시여도 같은 기대가 유지된다).
+ * 자리표시일 때의 막다른 길 처리는 아래 "자리표시 화면으로 가는 막다른 길" 묶음에서 따로 확인한다.
+ */
+const LINK_TARGET_ROUTES = [
+  "S12",
+  "S20",
+  "S21",
+  "S22",
+  "S23",
+  "S24",
+  "S25",
+  "G1-G6",
+  "T1",
+] as const;
+
 async function mountMap({
   authInitialized = true,
-  readyRoutes = [],
+  readyRoutes = LINK_TARGET_ROUTES,
   placeholderRoutes = [],
 }: {
   authInitialized?: boolean;
-  /** 실제 화면이 있는 것으로 바꿀 라우트 이름 */
+  /** 실제 화면이 있는 것으로 바꿀 라우트 이름(기본: LINK_TARGET_ROUTES) */
   readyRoutes?: readonly string[];
   /** 자리표시로 되돌릴 라우트 이름 */
   placeholderRoutes?: readonly string[];
@@ -415,7 +432,7 @@ describe("CampusMapView (S10)", () => {
       config,
     });
 
-    const { wrapper } = await mountMap({ readyRoutes: ["G1-G6"] });
+    const { wrapper } = await mountMap();
     await flushPromises();
 
     const banner = wrapper.find("[data-testid='golden-bell-banner']");
@@ -745,7 +762,7 @@ describe("CampusMapView (S10)", () => {
         ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
         : okResponse(config, { events: [] });
 
-    const { wrapper, auth } = await mountMap({ authInitialized: false, readyRoutes: ["S20"] });
+    const { wrapper, auth } = await mountMap({ authInitialized: false });
     await flushPromises();
 
     const placeholder = wrapper.find("[data-testid='campus-auth-placeholder']");
@@ -1033,6 +1050,73 @@ describe("CampusMapView (S10)", () => {
       // 닫기는 그대로 동작
       await wrapper.get("[data-testid='golden-bell-banner-close']").trigger("click");
       expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("자리표시로 가는 핀·모바일 목록 항목은 링크 대신 안내를 띄우고 이동하지 않는다", async () => {
+      const live = makeGbEvent({
+        id: 44,
+        status: "live",
+        scheduled_at: new Date(Date.now() - 60_000).toISOString(),
+      });
+      const buildings: CampusMapBuilding[] = [
+        ...SAMPLE_BUILDINGS,
+        {
+          id: 9,
+          slug: "library",
+          kind: "facility",
+          name: "도서관",
+          status: "open",
+          map_slot: "facility-4",
+          theme: null,
+          module_key: "library",
+          color: "#D8BC8E",
+          sort_order: 9,
+        },
+      ];
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings })
+          : okResponse(config, { events: [live] });
+
+      const { wrapper, router } = await mountMap({
+        placeholderRoutes: ["S25", "S21", "G1-G6"],
+      });
+      await flushPromises();
+      const pin = (slug: string) =>
+        wrapper.get(`[data-testid='building-pin'][data-slug='${slug}']`);
+
+      // 운영 연구동은 그대로 S12 링크
+      expect(pin("os").get("a").attributes("href")).toBe("/labs/os");
+
+      const cases: Array<[string, string]> = [
+        ["arch", "공사 중인 연구동이에요. 곧 문을 열어요."],
+        ["interview-hall", "공사 중인 연구동이에요. 곧 문을 열어요."],
+        ["library", "준비 중인 시설이에요."],
+        ["hall", "골든벨 화면은 준비 중이에요."],
+      ];
+      for (const [slug, message] of cases) {
+        expect(pin(slug).find("a").exists(), slug).toBe(false);
+        await pin(slug).get("button").trigger("click");
+        await flushPromises();
+        expect(wrapper.get("[data-testid='campus-notice']").text(), slug).toContain(message);
+        expect(router.currentRoute.value.path).toBe("/campus");
+      }
+
+      // 모바일 목록도 같은 규칙
+      const rows = wrapper
+        .get("[data-testid='mobile-building-list']")
+        .findAll("[data-testid='mobile-building-item']");
+      const row = (name: string) => rows.find((r) => r.text().includes(name))!;
+      expect(row("운영체제 연구동").get("a").attributes("href")).toBe("/labs/os");
+      expect(row("컴퓨터구조 연구동").find("a").exists()).toBe(false);
+      await row("컴퓨터구조 연구동").get("button").trigger("click");
+      expect(wrapper.get("[data-testid='campus-notice']").text()).toContain(
+        "공사 중인 연구동이에요",
+      );
+      expect(row("도서관").find("a").exists()).toBe(false);
+      expect(router.currentRoute.value.path).toBe("/campus");
+
       wrapper.unmount();
     });
   });

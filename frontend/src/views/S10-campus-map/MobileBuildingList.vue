@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRouter } from "vue-router";
 
 import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
+import { placeholderCheckFor } from "@/router/readiness";
 
 import { buildingStatusLabel, resolveBuildingColorToken } from "./buildingMeta";
 import { buildingTarget } from "./buildingTarget";
@@ -21,10 +22,12 @@ const emit = defineEmits<{
   notice: [message: string];
 }>();
 
+const isPlaceholder = placeholderCheckFor(useRouter());
+
 const items = computed(() =>
   props.buildings.map((building) => ({
     building,
-    target: buildingTarget(building, props.events),
+    target: buildingTarget(building, props.events, undefined, isPlaceholder),
     statusLabel: buildingStatusLabel(building.status),
     isOpen: building.status === "open",
     accent: resolveBuildingColorToken(building.slug),
