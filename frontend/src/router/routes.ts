@@ -33,7 +33,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/",
     name: "S01",
-    component: placeholderView,
+    component: () => import("@/views/S01-landing/LandingView.vue"),
     meta: { screenIds: ["S01"], title: "랜딩", owner: "A", layout: "default" },
   },
   {
@@ -96,7 +96,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "assignments",
             name: "T3",
-            component: placeholderView,
+            component: () => import("@/views/T3-assignments/AssignmentsView.vue"),
             meta: { screenIds: ["T3"], title: "지도교수 과제함", owner: "A", layout: "terminal" },
           },
           {
@@ -161,7 +161,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/my-lab",
     name: "S20",
-    component: placeholderView,
+    component: () => import("@/views/S20-my-lab/MyLabView.vue"),
     meta: { screenIds: ["S20"], title: "내 연구실", owner: "B", layout: "default" },
   },
   {
