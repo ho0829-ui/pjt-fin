@@ -191,7 +191,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/lounge/posts/:id",
     name: "S26",
-    component: placeholderView,
+    component: () => import("@/views/S26-lounge-post/PostDetailView.vue"),
     meta: { screenIds: ["S26"], title: "라운지 글 상세", owner: "A", layout: "default" },
   },
   {
