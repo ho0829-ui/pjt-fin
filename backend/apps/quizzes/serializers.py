@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.quizzes.models import AttemptContext, ExperimentProgress, Question, QuizAttempt
@@ -95,6 +96,10 @@ class MyProgressItemSerializer(serializers.ModelSerializer[ExperimentProgress]):
         help_text="not_started | in_progress | completed",
     )
 
+    concept_slugs = serializers.SerializerMethodField(
+        help_text="이 실험의 개념 slug 목록(정렬)",
+    )
+
     class Meta:
         model = ExperimentProgress
         fields = (
@@ -105,7 +110,12 @@ class MyProgressItemSerializer(serializers.ModelSerializer[ExperimentProgress]):
             "best_score",
             "attempts",
             "last_visited_at",
+            "concept_slugs",
         )
+
+    @extend_schema_field(serializers.ListField(child=serializers.CharField()))
+    def get_concept_slugs(self, obj: ExperimentProgress) -> list[str]:
+        return sorted(ec.concept.slug for ec in obj.experiment.experiment_concepts.all())
 
 
 class MyProgressResponseSerializer(serializers.Serializer[dict[str, Any]]):
@@ -141,3 +151,45 @@ class MyAttemptItemSerializer(serializers.ModelSerializer[QuizAttempt]):
             "elapsed_ms",
             "created_at",
         )
+
+
+class MyLabPercentSerializer(serializers.Serializer[dict[str, Any]]):
+    completed = serializers.IntegerField(min_value=0)
+    total = serializers.IntegerField(min_value=0)
+    percent = serializers.IntegerField(min_value=0, max_value=100)
+
+
+class MyLabBuildingProgressSerializer(MyLabPercentSerializer):
+    slug = serializers.CharField()
+    name = serializers.CharField()
+
+
+class MyLabProgressSerializer(serializers.Serializer[dict[str, Any]]):
+    overall = MyLabPercentSerializer()
+    buildings = MyLabBuildingProgressSerializer(many=True)
+
+
+class MyLabRecentExperimentSerializer(serializers.Serializer[dict[str, Any]]):
+    slug = serializers.CharField()
+    title = serializers.CharField()
+    building_slug = serializers.CharField()
+    status = serializers.CharField(help_text="not_started | in_progress | completed")
+    best_score = serializers.IntegerField(allow_null=True)
+    last_visited_at = serializers.DateTimeField()
+
+
+class MyLabWeakConceptSerializer(serializers.Serializer[dict[str, Any]]):
+    slug = serializers.CharField()
+    name = serializers.CharField()
+    wrong_count = serializers.IntegerField(min_value=1)
+    last_wrong_at = serializers.DateTimeField()
+
+
+class MyLabSummarySerializer(serializers.Serializer[dict[str, Any]]):
+    progress = MyLabProgressSerializer()
+    recent_experiments = MyLabRecentExperimentSerializer(many=True)
+    weak_concepts = MyLabWeakConceptSerializer(many=True)
+    due_reviews_count = serializers.IntegerField(min_value=0)
+    posts_count = serializers.IntegerField(min_value=0)
+    following_count = serializers.IntegerField(min_value=0)
+    followers_count = serializers.IntegerField(min_value=0)
