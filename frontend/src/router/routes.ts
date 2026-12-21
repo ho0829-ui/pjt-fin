@@ -33,7 +33,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/",
     name: "S01",
-    component: placeholderView,
+    component: () => import("@/views/S01-landing/LandingView.vue"),
     meta: { screenIds: ["S01"], title: "랜딩", owner: "A", layout: "default" },
   },
   {
