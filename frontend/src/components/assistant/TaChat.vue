@@ -1,0 +1,323 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+
+import { TA_MESSAGE_MAX_CHARS } from "@/api/assistant";
+import AiAccessNotice from "@/components/ai/AiAccessNotice.vue";
+import AiModeBadge from "@/components/ai/AiModeBadge.vue";
+import LoadingState from "@/components/states/LoadingState.vue";
+
+import HintLevelPicker from "./HintLevelPicker.vue";
+import TaMessageBubble from "./TaMessageBubble.vue";
+import { useTaChat } from "./useTaChat";
+
+/**
+ * AI 조교 채팅 본체 (T2 단말기 화면 · S13 조교 패널 공용, F1311).
+ * `POST /ta/chat` SSE 스트림, 힌트 3단계, 출처, 남은 횟수, 목업 배지, 대화 이어가기를 맡는다.
+ */
+const props = withDefaults(
+  defineProps<{
+    experimentSlug: string | null;
+    simulatorState?: object | null;
+    /** 처음에 불러올 대화 ID (`GET /ta/conversations/{id}`) */
+    conversationId?: string | null;
+    variant?: "panel" | "page";
+  }>(),
+  {
+    simulatorState: null,
+    conversationId: null,
+    variant: "panel",
+  },
+);
+
+const emit = defineEmits<{
+  /** 실제로 질문에 실리는 실험 slug(불러온 대화의 실험이 우선) */
+  context: [slug: string | null];
+}>();
+
+const route = useRoute();
+
+const chat = useTaChat({
+  experimentSlug: () => props.experimentSlug,
+  simulatorState: () => props.simulatorState,
+});
+
+const {
+  messages,
+  draft,
+  draftLength,
+  draftTooLong,
+  hintLevel,
+  conversationId: activeConversationId,
+  contextSlug,
+  sending,
+  requestError,
+  access,
+  usage,
+  historyLoading,
+  historyError,
+  canSend,
+} = chat;
+
+const scrollerRef = ref<HTMLElement | null>(null);
+const inputRef = ref<HTMLTextAreaElement | null>(null);
+const inputId = `ta-input-${Math.random().toString(36).slice(2, 9)}`;
+const counterId = `${inputId}-counter`;
+
+const loginTo = computed(() => {
+  const back = route?.fullPath;
+  return back ? `/login?redirect=${encodeURIComponent(back)}` : "/login";
+});
+
+const accessReason = computed(() => {
+  const value = access.value;
+  return value === "login" || value === "guest" || value === "email" ? value : null;
+});
+
+const lastAssistantId = computed(() => {
+  const last = messages.value[messages.value.length - 1];
+  return last && last.role === "assistant" ? last.localId : null;
+});
+
+const outOfQuestions = computed(() => usage.value !== null && usage.value.remaining <= 0);
+
+function scrollToBottom(): void {
+  const el = scrollerRef.value;
+  if (el) el.scrollTop = el.scrollHeight;
+}
+
+watch(
+  () => [messages.value.length, messages.value[messages.value.length - 1]?.content.length ?? 0],
+  async () => {
+    await nextTick();
+    scrollToBottom();
+  },
+);
+
+watch(contextSlug, (slug) => emit("context", slug), { immediate: true });
+
+async function onSubmit(): Promise<void> {
+  await chat.send();
+  await nextTick();
+  inputRef.value?.focus();
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) {
+    return;
+  }
+  event.preventDefault();
+  void onSubmit();
+}
+
+function startNewConversation(): void {
+  chat.reset();
+  void nextTick(() => inputRef.value?.focus());
+}
+
+onMounted(() => {
+  if (props.conversationId) void chat.loadConversation(props.conversationId);
+});
+
+defineExpose({ chat });
+</script>
+
+<template>
+  <div class="ta-chat d-flex flex-column gap-2" :class="`ta-chat-${variant}`" data-testid="ta-chat">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <AiModeBadge :ai-mode="usage?.ai_mode ?? null" />
+        <span
+          v-if="usage && access === 'ok'"
+          class="text-ink-muted"
+          :class="{ 'text-ink-strong fw-semibold': outOfQuestions }"
+          data-testid="ta-usage"
+        >
+          오늘 남은 질문 {{ usage.remaining }} / {{ usage.daily_limit }}
+        </span>
+      </div>
+      <button
+        v-if="access === 'ok'"
+        type="button"
+        class="btn btn-sm btn-outline-secondary"
+        :disabled="messages.length === 0 && activeConversationId === null && !requestError"
+        data-testid="ta-new-conversation"
+        @click="startNewConversation"
+      >
+        새 대화
+      </button>
+    </div>
+
+    <LoadingState v-if="access === 'pending'" label="로그인 상태를 확인하고 있어요…" />
+
+    <div v-else-if="accessReason" class="ta-notice" data-testid="ta-access-notice">
+      <AiAccessNotice :reason="accessReason" :login-to="loginTo" />
+    </div>
+
+    <template v-else>
+      <div
+        ref="scrollerRef"
+        class="ta-messages d-flex flex-column gap-2"
+        aria-live="polite"
+        :aria-busy="sending ? 'true' : 'false'"
+        aria-label="조교 대화"
+        tabindex="0"
+        data-testid="ta-messages"
+      >
+        <LoadingState v-if="historyLoading" label="대화 기록을 불러오는 중…" />
+
+        <div
+          v-else-if="historyError"
+          role="alert"
+          class="small text-ink-muted p-2"
+          data-testid="ta-history-error"
+        >
+          {{
+            historyError.code === "NOT_FOUND"
+              ? "대화 기록을 찾을 수 없어요. 새 대화로 질문할 수 있어요."
+              : "대화 기록을 불러오지 못했어요. 새 대화로 질문할 수 있어요."
+          }}
+        </div>
+
+        <div
+          v-if="!historyLoading && messages.length === 0"
+          class="ta-empty small text-ink-muted p-2"
+          data-testid="ta-empty"
+        >
+          <p class="mb-1 text-ink">
+            {{
+              contextSlug
+                ? "지금 보고 있는 실험에 대해 물어보세요."
+                : "CS 개념이 헷갈리면 무엇이든 물어보세요."
+            }}
+          </p>
+          <p class="mb-0">힌트 단계를 고르면 조교가 되묻기 → 개념 힌트 → 정답 순서로 도와줘요.</p>
+        </div>
+
+        <TaMessageBubble
+          v-for="message in messages"
+          :key="message.localId"
+          :message="message"
+          :can-retry="message.localId === lastAssistantId && !sending"
+          @retry="chat.retry"
+        />
+      </div>
+
+      <div
+        v-if="requestError"
+        role="alert"
+        class="ta-request-error small p-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+        data-testid="ta-request-error"
+      >
+        <span>{{ requestError.message }}</span>
+        <button
+          v-if="requestError.retryable"
+          type="button"
+          class="btn btn-sm btn-outline-light"
+          :disabled="!canSend"
+          data-testid="ta-request-retry"
+          @click="onSubmit"
+        >
+          다시 시도
+        </button>
+      </div>
+
+      <p v-if="outOfQuestions" class="small text-ink-muted mb-0" data-testid="ta-out-of-questions">
+        오늘 질문 한도를 다 썼어요. 질문하면 기본 힌트만 보여 드려요.
+      </p>
+
+      <HintLevelPicker v-model="hintLevel" :disabled="sending" />
+
+      <form class="d-flex flex-column gap-1" data-testid="ta-form" @submit.prevent="onSubmit">
+        <label :for="inputId" class="visually-hidden">조교에게 질문</label>
+        <textarea
+          :id="inputId"
+          ref="inputRef"
+          v-model="draft"
+          class="form-control ta-input"
+          rows="2"
+          placeholder="질문을 입력하세요 (Enter 보내기, Shift+Enter 줄바꿈)"
+          :aria-invalid="draftTooLong ? 'true' : 'false'"
+          :aria-describedby="counterId"
+          :disabled="historyLoading"
+          data-testid="ta-input"
+          @keydown="onKeydown"
+        />
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          <span
+            :id="counterId"
+            class="small font-mono"
+            :class="draftTooLong ? 'text-ink-strong fw-semibold' : 'text-ink-subtle'"
+            data-testid="ta-counter"
+          >
+            {{ draftLength }} / {{ TA_MESSAGE_MAX_CHARS }}
+            <span v-if="draftTooLong"> · 2000자 이하로 줄여 주세요</span>
+          </span>
+          <div class="d-flex gap-2">
+            <button
+              v-if="sending"
+              type="button"
+              class="btn btn-sm btn-outline-light"
+              data-testid="ta-stop"
+              @click="chat.abort"
+            >
+              멈추기
+            </button>
+            <button
+              type="submit"
+              class="btn btn-sm btn-light"
+              :disabled="!canSend"
+              data-testid="ta-send"
+            >
+              {{ sending ? "답변 중…" : "보내기" }}
+            </button>
+          </div>
+        </div>
+      </form>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.ta-chat {
+  min-height: 0;
+}
+
+.ta-messages {
+  flex: 1 1 auto;
+  min-height: 8rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.25rem;
+  margin: 0 -0.25rem;
+}
+
+.ta-messages:focus-visible {
+  outline: 2px solid var(--color-line);
+  outline-offset: 2px;
+}
+
+.ta-request-error,
+.ta-notice {
+  background-color: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: var(--panel-radius-sm);
+}
+
+.ta-input {
+  resize: vertical;
+  min-height: 3.25rem;
+  max-height: 10rem;
+  background-color: var(--color-device);
+  border-color: var(--color-line);
+  color: var(--color-ink-strong);
+}
+
+.ta-input::placeholder {
+  color: var(--color-ink-subtle);
+}
+
+.ta-chat-page {
+  flex: 1 1 auto;
+}
+</style>
