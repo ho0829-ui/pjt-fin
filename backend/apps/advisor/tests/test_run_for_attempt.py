@@ -49,7 +49,13 @@ def test_assigns_from_misconception_config_without_llm() -> None:
     assert assignment.status == AssignmentStatus.ASSIGNED
     assert assignment.misconception_id == "rr-always-faster"
     assert assignment.misconception == "RR이 항상 SJF보다 평균 대기 시간이 짧다"
-    assert "RR이 항상 SJF보다 평균 대기 시간이 짧다" in assignment.reason
+    # T3 shows the misconception on its own line; the guidance says what to check instead.
+    assert "RR이 항상 SJF보다 평균 대기 시간이 짧다" not in assignment.reason
+    assert assignment.reason == (
+        "퀴즈에서 'RR'을(를) 골랐어요. 과제 실험은 algorithm RR, quantum 1(으)로 맞춰 열려요. "
+        "시뮬레이터를 돌려 결과 수치가 처음 예상한 것과 같은지 확인해 봐요."
+    )
+    assert "q1" not in assignment.reason
     assert assignment.simulator_config == {
         **DEFAULT_CPU_CONFIG,
         "algorithm": "RR",
@@ -86,7 +92,11 @@ def test_schema_validation_failure_falls_back_to_base_config() -> None:
     assert result.status == AgentRunStatus.COMPLETED
     assignment = Assignment.objects.get(pk=result.assignment_id)
     assert assignment.simulator_config == DEFAULT_CPU_CONFIG
-    assert "타임 퀀텀이 0이면 가장 빠르다" in assignment.reason
+    assert "타임 퀀텀이 0이면 가장 빠르다" not in assignment.reason
+    # The rejected override (quantum 0) is not described; generic "what to check" guidance only.
+    assert "quantum" not in assignment.reason
+    assert assignment.reason.startswith("퀴즈에서 'RR'을(를) 골랐어요. ")
+    assert "시뮬레이터를 직접 돌려 보고" in assignment.reason
 
     run = AgentRun.objects.get(pk=result.agent_run_id)
     build_steps = [s for s in run.steps if s["tool"] == "build_simulator_config"]

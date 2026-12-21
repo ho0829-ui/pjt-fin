@@ -198,7 +198,11 @@ def test_llm_tool_loop_builds_config_and_assigns_task(
     assignment = Assignment.objects.get(pk=result.assignment_id)
     assert assignment.misconception_id is None
     assert assignment.misconception == "FCFS는 항상 공정하고 빠르다"
-    assert "FCFS는 항상 공정하고 빠르다" in assignment.reason
+    # The misconception is stored separately and is not prepended to the LLM guidance.
+    assert "FCFS는 항상 공정하고 빠르다" not in assignment.reason
+    assert assignment.reason == (
+        f"{secret_marker} FCFS는 긴 작업 뒤에 짧은 작업이 대기하는 호위 효과가 생길 수 있어요."
+    )
     assert assignment.simulator_config == {
         **DEFAULT_CPU_CONFIG,
         "algorithm": "FCFS",
@@ -254,7 +258,8 @@ def test_llm_json_content_fallback_and_config_fallback(settings: Any) -> None:
     assert result.status == AgentRunStatus.COMPLETED
     assignment = Assignment.objects.get(pk=result.assignment_id)
     assert assignment.simulator_config == DEFAULT_CPU_CONFIG
-    assert "퀀텀이 크면 문맥 교환이 없어 항상 유리하다" in assignment.reason
+    assert assignment.misconception == "퀀텀이 크면 문맥 교환이 없어 항상 유리하다"
+    assert assignment.reason == "기본 설정으로 직접 실험해 봐요."
 
 
 @pytest.mark.django_db
