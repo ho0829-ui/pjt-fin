@@ -205,6 +205,85 @@ describe("S30 ResearcherProfileView", () => {
     expect(wrapper.find("[data-testid='s30-notice']").text()).toContain("반영하지 못했어요");
   });
 
+  it("keeps the new profile when navigating away while a follow request is pending", async () => {
+    const pending = deferred<conferenceApi.FollowResult>();
+    api.followResearcher.mockReturnValueOnce(pending.promise);
+    api.getResearcherProfile.mockImplementation(async (name: string) =>
+      name === "커널탐험가"
+        ? makeProfile()
+        : makeProfile({ nickname: name, followers_count: 2, following_count: 1 }),
+    );
+    const { wrapper, router } = await mountS30("커널탐험가", { authenticated: true });
+    await wrapper.find("[data-testid='s30-follow']").trigger("click");
+    expect(wrapper.find("[data-testid='s30-followers']").text()).toBe("5");
+
+    await router.push(`/researchers/${encodeURIComponent("해시탐험가")}`);
+    await flushPromises();
+    pending.resolve({ following: true, followers_count: 5 });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='s30-nickname']").text()).toBe("해시탐험가");
+    expect(wrapper.find("[data-testid='s30-followers']").text()).toBe("2");
+    expect(wrapper.find("[data-testid='s30-follow']").text()).toBe("팔로우");
+    expect(wrapper.find("[data-testid='s30-follow']").attributes("aria-busy")).toBe("false");
+
+    api.followResearcher.mockResolvedValueOnce({ following: true, followers_count: 3 });
+    await wrapper.find("[data-testid='s30-follow']").trigger("click");
+    await flushPromises();
+    expect(api.followResearcher).toHaveBeenLastCalledWith("해시탐험가");
+    expect(wrapper.find("[data-testid='s30-followers']").text()).toBe("3");
+  });
+
+  it("does not roll back the new profile when the old follow request fails after navigating", async () => {
+    let rejectFollow!: (e: unknown) => void;
+    api.followResearcher.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectFollow = reject;
+      }),
+    );
+    api.getResearcherProfile.mockImplementation(async (name: string) =>
+      name === "커널탐험가" ? makeProfile() : makeProfile({ nickname: name, followers_count: 2 }),
+    );
+    const { wrapper, router } = await mountS30("커널탐험가", { authenticated: true });
+    await wrapper.find("[data-testid='s30-follow']").trigger("click");
+    await router.push(`/researchers/${encodeURIComponent("해시탐험가")}`);
+    await flushPromises();
+    rejectFollow(new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "x" }));
+    await flushPromises();
+    expect(wrapper.find("[data-testid='s30-followers']").text()).toBe("2");
+    expect(wrapper.find("[data-testid='s30-notice']").exists()).toBe(false);
+  });
+
+  it("rolls back a follow that fails", async () => {
+    api.followResearcher.mockRejectedValueOnce(
+      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "x" }),
+    );
+    const { wrapper } = await mountS30("커널탐험가", { authenticated: true });
+    await wrapper.find("[data-testid='s30-follow']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='s30-follow']").text()).toBe("팔로우");
+    expect(wrapper.find("[data-testid='s30-followers']").text()).toBe("4");
+    expect(wrapper.find("[data-testid='s30-notice']").text()).toContain("반영하지 못했어요");
+  });
+
+  it("asks to log in again when following returns 401", async () => {
+    api.followResearcher.mockRejectedValueOnce(
+      new ApiError({ status: 401, code: "AUTH_REQUIRED", message: "x" }),
+    );
+    const { wrapper } = await mountS30("커널탐험가", { authenticated: true });
+    await wrapper.find("[data-testid='s30-follow']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='s30-followers']").text()).toBe("4");
+    expect(wrapper.find("[data-testid='s30-notice']").text()).toContain("다시 로그인");
+    expect(wrapper.find("[data-testid='s30-login-link']").exists()).toBe(true);
+  });
+
+  it("shows the join date in KST", async () => {
+    api.getResearcherProfile.mockResolvedValue(makeProfile({ joined_at: "2026-12-13T16:30:00Z" }));
+    const { wrapper } = await mountS30();
+    expect(wrapper.find("[data-testid='s30-header']").text()).toContain("2026.12.14 합류");
+  });
+
   it("lists up to 6 accepted submissions linking to the detail page", async () => {
     api.getResearcherProfile.mockResolvedValue(
       makeProfile({ accepted_submissions: [1, 2, 3, 4, 5, 6, 7].map(makeSubmission) }),
@@ -243,6 +322,15 @@ describe("S30 ResearcherProfileView", () => {
     expect(second.wrapper.find("[data-testid='s30-posts-unavailable']").exists()).toBe(true);
   });
 
+  it("shows an error state for lounge posts on other failures", async () => {
+    api.getPostsByAuthor.mockRejectedValueOnce(
+      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "x" }),
+    );
+    const { wrapper } = await mountS30();
+    expect(wrapper.find("[data-testid='s30-posts-error']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='s30-header']").exists()).toBe(true);
+  });
+
   it("requests Korean and special-character nicknames as-is (encoded by the API layer)", async () => {
     await mountS30("연구원 #1/a");
     expect(api.getResearcherProfile).toHaveBeenCalledWith("연구원 #1/a");
@@ -258,6 +346,24 @@ describe("conference API nickname encoding", () => {
       .mockResolvedValue({ status: 200, data: { data: makeProfile(), meta: {} } } as never);
     await actual.getResearcherProfile("연구원 #1/a");
     expect(spy).toHaveBeenCalledWith(`/researchers/${encodeURIComponent("연구원 #1/a")}`);
+    spy.mockRestore();
+  });
+});
+
+describe("conference API getPostsByAuthor", () => {
+  it("reads {posts} from the lounge list and keeps at most `limit` items", async () => {
+    const actual = await vi.importActual<typeof import("@/api/conference")>("@/api/conference");
+    const { apiClient } = await import("@/api/client");
+    const spy = vi.spyOn(apiClient, "get").mockResolvedValue({
+      status: 200,
+      data: {
+        data: { posts: [makePost(1), makePost(2), makePost(3)] },
+        meta: { next_cursor: null },
+      },
+    } as never);
+    const posts = await actual.getPostsByAuthor("커널탐험가", 2);
+    expect(spy).toHaveBeenCalledWith("/posts", { params: { author: "커널탐험가", limit: 2 } });
+    expect(posts.map((p) => p.id)).toEqual([1, 2]);
     spy.mockRestore();
   });
 });

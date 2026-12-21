@@ -53,13 +53,19 @@ const progressPercent = computed(() => {
   if (!p || p.total <= 0) return 0;
   return Math.min(100, Math.round((p.completed / p.total) * 100));
 });
+const JOINED_FORMAT = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 const joinedLabel = computed(() => {
   const raw = profile.value?.joined_at;
   if (!raw) return "";
   const d = new Date(raw);
-  return Number.isNaN(d.getTime())
-    ? ""
-    : `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")} 합류`;
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = Object.fromEntries(JOINED_FORMAT.formatToParts(d).map((p) => [p.type, p.value]));
+  return `${parts.year}.${parts.month}.${parts.day} 합류`;
 });
 const loginLink = computed(() => ({ path: "/login", query: { redirect: route.fullPath } }));
 
@@ -92,6 +98,7 @@ async function loadProfile(): Promise<void> {
   notFound.value = false;
   loadError.value = null;
   profile.value = null;
+  followPending.value = false;
   try {
     const data = await getResearcherProfile(name);
     if (seq !== loadSeq) return;
@@ -132,6 +139,8 @@ async function toggleFollow(): Promise<void> {
     followers_count: current.followers_count,
   };
   const willFollow = !current.is_following;
+  // 요청 중에 다른 프로필로 옮겨 가면(같은 컴포넌트 재사용) 응답을 새 프로필에 반영하지 않는다.
+  const seq = loadSeq;
   followPending.value = true;
   profile.value = {
     ...current,
@@ -141,6 +150,7 @@ async function toggleFollow(): Promise<void> {
   try {
     if (willFollow) {
       const result = await followResearcher(current.nickname);
+      if (seq !== loadSeq) return;
       if (profile.value) {
         profile.value = {
           ...profile.value,
@@ -152,12 +162,13 @@ async function toggleFollow(): Promise<void> {
       await unfollowResearcher(current.nickname);
     }
   } catch (err) {
+    if (seq !== loadSeq) return;
     if (profile.value) profile.value = { ...profile.value, ...before };
     const e = normalizeApiError(err);
     if (e.status === 401) showNotice("로그인이 필요해요. 다시 로그인해 주세요.", true);
     else showNotice("팔로우를 반영하지 못했어요. 잠시 후 다시 시도해 주세요.");
   } finally {
-    followPending.value = false;
+    if (seq === loadSeq) followPending.value = false;
   }
 }
 
@@ -315,11 +326,13 @@ onBeforeUnmount(() => {
                   class="d-flex align-items-center gap-3 px-3 py-2 text-decoration-none"
                   :data-testid="`s30-post-${post.id}`"
                 >
-                  <span class="small text-ink-muted category">
+                  <span class="small text-ink-muted category flex-shrink-0">
                     {{ CATEGORY_LABEL[post.category] ?? post.category }}
                   </span>
                   <span class="text-ink flex-grow-1 text-truncate">{{ post.title }}</span>
-                  <span class="small text-ink-subtle">댓글 {{ post.comment_count ?? 0 }}</span>
+                  <span class="small text-ink-subtle text-nowrap flex-shrink-0"
+                    >댓글 {{ post.comment_count ?? 0 }}</span
+                  >
                 </RouterLink>
               </li>
             </ul>

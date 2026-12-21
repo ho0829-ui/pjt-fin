@@ -76,12 +76,10 @@ export async function unfollowResearcher(nickname: string): Promise<void> {
   await apiClient.delete(`${researcherPath(nickname)}/follow`);
 }
 
-/** 라운지 글 목록(A 소유 API)에서 작성자 글 최근 n개. 응답은 `{posts: [...]}` 또는 배열. */
+/** 라운지 글 목록(A 소유 API, `{posts: [...]}`)에서 작성자 글 최근 n개. */
 export async function getPostsByAuthor(nickname: string, limit = 5): Promise<LoungePostListItem[]> {
-  const res = await apiClient.get<
-    ApiEnvelope<{ posts: LoungePostListItem[] } | LoungePostListItem[]>
-  >("/posts", { params: { author: nickname, limit } });
-  const data = unwrap(res).data;
-  const posts = Array.isArray(data) ? data : (data?.posts ?? []);
-  return posts.slice(0, limit);
+  const res = await apiClient.get<ApiEnvelope<{ posts: LoungePostListItem[] }>>("/posts", {
+    params: { author: nickname, limit },
+  });
+  return (unwrap(res).data.posts ?? []).slice(0, limit);
 }
