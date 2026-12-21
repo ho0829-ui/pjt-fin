@@ -191,6 +191,7 @@ def test_me_progress_excludes_last_state_filters_by_building_and_isolates_users(
             "best_score",
             "attempts",
             "last_visited_at",
+            "concept_slugs",
         }
 
     # Filter by building_slug

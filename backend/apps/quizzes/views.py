@@ -29,6 +29,7 @@ from apps.quizzes.serializers import (
     ExperimentProgressUpdateSerializer,
     ExperimentQuestionsResponseSerializer,
     MyAttemptItemSerializer,
+    MyLabSummarySerializer,
     MyProgressItemSerializer,
     MyProgressResponseSerializer,
     QuestionAttemptRequestSerializer,
@@ -321,9 +322,13 @@ class MyProgressListView(APIView):
         },
     )
     def get(self, request: Request) -> Response:
-        qs = ExperimentProgress.objects.select_related("experiment__building").filter(
-            user=request.user,
-            experiment__status=ExperimentStatus.PUBLISHED,
+        qs = (
+            ExperimentProgress.objects.select_related("experiment__building")
+            .prefetch_related("experiment__experiment_concepts__concept")
+            .filter(
+                user=request.user,
+                experiment__status=ExperimentStatus.PUBLISHED,
+            )
         )
         building_slug = parse_slug_query_param(
             request.query_params,
@@ -335,6 +340,35 @@ class MyProgressListView(APIView):
 
         items = list(qs.order_by("-last_visited_at", "-id"))
         return Response({"progress": MyProgressItemSerializer(items, many=True).data})
+
+
+class MyLabSummaryView(APIView):
+    """GET /api/v1/me/lab — 내 연구실 요약(진척도·최근 실험·약점 개념·복습·커뮤니티 수)."""
+
+    authentication_classes = [BearerAuthentication]
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "head", "options"]
+
+    @extend_schema(
+        operation_id="quizzes_me_lab_retrieve",
+        tags=["my_lab"],
+        summary="Get my lab summary",
+        description=(
+            "S20 내 연구실·T5 단말기 요약용. 열린 연구동별 published 실험 진척도, "
+            "최근 실험 5개, 최근 30일 약점 개념 5개(뒤에 맞힌 오답 제외), "
+            "오늘(KST)까지 복습할 개념 수, 내 글·팔로잉·팔로워 수를 반환합니다."
+        ),
+        responses={
+            200: OpenApiResponse(response=MyLabSummarySerializer, description="My lab summary"),
+            401: OpenApiResponse(
+                response=ErrorEnvelopeSchemaSerializer,
+                description="Authentication required (`AUTH_REQUIRED` / `AUTH_TOKEN_EXPIRED`)",
+            ),
+        },
+    )
+    def get(self, request: Request) -> Response:
+        summary = quiz_services.get_my_lab_summary(user=request.user)
+        return Response(MyLabSummarySerializer(summary).data)
 
 
 def _parse_bool_query_param(raw: str, *, field_name: str) -> bool:

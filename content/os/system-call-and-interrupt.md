@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [process, kernel-user-mode, syscall-mechanism, hardware-interrupt]
-status: draft
+status: published
 sort_order: 6
 config:
   steps:
@@ -68,7 +68,7 @@ quizzes:
       - "정답은 하드웨어 인터럽트(Hardware Interrupt)입니다. 인터럽트가 들어오면 CPU는 현재 상태를 저장하고 인터럽트 벡터 테이블(IVT/IDT)에 등록된 커널 핸들러(ISR)로 점프합니다."
     explanation: "타이머 만료, 디스크 I/O 완료, 네트워크 패킷 도착처럼 CPU 외부의 하드웨어 장치가 비동기적으로 CPU의 주의를 끄는 신호를 하드웨어 인터럽트라 한다. CPU는 실행 중이던 명령어를 마친 뒤 커널 모드로 진입해 인터럽트 서비스 루틴(ISR)을 수행한다."
     concepts: [hardware-interrupt]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q3
     kind: choice
     body: "표준 입출력 라이브러리(`printf`, `BufferedWriter` 등)가 데이터를 바로 커널에 넘기지 않고 사용자 공간 버퍼에 모았다가 한 번에 `write` 시스템 콜을 호출하는 주된 이유는?"
@@ -85,7 +85,7 @@ quizzes:
     explanation: "시스템 콜은 일반 함수 호출과 달리 모드 전환, 커널 스택 교체, 인자·권한 검증 비용이 수반된다. 따라서 언어 런타임과 표준 라이브러리는 사용자 공간 버퍼에 데이터를 모았다가 일정 크기나 플러시 시점에 한 번의 `write` 시스템 콜로 전달해 성능을 최적화한다."
     misconception: libc-call-equals-one-syscall
     concepts: [syscall-mechanism]
-    golden_bell_ok: true
+    golden_bell_ok: false
 ---
 
 ## 개념 소개

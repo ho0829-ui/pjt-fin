@@ -6,12 +6,12 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [process, virtual-memory-paging, page-replacement, tlb-and-thrashing]
-status: draft
+status: published
 sort_order: 4
 config:
   steps:
     - title: "1단계: 가상 주소와 페이징(Paging)"
-      body: "가상 메모리는 각 프로세스에 물리 RAM 크기보다 큰 연속 주소 공간을 제공하는 추상화다. 운영체제는 가상 주소를 일정 크기(보통 4KB)의 **페이지(Page)**로, 물리 메모리를 같은 크기의 **프레임(Frame)**으로 나누고, **페이지 테이블**을 통해 페이지 번호를 물리 프레임 번호로 변환한다."
+      body: "가상 메모리는 각 프로세스에 물리 RAM 크기보다 클 수도 있는 연속 주소 공간을 제공하는 추상화다. 운영체제는 가상 주소를 일정 크기(보통 4KB)의 **페이지(Page)**로, 물리 메모리를 같은 크기의 **프레임(Frame)**으로 나누고, **페이지 테이블**을 통해 페이지 번호를 물리 프레임 번호로 변환한다."
     - title: "2단계: TLB로 주소 변환 가속하기"
       body: "페이지 테이블은 메인 메모리에 있으므로 매 메모리 접근마다 페이지 테이블까지 읽으면 접근 시간이 두 배로 늘어난다. 이를 막기 위해 CPU 안의 MMU는 최근 변환 결과를 고속 캐시인 **TLB(Translation Lookaside Buffer)**에 보관해 두고, TLB 적중(Hit) 시 메모리 조회 없이 곧장 물리 주소를 얻는다."
     - title: "3단계: 요구 페이징과 페이지 폴트"
@@ -47,13 +47,13 @@ quizzes:
     choices: ["LRU", "Optimal(최적 교체)", "FIFO", "어떤 알고리즘에서도 발생하지 않는다"]
     answer: "FIFO"
     hints:
-      - "가장 오래전에 메모리에 들어왔다는 이유만으로, 방금 자주 쓰인 페이지까지 쫓아내는 알고리즘은 무엇인가요?"
+      - "프레임을 3개에서 4개로 늘렸을 때, 3프레임일 때 메모리에 남아 있던 페이지가 4프레임일 때도 항상 남아 있을까요? 세 알고리즘 모두 그럴까요?"
       - "스택 속성(포함 속성)을 만족하는 LRU와 Optimal은 프레임을 늘려도 폴트 수가 늘지 않습니다. 그렇지 않은 알고리즘을 고르세요."
       - "정답은 FIFO입니다. FIFO는 참조열 `1,2,3,4,1,2,5,1,2,3,4,5`에서 3프레임 9회 → 4프레임 10회처럼 프레임이 늘어도 폴트가 증가할 수 있습니다."
     explanation: "FIFO(선입선출)는 페이지의 최근 사용 빈도를 고려하지 않으며 스택 속성을 만족하지 않아 벨라디의 역설이 발생한다. 반면 LRU와 Optimal 알고리즘은 프레임 k개일 때 상주 페이지가 k+1개일 때의 부분집합이 되므로 프레임을 늘려도 페이지 폴트가 늘어나지 않는다."
     misconception: more-frames-always-fewer-faults
     concepts: [page-replacement]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q2
     kind: choice
     body: "가상 주소를 물리 주소로 변환할 때 메인 메모리의 페이지 테이블을 매번 읽는 비용을 줄이기 위해 CPU(MMU) 안에 두는 전용 캐시는?"
@@ -65,7 +65,7 @@ quizzes:
       - "정답은 TLB(Translation Lookaside Buffer)입니다. TLB에 변환 정보가 있으면 페이지 테이블을 위해 메모리에 추가 접근하지 않고 바로 물리 주소를 계산합니다."
     explanation: "페이지 테이블이 메인 메모리에 있으면 한 번의 데이터 접근을 위해 최소 두 번(페이지 테이블 조회 + 실제 데이터 접근)의 메모리 읽기가 필요하다. MMU 내부의 TLB는 최근 참조된 페이지 번호 → 프레임 번호 매핑을 캐싱해 주소 변환 속도를 크게 높인다."
     concepts: [virtual-memory-paging, tlb-and-thrashing]
-    golden_bell_ok: true
+    golden_bell_ok: false
   - id: q3
     kind: ox
     body: "스레싱(Thrashing)이 발생해 CPU 사용률이 급감했을 때는, 동시에 실행하는 프로세스 수(다중 프로그래밍 정도)를 줄여 각 프로세스의 워킹 셋을 확보하는 것이 올바른 해결 방향이다."

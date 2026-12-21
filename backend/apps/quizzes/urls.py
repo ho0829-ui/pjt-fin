@@ -6,6 +6,7 @@ from apps.quizzes.views import (
     ExperimentProgressView,
     ExperimentQuestionListView,
     MyAttemptListView,
+    MyLabSummaryView,
     MyProgressListView,
     QuestionAttemptView,
     QuestionHintView,
@@ -36,4 +37,5 @@ urlpatterns = [
     ),
     path("me/progress", MyProgressListView.as_view(), name="me-progress"),
     path("me/attempts", MyAttemptListView.as_view(), name="me-attempts"),
+    path("me/lab", MyLabSummaryView.as_view(), name="me-lab"),
 ]
