@@ -11,6 +11,7 @@ const rendererInstances: Array<{
   toneMappingExposure: number;
   info: { render: { calls: number }; memory: { geometries: number; textures: number } };
   lastScene: unknown;
+  lastCamera: unknown;
 }> = [];
 
 vi.mock("three", async (importOriginal) => {
@@ -21,10 +22,12 @@ vi.mock("three", async (importOriginal) => {
     toneMappingExposure = 1;
     info = { render: { calls: 12 }, memory: { geometries: 8, textures: 0 } };
     lastScene: unknown = null;
+    lastCamera: unknown = null;
     setPixelRatio = vi.fn();
     setSize = vi.fn();
-    render = vi.fn((scene: unknown) => {
+    render = vi.fn((scene: unknown, camera: unknown) => {
       this.lastScene = scene;
+      this.lastCamera = camera;
     });
     forceContextLoss = vi.fn();
     dispose = vi.fn();
@@ -42,6 +45,8 @@ vi.mock("three", async (importOriginal) => {
 import * as THREE from "three";
 
 import { createLabScene } from "./createLabScene";
+import { CAMERA_RIG_FAR, CAMERA_RIG_NEAR } from "./layout";
+import { createFpsMonitor } from "./quality";
 import { buildThemeSkin, type BuiltThemeSkin } from "./themes";
 
 describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
@@ -243,6 +248,119 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
     expect(pedestalCounts).toEqual([12]);
     handle.dispose();
     warnSpy.mockRestore();
+  });
+
+  function makeBenches(count: number) {
+    return Array.from({ length: count }, (_, idx) => ({
+      slug: `exp-${idx + 1}`,
+      title: `실험 ${idx + 1}`,
+      type_key: "panel",
+      is_flagship: idx === 0,
+      status: "not_started" as const,
+    }));
+  }
+
+  // 화면 주사율 hz의 실제 rAF 시각(브라우저처럼 0.1ms 단위로 양자화)을 seconds 동안 tick에 넣는다.
+  function driveRaf(hz: number, seconds: number, startMs = 1000): void {
+    const total = Math.round(hz * seconds);
+    for (let i = 1; i <= total; i += 1) {
+      const t = Math.round((startMs + (i * 1000) / hz) * 10) / 10;
+      rafCallback?.(t);
+    }
+  }
+
+  it.each([60, 120, 144])(
+    "low 30fps 상한은 %iHz 실제 rAF 시각에서 29~31fps로 그리고, 실제 fps 모니터는 2D를 제안하지 않는다 (Must 1)",
+    (hz) => {
+      const canvas = document.createElement("canvas");
+      Object.defineProperty(canvas, "clientWidth", { value: 960 });
+      Object.defineProperty(canvas, "clientHeight", { value: 540 });
+
+      const onSuggest2D = vi.fn();
+      const onDowngrade = vi.fn();
+      const monitor = createFpsMonitor({
+        isMobile: false,
+        initialQuality: "low",
+        onDowngrade,
+        onSuggest2D,
+      });
+      const frameTimes: number[] = [];
+      const handle = createLabScene(canvas, {
+        theme: "engine_room",
+        quality: "low",
+        benches: makeBenches(4),
+        onFrame: (now) => {
+          frameTimes.push(now);
+          monitor.recordFrame(now);
+        },
+      });
+
+      const seconds = 20;
+      driveRaf(hz, seconds);
+      const drawnFps = frameTimes.length / seconds;
+      expect(drawnFps).toBeGreaterThanOrEqual(29);
+      expect(drawnFps).toBeLessThanOrEqual(31);
+      expect(onSuggest2D).not.toHaveBeenCalled();
+      expect(onDowngrade).not.toHaveBeenCalled();
+      handle.dispose();
+    },
+  );
+
+  it("high에서는 rAF마다 그린다 (low 제한이 high에 새지 않는다)", () => {
+    const canvas = document.createElement("canvas");
+    const frames: number[] = [];
+    const handle = createLabScene(canvas, {
+      theme: "engine_room",
+      quality: "high",
+      benches: makeBenches(4),
+      onFrame: (now) => frames.push(now),
+    });
+    driveRaf(60, 2);
+    expect(frames).toHaveLength(120);
+    handle.dispose();
+  });
+
+  it("카메라 거리·FOV는 실험대 수에 맞춘다: 8개 이하는 가깝게, 12개는 멀게 (n1)", () => {
+    const fovs: Record<number, number> = {};
+    const radii: Record<number, number> = {};
+    for (const count of [3, 8, 12]) {
+      const canvas = document.createElement("canvas");
+      const handle = createLabScene(canvas, {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(count),
+      });
+      rafCallback?.(2000);
+      const scene = rendererInstances.at(-1)!.lastScene as THREE.Scene;
+      expect(scene).toBeInstanceOf(THREE.Scene);
+      const camera = rendererInstances.at(-1)!.lastCamera as THREE.PerspectiveCamera;
+      fovs[count] = camera.fov;
+      radii[count] = Math.hypot(camera.position.x, camera.position.z);
+      expect(camera.position.y).toBeCloseTo(count === 12 ? 6.2 : 5.2, 5);
+      handle.dispose();
+    }
+    expect(fovs[3]).toBe(44);
+    expect(fovs[8]).toBe(44);
+    expect(fovs[12]).toBe(46);
+    expect(radii[3]).toBeCloseTo(9.4, 5);
+    expect(radii[8]).toBeCloseTo(9.4, 5);
+    expect(radii[12]).toBeCloseTo(12.2, 5);
+    expect(CAMERA_RIG_NEAR).toEqual({ radius: 9.4, height: 5.2, fov: 44 });
+    expect(CAMERA_RIG_FAR).toEqual({ radius: 12.2, height: 6.2, fov: 46 });
+
+    // setBenches로 개수가 바뀌면 FOV도 따라간다
+    const canvas = document.createElement("canvas");
+    const handle = createLabScene(canvas, {
+      theme: "engine_room",
+      quality: "high",
+      benches: makeBenches(3),
+    });
+    handle.setBenches(makeBenches(12));
+    rafCallback?.(3000);
+    const camera = rendererInstances.at(-1)!.lastCamera as THREE.PerspectiveCamera;
+    expect(camera.fov).toBe(46);
+    expect(Math.hypot(camera.position.x, camera.position.z)).toBeCloseTo(12.2, 5);
+    handle.dispose();
   });
 
   it("초기 quality가 low이면 생성 직후부터 소품 인스턴스 밀도를 절반으로 줄인다 (M32)", () => {

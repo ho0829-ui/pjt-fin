@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import * as buildingsApi from "@/api/buildings";
@@ -12,6 +16,38 @@ import * as qualityModule from "@/three/quality";
 import type { LabSceneHandle, LabSceneOptions } from "@/three/types";
 
 import { LAB_VIEW_MODE_STORAGE_KEY } from "./labHelpers";
+
+const appleBenchmarkJson = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../../../public/detect-gpu/d-apple.json"),
+  "utf8",
+);
+
+/** 실제 detectDeviceQuality를 쓰는 테스트용: WebGL 렌더러 문자열을 흉내 낸다(null이면 WebGL 없음). */
+function fakeWebGL(rendererName: string | null) {
+  const UNMASKED = 37446;
+  return vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+    rendererName === null
+      ? null
+      : ({
+          RENDERER: 7937,
+          getExtension: (name: string) =>
+            name === "WEBGL_debug_renderer_info" ? { UNMASKED_RENDERER_WEBGL: UNMASKED } : null,
+          getParameter: (param: number) =>
+            param === UNMASKED || param === 7937 ? rendererName : "",
+        } as unknown as WebGLRenderingContext),
+  );
+}
+
+async function useRealDetectDeviceQuality() {
+  const actual = await vi.importActual<typeof import("@/three/quality")>("@/three/quality");
+  vi.mocked(qualityModule.detectDeviceQuality).mockImplementation(actual.detectDeviceQuality);
+  window.sessionStorage.clear();
+}
+
+const APPLE_M5 = "ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)";
+const FAILED_MSG =
+  "기기 성능을 확인하지 못해 2D 목록으로 보여 드려요. 3D로 보기를 누르면 3D로 열어요.";
+const NO_WEBGL_MSG = "이 브라우저는 3D(WebGL)를 지원하지 않아 2D 목록으로 보여 드려요.";
 import LabSceneCanvas from "./LabSceneCanvas.vue";
 import LabView from "./LabView.vue";
 
@@ -576,6 +612,143 @@ describe("S12 LabView", () => {
       delete (document as unknown as Record<string, unknown>).hidden;
       delete (document as unknown as Record<string, unknown>).visibilityState;
     }
+  });
+
+  describe("명시적 3D 선택과 판별 실패 (Must 2, 실제 detectDeviceQuality + 실제 detect-gpu)", () => {
+    const originalFetch = globalThis.fetch;
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      window.sessionStorage.clear();
+    });
+
+    function serveAppleBenchmarks() {
+      globalThis.fetch = vi.fn().mockImplementation(
+        async () =>
+          new Response(appleBenchmarkJson, {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+      );
+    }
+
+    it("벤치마크에 없는 GPU(Apple M5)는 자동 진입이면 2D와 판별 실패 안내, 3D로 보기를 누르면 medium 3D가 열린다", async () => {
+      await useRealDetectDeviceQuality();
+      fakeWebGL(APPLE_M5);
+      serveAppleBenchmarks();
+      vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+
+      const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
+      await flushPromises();
+
+      expect(mockCreateLabScene).not.toHaveBeenCalled();
+      expect(wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+      expect(wrapper.find("[data-testid='lab-context-lost-notice']").text()).toBe(FAILED_MSG);
+      expect(window.localStorage.getItem(LAB_VIEW_MODE_STORAGE_KEY)).toBeNull();
+
+      await wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+      await flushPromises();
+
+      expect(mockCreateLabScene).toHaveBeenCalledTimes(1);
+      expect(lastSceneOptions?.quality).toBe("medium");
+      expect(wrapper.find("[data-testid='lab-quality-badge']").text()).toContain("중간");
+      expect(wrapper.find("[data-testid='lab-context-lost-notice']").exists()).toBe(false);
+      expect(window.sessionStorage.getItem(qualityModule.GPU_TIER_CACHE_KEY)).toBeNull();
+    });
+
+    it("판별 시간 초과로 2D가 된 뒤 3D로 보기를 누르면 다시 시간 초과여도 medium 3D가 열린다", async () => {
+      await useRealDetectDeviceQuality();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      fakeWebGL("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+      globalThis.fetch = vi.fn().mockImplementation(() => new Promise<Response>(() => {}));
+      vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+
+      const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(3000);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='lab-context-lost-notice']").text()).toBe(FAILED_MSG);
+      expect(mockCreateLabScene).not.toHaveBeenCalled();
+
+      await wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(3000);
+      await flushPromises();
+
+      expect(mockCreateLabScene).toHaveBeenCalledTimes(1);
+      expect(lastSceneOptions?.quality).toBe("medium");
+      expect(wrapper.find("[data-testid='lab-quality-badge']").text()).toContain("중간");
+    });
+
+    it("WebGL이 없으면 3D로 보기를 눌러도 2D이고 WebGL 미지원 안내가 나온다", async () => {
+      await useRealDetectDeviceQuality();
+      fakeWebGL(null);
+      globalThis.fetch = vi.fn();
+      vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+
+      const { wrapper } = await mountLab("/labs/os", { viewportWidth: 1440 });
+      await flushPromises();
+      expect(wrapper.find("[data-testid='lab-context-lost-notice']").text()).toBe(NO_WEBGL_MSG);
+
+      await wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+      await flushPromises();
+
+      expect(mockCreateLabScene).not.toHaveBeenCalled();
+      expect(wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+      expect(wrapper.find("[data-testid='lab-context-lost-notice']").text()).toBe(NO_WEBGL_MSG);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
+    it("저장된 3D 선택(lab-view-mode=3d)은 명시적 선택이라 모바일에서도 판별 실패 시 medium 3D로 열고, 저장값이 없으면 모바일은 판별 없이 2D다", async () => {
+      await useRealDetectDeviceQuality();
+      fakeWebGL(APPLE_M5);
+      serveAppleBenchmarks();
+      vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+
+      const fresh = await mountLab("/labs/os", { viewportWidth: 375 });
+      await flushPromises();
+      expect(fresh.wrapper.find("[data-testid='lab-2d-list']").exists()).toBe(true);
+      expect(fresh.wrapper.find("[data-testid='lab-context-lost-notice']").exists()).toBe(false);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      fresh.wrapper.unmount();
+
+      window.localStorage.setItem(LAB_VIEW_MODE_STORAGE_KEY, "3d");
+      const saved = await mountLab("/labs/os", { viewportWidth: 375 });
+      await flushPromises();
+      expect(mockCreateLabScene).toHaveBeenCalledTimes(1);
+      expect(lastSceneOptions?.quality).toBe("medium");
+      expect(saved.wrapper.find("[data-testid='lab-quality-badge']").text()).toContain("중간");
+    });
+  });
+
+  it('진행 중인 실험을 목록에서 고르면 목록 안 링크가 "이어서 하기"다 (N26)', async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+    const inProgressSlug = makeBuilding().experiments[0]!.slug;
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([
+      {
+        experiment_id: 11,
+        experiment_slug: inProgressSlug,
+        building_slug: "os",
+        status: "in_progress",
+        best_score: null,
+      },
+    ]);
+
+    const { wrapper } = await mountLab("/labs/os", { authenticated: true, viewportWidth: 1440 });
+    await flushPromises();
+
+    await wrapper.find(`[data-testid='lab-side-item-${inProgressSlug}']`).trigger("focus");
+    await flushPromises();
+    const link = wrapper.find(`[data-testid='lab-side-start-${inProgressSlug}']`);
+    expect(link.text()).toContain("이어서 하기");
+    expect(link.attributes("aria-label")).toContain("이어서 하기");
+
+    const other = makeBuilding().experiments[1]!.slug;
+    await wrapper.find(`[data-testid='lab-side-item-${other}']`).trigger("focus");
+    await flushPromises();
+    expect(wrapper.find(`[data-testid='lab-side-start-${other}']`).text()).toContain("실험 시작");
   });
 
   it("늦은 getBuilding 응답이 최신 연구동을 덮어쓰지 않는다 (M16)", async () => {

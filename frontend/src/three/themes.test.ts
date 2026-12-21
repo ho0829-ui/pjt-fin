@@ -108,6 +108,13 @@ describe("Three.js lab theme skins", () => {
       expect(hslMatches, `Found hsl()/hsla() color in ${file}: ${hslMatches.join(", ")}`).toEqual(
         [],
       );
+      // new THREE.Color(1, 0.5, 0)·new THREE.Color("orange")처럼 생성자에 숫자·문자열 색을 넣지 않는다 (n2)
+      const colorCtorMatches =
+        content.match(/new\s+(?:THREE\.)?Color\s*\(\s*(?:[-+.\d]|["'`])/g) ?? [];
+      expect(
+        colorCtorMatches,
+        `Found literal THREE.Color constructor in ${file}: ${colorCtorMatches.join(", ")}`,
+      ).toEqual([]);
       // three 숫자 색 지정(setHSL·setRGB·setHex)으로 팔레트를 복제하지 않는다 (N7)
       const numericSetterMatches = content.match(/\.set(?:HSL|RGB|Hex)\s*\(/g) ?? [];
       expect(

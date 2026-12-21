@@ -150,7 +150,12 @@ describe("detectDeviceQuality (실제 detect-gpu + fetch 모킹)", () => {
     await vi.advanceTimersByTimeAsync(100);
     const res = await pending;
     expect(res.quality).toBe("2d");
+    expect(res.reason).toBe("detect-failed");
     expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+    // 시간 초과 때 벤치마크 요청을 중단하고, 시간 제한 타이머도 남기지 않는다 (n3)
+    const fetchInit = vi.mocked(globalThis.fetch).mock.calls[0]![1] as RequestInit;
+    expect(fetchInit.signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
 
     // 시간 초과 뒤 늦게 도착한 응답은 무시되고 캐시되지 않는다.
     resolveLate(
@@ -161,6 +166,74 @@ describe("detectDeviceQuality (실제 detect-gpu + fetch 모킹)", () => {
     );
     await vi.runAllTimersAsync();
     expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
+  it("정상 판별이 끝나면 3초 제한 타이머를 해제하고 요청을 중단하지 않는다 (n3)", async () => {
+    vi.useFakeTimers();
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(appleBenchmarkJson, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+
+    const res = await detectDeviceQuality({ isMobile: false });
+    expect(res.quality).toBe("high");
+    expect(vi.getTimerCount()).toBe(0);
+    const fetchInit = vi.mocked(globalThis.fetch).mock.calls[0]![1] as RequestInit;
+    expect(fetchInit.signal?.aborted).toBe(false);
+  });
+
+  it("벤치마크에 없는 GPU(Apple M5)는 자동 진입이면 2d, 명시적 3D 선택이면 medium이고 둘 다 캐시하지 않는다 (Must 2)", async () => {
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M5, Unspecified Version)");
+    globalThis.fetch = vi.fn().mockImplementation(
+      async () =>
+        new Response(appleBenchmarkJson, {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+
+    const auto = await detectDeviceQuality({ isMobile: false, userPref: null });
+    expect(auto).toMatchObject({ quality: "2d", tier: null, reason: "detect-failed" });
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      `${DETECT_GPU_BENCHMARKS_URL}/d-apple.json`,
+      expect.anything(),
+    );
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+
+    const explicit = await detectDeviceQuality({ isMobile: false, userPref: "3d" });
+    expect(explicit).toMatchObject({ quality: "medium", tier: null, reason: "detect-failed" });
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
+  it("판별 시간 초과·로드 실패여도 명시적 3D 선택이면 medium으로 연다 (Must 2)", async () => {
+    mockWebGLRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)");
+
+    globalThis.fetch = vi.fn().mockResolvedValue(new Response("Not Found", { status: 404 }));
+    expect(await detectDeviceQuality({ isMobile: false, userPref: "3d" })).toMatchObject({
+      quality: "medium",
+      reason: "detect-failed",
+    });
+
+    vi.useFakeTimers();
+    globalThis.fetch = vi.fn().mockImplementation(() => new Promise<Response>(() => {}));
+    const pending = detectDeviceQuality({ isMobile: false, userPref: "3d" });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await pending).toMatchObject({ quality: "medium", tier: null, reason: "detect-failed" });
+    expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
+  it("WebGL이 없으면 명시적 3D 선택이어도 2d이고 이유는 webgl-unsupported다 (Must 2)", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    globalThis.fetch = vi.fn();
+
+    for (const userPref of [null, "3d"] as const) {
+      const res = await detectDeviceQuality({ isMobile: false, userPref });
+      expect(res).toMatchObject({ quality: "2d", reason: "webgl-unsupported" });
+    }
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it("알 수 없는 GPU(FALLBACK)이면 2d로 보내고 캐시하지 않는다", async () => {
@@ -373,6 +446,78 @@ describe("createFpsMonitor", () => {
     simulateSeconds(monitor, 1200, 6, 60);
 
     expect(onDowngrade).not.toHaveBeenCalled();
+  });
+
+  it("low 목표는 정확히 25fps다: low 27fps면 제안이 없고 24fps면 제안한다 (N11)", () => {
+    for (const [fps, expected] of [
+      [27, 0],
+      [24, 1],
+    ] as const) {
+      const onSuggest2D = vi.fn();
+      const monitor = createFpsMonitor({
+        isMobile: false,
+        initialQuality: "low",
+        onDowngrade: vi.fn(),
+        onSuggest2D,
+      });
+      monitor.recordFrame(0);
+      const t = simulateSeconds(monitor, 0, 1, fps);
+      simulateSeconds(monitor, t, 10, fps);
+      expect(onSuggest2D).toHaveBeenCalledTimes(expected);
+    }
+  });
+
+  it("단발 1.5초 간격(500ms 초과)은 창을 버려 하향하지 않는다 (N7)", () => {
+    const onDowngrade = vi.fn();
+    const monitor = createFpsMonitor({
+      isMobile: false,
+      initialQuality: "high",
+      onDowngrade,
+      onSuggest2D: vi.fn(),
+    });
+    let now = 0;
+    monitor.recordFrame(now);
+    now = simulateSeconds(monitor, now, 1, 60); // 워밍업
+    now = simulateSeconds(monitor, now, 3.5, 60);
+    now += 1500; // 단발 1.5초 멈춤
+    monitor.recordFrame(now);
+    simulateSeconds(monitor, now, 10, 60);
+    expect(onDowngrade).not.toHaveBeenCalled();
+  });
+
+  it("긴 간격(2초)이 2회 연속이어도 아직 창 리셋으로 처리해 하향하지 않는다 (m2 경계)", () => {
+    const onDowngrade = vi.fn();
+    const monitor = createFpsMonitor({
+      isMobile: false,
+      initialQuality: "high",
+      onDowngrade,
+      onSuggest2D: vi.fn(),
+    });
+    let now = 0;
+    monitor.recordFrame(now);
+    now = simulateSeconds(monitor, now, 1, 60); // 워밍업
+    now = simulateSeconds(monitor, now, 2, 60);
+    now += 2000;
+    monitor.recordFrame(now);
+    now += 2000;
+    monitor.recordFrame(now);
+    simulateSeconds(monitor, now, 10, 60);
+    expect(onDowngrade).not.toHaveBeenCalled();
+  });
+
+  it("high 1.5fps로 60초 동안 꾸준히 느리면 2번 하향한 뒤 2D를 제안한다 (m2)", () => {
+    const onDowngrade = vi.fn();
+    const onSuggest2D = vi.fn();
+    const monitor = createFpsMonitor({
+      isMobile: false,
+      initialQuality: "high",
+      onDowngrade,
+      onSuggest2D,
+    });
+    monitor.recordFrame(0);
+    simulateSeconds(monitor, 0, 60, 1.5);
+    expect(onDowngrade.mock.calls.map(([q]) => q)).toEqual(["medium", "low"]);
+    expect(onSuggest2D).toHaveBeenCalledTimes(1);
   });
 
   it("모바일은 목표 25fps 기준으로 판별한다", () => {
