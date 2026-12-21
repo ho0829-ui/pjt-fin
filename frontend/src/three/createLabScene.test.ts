@@ -261,17 +261,29 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
   }
 
   // 화면 주사율 hz의 실제 rAF 시각(브라우저처럼 0.1ms 단위로 양자화)을 seconds 동안 tick에 넣는다.
-  function driveRaf(hz: number, seconds: number, startMs = 1000): void {
+  // jitterMs를 주면 vsync 흔들림처럼 각 시각을 ±jitterMs 안에서 결정적으로 흔든다.
+  function driveRaf(hz: number, seconds: number, startMs = 1000, jitterMs = 0): void {
     const total = Math.round(hz * seconds);
+    let seed = 12345;
+    const rand = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
     for (let i = 1; i <= total; i += 1) {
-      const t = Math.round((startMs + (i * 1000) / hz) * 10) / 10;
+      const jitter = jitterMs > 0 ? (rand() * 2 - 1) * jitterMs : 0;
+      const t = Math.round((startMs + (i * 1000) / hz + jitter) * 10) / 10;
       rafCallback?.(t);
     }
   }
 
-  it.each([60, 120, 144])(
-    "low 30fps 상한은 %iHz 실제 rAF 시각에서 29~31fps로 그리고, 실제 fps 모니터는 2D를 제안하지 않는다 (Must 1)",
-    (hz) => {
+  it.each([
+    [60, 0],
+    [60, 0.2],
+    [120, 0],
+    [144, 0],
+  ])(
+    "low 30fps 상한은 %iHz(흔들림 ±%fms) 실제 rAF 시각에서 29~31fps로 그리고, 실제 fps 모니터는 2D를 제안하지 않는다 (Must 1)",
+    (hz, jitterMs) => {
       const canvas = document.createElement("canvas");
       Object.defineProperty(canvas, "clientWidth", { value: 960 });
       Object.defineProperty(canvas, "clientHeight", { value: 540 });
@@ -296,7 +308,7 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       });
 
       const seconds = 20;
-      driveRaf(hz, seconds);
+      driveRaf(hz, seconds, 1000, jitterMs);
       const drawnFps = frameTimes.length / seconds;
       expect(drawnFps).toBeGreaterThanOrEqual(29);
       expect(drawnFps).toBeLessThanOrEqual(31);

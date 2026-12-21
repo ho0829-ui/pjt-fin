@@ -505,6 +505,51 @@ describe("createFpsMonitor", () => {
     expect(onDowngrade).not.toHaveBeenCalled();
   });
 
+  it("떨어져 있는 단발 긴 간격(3초)이 3번 있어도 사이에 정상 프레임이 있으면 연속으로 세지 않는다 (m2)", () => {
+    const onDowngrade = vi.fn();
+    const monitor = createFpsMonitor({
+      isMobile: false,
+      initialQuality: "high",
+      onDowngrade,
+      onSuggest2D: vi.fn(),
+    });
+    let now = 0;
+    monitor.recordFrame(now);
+    now = simulateSeconds(monitor, now, 1, 60); // 워밍업
+    for (let i = 0; i < 3; i += 1) {
+      now = simulateSeconds(monitor, now, 1, 60);
+      now += 3000;
+      monitor.recordFrame(now);
+    }
+    simulateSeconds(monitor, now, 10, 60);
+    expect(onDowngrade).not.toHaveBeenCalled();
+  });
+
+  it("reset()은 긴 간격 연속 횟수도 지운다: 긴 간격 2회 → 숨김 reset → 단발 3초 간격 뒤 60fps면 하향 없음 (m2)", () => {
+    const onDowngrade = vi.fn();
+    const monitor = createFpsMonitor({
+      isMobile: false,
+      initialQuality: "high",
+      onDowngrade,
+      onSuggest2D: vi.fn(),
+    });
+    let now = 0;
+    monitor.recordFrame(now);
+    now = simulateSeconds(monitor, now, 1, 60); // 워밍업
+    now = simulateSeconds(monitor, now, 1, 60);
+    now += 800;
+    monitor.recordFrame(now);
+    now += 800;
+    monitor.recordFrame(now);
+    monitor.reset();
+    now += 16;
+    monitor.recordFrame(now); // 복귀 첫 프레임
+    now += 3000;
+    monitor.recordFrame(now);
+    simulateSeconds(monitor, now, 10, 60);
+    expect(onDowngrade).not.toHaveBeenCalled();
+  });
+
   it("high 1.5fps로 60초 동안 꾸준히 느리면 2번 하향한 뒤 2D를 제안한다 (m2)", () => {
     const onDowngrade = vi.fn();
     const onSuggest2D = vi.fn();
