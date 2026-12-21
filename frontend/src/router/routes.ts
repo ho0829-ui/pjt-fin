@@ -185,7 +185,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/lounge/write",
     name: "S27-write",
-    component: placeholderView,
+    component: () => import("@/views/S27-lounge-write/PostWriteView.vue"),
     meta: { screenIds: ["S27"], title: "라운지 글 작성", owner: "A", layout: "default" },
   },
   {
@@ -197,7 +197,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/lounge/posts/:id/edit",
     name: "S27-edit",
-    component: placeholderView,
+    component: () => import("@/views/S27-lounge-write/PostWriteView.vue"),
     meta: { screenIds: ["S27"], title: "라운지 글 수정", owner: "A", layout: "default" },
   },
   {
