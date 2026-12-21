@@ -179,7 +179,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/lounge",
     name: "S22",
-    component: placeholderView,
+    component: () => import("@/views/S22-lounge/LoungeListView.vue"),
     meta: { screenIds: ["S22"], title: "라운지 목록", owner: "A", layout: "default" },
   },
   {
