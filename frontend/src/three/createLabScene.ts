@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { layoutBenches, MAX_BENCH_SLOTS } from "./layout";
+import { cameraRigForBenchCount, layoutBenches, MAX_BENCH_SLOTS, type CameraRig } from "./layout";
 import { LOW_QUALITY_FPS_CAP } from "./quality";
 import { buildThemeSkin } from "./themes";
 import { readCssTokenColor } from "./tokens";
@@ -30,8 +30,6 @@ const CLICK_DRAG_THRESHOLD_PX = 6;
 const LOW_FPS_INTERVAL_MS = 1000 / LOW_QUALITY_FPS_CAP;
 /** rAF 시각 양자화·vsync 흔들림 때문에 간격이 조금 모자라도 그리도록 두는 허용 오차. */
 const LOW_FPS_TOLERANCE_MS = 1;
-const CAMERA_RADIUS = 12.2;
-const CAMERA_HEIGHT = 6.2;
 const LOOK_AT_Y = 0.75;
 const LOOK_AT_Z = -0.9;
 
@@ -93,7 +91,10 @@ export function createLabScene(
   const height = canvas.clientHeight || canvas.height || 540;
   renderer.setSize(width, height, false);
 
-  const camera = new THREE.PerspectiveCamera(46, width / Math.max(height, 1), 0.1, 60);
+  let cameraRig: CameraRig = cameraRigForBenchCount(
+    Math.min(options.benches.length, MAX_BENCH_SLOTS),
+  );
+  const camera = new THREE.PerspectiveCamera(cameraRig.fov, width / Math.max(height, 1), 0.1, 60);
 
   // 따뜻한 실내 조명 (07 §2)
   const hemiLight = new THREE.HemisphereLight(
@@ -242,6 +243,14 @@ export function createLabScene(
     const flagshipIdx = clamped.findIndex((b) => Boolean(b.is_flagship));
     const placements = layoutBenches(clamped.length, flagshipIdx);
     activePlacements = placements;
+
+    // 실험대 수에 맞춰 카메라 거리·FOV를 정한다(위치는 다음 프레임의 applyCameraTransform에서 반영).
+    const nextRig = cameraRigForBenchCount(clamped.length);
+    if (nextRig.fov !== cameraRig.fov) {
+      camera.fov = nextRig.fov;
+      camera.updateProjectionMatrix();
+    }
+    cameraRig = nextRig;
 
     if (clamped.length === 0) {
       updateHighlightRing();
@@ -467,9 +476,9 @@ export function createLabScene(
 
   function applyCameraTransform(): void {
     camera.position.set(
-      Math.sin(currentYaw) * CAMERA_RADIUS,
-      CAMERA_HEIGHT,
-      Math.cos(currentYaw) * CAMERA_RADIUS,
+      Math.sin(currentYaw) * cameraRig.radius,
+      cameraRig.height,
+      Math.cos(currentYaw) * cameraRig.radius,
     );
     camera.lookAt(0, LOOK_AT_Y, LOOK_AT_Z);
   }

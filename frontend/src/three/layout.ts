@@ -9,6 +9,34 @@ const ARC_RADIUS_WITH_FLAGSHIP = 6.8;
 const ARC_RADIUS_WITHOUT_FLAGSHIP = 7.2;
 const FLAGSHIP_Z = 0.4;
 
+export interface CameraRig {
+  radius: number;
+  height: number;
+  fov: number;
+}
+
+/** 실험대 8개 이하일 때 카메라(처음 값). */
+export const CAMERA_RIG_NEAR: CameraRig = { radius: 9.4, height: 5.2, fov: 44 };
+/** 실험대 12개일 때 카메라: 양 끝 실험대가 1440×900 캔버스 안에 들어오는 거리. */
+export const CAMERA_RIG_FAR: CameraRig = { radius: 12.2, height: 6.2, fov: 46 };
+const CAMERA_RIG_NEAR_MAX_COUNT = 8;
+
+/**
+ * 배치된 실험대 수에 맞춘 카메라 반경·높이·FOV.
+ * 8개 이하는 가까운 값, 12개는 먼 값, 9~11개는 그 사이를 선형으로 잇는다.
+ */
+export function cameraRigForBenchCount(count: number): CameraRig {
+  const n = Math.min(Math.max(Math.floor(count) || 0, 0), MAX_BENCH_SLOTS);
+  if (n <= CAMERA_RIG_NEAR_MAX_COUNT) return { ...CAMERA_RIG_NEAR };
+  const t = (n - CAMERA_RIG_NEAR_MAX_COUNT) / (MAX_BENCH_SLOTS - CAMERA_RIG_NEAR_MAX_COUNT);
+  const lerp = (a: number, b: number) => a + (b - a) * t;
+  return {
+    radius: lerp(CAMERA_RIG_NEAR.radius, CAMERA_RIG_FAR.radius),
+    height: lerp(CAMERA_RIG_NEAR.height, CAMERA_RIG_FAR.height),
+    fov: lerp(CAMERA_RIG_NEAR.fov, CAMERA_RIG_FAR.fov),
+  };
+}
+
 /**
  * 실험대 좌표를 계산하는 순수 함수.
  * - 최대 12개까지 배치한다(초과 시 경고 후 12개만 반환).
