@@ -86,8 +86,12 @@ function scrollToBottom(): void {
   if (el) el.scrollTop = el.scrollHeight;
 }
 
+// 새 메시지·토큰·끝난 뒤 출처/오류 안내가 붙을 때 맨 아래로 내린다.
 watch(
-  () => [messages.value.length, messages.value[messages.value.length - 1]?.content.length ?? 0],
+  () => {
+    const last = messages.value[messages.value.length - 1];
+    return [messages.value.length, last?.content.length ?? 0, last?.status, last?.sources.length];
+  },
   async () => {
     await nextTick();
     scrollToBottom();
