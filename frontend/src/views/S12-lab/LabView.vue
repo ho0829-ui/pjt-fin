@@ -14,6 +14,7 @@ import {
   detectDeviceQuality,
   qualityLabel,
   type FpsMonitor,
+  type QualityReason,
 } from "@/three/quality";
 import type { ActiveQualityTier, LabBenchInput } from "@/three/types";
 
@@ -93,6 +94,16 @@ const completedCount = computed(() => {
 
 const showProgress = computed(() => authStore.isAuthenticated && progressAvailable.value);
 
+function fallback2DMessage(reason: QualityReason | undefined): string {
+  if (reason === "webgl-unsupported") {
+    return "이 브라우저는 3D(WebGL)를 지원하지 않아 2D 목록으로 보여 드려요.";
+  }
+  if (reason === "detect-failed") {
+    return "기기 성능을 확인하지 못해 2D 목록으로 보여 드려요. 3D로 보기를 누르면 3D로 열어요.";
+  }
+  return "기기 성능이 3D에 충분하지 않아 2D 목록으로 보여 드려요.";
+}
+
 async function resolveQualityFor3D(): Promise<void> {
   const mySeq = ++qualitySeq;
   qualityResolved.value = false;
@@ -107,7 +118,7 @@ async function resolveQualityFor3D(): Promise<void> {
   if (mySeq !== qualitySeq) return;
 
   if (detected.quality === "2d") {
-    contextLostMessage.value = "저사양 기기이거나 WebGL을 지원하지 않아 2D 목록으로 보여 드려요.";
+    contextLostMessage.value = fallback2DMessage(detected.reason);
     viewMode.value = "2d";
     return;
   }

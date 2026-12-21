@@ -23,11 +23,24 @@ export interface QualityInput {
   userPref?: "3d" | "2d" | null;
 }
 
+/**
+ * 2D로 보내거나 판별 없이 연 이유.
+ * - `user-2d`: 사용자가 2D를 골랐다.
+ * - `webgl-unsupported`: 브라우저가 WebGL을 지원하지 않는다.
+ * - `detect-failed`: 벤치마크 로드 실패·시간 초과·목록에 없는 GPU(FALLBACK).
+ * - `low-tier`: 벤치마크가 3D에 부족한 기기(tier 0)로 판별했다.
+ */
+export type QualityReason = "user-2d" | "webgl-unsupported" | "detect-failed" | "low-tier";
+
 export interface DetectedQualityResult {
   quality: QualityTier;
   tier: number | null;
   gpu?: string;
+  reason?: QualityReason;
 }
+
+/** 사용자가 3D를 명시적으로 골랐는데 성능을 판별하지 못했을 때 여는 품질. 캐시하지 않는다. */
+export const EXPLICIT_3D_FALLBACK_QUALITY: ActiveQualityTier = "medium";
 
 interface CachedGpuTier {
   tier: number;
@@ -104,17 +117,27 @@ export async function detectDeviceQuality(options: {
   userPref?: "3d" | "2d" | null;
 }): Promise<DetectedQualityResult> {
   if (options.userPref === "2d") {
-    return { quality: "2d", tier: null };
+    return { quality: "2d", tier: null, reason: "user-2d" };
   }
 
   const webgl = hasWebGLSupport();
   if (!webgl) {
-    return { quality: "2d", tier: null };
+    return { quality: "2d", tier: null, reason: "webgl-unsupported" };
   }
+
+  // 자동 진입은 판별 실패를 2D로 보낸다. 사용자가 3D를 명시적으로 골랐으면(버튼·저장된 선택)
+  // WebGL이 되는 한 medium으로 열고, 느리면 fps 모니터가 단계적으로 내린다. 어느 쪽도 캐시하지 않는다.
+  const detectFailed = (): DetectedQualityResult =>
+    options.userPref === "3d"
+      ? { quality: EXPLICIT_3D_FALLBACK_QUALITY, tier: null, reason: "detect-failed" }
+      : { quality: "2d", tier: null, reason: "detect-failed" };
+
+  const withTierReason = (result: DetectedQualityResult): DetectedQualityResult =>
+    result.quality === "2d" ? { ...result, reason: "low-tier" } : result;
 
   const cached = readCachedGpuTier();
   if (cached) {
-    return {
+    return withTierReason({
       quality: pickQuality({
         tier: cached.tier,
         isMobile: options.isMobile || cached.isMobile,
@@ -123,7 +146,7 @@ export async function detectDeviceQuality(options: {
       }),
       tier: cached.tier,
       gpu: cached.gpu,
-    };
+    });
   }
 
   let benchmarkLoadFailed = false;
@@ -174,15 +197,17 @@ export async function detectDeviceQuality(options: {
 
     const result: TierResult | null = await Promise.race([tierPromise, timeoutPromise]);
     // 시간 초과 뒤 늦게 끝난 판별 결과는 무시하고 캐시하지 않는다.
+    if (result !== null && !timedOut && result.type === "WEBGL_UNSUPPORTED") {
+      return { quality: "2d", tier: null, reason: "webgl-unsupported" };
+    }
     if (
       timedOut ||
       result === null ||
       benchmarkLoadFailed ||
       result.type === "FALLBACK" ||
-      result.type === "WEBGL_UNSUPPORTED" ||
       result.type === "SSR"
     ) {
-      return { quality: "2d", tier: null };
+      return detectFailed();
     }
 
     const entry: CachedGpuTier = {
@@ -192,7 +217,7 @@ export async function detectDeviceQuality(options: {
     };
     writeCachedGpuTier(entry);
 
-    return {
+    return withTierReason({
       quality: pickQuality({
         tier: result.tier,
         isMobile: options.isMobile || Boolean(result.isMobile),
@@ -201,9 +226,9 @@ export async function detectDeviceQuality(options: {
       }),
       tier: result.tier,
       gpu: result.gpu,
-    };
+    });
   } catch {
-    return { quality: "2d", tier: null };
+    return detectFailed();
   } finally {
     if (timerId !== null) {
       clearTimeout(timerId);
