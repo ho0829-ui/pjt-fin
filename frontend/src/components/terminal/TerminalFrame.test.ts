@@ -100,4 +100,24 @@ describe("TerminalFrame — 준비 안 된 메뉴", () => {
     );
     wrapper.unmount();
   });
+
+  it("자리표시 탭(T4 노선도)에서 열어도 그 탭은 비활성이다(지연 로드 후에도)", async () => {
+    const { wrapper, router } = await mountFrame(["T1", "T3"], "/campus/terminal/metro");
+    expect(router.currentRoute.value.path).toBe("/campus/terminal/metro");
+
+    const metro = wrapper.get("[data-testid='terminal-tab-T4']");
+    expect(metro.element.tagName).toBe("SPAN");
+    expect(metro.attributes("aria-disabled")).toBe("true");
+    expect(metro.attributes("href")).toBeUndefined();
+    expect(metro.text()).toContain("준비 중");
+
+    // 다른 자리표시 화면에 들렀다 와도 그대로
+    await router.push("/campus/terminal/settings");
+    await router.push("/campus/terminal/home");
+    await flushPromises();
+    expect(wrapper.get("[data-testid='terminal-tab-T6']").attributes("aria-disabled")).toBe("true");
+    expect(wrapper.get("[data-testid='terminal-tab-T4']").attributes("aria-disabled")).toBe("true");
+    expect(wrapper.get("[data-testid='terminal-tab-T1']").element.tagName).toBe("A");
+    wrapper.unmount();
+  });
 });

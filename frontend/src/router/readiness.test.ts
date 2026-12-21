@@ -112,3 +112,70 @@ describe("isPlaceholderTarget — 실제 라우트 표", () => {
     expect(isPlaceholderTarget(router, "/does-not-exist")).toBe(true);
   });
 });
+
+describe("isPlaceholderTarget — 한 번 방문한 뒤에도(지연 로드 후)", () => {
+  it("실제 라우터로 자리표시 경로에 들어갔다 나와도 계속 자리표시로 본다", async () => {
+    const router = createCampusRouter(createMemoryHistory());
+    const flat = (records: RouteRecordRaw[]): RouteRecordRaw[] =>
+      records.flatMap((r) => [r, ...flat(r.children ?? [])]);
+    // 지금 routes에서 자리표시인 최상위·단말기 경로를 하나씩 고른다(main 상태에 기대지 않게 표에서 찾는다).
+    const placeholderPaths = flat(routes)
+      .filter((r) => (r as { component?: unknown }).component === placeholderView)
+      .map((r) => r.path)
+      .filter((path) => !path.includes(":"))
+      .map((path) => (path.startsWith("/") ? path : `/campus/terminal/${path}`));
+    expect(placeholderPaths.length).toBeGreaterThan(0);
+
+    for (const path of placeholderPaths) {
+      expect(isPlaceholderTarget(router, path), `before ${path}`).toBe(true);
+      await router.push(path);
+      await router.push("/campus");
+      expect(isPlaceholderTarget(router, path), `after visiting ${path}`).toBe(true);
+    }
+  });
+
+  it("가짜 라우터에서도 방문해 컴포넌트가 바뀐 뒤 판정이 유지된다", async () => {
+    const router = fakeRouter(["/campus"]);
+    await router.push("/library");
+    await router.isReady();
+    const record = router.getRoutes().find((r) => r.name === "S21")!;
+    // vue-router가 지연 함수를 불러온 컴포넌트로 바꿔 넣었는지(원인 재현)
+    expect(record.components?.default).not.toBe(placeholderView);
+    await router.push("/campus");
+    expect(isPlaceholderTarget(router, "/library")).toBe(true);
+  });
+});
+
+describe("isPlaceholderTarget — redirect 레코드", () => {
+  it("/campus/terminal처럼 redirect가 있으면 도착하는 화면으로 판정한다", () => {
+    expect(isPlaceholderTarget(fakeRouter([]), "/campus/terminal")).toBe(true);
+    expect(isPlaceholderTarget(fakeRouter(["home"]), "/campus/terminal")).toBe(false);
+  });
+
+  it("함수·이름 redirect와 순환 redirect", () => {
+    const make = (homeReady: boolean) =>
+      createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: "/home", name: "home", component: homeReady ? realView : placeholderView },
+          { path: "/fn", redirect: () => "/home" },
+          { path: "/named", redirect: { name: "home" } },
+          { path: "/loop-a", redirect: "/loop-b" },
+          { path: "/loop-b", redirect: "/loop-a" },
+          { path: "/:pathMatch(.*)*", name: "E01", component: realView },
+        ],
+      });
+    expect(isPlaceholderTarget(make(false), "/fn")).toBe(true);
+    expect(isPlaceholderTarget(make(true), "/fn")).toBe(false);
+    expect(isPlaceholderTarget(make(false), "/named")).toBe(true);
+    expect(isPlaceholderTarget(make(true), "/named")).toBe(false);
+    expect(isPlaceholderTarget(make(true), "/loop-a")).toBe(true);
+  });
+
+  it("실제 라우트 표의 /campus/terminal은 그 redirect 대상과 같은 판정이다", () => {
+    const router = createCampusRouter(createMemoryHistory());
+    expect(isPlaceholderTarget(router, "/campus/terminal")).toBe(
+      isPlaceholderTarget(router, "/campus/terminal/home"),
+    );
+  });
+});

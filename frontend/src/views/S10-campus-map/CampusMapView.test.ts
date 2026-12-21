@@ -1091,7 +1091,8 @@ describe("CampusMapView (S10)", () => {
 
       const cases: Array<[string, string]> = [
         ["arch", "공사 중인 연구동이에요. 곧 문을 열어요."],
-        ["interview-hall", "공사 중인 연구동이에요. 곧 문을 열어요."],
+        // 모의 면접장은 시설(kind: facility)이라 시설 문구
+        ["interview-hall", "공사 중인 시설이에요. 곧 문을 열어요."],
         ["library", "준비 중인 시설이에요."],
         ["hall", "골든벨 화면은 준비 중이에요."],
       ];
@@ -1116,6 +1117,55 @@ describe("CampusMapView (S10)", () => {
       );
       expect(row("도서관").find("a").exists()).toBe(false);
       expect(router.currentRoute.value.path).toBe("/campus");
+
+      wrapper.unmount();
+    });
+
+    it("자리표시 화면(도서관·내 연구실)에 한 번 들렀다 돌아와도 핀은 안내, 닉네임은 글자다", async () => {
+      const buildings: CampusMapBuilding[] = [
+        ...SAMPLE_BUILDINGS,
+        {
+          id: 9,
+          slug: "library",
+          kind: "facility",
+          name: "도서관",
+          status: "open",
+          map_slot: "facility-4",
+          theme: null,
+          module_key: "library",
+          color: "#D8BC8E",
+          sort_order: 9,
+        },
+      ];
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings })
+          : okResponse(config, { events: [] });
+
+      const { wrapper, router, auth } = await mountMap({ placeholderRoutes: ["S21", "S20"] });
+      signIn(auth);
+      await flushPromises();
+      const libraryPin = () => wrapper.get("[data-testid='building-pin'][data-slug='library']");
+      expect(libraryPin().find("a").exists()).toBe(false);
+
+      // 주소창 직접 입력처럼 자리표시 화면에 들어갔다가 캠퍼스로 돌아온다(지연 로드가 일어남)
+      await router.push("/library");
+      await flushPromises();
+      expect(wrapper.find("[data-testid='screen-placeholder']").exists()).toBe(true);
+      await router.push("/my-lab");
+      await flushPromises();
+      await router.push("/campus");
+      await flushPromises();
+
+      expect(libraryPin().find("a").exists()).toBe(false);
+      await libraryPin().get("button").trigger("click");
+      await flushPromises();
+      expect(wrapper.get("[data-testid='campus-notice']").text()).toContain(
+        "준비 중인 시설이에요.",
+      );
+      expect(router.currentRoute.value.path).toBe("/campus");
+      expect(wrapper.find("[data-testid='campus-mylab-link']").exists()).toBe(false);
+      expect(wrapper.get("[data-testid='campus-nickname']").text()).toBe("막다른길");
 
       wrapper.unmount();
     });
