@@ -62,7 +62,7 @@ describe("S26 PostDetailView", () => {
     vi.restoreAllMocks();
   });
 
-  it("본문은 DOMPurify로 정화해 렌더링한다(<script>·이벤트 속성이 남지 않음)", async () => {
+  it("본문의 원문 HTML·위험 링크는 실행되지 않는다(<script>·이벤트 속성·javascript:·data: 링크)", async () => {
     api.getPost.mockResolvedValue(
       makePost({
         body: [
@@ -73,6 +73,8 @@ describe("S26 PostDetailView", () => {
           '<a href="javascript:alert(1)">링크</a>',
           "",
           "[마크다운 링크](javascript:alert(1))",
+          "",
+          "[데이터 링크](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)",
         ].join("\n"),
       }),
     );
@@ -86,7 +88,7 @@ describe("S26 PostDetailView", () => {
     expect(root.querySelector("img")).toBeNull();
     expect(root.querySelector("[onerror]")).toBeNull();
     for (const link of Array.from(root.querySelectorAll("a"))) {
-      expect(link.getAttribute("href") ?? "").not.toMatch(/^\s*javascript:/i);
+      expect(link.getAttribute("href") ?? "").not.toMatch(/^\s*(javascript|data|vbscript):/i);
     }
     expect((window as unknown as Record<string, unknown>).__s26Pwned).toBeUndefined();
   });
@@ -210,6 +212,84 @@ describe("S26 PostDetailView", () => {
     expect(bodies).toEqual(["문맥 교환 때문이에요.", "답글입니다", "새 댓글"]);
     expect(wrapper.find("[data-testid='comment-102']").classes()).toContain("comment-reply");
     expect(wrapper.find("[data-testid='s26-reply-form']").exists()).toBe(false);
+  });
+
+  it("비로그인·미인증에게는 '답글' 버튼을 보이지 않는다(안내는 댓글 영역 아래)", async () => {
+    api.listComments.mockResolvedValue({ items: [makeComment({ id: 100 })], nextCursor: null });
+
+    const anon = await mountS26("/lounge/posts/7", "anon");
+    expect(anon.wrapper.find("[data-testid='comment-100']").exists()).toBe(true);
+    expect(anon.wrapper.find("[data-testid='comment-reply']").exists()).toBe(false);
+    const anonComments = anon.wrapper.find("[data-testid='s26-comments']");
+    expect(anonComments.find("[data-testid='lounge-login-notice']").exists()).toBe(true);
+
+    const unverified = await mountS26("/lounge/posts/7", "unverified");
+    expect(unverified.wrapper.find("[data-testid='comment-reply']").exists()).toBe(false);
+    const unverifiedComments = unverified.wrapper.find("[data-testid='s26-comments']");
+    expect(unverifiedComments.find("[data-testid='lounge-verify-notice']").exists()).toBe(true);
+  });
+
+  it("새 댓글을 단 뒤 '댓글 더 보기'로 받은 옛 댓글은 id 순서로 끼워 넣는다", async () => {
+    api.getPost.mockResolvedValue(makePost({ comment_count: 4 }));
+    api.listComments
+      .mockResolvedValueOnce({
+        items: [makeComment({ id: 100, body: "첫째" }), makeComment({ id: 101, body: "둘째" })],
+        nextCursor: "c-101",
+      })
+      .mockResolvedValueOnce({
+        items: [makeComment({ id: 102, body: "셋째" }), makeComment({ id: 103, body: "넷째" })],
+        nextCursor: null,
+      });
+    api.createComment.mockResolvedValue(
+      makeComment({ id: 300, body: "방금 쓴 댓글", author: { nickname: "작성자" } }),
+    );
+    const { wrapper } = await mountS26();
+
+    await wrapper.find("[data-testid='s26-comment-input']").setValue("방금 쓴 댓글");
+    await wrapper.find("[data-testid='s26-comment-form']").trigger("submit");
+    await flushPromises();
+    await wrapper.find("[data-testid='s26-comments-more']").trigger("click");
+    await flushPromises();
+
+    expect(api.listComments).toHaveBeenLastCalledWith(7, { cursor: "c-101" });
+    const bodies = wrapper.findAll("[data-testid='comment-body']").map((n) => n.text());
+    expect(bodies).toEqual(["첫째", "둘째", "셋째", "넷째", "방금 쓴 댓글"]);
+  });
+
+  it("'댓글 더 보기' 요청 중에 다른 글로 옮겨도 새 글의 '댓글 더 보기'가 막히지 않는다", async () => {
+    const stale = deferred<Awaited<ReturnType<typeof loungeApi.listComments>>>();
+    api.getPost.mockImplementation(async (id: number) => makePost({ id }));
+    api.listComments
+      .mockResolvedValueOnce({ items: [makeComment({ id: 100 })], nextCursor: "c-7" })
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({
+        items: [makeComment({ id: 200, post_id: 8, body: "8번 글 댓글" })],
+        nextCursor: "c-8",
+      })
+      .mockResolvedValueOnce({
+        items: [makeComment({ id: 201, post_id: 8, body: "8번 글 다음 댓글" })],
+        nextCursor: null,
+      });
+    const { wrapper, router } = await mountS26();
+
+    await wrapper.find("[data-testid='s26-comments-more']").trigger("click");
+    expect(wrapper.find("[data-testid='s26-comments-more']").text()).toBe("불러오는 중…");
+
+    await router.push("/lounge/posts/8");
+    await flushPromises();
+    const more = wrapper.find("[data-testid='s26-comments-more']");
+    expect(more.attributes("disabled")).toBeUndefined();
+    expect(more.text()).toBe("댓글 더 보기");
+
+    // 늦게 온 7번 글 응답은 버린다
+    stale.resolve({ items: [makeComment({ id: 999, body: "7번 글 옛 응답" })], nextCursor: null });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("7번 글 옛 응답");
+
+    await wrapper.find("[data-testid='s26-comments-more']").trigger("click");
+    await flushPromises();
+    expect(api.listComments).toHaveBeenLastCalledWith(8, { cursor: "c-8" });
+    expect(wrapper.text()).toContain("8번 글 다음 댓글");
   });
 
   it("댓글 작성 429는 쓰기 제한 안내를 보여 준다", async () => {

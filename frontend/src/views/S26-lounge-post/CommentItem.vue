@@ -134,7 +134,7 @@ async function saveEdit(): Promise<void> {
       </form>
       <p v-else class="comment-body mb-0 text-ink" data-testid="comment-body">{{ comment.body }}</p>
 
-      <div v-if="!editing" class="d-flex flex-wrap gap-2 mt-2">
+      <div v-if="!editing" class="d-flex flex-wrap align-items-center gap-2 mt-2">
         <button
           v-if="canReply && !isReply"
           type="button"
@@ -221,10 +221,15 @@ async function saveEdit(): Promise<void> {
   color: var(--color-ink-strong);
 }
 
+/* 링크형 버튼: 테두리·배경이 없으므로 보기 크기는 그대로 두고 누르는 영역만 44px로 맞춘다. */
 .comment-action {
   color: var(--color-ink-muted);
-  padding: 0.25rem 0.4rem;
-  min-height: 32px;
+  padding: 0.25rem 0.6rem;
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .comment-action:hover,
@@ -246,6 +251,9 @@ async function saveEdit(): Promise<void> {
 }
 
 .touch-btn {
-  min-height: 36px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 </style>

@@ -163,7 +163,10 @@ async function loadMoreComments(): Promise<void> {
     const page = await listComments(id, { cursor: commentsCursor.value });
     if (disposed || mySeq !== loadSeq) return;
     const seen = new Set(comments.value.map((c) => c.id));
-    comments.value = [...comments.value, ...page.items.filter((c) => !seen.has(c.id))];
+    // 그사이 새로 쓴 댓글이 앞 쪽 끝에 붙어 있을 수 있으므로 서버 순서(id 오름차순)로 다시 맞춘다.
+    comments.value = [...comments.value, ...page.items.filter((c) => !seen.has(c.id))].sort(
+      (a, b) => a.id - b.id,
+    );
     commentsCursor.value = page.nextCursor;
   } catch (err: unknown) {
     if (disposed || mySeq !== loadSeq) return;
@@ -181,6 +184,10 @@ async function loadPost(): Promise<void> {
   post.value = null;
   comments.value = [];
   commentsCursor.value = null;
+  // 이전 글의 댓글 요청은 seq가 달라 버려지므로 그 플래그도 여기서 내린다.
+  commentsLoading.value = false;
+  commentsMoreLoading.value = false;
+  commentsError.value = null;
   authPrompt.value = null;
   actionError.value = null;
   replyTarget.value = null;
@@ -548,7 +555,7 @@ onBeforeUnmount(() => {
                 :is-reply="thread.comment.parent_id != null"
                 :is-accepted="acceptedId === thread.comment.id"
                 :can-accept="canAccept"
-                :can-reply="!thread.comment.is_deleted"
+                :can-reply="!thread.comment.is_deleted && canWrite"
                 :accept-busy="acceptBusy"
                 @reply="openReply"
                 @updated="onCommentUpdated"
@@ -698,6 +705,17 @@ onBeforeUnmount(() => {
 
 .post-title {
   word-break: keep-all;
+}
+
+/* 본문 이미지·표·코드가 좁은 화면에서 가로로 넘치지 않게 한다. */
+.post-body :deep(img) {
+  max-width: 100%;
+  height: auto;
+}
+
+.post-body :deep(pre) {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .post-actions {
