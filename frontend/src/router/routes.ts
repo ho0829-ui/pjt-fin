@@ -221,7 +221,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/researchers/:nickname",
     name: "S30",
-    component: placeholderView,
+    component: () => import("@/views/S30-researcher/ResearcherProfileView.vue"),
     meta: { screenIds: ["S30"], title: "연구원 프로필·팔로우", owner: "B", layout: "default" },
   },
   {
