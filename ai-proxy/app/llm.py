@@ -46,6 +46,8 @@ MOCK_OK_CHUNK_DELAY_SEC: float = 0.01
 MOCK_SLOW_FIRST_CHUNK_DELAY_SEC: float = 3.0
 MOCK_SLOW_CHUNK_DELAY_SEC: float = 0.3
 MOCK_CHUNK_SIZE: int = 6
+# ``stream_error``: number of token chunks sent before the stream fails mid-answer.
+MOCK_STREAM_ERROR_AFTER_CHUNKS: int = 3
 
 PingMethod = Literal["mock", "models", "chat"]
 _T = TypeVar("_T")
@@ -314,6 +316,11 @@ class MockLLMClient:
         if self._scenario == "slow":
             await self._sleep(self._slow_first_chunk_delay_sec)
 
+        if self._scenario == "stream_error":
+            # Embedding/search and the first tokens succeed, then the stream breaks (the
+            # "answer cut off" path). With no tokens at all this fails before the first chunk.
+            pieces = pieces[:MOCK_STREAM_ERROR_AFTER_CHUNKS]
+
         for idx, piece in enumerate(pieces):
             if idx > 0:
                 delay = (
@@ -324,6 +331,12 @@ class MockLLMClient:
                 if delay > 0:
                     await self._sleep(delay)
             yield StreamChunk(text=piece, done=False)
+
+        if self._scenario == "stream_error":
+            raise AIUnavailableError(
+                "AI 답변이 도중에 끊겼어요. 잠시 후 다시 시도해 주세요.",
+                reason="upstream_error",
+            )
 
         yield StreamChunk(
             text="",
