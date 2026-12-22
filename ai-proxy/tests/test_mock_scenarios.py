@@ -12,7 +12,7 @@ from httpx import AsyncClient
 from app import main as main_mod
 from app.budget import ai_budget_key
 from app.config import get_settings, reset_settings_cache
-from app.llm import MockLLMClient
+from app.llm import MockLLMClient, estimate_tokens
 from app.redis_store import get_async_redis
 
 
@@ -240,10 +240,36 @@ async def test_mock_stream_error_scenario_breaks_stream_after_tokens(
     tokens = "".join(data["text"] for name, data in events if name == "token")
     assert tokens == reply[:18]
 
-    # Partial usage settled (input + received output), and the call is logged as an error.
-    assert int(await redis.get(ai_budget_key(settings=cfg)) or 0) > budget_before
+    # Partial usage settled (input + received output, not the reserved max_tokens), and the call
+    # is logged as an error.
+    used = int(await redis.get(ai_budget_key(settings=cfg)) or 0) - budget_before
+    assert used == estimate_tokens("hi") + estimate_tokens(reply[:18])
+    assert 0 < used < 50
     records = [r for r in caplog.records if getattr(r, "route", None) == "/internal/chat/stream"]
     assert [getattr(r, "result", None) for r in records] == ["error"]
+
+
+async def test_mock_without_mock_reply_never_echoes_prompt(
+    api_client: AsyncClient,
+    proxy_env: dict[str, str],
+) -> None:
+    """Django in live mode sends no mock_reply; the assembled prompt must not reach the answer."""
+    headers = {"X-Internal-Token": proxy_env["token"]}
+    replies: set[str] = set()
+    for prompt in ("<<자료-abc123>>\n내부 자료 센티넬\n<</자료-abc123>>", "다른 질문", " "):
+        body = {"messages": [{"role": "user", "content": prompt}], "max_tokens": 128}
+        r_chat = await api_client.post("/internal/chat", headers=headers, json=body)
+        assert r_chat.status_code == 200
+        replies.add(r_chat.json()["content"])
+        r_stream = await api_client.post("/internal/chat/stream", headers=headers, json=body)
+        assert r_stream.status_code == 200
+        events = parse_sse(r_stream.text)
+        assert events[-1][0] == "done"
+        replies.add("".join(data["text"] for name, data in events if name == "token"))
+    assert len(replies) == 1  # one fixed sentence whatever the prompt is
+    reply = replies.pop()
+    assert reply.startswith("[목업 응답]")
+    assert not any(part in reply for part in ("<<", "자료-", "센티넬", "질문"))
 
 
 async def test_mock_stream_error_client_unit_yields_then_raises() -> None:
