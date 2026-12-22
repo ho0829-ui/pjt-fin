@@ -32,6 +32,7 @@ import {
   stageRows,
   stationsAt,
   tcpAckNote,
+  TOTAL_TIME_LABEL,
   type CompareVariant,
   type UrlJourneyField,
 } from "./urlJourneyHelpers";
@@ -883,7 +884,7 @@ defineExpose({
       <div class="row g-3">
         <div class="col-6 col-md-3">
           <div class="summary-card p-3 h-100">
-            <span class="small text-ink-muted d-block mb-1">총 시간</span>
+            <span class="small text-ink-muted d-block mb-1">{{ TOTAL_TIME_LABEL }}</span>
             <strong class="font-mono fs-4 text-ink-strong" data-testid="url-total">
               {{ formatMs(simulationResult.total_ms) }}
             </strong>
@@ -1077,13 +1078,6 @@ defineExpose({
 .seg-btn-active:disabled {
   box-shadow: inset 0 0 0 1px var(--color-ink-subtle);
   color: var(--color-ink-muted);
-}
-
-/* Bootstrap .btn이 지운 전역 포커스 외곽선을 되살린다 */
-.seg-btn:focus-visible,
-.accent-btn:focus-visible {
-  outline: 2px solid var(--color-ink-strong);
-  outline-offset: 2px;
 }
 
 .accent-range {

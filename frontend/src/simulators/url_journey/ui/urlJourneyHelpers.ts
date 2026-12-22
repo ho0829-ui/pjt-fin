@@ -50,6 +50,8 @@ export const REQUEST_LABELS: Record<RequestNo, string> = {
   2: "요청 2 · 리소스",
 };
 
+export const TOTAL_TIME_LABEL = "총 시간";
+
 export const ENDPOINT_LABELS = {
   client: "브라우저",
   dns: "DNS 서버",

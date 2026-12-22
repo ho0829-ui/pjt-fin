@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router";
 
 import type { ApiError } from "@/api/errors";
 import type { ExperimentMisconceptionPublic } from "@/api/experiments";
+import { urlJourneyMetricBoxes } from "@/simulators/url_journey/ui/urlJourneyMetrics";
 
 import {
   formatAnswerLabel,
@@ -36,6 +37,8 @@ const emit = defineEmits<{
 const answeredQuestions = computed(() =>
   props.questions.filter((q) => props.answers[q.id]?.answer !== undefined),
 );
+
+const urlJourneyBoxes = computed(() => urlJourneyMetricBoxes(props.metrics));
 
 const resultLink = computed(() => {
   const path = `/experiments/${props.experimentSlug}/result`;
@@ -95,6 +98,12 @@ onMounted(() => {
           <div class="metric-box p-3">
             <span class="small text-ink-subtle d-block">문맥 교환</span>
             <strong class="font-mono fs-4 text-ink-strong">{{ metrics.context_switches }}회</strong>
+          </div>
+        </div>
+        <div v-for="box in urlJourneyBoxes" :key="box.key" class="col-12 col-sm-4">
+          <div class="metric-box p-3">
+            <span class="small text-ink-subtle d-block">{{ box.label }}</span>
+            <strong class="font-mono fs-4 text-ink-strong">{{ box.value }}</strong>
           </div>
         </div>
       </div>
