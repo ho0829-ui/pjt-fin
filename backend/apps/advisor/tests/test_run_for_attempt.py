@@ -52,7 +52,7 @@ def test_assigns_from_misconception_config_without_llm() -> None:
     # T3 shows the misconception on its own line; the guidance says what to check instead.
     assert "RR이 항상 SJF보다 평균 대기 시간이 짧다" not in assignment.reason
     assert assignment.reason == (
-        "퀴즈에서 'RR'을(를) 골랐어요. 과제 실험은 algorithm RR, quantum 1(으)로 맞춰 열려요. "
+        "퀴즈에서 'RR' 선택지를 골랐어요. 과제 실험은 타임 퀀텀 1 설정으로 열려요. "
         "시뮬레이터를 돌려 결과 수치가 처음 예상한 것과 같은지 확인해 봐요."
     )
     assert "q1" not in assignment.reason
@@ -68,6 +68,32 @@ def test_assigns_from_misconception_config_without_llm() -> None:
     assert run.tokens == 0
     assert any(step["tool"] == "build_simulator_config" for step in run.steps)
     assert any(step["tool"] == "assign_task" for step in run.steps)
+
+
+@pytest.mark.django_db
+def test_reason_describes_only_changed_settings_of_synced_full_config() -> None:
+    """Content sync stores the full merged config in ``misconceptions[].config``."""
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(
+        misconceptions=[
+            {
+                "id": "sjf-always-optimal",
+                "text": "SJF가 항상 가장 짧다",
+                "config": {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"},
+            }
+        ],
+        question_misconception="sjf-always-optimal",
+    )
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="SJF")
+
+    result = services.run_for_attempt(attempt.id)
+
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"}
+    assert assignment.reason == (
+        "퀴즈에서 'SJF' 선택지를 골랐어요. 과제 실험은 알고리즘 SJF 설정으로 열려요. "
+        "시뮬레이터를 돌려 결과 수치가 처음 예상한 것과 같은지 확인해 봐요."
+    )
 
 
 @pytest.mark.django_db
@@ -95,7 +121,8 @@ def test_schema_validation_failure_falls_back_to_base_config() -> None:
     assert "타임 퀀텀이 0이면 가장 빠르다" not in assignment.reason
     # The rejected override (quantum 0) is not described; generic "what to check" guidance only.
     assert "quantum" not in assignment.reason
-    assert assignment.reason.startswith("퀴즈에서 'RR'을(를) 골랐어요. ")
+    assert "퀀텀" not in assignment.reason
+    assert assignment.reason.startswith("퀴즈에서 'RR' 선택지를 골랐어요. ")
     assert "시뮬레이터를 직접 돌려 보고" in assignment.reason
 
     run = AgentRun.objects.get(pk=result.agent_run_id)

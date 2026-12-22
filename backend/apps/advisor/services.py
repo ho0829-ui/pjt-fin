@@ -667,17 +667,15 @@ def run_for_attempt(
                         tokens=steps.tokens,
                     )
                 final_config = dict(base_config)
-                applied_override: dict[str, Any] = {}
             else:
                 final_config = merged
-                applied_override = linked_misc.config
 
             return _persist_assignment(
                 user_id=user.id,
                 experiment_id=experiment.id,
                 misconception_id=linked_misc.id,
                 misconception_text=linked_misc.text,
-                reason=build_misconception_reason(attempt.answer, applied_override),
+                reason=build_misconception_reason(attempt.answer, final_config, base_config),
                 simulator_config=final_config,
                 steps=steps,
                 reviews_updated=reviews_updated,
