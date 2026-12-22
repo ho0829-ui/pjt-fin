@@ -64,7 +64,6 @@ quizzes:
       - "세 가지 이상 현상은 삽입, 갱신, 그리고 하나가 더 있습니다."
       - "정답은 삭제 이상입니다. 수강 기록을 지웠을 뿐인데 과목이라는 다른 사실까지 함께 사라졌습니다."
     explanation: "서로 다른 사실이 한 행에 묶여 있으면 한쪽을 지울 때 다른 쪽도 잃는다. 과목을 별도 표로 분리하면 수강생이 없어도 과목 정보는 남는다. 팬텀 리드는 동시성 제어에서 다루는 전혀 다른 현상이다."
-    misconception: normalization-is-for-saving-space
     concepts: [database-normalization]
     golden_bell_ok: true
   - id: q3
