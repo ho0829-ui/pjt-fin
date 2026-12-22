@@ -227,7 +227,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/control-room",
     name: "S24",
-    component: placeholderView,
+    component: () => import("@/views/S24-control-room/ControlRoomView.vue"),
     meta: { screenIds: ["S24"], title: "관제실", owner: "A", layout: "default" },
   },
   {
