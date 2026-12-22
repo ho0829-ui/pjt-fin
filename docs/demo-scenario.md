@@ -289,6 +289,35 @@ print(SemanticCache.objects.filter(expires_at__gt=now).update(expires_at=now), '
 - 하루 예산(`AI_DAILY_BUDGET_TOKENS`)이 비어 있거나 0이면 제한이 없다. 값이 있으면 시연 1회(약 7,800토큰)와 리허설 횟수를 합친 것보다 넉넉한지 본다. mock으로 물어본 토큰도 같은 예산에 더해진다.
 - 질문 한도는 계정마다 하루 30번(`AI_USER_DAILY_LIMIT`), 1분에 10번(`AI_USER_RPM`)이다. 캐시로 나온 답과 mock 답도 1번으로 센다. 하루 예산과 하루 질문 수는 KST 자정에 0부터 다시 센다. 당일 리허설을 많이 하면 다른 계정으로 한다.
 
+### 2.8 이미 쓰던 DB를 시연용으로 올리기
+
+예전에 데이터를 넣은 DB는 지우지 않고 이 순서로 올린다. 서버와 Celery 워커는 먼저 모두 끈다.
+
+> 2026-12-23에 보니 메인 체크아웃의 `campus_v2`는 계정도 콘텐츠도 없는 빈 DB였다. **비어 있으면 이 절 대신 2.1절을 그대로 한다**(`community.json`까지 4개, 2557개). 아래 명령에서 `sync_content`가 `experiments=+24`로 나오면 빈 DB였다는 뜻이다.
+
+```bash
+# 0) 되돌릴 수 있게 백업 (저장소 밖에 둔다. 계정 이메일이 들어 있으니 공유하지 않는다)
+docker exec campus-postgres pg_dump -U app -Fc campus_v2 > ~/campus_v2-before-demo.dump
+
+# 1) 코드 (저장소 루트)
+git switch main && git pull --ff-only
+
+# 2) DB와 콘텐츠 (backend/) — community.json은 다시 넣지 않는다
+cd backend && uv sync --locked
+uv run python manage.py migrate
+uv run python manage.py sync_content                       # errors=0
+uv run python manage.py loaddata fixtures/concepts.json fixtures/concept_links.json fixtures/videos.json
+                                                           # Installed 2376 object(s) from 3 fixture(s)
+# 3) ai-proxy를 live로 띄우고(2.2절) /health가 "llm_mode":"live"인지 본 뒤에 임베딩
+LLM_MODE=live uv run python manage.py embed_content        # 끝나면 --dry-run이 created=0 deleted=0
+
+# 4) 화면 (frontend/)
+cd ../frontend && pnpm install --frozen-lockfile && pnpm build
+```
+
+5. 2.7절의 캐시 만료 명령을 한 번 실행한다.
+6. 2.3절대로 서버를 띄우고, 새 계정으로 1절의 5~9번을 한 번 해 본다.
+
 ## 3. live·mock 전환과 비상 대책
 
 ### 3.1 live → mock 전환
