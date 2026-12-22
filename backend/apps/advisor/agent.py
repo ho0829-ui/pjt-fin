@@ -675,7 +675,7 @@ def _handle_assign_task(
 ) -> AgentOutcome | dict[str, Any]:
     ctx = state.ctx
     inline_override = args.get("config")
-    if inline_override is not None:
+    if inline_override is not None and inline_override != {}:
         state.request_config(None)  # rejected unless it passes validation below
     options_by_id = {m.id: m for m in ctx.available_misconceptions}
     raw_misc_id = args.get("misconception_id")
@@ -710,6 +710,21 @@ def _handle_assign_task(
 
     verified_misc_id = chosen_option.id if chosen_option is not None else None
 
+    # Config validated earlier by build_simulator_config.
+    # When a predefined misconception is chosen, never attach a config built for another option.
+    if chosen_option is not None:
+        candidate = state.candidates_by_misc.get(chosen_option.id)
+    else:
+        candidate = state.last_valid_config
+
+    # Models often fill the optional ``config`` with ``{}``: treat it as not sent when a validated
+    # config is waiting. Otherwise it is the base config and is checked as such below.
+    if inline_override == {}:
+        if candidate is not None:
+            inline_override = None
+        else:
+            state.request_config(None)
+
     # 1) Direct config supplied in assign_task
     if inline_override is not None:
         started = time.perf_counter()
@@ -732,12 +747,7 @@ def _handle_assign_task(
         if errors == [SAME_AS_BASE_ERROR] and can_retry:
             return {"ok": False, "errors": errors}
 
-    # 2) Previously validated candidate config from build_simulator_config.
-    # When a predefined misconception is chosen, never attach a config built for another option.
-    if chosen_option is not None:
-        candidate = state.candidates_by_misc.get(chosen_option.id)
-    else:
-        candidate = state.last_valid_config
+    # 2) Previously validated candidate config
     if candidate is not None:
         return AgentOutcome(
             status="assign",

@@ -1235,6 +1235,30 @@ def test_config_equal_to_base_is_rejected_with_the_reason(override: dict[str, An
     assert outcome.config_source == "llm"
 
 
+def test_empty_inline_config_uses_the_config_validated_before() -> None:
+    empty = _tool_call_reply(
+        "assign_task", {"misconception": "오개념", "reason": "새 카드 안내", "config": {}}
+    )
+    build = _tool_call_reply("build_simulator_config", {"config": NEW_STEPS})
+    outcome, steps, chat = _run_plain("panel", [build, empty])
+    assert chat.call_count == 2
+    assert outcome.status == "assign"
+    assert outcome.config == NEW_STEPS
+    assert outcome.reason == "새 카드 안내"
+    assert [s["tool"] for s in steps.steps] == ["build_simulator_config", "assign_task"]
+
+
+def test_empty_inline_config_without_a_validated_one_is_returned() -> None:
+    empty = _tool_call_reply(
+        "assign_task", {"misconception": "오개념", "reason": "안내", "config": {}}
+    )
+    build = _tool_call_reply("build_simulator_config", {"config": NEW_STEPS})
+    outcome, _, chat = _run_plain("panel", [empty, build, ASSIGN_REPLY])
+    assert "기본 설정과 똑같아" in _tool_results(chat)[0]
+    assert chat.call_count == 3
+    assert outcome.config == NEW_STEPS
+
+
 def test_inline_config_equal_to_base_is_returned_until_the_last_step() -> None:
     same = _tool_call_reply(
         "assign_task", {"misconception": "오개념", "reason": "안내", "config": PANEL_BASE}
