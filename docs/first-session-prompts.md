@@ -40,7 +40,7 @@ README.md → CLAUDE.md → docs/ownership.md → docs/handoff-checklist.md → 
 3. Vite 프록시 (/api → API_MODE에 따라 Prism 또는 Core, /ai → AI, /rt → Realtime ws. 포트는 .env), `pnpm gen:api`
 4. S10 캠퍼스 지도 셸: 임시 배경 이미지 + 핀 오버레이 + 연구원 단말기 프레임(T1 홈). openapi 1차가 아직 없으면 정적 JSON으로 시작
 
-먼저 계획을 보여주고 확인받은 뒤 구현해. 끝나면 docs/worklog/giyoung/오늘날짜.md에 요약을 추가해.
+먼저 계획을 보여주고 확인받은 뒤 구현해. 끝나면 docs/worklog/kiyoung/오늘날짜.md에 요약을 추가해.
 ```
 
 ## 3. 콘텐츠 (A 최재호, worktree `wt-content`, Antigravity)
