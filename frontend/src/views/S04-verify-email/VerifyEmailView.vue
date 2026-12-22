@@ -223,8 +223,16 @@ onMounted(async () => {
 
     <template #footer>
       <div class="d-flex justify-content-between align-items-center small">
-        <RouterLink to="/login" class="touch-target px-2 text-ink-muted">로그인</RouterLink>
-        <RouterLink to="/campus" class="touch-target px-2 text-ink-strong">캠퍼스 지도</RouterLink>
+        <RouterLink
+          v-if="status !== 'verified'"
+          to="/login"
+          class="touch-target px-2 text-ink-muted"
+        >
+          로그인
+        </RouterLink>
+        <RouterLink to="/campus" class="touch-target px-2 text-ink-strong ms-auto">
+          캠퍼스 지도
+        </RouterLink>
       </div>
     </template>
   </AuthCard>

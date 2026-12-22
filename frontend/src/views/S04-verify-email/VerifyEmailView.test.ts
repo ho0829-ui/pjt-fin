@@ -291,6 +291,9 @@ describe("S04 VerifyEmailView", () => {
     expect(wrapper.get("[data-testid='verify-already-campus']").attributes("href")).toBe("/campus");
     expect(wrapper.get("h1").text()).toBe("이메일 인증");
     expect(wrapper.find("form").exists()).toBe(false);
+    // 이미 로그인한 사용자이므로 아래 "로그인" 링크는 숨긴다.
+    expect(wrapper.find("a[href='/login']").exists()).toBe(false);
+    expect(wrapper.get("footer").text()).toBe("캠퍼스 지도");
     expect(wrapper.find("[role='alert']").exists()).toBe(false);
     expect(calls).toEqual(["/auth/token/refresh"]);
     wrapper.unmount();
@@ -319,6 +322,7 @@ describe("S04 VerifyEmailView", () => {
     const { wrapper } = await mountVerify("/auth/verify-email", false, true);
 
     expect(wrapper.get("h1").text()).toBe("인증 메일 다시 받기");
+    expect(wrapper.get("footer a[href='/login']").text()).toBe("로그인");
     expect(wrapper.get("[data-testid='verify-resend-intro']").text()).toContain(
       "인증 메일을 다시 보내 드려요",
     );
