@@ -11,6 +11,8 @@ repos:
       - id: trailing-whitespace
       - id: check-added-large-files
         args: ["--maxkb=1024"]
+        # 웹용으로 압축한 3D 모델만 예외. `.blend`와 압축 전 원본은 저장소에 넣지 않는다.
+        exclude: ^frontend/public/models/
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
