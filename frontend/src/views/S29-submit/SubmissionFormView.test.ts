@@ -150,6 +150,28 @@ describe("S29 학회 제출", () => {
     expect(router.currentRoute.value.path).toBe("/conference");
   });
 
+  it("보내는 중 로그인이 풀리면 쓰던 글을 남긴 채 로그인을 안내한다", async () => {
+    api.createSubmission.mockRejectedValue(apiError(401, "AUTH_REQUIRED"));
+    const { wrapper } = await mountS29();
+    await pick(wrapper, "db_index");
+    await write(wrapper, "제목", "설명");
+    await send(wrapper);
+    expect(at(wrapper, "lounge-login-notice").text()).toContain("로그인이 풀렸어요");
+    expect(at(wrapper, "s29-title").element).toHaveProperty("value", "제목");
+  });
+
+  it("쓰던 중에만 새로고침·탭 닫기를 막는다", async () => {
+    const blocksUnload = (): boolean => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const { wrapper } = await mountS29();
+    expect(blocksUnload()).toBe(false);
+    await write(wrapper, "제목", "");
+    expect(blocksUnload()).toBe(true);
+  });
+
   it("반려된 내 제출물을 불러와 고치고, 바꾼 것이 없으면 보내지 않는다", async () => {
     api.getSubmission.mockResolvedValue(
       makeSubmission({ status: "rejected", review_note: "제목을 바꿔 주세요." }),
