@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { assertBakedTextures } from "./assets";
+import { assertBakedTextures, ROOM_SHADOW_MAP } from "./assets";
 import { disposeObject3D } from "./dispose";
 import {
   assignModelNodes,
@@ -16,6 +16,7 @@ import {
   type CameraRig,
 } from "./layout";
 import { LOW_QUALITY_FPS_CAP } from "./quality";
+import { applyRoomShadows } from "./roomShadows";
 import { createRoomStages, type RoomStages } from "./roomStages";
 import { buildThemeSkin } from "./themes";
 import { readCssTokenColor } from "./tokens";
@@ -111,6 +112,7 @@ export function createLabScene(
   let modelLoading = Boolean(options.loadModel);
   let modelSlots: Map<string, ModelSlot> | null = null;
   let roomStages: RoomStages | null = null;
+  let roomShadowMap: THREE.Texture | null = null;
   let wantedStage = options.roomStages?.stage ?? 0;
 
   const width = canvas.clientWidth || canvas.width || 960;
@@ -858,6 +860,18 @@ export function createLabScene(
         (mat as THREE.MeshBasicMaterial).fog = false;
       }
     });
+    const shadowMap = model.userData[ROOM_SHADOW_MAP] as THREE.Texture | undefined;
+    let shadowAmounts: number[] | null = null;
+    if (shadowMap) {
+      roomShadowMap = shadowMap;
+      // 재질이 둘 이상인 방은 벽 모델이 여러 메시로 나뉘므로 재질 이름으로 찾는다.
+      model.traverse((object) => {
+        const { material } = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+        if (material?.name === "Bake_shell") {
+          shadowAmounts = applyRoomShadows(material, shadowMap);
+        }
+      });
+    }
     scene.fog = null;
     // 모델 둘레는 화면 바탕과 같은 색으로 이어지게 한다.
     const light = document.documentElement.dataset.bsTheme === "light";
@@ -904,9 +918,9 @@ export function createLabScene(
     const focused = options.focusSlug ? assignedSlots.get(options.focusSlug) : undefined;
     if (options.roomStages) {
       roomStages = createRoomStages(model, options.roomStages.stages, {
-        renderer,
         keepObject: focused?.object ?? null,
         reducedMotion,
+        shadowAmounts,
       });
       roomStages.jumpTo(options.roomStages.stage);
       // 방을 잠깐 보여 준 뒤에 새 물건을 들여온다.
@@ -995,6 +1009,7 @@ export function createLabScene(
       }
 
       disposeObject3D(scene);
+      roomShadowMap?.dispose();
       renderer.forceContextLoss();
       renderer.dispose();
     },
