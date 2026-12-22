@@ -30,10 +30,10 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 | 17 | [`docs/spec/11-experiment-types.md`](docs/spec/11-experiment-types.md) | 실험 타입별 설정 형식 (`docs/openapi/schemas/experiment-types/` 공용 계약) |
 
 - v1 문서 아카이브 (FastAPI 4서비스 + React 19): [`docs/v1/README.md`](docs/v1/README.md) · [`docs/v1/spec/`](docs/v1/spec/) · [`docs/v1/first-session-prompts.md`](docs/v1/first-session-prompts.md)
-- v2 명세 초안(최기영): [`docs/planning/v2-spec-draft-giyoung.md`](docs/planning/v2-spec-draft-giyoung.md)
+- v2 명세 초안(최기영): [`docs/planning/v2-spec-draft-kiyoung.md`](docs/planning/v2-spec-draft-kiyoung.md)
 - 디자인 시안: [`docs/design/mockups/`](docs/design/mockups/) · 이미지 프롬프트: [`docs/design/prompts.md`](docs/design/prompts.md)
 - 실험 콘텐츠 규칙·템플릿: [`content/CLAUDE.md`](content/CLAUDE.md) · [`content/_template.md`](content/_template.md)
-- 작업 일지(사람별): `docs/worklog/jaeho/`, `docs/worklog/giyoung/`
+- 작업 일지(사람별): `docs/worklog/jaeho/`, `docs/worklog/kiyoung/`
 
 ---
 
