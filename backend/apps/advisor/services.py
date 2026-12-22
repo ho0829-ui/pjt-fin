@@ -27,6 +27,7 @@ from apps.advisor.models import (
     AssignmentStatus,
     ReviewSchedule,
 )
+from apps.advisor.reasons import build_misconception_reason
 from apps.assistant.guards import is_budget_exceeded
 from apps.common.exceptions import ApiError, ErrorCode, NotFound
 from apps.common.redis import get_redis, rkey
@@ -50,7 +51,6 @@ REVIEWED_CLAIM_TTL_SEC = 10 * 60
 REVIEWED_TTL_SEC = 2 * 24 * 60 * 60
 DAILY_RUNS_TTL_SEC = 2 * 24 * 60 * 60
 MISCONCEPTION_DUE_DAYS = 3
-CHOSEN_ANSWER_MAX_CHARS = 50
 
 ASSIGNMENT_DETAIL_QUESTIONS_LIMIT = 5
 TODAY_REVIEWS_LIMIT = 100
@@ -150,36 +150,6 @@ def due_at_for_days(days: int, now: datetime | None = None) -> datetime:
     """End (23:59:59 KST) of the ``days``-th KST service day (today = 1st day)."""
     today = service_date(utc_now() if now is None else now)
     return kst_midnight(today + timedelta(days=days)) - timedelta(seconds=1)
-
-
-def _format_answer_label(answer: Any) -> str | None:
-    if isinstance(answer, bool):
-        return "O" if answer else "X"
-    if isinstance(answer, str) and answer.strip():
-        text = " ".join(answer.split())
-        if len(text) > CHOSEN_ANSWER_MAX_CHARS:
-            return text[:CHOSEN_ANSWER_MAX_CHARS] + "…"
-        return text
-    return None
-
-
-def build_misconception_reason(
-    question_key: str,
-    answer: Any,
-    misconception_text: str | None,
-) -> str:
-    """Build banner text for an assignment (always includes misconception text when present)."""
-    label = _format_answer_label(answer)
-    if label:
-        head = f"{question_key}에서 '{label}'을(를) 골랐어요."
-    else:
-        head = f"{question_key}를 틀렸어요."
-    if misconception_text:
-        return (
-            f"{head} '{misconception_text}'라고 생각했다면, "
-            "이 설정으로 시뮬레이터를 직접 돌려 보며 정말 그런지 확인해 봐요."
-        )
-    return f"{head} 이 설정으로 시뮬레이터를 직접 돌려 보며 동작을 확인해 봐요."
 
 
 def _question_concept_ids(question: Question) -> list[int]:
@@ -705,7 +675,7 @@ def run_for_attempt(
                 experiment_id=experiment.id,
                 misconception_id=linked_misc.id,
                 misconception_text=linked_misc.text,
-                reason=build_misconception_reason(question.key, attempt.answer, linked_misc.text),
+                reason=build_misconception_reason(attempt.answer, final_config, base_config),
                 simulator_config=final_config,
                 steps=steps,
                 reviews_updated=reviews_updated,

@@ -12,7 +12,8 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 LLMMode = Literal["mock", "live"]
-MockScenario = Literal["ok", "slow", "error", "budget_exceeded"]
+MockScenario = Literal["ok", "slow", "error", "stream_error", "budget_exceeded"]
+MOCK_SCENARIOS: tuple[str, ...] = ("ok", "slow", "error", "stream_error", "budget_exceeded")
 EnvName = Literal["local", "dev", "test", "prod"]
 ReasoningEffort = Literal["none", "low", "medium", "high", "xhigh"]
 
@@ -128,9 +129,9 @@ def load_settings() -> Settings:
         raise ValueError(f"LLM_MODE must be 'mock' or 'live' (got {raw_mode!r}).")
 
     raw_scenario = os.environ.get("LLM_MOCK_SCENARIO", "ok").strip().lower() or "ok"
-    if raw_scenario not in ("ok", "slow", "error", "budget_exceeded"):
+    if raw_scenario not in MOCK_SCENARIOS:
         raise ValueError(
-            "LLM_MOCK_SCENARIO must be one of ok, slow, error, budget_exceeded "
+            "LLM_MOCK_SCENARIO must be one of ok, slow, error, stream_error, budget_exceeded "
             f"(got {raw_scenario!r})."
         )
 

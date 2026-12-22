@@ -321,7 +321,7 @@ AI_PROXY_URL = (
 INTERNAL_API_TOKEN = os.environ.get("INTERNAL_API_TOKEN", "").strip()
 LLM_MODE = _parse_choice("LLM_MODE", "mock", ("mock", "live"))
 LLM_MOCK_SCENARIO = _parse_choice(
-    "LLM_MOCK_SCENARIO", "ok", ("ok", "slow", "error", "budget_exceeded")
+    "LLM_MOCK_SCENARIO", "ok", ("ok", "slow", "error", "stream_error", "budget_exceeded")
 )
 AI_USER_RPM = _parse_int_range(
     "AI_USER_RPM", "10", min_value=0, max_value=600, blank_as_default=True
