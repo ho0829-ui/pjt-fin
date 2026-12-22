@@ -212,7 +212,7 @@ def test_admin_review_accept_creates_discussion_post_and_prevents_double_accept(
     assert post.user_id == member.id
     assert post.category == PostCategory.CONFERENCE
     assert post.title == f"[학회] {long_title}"[:100]
-    assert post.body == f"{sub.abstract}\n\n학회장에서 보기: /conference/{sub.id}"
+    assert post.body == f"{sub.abstract}\n\n[학회장에서 보기](/conference/{sub.id})"
 
     # Double accept -> 409 INVALID_STATE, still only 1 Post
     res_dup = api_client.patch(
