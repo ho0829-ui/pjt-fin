@@ -54,7 +54,7 @@ describe("S04 VerifyEmailView", () => {
     apiClient.defaults.adapter = originalAdapter;
   });
 
-  async function mountVerify(initialPath: string, loggedIn = false) {
+  async function mountVerify(initialPath: string, loggedIn = false, restoreAnonymous = false) {
     const pinia = createPinia();
     setActivePinia(pinia);
     const auth = useAuthStore();
@@ -63,6 +63,9 @@ describe("S04 VerifyEmailView", () => {
         ...unverifiedSession,
         user: { ...unverifiedSession.user },
       });
+    } else if (restoreAnonymous) {
+      // 비로그인 세션 복구(refresh 401)까지 끝난 상태로 시작한다.
+      await auth.restoreSession();
     }
 
     const router = createCampusRouter(createMemoryHistory());
@@ -173,6 +176,7 @@ describe("S04 VerifyEmailView", () => {
     expect(verifyCalls).toBe(1);
     expect(router.currentRoute.value.fullPath).toBe("/auth/verify-email");
     expect(wrapper.find("[data-testid='verify-failed']").exists()).toBe(true);
+    expect(wrapper.get("h1").text()).toBe("이메일 인증");
     expect(wrapper.find("[data-testid='verify-failure-msg']").text()).toContain(
       "링크가 만료되었거나 이미 사용되었어요.",
     );
@@ -231,9 +235,74 @@ describe("S04 VerifyEmailView", () => {
     await flushPromises();
 
     expect(verifyCalls).toBe(0);
-    expect(wrapper.find("[data-testid='verify-failed']").exists()).toBe(true);
+    // 토큰 없이 들어오면 "링크 만료" 경고 대신 중립적인 재발송 화면을 보여 준다.
+    expect(wrapper.find("[data-testid='verify-resend']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='verify-failed']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='verify-failure-msg']").exists()).toBe(false);
+    expect(wrapper.find("[role='alert']").exists()).toBe(false);
+    expect(wrapper.get("h1").text()).toBe("인증 메일 다시 받기");
+    expect(wrapper.text()).not.toContain("만료");
     expect((wrapper.find("#verify-resend-email").element as HTMLInputElement).value).toBe(
       "member@example.com",
+    );
+    wrapper.unmount();
+  });
+
+  it("without a token, resending still works from the neutral screen (no login)", async () => {
+    let resendCalls = 0;
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url === "/auth/verify-email/resend") {
+        resendCalls += 1;
+        expect(JSON.parse(String(config.data))).toEqual({ email: "someone@example.com" });
+        return {
+          status: 202,
+          statusText: "Accepted",
+          data: { data: { accepted: true }, meta: {} },
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+      if (config.url === "/auth/token/refresh") {
+        throw makeAxiosError(401, { error: { code: "AUTH_REQUIRED", message: "x" } }, config);
+      }
+      throw new Error(`unexpected call ${config.url}`);
+    };
+
+    const { wrapper } = await mountVerify("/auth/verify-email", false, true);
+
+    expect(wrapper.get("h1").text()).toBe("인증 메일 다시 받기");
+    expect(wrapper.get("[data-testid='verify-resend-intro']").text()).toContain(
+      "인증 메일을 다시 보내 드려요",
+    );
+    await wrapper.get("#verify-resend-email").setValue("someone@example.com");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(resendCalls).toBe(1);
+    expect(wrapper.get("[data-testid='resend-success']").text()).toContain(
+      "가입된 주소라면 새 인증 메일을 보냈어요.",
+    );
+    wrapper.unmount();
+  });
+
+  it("an empty ?token= is a broken link and keeps the expired warning", async () => {
+    let verifyCalls = 0;
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url === "/auth/token/refresh") {
+        throw makeAxiosError(401, { error: { code: "AUTH_REQUIRED", message: "x" } }, config);
+      }
+      verifyCalls += 1;
+      throw new Error(`unexpected call ${config.url}`);
+    };
+
+    const { wrapper, router } = await mountVerify("/auth/verify-email?token=", false, true);
+
+    expect(verifyCalls).toBe(0);
+    expect(router.currentRoute.value.fullPath).toBe("/auth/verify-email");
+    expect(wrapper.get("h1").text()).toBe("이메일 인증");
+    expect(wrapper.get("[data-testid='verify-failure-msg']").attributes("role")).toBe("alert");
+    expect(wrapper.get("[data-testid='verify-failure-msg']").text()).toContain(
+      "링크가 만료되었거나 이미 사용되었어요.",
     );
     wrapper.unmount();
   });

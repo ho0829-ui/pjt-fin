@@ -12,7 +12,7 @@ declare module "vue-router" {
   }
 }
 
-const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
+export const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
 const loginView = () => import("@/views/S02-login/LoginView.vue");
 const signupView = () => import("@/views/S03-signup/SignupView.vue");
 const verifyEmailView = () => import("@/views/S04-verify-email/VerifyEmailView.vue");
@@ -120,7 +120,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "onboarding",
             name: "T7",
-            component: placeholderView,
+            component: () => import("@/views/T7-onboarding/InterestOnboardingView.vue"),
             meta: { screenIds: ["T7"], title: "관심사 문답", owner: "B", layout: "terminal" },
           },
         ],
@@ -221,7 +221,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/researchers/:nickname",
     name: "S30",
-    component: placeholderView,
+    component: () => import("@/views/S30-researcher/ResearcherProfileView.vue"),
     meta: { screenIds: ["S30"], title: "연구원 프로필·팔로우", owner: "B", layout: "default" },
   },
   {

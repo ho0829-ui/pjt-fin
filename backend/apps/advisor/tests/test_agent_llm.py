@@ -198,7 +198,11 @@ def test_llm_tool_loop_builds_config_and_assigns_task(
     assignment = Assignment.objects.get(pk=result.assignment_id)
     assert assignment.misconception_id is None
     assert assignment.misconception == "FCFS는 항상 공정하고 빠르다"
-    assert "FCFS는 항상 공정하고 빠르다" in assignment.reason
+    # The misconception is stored separately and is not prepended to the LLM guidance.
+    assert "FCFS는 항상 공정하고 빠르다" not in assignment.reason
+    assert assignment.reason == (
+        f"{secret_marker} FCFS는 긴 작업 뒤에 짧은 작업이 대기하는 호위 효과가 생길 수 있어요."
+    )
     assert assignment.simulator_config == {
         **DEFAULT_CPU_CONFIG,
         "algorithm": "FCFS",
@@ -254,7 +258,11 @@ def test_llm_json_content_fallback_and_config_fallback(settings: Any) -> None:
     assert result.status == AgentRunStatus.COMPLETED
     assignment = Assignment.objects.get(pk=result.assignment_id)
     assert assignment.simulator_config == DEFAULT_CPU_CONFIG
-    assert "퀀텀이 크면 문맥 교환이 없어 항상 유리하다" in assignment.reason
+    assert assignment.misconception == "퀀텀이 크면 문맥 교환이 없어 항상 유리하다"
+    # quantum 999 was rejected, so the model's text is replaced by guidance for the base config.
+    assert assignment.reason == (
+        "과제 실험에서 시뮬레이터를 직접 돌려 보고, 결과가 처음 예상한 것과 같은지 확인해 봐요."
+    )
 
 
 @pytest.mark.django_db
@@ -638,3 +646,116 @@ def test_llm_config_with_nul_or_control_chars_rejected_and_falls_back_without_db
     assert build_steps[1]["output"]["valid"] is False
     assert build_steps[2]["input"]["source"] == "fallback_base_config"
     assert build_steps[2]["output"]["valid"] is True
+
+
+@pytest.mark.django_db
+def test_llm_rejected_config_replaces_reason_with_applied_settings(settings: Any) -> None:
+    """The model's text describes the rejected config, so it must not be shown with another one."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(
+        question_misconception=None,
+        misconceptions=[
+            {
+                "id": "sjf",
+                "text": "SJF가 항상 가장 짧다",
+                "config": {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"},
+            }
+        ],
+    )
+    llm_reason = "퀀텀을 0으로 맞춘 RR에서 대기 시간을 비교해 봐요."
+
+    # (a) no usable content config -> base config, generic guidance
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+    args = {"misconception": "퀀텀 오개념", "reason": llm_reason, "config": {"quantum": 0}}
+    with mock.patch.object(ai_proxy, "chat", side_effect=[_tool_call_reply("assign_task", args)]):
+        result = services.run_for_attempt(attempt.id)
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.simulator_config == DEFAULT_CPU_CONFIG
+    assert "퀀텀" not in assignment.reason
+    assert "시뮬레이터를 직접 돌려 보고" in assignment.reason
+
+    # (b) the chosen misconception's content config is applied -> guidance names that setting
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False)
+    args = {"misconception_id": "sjf", "reason": llm_reason, "config": {"quantum": 0}}
+    with mock.patch.object(ai_proxy, "chat", side_effect=[_tool_call_reply("assign_task", args)]):
+        result = services.run_for_attempt(attempt.id)
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"}
+    assert assignment.reason.startswith("과제 실험은 알고리즘 SJF 설정으로 열려요.")
+
+    # (c) a later valid config clears the flag -> the model's text is kept
+    other = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=other["question"], is_correct=False)
+    replies = [
+        _tool_call_reply("build_simulator_config", {"config": {"quantum": 0}}),
+        _tool_call_reply("build_simulator_config", {"config": {"quantum": 1}}),
+        _tool_call_reply("assign_task", {"misconception": "오개념", "reason": "퀀텀 1을 봐요."}),
+    ]
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt.id)
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "quantum": 1}
+    assert assignment.reason == "퀀텀 1을 봐요."
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("extra", [{}, {"misconception": "  "}, {"misconception_id": ""}])
+def test_llm_assignment_always_has_misconception_text(settings: Any, extra: dict[str, Any]) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None)
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    reply = _tool_call_reply("assign_task", {"reason": "직접 돌려 봐요.", **extra})
+    with mock.patch.object(ai_proxy, "chat", side_effect=[reply]) as mock_chat:
+        result = services.run_for_attempt(attempt.id)
+
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.misconception_id is None
+    assert assignment.misconception == (
+        "「평균 대기 시간이 가장 짧은 알고리즘은?」의 답으로 'RR' 선택지를 골랐어요"
+    )
+    # The tool schema and the system prompt both ask for one of the two fields.
+    tools = {t["function"]["name"]: t["function"] for t in mock_chat.call_args.kwargs["tools"]}
+    assert "하나는 반드시 넣으세요" in tools["assign_task"]["description"]
+    assert "하나를 반드시 넣으세요" in mock_chat.call_args.args[0][0]["content"]
+
+
+@pytest.mark.django_db
+def test_llm_path_never_shows_question_key(settings: Any) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(question_misconception=None, misconceptions=[])
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    replies = [
+        _tool_call_reply("get_wrong_answers", {}, call_id="c1"),
+        _tool_call_reply(
+            "assign_task",
+            {
+                "misconception": "Q1 문제에서 RR이 항상 빠르다고 생각함",
+                "reason": "q1에서 고른 답을 떠올리며 문항 q2도 다시 봐요.",
+            },
+            call_id="c2",
+        ),
+    ]
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies) as mock_chat:
+        result = services.run_for_attempt(attempt.id)
+
+    assignment = Assignment.objects.get(pk=result.assignment_id)
+    assert assignment.reason == "예측 문제에서 고른 답을 떠올리며 예측 문제도 다시 봐요."
+    assert assignment.misconception == "예측 문제에서 RR이 항상 빠르다고 생각함"
+    # The model never receives the key either (task payload and get_wrong_answers result).
+    messages = mock_chat.call_args.args[0]
+    for message in messages:
+        if message["role"] in ("user", "tool"):
+            assert "q1" not in message["content"]
+            assert "question_key" not in message["content"]
+
+
+def test_question_key_replacement_keeps_other_words() -> None:
+    from apps.advisor.agent import _clean_card_text
+
+    for text in ("SQ3R 방식", "seq1 값", "퀀텀 1로 돌려 봐요", "q=1일 때"):
+        assert _clean_card_text(text, max_chars=300) == text

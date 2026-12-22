@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import {
@@ -16,7 +16,8 @@ import AssignmentCard from "./AssignmentCard.vue";
 import { ASSIGNMENT_TABS, ASSIGNMENTS_PAGE_SIZE, isAssignmentStatus } from "./assignmentHelpers";
 import TodayReviewsPanel from "./TodayReviewsPanel.vue";
 
-const T3_PATH = "/campus/terminal/assignments";
+/** 기한 표시(D-n·오늘 마감·기한 지남)를 자정·기한을 넘겨도 맞게 다시 계산하는 간격. */
+const NOW_TICK_MS = 60_000;
 
 const EMPTY_COPY: Record<AdvisorAssignmentStatus, { title: string; description: string }> = {
   assigned: {
@@ -52,6 +53,34 @@ const completeErrors = ref<Record<number, string>>({});
 let listAbort: AbortController | null = null;
 let loadSeq = 0;
 
+const rootRef = ref<HTMLElement | null>(null);
+/** 완료 결과를 화면 낭독기에 알리는 문구(`role="status"`). */
+const announcement = ref("");
+const nowMs = ref(Date.now());
+let nowTimer: ReturnType<typeof setInterval> | null = null;
+
+function refreshNow(): void {
+  nowMs.value = Date.now();
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === "visible") refreshNow();
+}
+
+async function announce(message: string): Promise<void> {
+  // 같은 문구를 다시 알려도 읽히도록 비웠다가 채운다.
+  announcement.value = "";
+  await nextTick();
+  announcement.value = message;
+}
+
+/** 카드 안 요소로 포커스를 옮긴다. 버튼이 사라져 포커스가 body로 떨어지지 않게 한다. */
+async function focusInCard(testId: string): Promise<void> {
+  await nextTick();
+  const el = rootRef.value?.querySelector<HTMLElement>(`[data-testid='${testId}']`);
+  el?.focus();
+}
+
 const activeStatus = computed<AdvisorAssignmentStatus>(() => {
   const raw = route.query.status;
   const value = Array.isArray(raw) ? raw[0] : raw;
@@ -59,7 +88,8 @@ const activeStatus = computed<AdvisorAssignmentStatus>(() => {
 });
 
 const emailVerified = computed(() => Boolean(auth.me?.email_verified));
-const loginLink = computed(() => ({ path: "/login", query: { redirect: T3_PATH } }));
+// 탭(?status)까지 그대로 돌아오도록 현재 경로 전체를 넘긴다(로그인 화면의 safeRedirect가 거른다).
+const loginLink = computed(() => ({ path: "/login", query: { redirect: route.fullPath } }));
 const emptyCopy = computed(() => EMPTY_COPY[activeStatus.value]);
 
 function selectTab(status: AdvisorAssignmentStatus): void {
@@ -153,19 +183,38 @@ async function completeAssignment(target: AdvisorAssignmentItem): Promise<void> 
   if (pendingIds.value.has(id) || target.status === "done") return;
 
   const previousStatus = target.status;
+  const mySeq = loadSeq;
+  // 키보드로 눌렀거나(버튼에 포커스) 클릭이 포커스를 옮기지 않는 브라우저(body)일 때만 옮긴다.
+  const active = document.activeElement;
+  const startedWithFocus =
+    !active ||
+    active === document.body ||
+    (active instanceof HTMLElement && active.dataset.testid === `t3-complete-${id}`);
   setPending(id, true);
   const restErrors = { ...completeErrors.value };
   delete restErrors[id];
   completeErrors.value = restErrors;
   // 낙관적 갱신: 서버 응답 전에 완료로 보여 준다.
   replaceItem(id, (item) => ({ ...item, status: "done" }));
+  // "완료로 표시" 버튼이 사라지므로 같은 카드의 "다시 실험하기" 링크로 포커스를 옮긴다.
+  let refocusButton = false;
+  const focusMoved = startedWithFocus ? focusInCard(`t3-start-${id}`) : Promise.resolve();
 
   try {
     const updated = await completeAdvisorAssignment(id);
+    if (mySeq !== loadSeq) return;
     replaceItem(id, () => updated);
+    void announce(`‘${target.experiment_title}’ 과제를 완료로 표시했어요.`);
   } catch (err) {
+    // 응답 전에 탭을 바꿨으면 새 목록의 같은 카드를 되돌리지 않는다.
+    if (mySeq !== loadSeq) return;
     const apiErr = normalizeApiError(err);
     replaceItem(id, (item) => ({ ...item, status: previousStatus }));
+    await focusMoved;
+    // 사용자가 그새 다른 곳으로 옮기지 않았으면 되살아난 버튼으로 돌려준다(pending이 풀린 뒤).
+    refocusButton =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement.dataset.testid === `t3-start-${id}`;
     if (apiErr.code !== "CANCELED") {
       completeErrors.value = {
         ...completeErrors.value,
@@ -178,6 +227,7 @@ async function completeAssignment(target: AdvisorAssignmentItem): Promise<void> 
   } finally {
     setPending(id, false);
   }
+  if (refocusButton) void focusInCard(`t3-complete-${id}`);
 }
 
 watch(
@@ -196,16 +246,24 @@ watch(
   { immediate: true },
 );
 
+onMounted(() => {
+  nowTimer = setInterval(refreshNow, NOW_TICK_MS);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+});
+
 onBeforeUnmount(() => {
   loadSeq += 1;
   listAbort?.abort();
+  if (nowTimer !== null) clearInterval(nowTimer);
+  document.removeEventListener("visibilitychange", onVisibilityChange);
 });
 </script>
 
 <template>
-  <div class="t3-view d-flex flex-column gap-3" data-testid="view-t3">
+  <div ref="rootRef" class="t3-view d-flex flex-column gap-3" data-testid="view-t3">
+    <!-- 단말기는 S10(h1) 위에 열리는 대화 상자라 화면 제목은 h2부터 쓴다. -->
     <header class="d-flex flex-column gap-1">
-      <h1 class="h5 mb-0 text-ink-strong">지도교수 과제함</h1>
+      <h2 class="h5 mb-0 text-ink-strong">지도교수 과제함</h2>
       <p class="small text-ink-muted mb-0">
         틀린 퀴즈의 오개념을 시뮬레이터로 다시 재현해 보는 과제예요.
       </p>
@@ -219,7 +277,7 @@ onBeforeUnmount(() => {
       aria-labelledby="t3-login-title"
       data-testid="t3-login-required"
     >
-      <h2 id="t3-login-title" class="h6 mb-0 text-ink-strong">로그인이 필요해요</h2>
+      <h3 id="t3-login-title" class="h6 mb-0 text-ink-strong">로그인이 필요해요</h3>
       <p class="small text-ink mb-0">
         로그인하면 지도교수가 퀴즈 오답을 보고 보낸 과제와 오늘의 복습을 볼 수 있어요.
       </p>
@@ -241,7 +299,7 @@ onBeforeUnmount(() => {
         aria-labelledby="t3-verify-title"
         data-testid="t3-verify-required"
       >
-        <h2 id="t3-verify-title" class="h6 mb-0 text-ink-strong">이메일 인증이 필요해요</h2>
+        <h3 id="t3-verify-title" class="h6 mb-0 text-ink-strong">이메일 인증이 필요해요</h3>
         <p class="small text-ink mb-0">
           이메일 인증을 하면 지도교수가 퀴즈 오답을 보고 과제를 보내요.
         </p>
@@ -311,13 +369,14 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-else>
-          <h2 class="visually-hidden">과제 목록</h2>
+          <h3 class="visually-hidden">과제 목록</h3>
           <AssignmentCard
             v-for="item in items"
             :key="item.id"
             :item="item"
             :pending="pendingIds.has(item.id)"
             :error="completeErrors[item.id] ?? null"
+            :now-ms="nowMs"
             @complete="completeAssignment"
           />
 
@@ -341,6 +400,10 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </template>
+
+    <p class="visually-hidden" role="status" aria-live="polite" data-testid="t3-announcer">
+      {{ announcement }}
+    </p>
   </div>
 </template>
 

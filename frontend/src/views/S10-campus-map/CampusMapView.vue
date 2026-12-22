@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { RouterLink, RouterView } from "vue-router";
+import { RouterLink, RouterView, useRouter } from "vue-router";
 
 import { getCampusMap, type CampusMapBuilding } from "@/api/campus";
 import { ApiError, normalizeApiError } from "@/api/errors";
@@ -8,6 +8,7 @@ import { getGoldenBellEvents, type GbEvent } from "@/api/goldenBell";
 import aerialUrl from "@/assets/campus/aerial-v1.webp";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState } from "@/components/states";
+import { firstReadyTarget, isPlaceholderTarget } from "@/router/readiness";
 import { useAuthStore } from "@/stores/auth";
 
 import BuildingPin from "./BuildingPin.vue";
@@ -25,6 +26,19 @@ const SERVICE_NAME = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
 const SKELETON_SLOTS = ["lab-1", "lab-2", "lab-3", "lab-4", "facility-1", "facility-2"] as const;
 
 const auth = useAuthStore();
+const router = useRouter();
+
+/** 단말기 버튼: 준비된 첫 단말기 화면으로 연다(모두 자리표시면 홈). */
+const TERMINAL_CANDIDATES = [
+  "/campus/terminal/home",
+  "/campus/terminal/ta",
+  "/campus/terminal/assignments",
+] as const;
+const terminalTarget = computed(() =>
+  firstReadyTarget(router, TERMINAL_CANDIDATES, "/campus/terminal/home"),
+);
+/** 내 연구실(S20)이 아직 자리표시면 닉네임을 링크가 아닌 글자로 보인다. */
+const myLabReady = computed(() => !isPlaceholderTarget(router, "/my-lab"));
 
 const buildings = ref<CampusMapBuilding[]>([]);
 const goldenBellEvents = ref<GbEvent[]>([]);
@@ -212,13 +226,20 @@ onBeforeUnmount(() => {
           로그인
         </RouterLink>
         <RouterLink
-          v-else
+          v-else-if="myLabReady"
           to="/my-lab"
           class="btn btn-outline-light btn-sm px-3"
           data-testid="campus-mylab-link"
         >
           {{ auth.me?.nickname ?? "내 연구실" }}
         </RouterLink>
+        <span
+          v-else
+          class="campus-nickname small fw-semibold text-ink-strong px-2"
+          data-testid="campus-nickname"
+        >
+          {{ auth.me?.nickname ?? "연구원" }}
+        </span>
       </nav>
     </header>
 
@@ -316,7 +337,7 @@ onBeforeUnmount(() => {
 
     <div class="campus-terminal-fab">
       <RouterLink
-        to="/campus/terminal/home"
+        :to="terminalTarget"
         class="btn btn-dark campus-terminal-btn px-3"
         data-testid="open-terminal-btn"
       >

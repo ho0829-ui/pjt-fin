@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
+import { computed } from "vue";
+import { RouterLink, useRouter } from "vue-router";
 
-import type { GoldenBellBannerModel } from "./goldenBellBanner";
+import { placeholderCheckFor } from "@/router/readiness";
+
+import { GOLDEN_BELL_SCREEN_NOT_READY, type GoldenBellBannerModel } from "./goldenBellBanner";
 
 interface Props {
   banner: GoldenBellBannerModel;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+const isPlaceholder = placeholderCheckFor(useRouter());
+
+/** 진행 중 배너의 입장 화면(G1)이 아직 자리표시면 입장 버튼 대신 안내만 보인다. */
+const canEnter = computed(() => props.banner.kind === "live" && !isPlaceholder(props.banner.to));
 
 const emit = defineEmits<{
   dismiss: [];
@@ -41,8 +48,15 @@ const emit = defineEmits<{
     </div>
 
     <div class="d-flex align-items-center gap-2">
+      <span
+        v-if="banner.kind === 'live' && !canEnter"
+        class="small text-ink-muted"
+        data-testid="golden-bell-not-ready"
+      >
+        {{ GOLDEN_BELL_SCREEN_NOT_READY }}
+      </span>
       <RouterLink
-        v-if="banner.kind === 'live'"
+        v-else-if="banner.kind === 'live'"
         :to="banner.to"
         class="btn btn-sm gb-banner__cta px-3"
         data-testid="golden-bell-enter"

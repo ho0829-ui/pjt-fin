@@ -56,3 +56,17 @@ export async function recordRecommendationClick(
   );
   return unwrap(res).data;
 }
+
+// --- T7 관심사 문답 ---
+
+export type InterestProfileUpdate = components["schemas"]["InterestProfileUpdate"];
+export type InterestProfileResponse = components["schemas"]["InterestProfileResponse"];
+export type InterestGoal = components["schemas"]["GoalEnum"];
+export type InterestLevel = components["schemas"]["LevelEnum"];
+
+export async function putInterests(
+  payload: InterestProfileUpdate,
+): Promise<InterestProfileResponse> {
+  const res = await apiClient.put<ApiEnvelope<InterestProfileResponse>>("/me/interests", payload);
+  return unwrap(res).data;
+}

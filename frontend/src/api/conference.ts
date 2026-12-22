@@ -51,3 +51,35 @@ export async function likeSubmission(submissionId: number): Promise<SubmissionLi
 export async function unlikeSubmission(submissionId: number): Promise<void> {
   await apiClient.delete(`/submissions/${submissionId}/like`);
 }
+
+// --- S30 연구원 프로필·팔로우 ---
+
+export type ResearcherProfile = components["schemas"]["ResearcherProfile"];
+export type FollowResult = components["schemas"]["FollowResult"];
+export type LoungePostListItem = components["schemas"]["PostListItem"];
+
+function researcherPath(nickname: string): string {
+  return `/researchers/${encodeURIComponent(nickname)}`;
+}
+
+export async function getResearcherProfile(nickname: string): Promise<ResearcherProfile> {
+  const res = await apiClient.get<ApiEnvelope<ResearcherProfile>>(researcherPath(nickname));
+  return unwrap(res).data;
+}
+
+export async function followResearcher(nickname: string): Promise<FollowResult> {
+  const res = await apiClient.post<ApiEnvelope<FollowResult>>(`${researcherPath(nickname)}/follow`);
+  return unwrap(res).data;
+}
+
+export async function unfollowResearcher(nickname: string): Promise<void> {
+  await apiClient.delete(`${researcherPath(nickname)}/follow`);
+}
+
+/** 라운지 글 목록(A 소유 API, `{posts: [...]}`)에서 작성자 글 최근 n개. */
+export async function getPostsByAuthor(nickname: string, limit = 5): Promise<LoungePostListItem[]> {
+  const res = await apiClient.get<ApiEnvelope<{ posts: LoungePostListItem[] }>>("/posts", {
+    params: { author: nickname, limit },
+  });
+  return (unwrap(res).data.posts ?? []).slice(0, limit);
+}

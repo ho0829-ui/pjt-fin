@@ -86,7 +86,11 @@ describe("S01 첫 화면 — 히어로", () => {
     const { wrapper } = await mountS01();
     expect(wrapper.get("h1").text()).toBe("CS 실험 캠퍼스");
     expect(wrapper.get("[data-testid='s01-tagline']").text()).toContain("시뮬레이터로 CS를");
-    expect(wrapper.findAll("h2").length).toBeGreaterThan(0);
+    expect(wrapper.findAll("h1")).toHaveLength(1);
+    expect(wrapper.findAll("h2").map((h) => h.text())).toEqual(["연구원이 하는 일"]);
+    expect(wrapper.get("[data-testid='s01-eyebrow']").text()).toContain(
+      "AI 기반 인터랙티브 CS 실험 캠퍼스",
+    );
   });
 
   it("비로그인이면 캠퍼스 둘러보기와 로그인 두 버튼", async () => {
@@ -106,13 +110,27 @@ describe("S01 첫 화면 — 히어로", () => {
     expect(wrapper.find("[data-testid='s01-explore']").exists()).toBe(false);
   });
 
-  it("세션 복구 중에는 로그인 버튼 대신 숨은 자리만 둔다", async () => {
+  it("세션 복구 중에는 두 버튼 모두 같은 크기의 숨은 자리만 둔다(문구가 바뀌며 깜빡이지 않게)", async () => {
     const { wrapper } = await mountS01("restoring");
     expect(wrapper.find("[data-testid='s01-login']").exists()).toBe(false);
-    expect(wrapper.get("[data-testid='s01-auth-placeholder']").attributes("aria-hidden")).toBe(
-      "true",
-    );
-    expect(wrapper.find("[data-testid='s01-explore']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='s01-explore']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='s01-go-campus']").exists()).toBe(false);
+    for (const id of ["s01-cta-placeholder", "s01-auth-placeholder"]) {
+      const el = wrapper.get(`[data-testid='${id}']`);
+      expect(el.attributes("aria-hidden")).toBe("true");
+      expect(el.classes()).toContain("invisible");
+    }
+    expect(wrapper.get("[data-testid='s01-actions']").findAll("a")).toHaveLength(0);
+  });
+
+  it("세션 복구가 끝나면 숨은 자리가 실제 버튼으로 바뀐다", async () => {
+    const { wrapper } = await mountS01("restoring");
+    const auth = useAuthStore();
+    auth.initialized = true;
+    await flushPromises();
+    expect(wrapper.find("[data-testid='s01-cta-placeholder']").exists()).toBe(false);
+    expect(wrapper.get("[data-testid='s01-explore']").text()).toBe("캠퍼스 둘러보기");
+    expect(wrapper.get("[data-testid='s01-login']").attributes("href")).toBe("/login");
   });
 });
 
