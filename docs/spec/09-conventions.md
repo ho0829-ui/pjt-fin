@@ -51,7 +51,7 @@
 | PR | 작게(하나의 PR = 하나의 화면/기능). 템플릿: 무엇을 / 왜 / 관련 화면·기능 ID / 테스트 방법 / 스크린샷 |
 | 머지 | GitHub `main` ruleset: PR 필수, 승인 1명, CI 필수, force push·삭제 금지, Squash 병합 |
 | 리뷰 흐름 (D49) | 구현: **Antigravity(Gemini 4 Neon)** 작업자 → 검수(A·B PR 리뷰): **Claude Opus 5.5** → 조정자 테스트 재검증 → **최재호(A) 최종 승인·병합**. 변경 파일 목록을 `docs/ownership.md`와 대조하고 테스트 삭제·skip 여부를 먼저 확인 |
-| 작업 일지 | `docs/worklog/<jaeho\|giyoung>/YYYY-MM-DD.md`(KST). 지시서가 [범위]로 줄 때만 **추가**(덮어쓰기 금지) |
+| 작업 일지 | `docs/worklog/<jaeho\|kiyoung>/YYYY-MM-DD.md`(KST). 지시서가 [범위]로 줄 때만 **추가**(덮어쓰기 금지) |
 | 문제 기록 | 브랜치 충돌·되돌리기 등 Git 이슈는 작업 일지에 원인을 남기고 제출 시 README에 정리(NF1301) |
 
 ## 완료 기준 (DoD)

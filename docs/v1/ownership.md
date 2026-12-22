@@ -72,4 +72,4 @@ A가 공용 컴포넌트가 필요하면 B에게 요청한다. 급하면 자기 
 | `docs/design/mockups/` | B (시안 반영·갱신) |
 | `docs/perf/` | A |
 | `docs/worklog/jaeho/` | A만 |
-| `docs/worklog/giyoung/` | B만 |
+| `docs/worklog/kiyoung/` | B만 |
