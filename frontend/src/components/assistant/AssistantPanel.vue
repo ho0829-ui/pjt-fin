@@ -75,7 +75,7 @@ const stateSummary = computed(() =>
         class="text-ink-subtle"
         data-testid="assistant-question-id"
       >
-        보고 있는 문항: 예측 문제
+        보고 있는 문항: 예측 퀴즈
       </span>
     </div>
   </aside>

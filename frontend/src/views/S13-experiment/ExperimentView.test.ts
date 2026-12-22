@@ -1532,7 +1532,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
   });
 
-  it("조교 패널에 slug·문항 DB 번호 대신 실험 제목과 '예측 문제'를 보여 준다", async () => {
+  it("조교 패널에 slug·문항 DB 번호 대신 실험 제목과 '예측 퀴즈'를 보여 준다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
       {
@@ -1553,7 +1553,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await flushPromises();
-    expect(panel.find("[data-testid='assistant-question-id']").text()).toContain("예측 문제");
+    expect(panel.find("[data-testid='assistant-question-id']").text()).toContain("예측 퀴즈");
     expect(panel.text()).not.toMatch(/7319|cpu-scheduling/);
   });
 

@@ -507,65 +507,26 @@ def run_for_attempt(
         else None
     )
 
-    assigned_misc_ids = set(
-        Assignment.objects.filter(
+    # Duplicate pre-check before touching budget, daily runs or the LLM. On the LLM path the model
+    # writes the misconception itself, so there is no id to compare: one active LLM assignment
+    # per experiment.
+    if _has_active_duplicate(
+        user_id=user.id,
+        experiment_id=experiment.id,
+        misconception_id=linked_misc.id if linked_misc else None,
+    ):
+        run = _record_run(
             user_id=user.id,
-            experiment_id=experiment.id,
-            status=AssignmentStatus.ASSIGNED,
-            misconception_id__isnull=False,
-        ).values_list("misconception_id", flat=True)
-    )
-
-    # Duplicate pre-check before touching budget or daily runs.
-    if linked_misc is not None:
-        if linked_misc.id in assigned_misc_ids:
-            run = _record_run(
-                user_id=user.id,
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                steps=steps,
-            )
-            return AttemptRunResult(
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                agent_run_id=run.id,
-                reviews_updated=reviews_updated,
-            )
-        available_misconceptions = [linked_misc]
-    else:
-        available_misconceptions = [
-            m for m in parsed_misconceptions if m.id not in assigned_misc_ids
-        ]
-        if parsed_misconceptions and not available_misconceptions:
-            run = _record_run(
-                user_id=user.id,
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                steps=steps,
-            )
-            return AttemptRunResult(
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                agent_run_id=run.id,
-                reviews_updated=reviews_updated,
-            )
-        if not parsed_misconceptions and _has_active_duplicate(
-            user_id=user.id,
-            experiment_id=experiment.id,
-            misconception_id=None,
-        ):
-            run = _record_run(
-                user_id=user.id,
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                steps=steps,
-            )
-            return AttemptRunResult(
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                agent_run_id=run.id,
-                reviews_updated=reviews_updated,
-            )
+            status=AgentRunStatus.SKIPPED,
+            reason="duplicate",
+            steps=steps,
+        )
+        return AttemptRunResult(
+            status=AgentRunStatus.SKIPPED,
+            reason="duplicate",
+            agent_run_id=run.id,
+            reviews_updated=reviews_updated,
+        )
 
     steps.add(
         "get_wrong_answers",
@@ -689,7 +650,9 @@ def run_for_attempt(
             experiment=experiment,
             config_schema=config_schema,
             concept_ids=concept_ids,
-            available_misconceptions=available_misconceptions,
+            # Never offer the experiment's registered misconceptions: this question has none linked,
+            # and a model given the list picks one even when it does not fit the answer.
+            available_misconceptions=[],
         )
         try:
             outcome = agent.run_agent_loop(ctx, steps)
