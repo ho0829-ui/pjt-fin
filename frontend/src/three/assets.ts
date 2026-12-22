@@ -16,13 +16,27 @@ export const KTX2_TRANSCODER_PATH = "/decoders/basis/";
 
 export interface LabAssetEntry {
   url?: string;
+  /** 단계별 그림자 그림. 배치는 roomShadows.ts에 있다. */
+  shadowsUrl?: string;
 }
 
 export const LAB_ASSETS: Record<LabThemeKey, LabAssetEntry> = {
-  engine_room: { url: "/models/os-lab-v1.glb" },
-  harbor_post_office: { url: "/models/network-lab-v1.glb" },
-  archive_stacks: { url: "/models/db-lab-v1.glb" },
-  locker_room: { url: "/models/ds-lab-v1.glb" },
+  engine_room: {
+    url: "/models/os-lab-v2.glb",
+    shadowsUrl: "/models/os-lab-v2-shadows.ktx2",
+  },
+  harbor_post_office: {
+    url: "/models/network-lab-v2.glb",
+    shadowsUrl: "/models/network-lab-v2-shadows.ktx2",
+  },
+  archive_stacks: {
+    url: "/models/db-lab-v2.glb",
+    shadowsUrl: "/models/db-lab-v2-shadows.ktx2",
+  },
+  locker_room: {
+    url: "/models/ds-lab-v2.glb",
+    shadowsUrl: "/models/ds-lab-v2-shadows.ktx2",
+  },
 };
 
 export function hasLabModel(theme: string | null | undefined): theme is LabThemeKey {
@@ -68,8 +82,27 @@ export async function loadLabModel(
   theme: LabThemeKey,
   renderer?: THREE.WebGLRenderer,
 ): Promise<THREE.Group | null> {
-  const url = LAB_ASSETS[theme]?.url;
-  return url ? loadModel(url, renderer) : null;
+  const { url, shadowsUrl } = LAB_ASSETS[theme] ?? {};
+  if (!url) return null;
+  const [model, shadows] = await Promise.all([
+    loadModel(url, renderer),
+    // 그림자를 못 받아도 방은 보여 준다.
+    shadowsUrl ? loadShadowMap(shadowsUrl, renderer).catch(() => null) : null,
+  ]);
+  if (shadows) model.userData[ROOM_SHADOW_MAP] = shadows;
+  return model;
+}
+
+/** 방 모델의 userData에서 단계별 그림자 그림을 찾는 이름 */
+export const ROOM_SHADOW_MAP = "roomShadowMap";
+
+async function loadShadowMap(url: string, renderer?: THREE.WebGLRenderer): Promise<THREE.Texture> {
+  const loader = await createKtx2Loader(renderer);
+  try {
+    return await loader.loadAsync(url);
+  } finally {
+    loader.dispose();
+  }
 }
 
 export const CAMPUS_MODEL_URL = "/models/campus-v1.glb";

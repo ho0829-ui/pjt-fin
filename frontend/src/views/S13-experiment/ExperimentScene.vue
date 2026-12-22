@@ -102,7 +102,9 @@ watch([modelReady, () => props.roomStage, () => props.covered], ([isReady, stage
   const names = stages.value
     .slice(shownStage.value, stage)
     // 이 실험을 맡은 물체는 처음부터 있었으므로 새로 들어왔다고 하지 않는다.
-    .filter(({ regions, nodes = [] }) => regions || nodes.some((node) => node !== ownNode.value))
+    .filter(
+      ({ props: hasProps, nodes = [] }) => hasProps || nodes.some((node) => node !== ownNode.value),
+    )
     .map(({ label }) => label);
   shownStage.value = stage;
   if (names.length === 0) return;
