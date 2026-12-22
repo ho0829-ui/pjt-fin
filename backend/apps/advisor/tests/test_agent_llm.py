@@ -1112,13 +1112,19 @@ PANEL_BASE: dict[str, Any] = {"steps": [{"title": "1단계: 흐름", "body": "�
 NEW_STEPS: dict[str, Any] = {"steps": [{"title": "TIME_WAIT의 역할", "body": "새 설명"}]}
 
 
-def _plain_context(type_key: str) -> agent.AgentContext:
+def _plain_context(type_key: str, *, ox_answer: bool | None = None) -> agent.AgentContext:
     is_panel = type_key == "panel"
+    is_ox = ox_answer is not None
     return agent.AgentContext(
         user_id=1,
-        attempt=SimpleNamespace(answer="B", hint_level=0),  # type: ignore[arg-type]
+        attempt=SimpleNamespace(  # type: ignore[arg-type]
+            answer=ox_answer if is_ox else "B", hint_level=0
+        ),
         question=SimpleNamespace(  # type: ignore[arg-type]
-            kind="choice", body="무엇일까요?", choices=["A", "B"], answer="A"
+            kind="ox" if is_ox else "choice",
+            body="무엇일까요?",
+            choices=None if is_ox else ["A", "B"],
+            answer=not ox_answer if is_ox else "A",
         ),
         experiment=SimpleNamespace(  # type: ignore[arg-type]
             slug="lab",
@@ -1172,8 +1178,44 @@ def test_panel_prompt_forbids_operations_and_simulator_prompt_does_not_mention_c
 def test_prompt_uses_the_quiz_name_shown_on_the_screen() -> None:
     _, _, chat = _run_plain("panel", [ASSIGN_REPLY])
     prompt = chat.call_args.args[0][0]["content"]
-    assert "예측 퀴즈에서 고른 답" in prompt
+    assert "번호나 key(q1 등) 대신 '예측 퀴즈'라고 부르세요" in prompt
     assert "예측 문제" not in prompt
+
+
+def test_card_prompt_states_facts_first_and_never_models_the_reversed_phrase() -> None:
+    """Otherwise "고른 답처럼 … 아니다" makes the wrong answer read as right."""
+    _, _, chat = _run_plain("panel", [ASSIGN_REPLY])
+    prompt = chat.call_args.args[0][0]["content"]
+    assert "'예측 퀴즈에서 고른 답'처럼" not in prompt
+    assert "맞는 사실을 먼저 쓰고" in prompt
+    assert "'고른 답은 …라고 보았지만, 실제로는 …'처럼 쓰고 '고른 답처럼'은 쓰지 마세요" in prompt
+    assert "카드에 '과제 실험에서'라고 쓰지 마세요" in prompt
+
+
+def test_misconception_is_written_for_the_learner_to_read() -> None:
+    _, _, chat = _run_plain("cpu_scheduler", [ASSIGN_REPLY])
+    prompt = chat.call_args.args[0][0]["content"]
+    assert "'학습자는'이나 '라고 생각한다' 없이 그 생각만 적으세요" in prompt
+    tools = {t["function"]["name"]: t["function"] for t in chat.call_args.kwargs["tools"]}
+    described = tools["assign_task"]["parameters"]["properties"]["misconception"]["description"]
+    assert "잘못된 생각만" in described
+    assert "학습자" not in described
+
+
+@pytest.mark.parametrize("type_key", ["panel", "cpu_scheduler"])
+def test_ox_prompt_explains_what_the_chosen_mark_means(type_key: str) -> None:
+    def prompt_for(ctx: agent.AgentContext) -> str:
+        chat = mock.Mock(return_value=ASSIGN_REPLY)
+        agent.run_agent_loop(ctx, agent.StepLog(), chat_fn=chat)
+        return str(chat.call_args.args[0][0]["content"])
+
+    ox_prompt = prompt_for(_plain_context(type_key, ox_answer=False))
+    assert "`false`(X)이면 질문의 문장을 틀렸다고" in ox_prompt
+    assert "`true`(O)이면 맞다고 본 것" in ox_prompt
+    # Cards do not show the question, so "이 문장" would point at nothing there.
+    assert ("'이 문장'이라고 하지 말고" in ox_prompt) is (type_key == "panel")
+    assert ("카드" in ox_prompt) is (type_key == "panel")
+    assert "O/X" not in prompt_for(_plain_context(type_key))
 
 
 def test_output_limit_leaves_room_for_new_cards() -> None:
