@@ -59,10 +59,12 @@ describe("TaMarkdown — 스트리밍", () => {
     "끝이에요.",
   ].join("\n");
 
-  it("한 글자씩 늘려도 기호가 글자로 보이거나 문단이 제목으로 바뀌지 않고, 커서는 늘 하나다", () => {
+  it("한 글자씩 늘려도 기호가 글자로 보이거나 문단이 제목으로 바뀌지 않고, 커서는 늘 하나다", async () => {
     const flashes: string[] = [];
+    const wrapper = mount(TaMarkdown, { props: { source: "", streaming: true } });
     for (let i = 1; i <= answer.length; i += 1) {
-      const view = render(answer.slice(0, i));
+      await wrapper.setProps({ source: answer.slice(0, i) });
+      const view = wrapper.find("[data-testid='markdown-view']");
       expect(view.findAll(".ta-caret")).toHaveLength(1);
       const copy = view.element.cloneNode(true) as HTMLElement;
       copy.querySelectorAll("code").forEach((code) => code.remove());
@@ -90,11 +92,13 @@ describe("TaMarkdown — 스트리밍", () => {
     expect(streaming.innerHTML).toBe(render(answer, false).element.innerHTML);
   });
 
-  it("덜 온 이미지·링크·HTML 조각을 한 글자씩 받아도 외부 자원을 요청하는 요소를 만들지 않는다", () => {
+  it("덜 온 이미지·링크·HTML 조각을 한 글자씩 받아도 외부 자원을 요청하는 요소를 만들지 않는다", async () => {
     const hostile =
       '![추적](http://evil.example/p.png) [링크](https://example.com) <img src="http://evil.example/q.png" onerror=alert(1)> <script>x</script> [x](javascript:alert(1))';
+    const wrapper = mount(TaMarkdown, { props: { source: "", streaming: true } });
     for (let i = 1; i <= hostile.length; i += 1) {
-      const view = render(hostile.slice(0, i));
+      await wrapper.setProps({ source: hostile.slice(0, i) });
+      const view = wrapper.find("[data-testid='markdown-view']");
       expect(
         view.find("img, script, iframe, link, style, [src], [srcset], [onerror]").exists(),
       ).toBe(false);
