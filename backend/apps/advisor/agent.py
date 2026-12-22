@@ -36,10 +36,16 @@ MISCONCEPTION_MAX_CHARS = 200
 FALLBACK_QUESTION_MAX_CHARS = 100
 # Internal question keys ("q1") mean nothing to learners, so text shown on the card says this.
 QUESTION_NAME = "예측 문제"
+_QUESTION_WORDS = ("문제", "문항", "퀴즈")
 _QUESTION_KEY_RE = re.compile(
-    r"(?:(?:문제|문항|퀴즈)\s*)?(?<![A-Za-z0-9_])[qQ]\d+(?![A-Za-z0-9_])"
-    r"(?:\s*번)?(?:\s*(?:문제|문항|퀴즈))?"
+    r"(?P<before>(?:예측\s*)?(?:문제|문항|퀴즈)\s*|예측\s*)?"
+    r"(?<![A-Za-z0-9_.])(?P<key>[qQ]\d+)(?![A-Za-z0-9_])"
+    r"(?!\.[A-Za-z0-9_]|\s*[=\[]|\([A-Za-z0-9_)])"  # code: q1.x, q1 = 3, q1[0], q1(x)
+    r"(?P<after>(?:\s*번)?\s*(?:문제|문항|퀴즈)|번)?"
+    r"(?P<josa>은|을|과|으로|이(?![가-힣]))?"
 )
+# "예측 문제" ends in a vowel; 는/가/를/와/로 already fit and are left as they are.
+_JOSA_AFTER_VOWEL = {"은": "는", "이": "가", "을": "를", "과": "와", "으로": "로"}
 ASSISTANT_ECHO_MAX_CHARS = 2000
 INVALID_TOOL = "invalid_reply"
 INVALID_REPLY_HINT = (
@@ -247,10 +253,19 @@ def _clean_text(raw: Any, *, max_chars: int) -> str | None:
     return normalized[: max_chars - 1] + "…"
 
 
+def _replace_question_key(match: re.Match[str]) -> str:
+    near = f"{match['before'] or ''}{match['after'] or ''}"
+    if not any(word in near for word in _QUESTION_WORDS):
+        # A bare "Q1" may be a queue or a quartile, and "FROM q1" / "MLFQ q1" is not a question.
+        if match["key"][0] == "Q" or re.search(r"[A-Za-z]\s+$", match.string[: match.start()]):
+            return match[0]
+    return QUESTION_NAME + _JOSA_AFTER_VOWEL.get(match["josa"], "")
+
+
 def _clean_card_text(raw: Any, *, max_chars: int) -> str | None:
     """Clean model text shown to the learner: question keys are replaced by a plain name."""
     if isinstance(raw, str):
-        raw = _QUESTION_KEY_RE.sub(QUESTION_NAME, raw)
+        raw = _QUESTION_KEY_RE.sub(_replace_question_key, raw)
     return _clean_text(raw, max_chars=max_chars)
 
 
@@ -517,28 +532,34 @@ class _AgentState:
     steps: StepLog
     last_valid_config: dict[str, Any] | None = None
     candidates_by_misc: dict[str, dict[str, Any]] = field(default_factory=dict)
-    # The latest config the model asked for was rejected, so its ``reason`` may describe settings
-    # the lab does not open with.
-    last_config_rejected: bool = False
+    # The model's ``reason`` describes the config it asked for last (None = that one was rejected).
+    config_requested: bool = False
+    last_requested_config: dict[str, Any] | None = None
+
+    def request_config(self, merged: dict[str, Any] | None) -> None:
+        self.config_requested = True
+        self.last_requested_config = merged
+
+    def reason_matches(self, applied_config: dict[str, Any]) -> bool:
+        return not self.config_requested or self.last_requested_config == applied_config
 
 
 def _handle_build_simulator_config(
     state: _AgentState,
     args: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    state.request_config(None)  # rejected unless it passes validation below
     override = args.get("config")
     misc_id = args.get("misconception_id")
     valid_misc_ids = {m.id for m in state.ctx.available_misconceptions}
     safe_misc_id = _sanitize_step_misconception_id(misc_id, valid_misc_ids)
 
     if misc_id is not None and not isinstance(misc_id, str):
-        state.last_config_rejected = True
         return (
             {"ok": False, "errors": ["misconception_id는 문자열이어야 합니다."]},
             {"valid": False, "errors": 1, "source": "llm", "misconception_id": "invalid"},
         )
     if not isinstance(override, dict):
-        state.last_config_rejected = True
         summary_err: dict[str, Any] = {"valid": False, "errors": 1, "source": "llm"}
         if safe_misc_id is not None:
             summary_err["misconception_id"] = safe_misc_id
@@ -552,8 +573,8 @@ def _handle_build_simulator_config(
     else:
         merged = merge_config(state.ctx.experiment.config, override)
         errors = validate_config(state.ctx.config_schema, merged)
-    state.last_config_rejected = bool(errors)
     if not errors and merged is not None:
+        state.request_config(merged)
         if safe_misc_id is not None and safe_misc_id != "invalid":
             state.candidates_by_misc[safe_misc_id] = merged
         else:
@@ -574,6 +595,9 @@ def _handle_assign_task(
     args: dict[str, Any],
 ) -> AgentOutcome | dict[str, Any]:
     ctx = state.ctx
+    inline_override = args.get("config")
+    if inline_override is not None:
+        state.request_config(None)  # rejected unless it passes validation below
     options_by_id = {m.id: m for m in ctx.available_misconceptions}
     raw_misc_id = args.get("misconception_id")
     chosen_option: MisconceptionOption | None = None
@@ -601,18 +625,19 @@ def _handle_assign_task(
     reason = _finalize_reason(_clean_card_text(args.get("reason"), max_chars=REASON_MAX_CHARS))
 
     def reason_for(applied_config: dict[str, Any]) -> str:
-        if state.last_config_rejected:
-            return build_lab_guidance(applied_config, ctx.experiment.config)
-        return reason
+        if state.reason_matches(applied_config):
+            return reason
+        return build_lab_guidance(applied_config, ctx.experiment.config)
 
     verified_misc_id = chosen_option.id if chosen_option is not None else None
 
     # 1) Direct config supplied in assign_task
-    inline_override = args.get("config")
-    if isinstance(inline_override, dict):
+    if inline_override is not None:
         started = time.perf_counter()
-        if _has_forbidden_control_chars(inline_override):
-            merged = None
+        merged = None
+        if not isinstance(inline_override, dict):
+            errors = ["config는 JSON 객체여야 합니다."]
+        elif _has_forbidden_control_chars(inline_override):
             errors = ["설정에 허용되지 않는 제어 문자가 포함되어 있습니다."]
         else:
             merged = merge_config(ctx.experiment.config, inline_override)
@@ -623,7 +648,6 @@ def _handle_assign_task(
             {"valid": not errors, "errors": len(errors)},
             started=started,
         )
-        state.last_config_rejected = bool(errors)
         if not errors and merged is not None:
             return AgentOutcome(
                 status="assign",
