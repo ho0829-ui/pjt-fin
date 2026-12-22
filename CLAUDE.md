@@ -36,7 +36,7 @@ AI 기반 인터랙티브 CS 실험 캠퍼스.
 - 커밋: Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
 - API 응답·에러 형식은 `docs/spec/04-api.md`의 공통 규칙을 따른다.
 - 리뷰: AI 1차 리뷰 → **최재호 최종 승인** (`docs/spec/09-conventions.md`).
-- 세션을 끝낼 때: 담당자의 오늘 작업 일지 `docs/worklog/<jaeho|giyoung>/YYYY-MM-DD.md`(KST 날짜)에
+- 세션을 끝낼 때: 담당자의 오늘 작업 일지 `docs/worklog/<jaeho|kiyoung>/YYYY-MM-DD.md`(KST 날짜)에
   한 일·결정·막힌 것·공부할 것을 **추가**한다 (덮어쓰기 금지, 형식은 `docs/worklog/_template.md`).
 - 완료 기준(DoD):
   1. 명세(화면 ID, API)대로 동작
