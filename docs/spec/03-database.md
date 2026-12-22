@@ -239,7 +239,7 @@
 
 | 키 | 자료구조 | TTL | 용도 |
 |---|---|---|---|
-| `auth:refresh:{sid}` | Hash | 14일 (회전마다 연장) | **(D58)** 불투명 refresh 토큰 `{sid}.{secret}` 세션(`user_id`, `secret_hash`(SHA-256), `prev_secret_hash`, `rotated_at`). Lua 원자 회전, 10초 동시 refresh 유예, 유예 밖 재사용 시 전 세션 폐기 |
+| `auth:refresh:{sid}` | Hash | 14일 (회전마다 연장) | **(D58)** 불투명 refresh 토큰 `{sid}.{secret}` 세션(`user_id`, `secret_hash`(SHA-256), `prev_secret_hash`, `prev_hashes`(최근 이전 해시 3개), `rotated_at`). Lua 원자 회전, 10초 동시 refresh 유예, 유예 밖 재사용 시 전 세션 폐기 |
 | `auth:sessions:{user_id}` | Set | 14일 | 사용자의 활성 refresh `sid` 목록 → 비밀번호 재설정·탈퇴·재사용 탐지 시 전부 폐기 |
 | `auth:google:state:{state}` | String | 10분, 1회용 | **(D58)** Google OAuth PKCE `code_verifier` (`GETDEL` 1회 소비, `oauth_state` 쿠키와 함께 검증) |
 | `auth:fail:{sha256(email)[:32]}` | Counter | 15분 | 로그인 실패 5회 → 15분 423 잠금 (없는 이메일에도 동일, D55) |

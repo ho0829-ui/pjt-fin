@@ -337,3 +337,77 @@ def test_logout_is_idempotent_204_and_revokes_session(api_client: APIClient) -> 
     api_client.cookies[REFRESH_COOKIE] = saved_cookie
     after = api_client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=_allowed_origin())
     assert after.status_code == 401
+
+
+def _login(client: APIClient, email: str) -> str:
+    res = client.post("/api/v1/auth/login", {"email": email, "password": VALID_PW}, format="json")
+    assert res.status_code == 200
+    return res.cookies[REFRESH_COOKIE].value
+
+
+def _rotate(client: APIClient) -> str:
+    res = client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=_allowed_origin())
+    assert res.status_code == 200
+    return res.cookies[REFRESH_COOKIE].value
+
+
+def _refresh_status(cookie: str) -> int:
+    client = APIClient()
+    client.cookies[REFRESH_COOKIE] = cookie
+    return client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=_allowed_origin()).status_code
+
+
+def _expire_grace(cookie: str) -> None:
+    key = rkey("auth", "refresh", cookie.split(".")[0])
+    get_redis().hset(key, "rotated_at", "1")
+
+
+def _submit(path: str, cookie: str) -> int:
+    """Send logout/login/signup from a browser still holding `cookie`."""
+    client = APIClient()
+    client.cookies[REFRESH_COOKIE] = cookie
+    bodies: dict[str, dict[str, str]] = {
+        "logout": {},
+        "login": {"email": "next@example.com", "password": VALID_PW},
+        "signup": {"email": "fresh@example.com", "password": VALID_PW, "nickname": "freshusr"},
+    }
+    return client.post(
+        f"/api/v1/auth/{path}", bodies[path], format="json", HTTP_ORIGIN=_allowed_origin()
+    ).status_code
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("rotations", [1, 3], ids=["previous", "oldest-kept"])
+@pytest.mark.parametrize(("path", "expected"), [("logout", 204), ("login", 200), ("signup", 201)])
+def test_rotated_token_past_grace_revokes_only_its_own_session(
+    path: str, expected: int, rotations: int
+) -> None:
+    """The rotated cookie may arrive after logout; it must not bring the session back."""
+    User.objects.create_user(email="late@example.com", password=VALID_PW, nickname="lateuser")
+    User.objects.create_user(email="next@example.com", password=VALID_PW, nickname="nextuser")
+    browser = APIClient()
+    old_cookie = _login(browser, "late@example.com")
+    other_device_cookie = _login(APIClient(), "late@example.com")
+    for _ in range(rotations):
+        late_cookie = _rotate(browser)
+    _expire_grace(old_cookie)
+
+    assert _submit(path, old_cookie) == expected
+
+    assert _refresh_status(late_cookie) == 401
+    assert _refresh_status(other_device_cookie) == 200
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("path", "expected"), [("logout", 204), ("login", 200), ("signup", 201)])
+def test_forged_secret_revokes_nothing_after_rotation(path: str, expected: int) -> None:
+    User.objects.create_user(email="late@example.com", password=VALID_PW, nickname="lateuser")
+    User.objects.create_user(email="next@example.com", password=VALID_PW, nickname="nextuser")
+    browser = APIClient()
+    sid = _login(browser, "late@example.com").split(".")[0]
+    current_cookie = _rotate(browser)
+    _expire_grace(current_cookie)
+
+    assert _submit(path, f"{sid}.completely_wrong_secret_value") == expected
+
+    assert _refresh_status(current_cookie) == 200
