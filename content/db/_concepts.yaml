@@ -1,0 +1,59 @@
+# 데이터베이스 연구동 개념 → DB concepts, concept_prerequisites (연구동 = 이 폴더)
+# slug는 모든 연구동을 통틀어 고유. 수집 개념(fixtures/concepts.json)과 slug가 같으면 요약·영상을 그대로 이어받는다
+- slug: full-table-scan
+  name: 전체 테이블 스캔
+  prerequisites: []
+- slug: database-index
+  name: 인덱스 (데이터베이스)
+  prerequisites: [full-table-scan]
+- slug: b-plus-tree
+  name: B+ 트리
+  prerequisites: [database-index]
+- slug: selectivity
+  name: 선택도
+  prerequisites: [database-index]
+- slug: database-transaction
+  name: 데이터베이스 트랜잭션
+  prerequisites: []
+- slug: acid
+  name: ACID
+  prerequisites: [database-transaction]
+- slug: write-ahead-logging
+  name: 로그 선행 기입(WAL)
+  prerequisites: [acid]
+- slug: isolation-level
+  name: 트랜잭션 격리 수준
+  prerequisites: [acid]
+- slug: two-phase-locking
+  name: 2단계 로킹
+  prerequisites: [isolation-level]
+- slug: multiversion-concurrency-control
+  name: 다중 버전 동시성 제어
+  prerequisites: [isolation-level]
+- slug: functional-dependency
+  name: 함수 종속
+  prerequisites: []
+- slug: database-normalization
+  name: 데이터베이스 정규화
+  prerequisites: [functional-dependency]
+- slug: boycecodd-normal-form
+  name: 보이스-코드 정규화
+  prerequisites: [database-normalization]
+- slug: foreign-key
+  name: 외래 키
+  prerequisites: []
+- slug: sql-join
+  name: 조인 (SQL)
+  prerequisites: [foreign-key]
+- slug: join-algorithm
+  name: 조인 알고리즘
+  prerequisites: [sql-join, database-index]
+- slug: query-plan
+  name: 쿼리 실행 계획
+  prerequisites: [database-index, selectivity]
+- slug: composite-index
+  name: 복합 인덱스
+  prerequisites: [b-plus-tree]
+- slug: n-plus-one-query
+  name: N+1 쿼리 문제
+  prerequisites: [sql-join]
