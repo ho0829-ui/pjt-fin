@@ -7,6 +7,7 @@ import { createMemoryHistory } from "vue-router";
 import { apiClient } from "@/api/client";
 import App from "@/App.vue";
 import { createCampusRouter } from "@/router";
+import { placeholderView } from "@/router/routes";
 import { useAuthStore } from "@/stores/auth";
 import InterestOnboardingView from "@/views/T7-onboarding/InterestOnboardingView.vue";
 
@@ -105,8 +106,12 @@ function serve(
   return calls;
 }
 
-async function mountCampus(loggedIn = false) {
+async function mountCampus(loggedIn = false, { controlRoomReady = true } = {}) {
   const router = createCampusRouter(createMemoryHistory());
+  if (!controlRoomReady) {
+    const { path, meta } = router.getRoutes().find((route) => route.name === "S24")!;
+    router.addRoute({ path, name: "S24", meta, component: placeholderView });
+  }
   await router.push("/campus");
   await router.isReady();
   const pinia = createPinia();
@@ -286,7 +291,7 @@ describe("S10 지도 조작", () => {
 
   it("아직 화면이 없는 시설은 3D 건물과 목록 모두 이동하지 않고 안내한다", async () => {
     serve();
-    const { wrapper, router } = await mountCampus();
+    const { wrapper, router } = await mountCampus(false, { controlRoomReady: false });
     wrapper.findComponent(CampusScene).vm.$emit("select", "facility-1");
     await flushPromises();
     expect(wrapper.find("[data-testid='campus-notice']").text()).toContain("준비 중인 시설이에요");
