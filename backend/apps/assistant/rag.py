@@ -21,6 +21,9 @@ logger = logging.getLogger(__name__)
 
 RRF_K = 60
 BRANCH_TOP_K = 20
+# The focus list has no relevance cut-off in hybrid mode, so a longer list would let the current
+# experiment fill all top results even when the question is about another experiment.
+FOCUS_TOP_K = 3
 TRGM_WORD_SIMILARITY_THRESHOLD = 0.2
 DEFAULT_SEARCH_LIMIT = 5
 MAX_SEARCH_LIMIT = 20
@@ -165,9 +168,9 @@ def search(
     """Run hybrid (pgvector + pg_trgm + RRF) or keyword-only search over `rag_chunks`.
 
     - TA RAG passes `include_concepts=False` (published experiment chunks only).
-    - With `experiment_slug` (TA's current experiment), that experiment's chunks are ranked in
-      a third RRF list (same k) on top of the vector and trigram lists, so they reach the top
-      `limit` more easily. Without it the result is the plain two-list RRF.
+    - With `experiment_slug` (TA's current experiment), that experiment's best `FOCUS_TOP_K`
+      chunks form a third RRF list (same k) on top of the vector and trigram lists, so they
+      reach the top `limit` more easily. Without it the result is the plain two-list RRF.
     - Library search passes `include_concepts=True` (published experiments + collected concepts).
     - Falls back to `mode="keyword"` (trigram only) in mock mode, on embedding failure, or
       when the global daily AI budget is exceeded.
@@ -279,13 +282,13 @@ def search(
                 focus_chunks = list(
                     focus_qs.filter(embed_model=resolved_model)
                     .annotate(distance=CosineDistance("embedding", resolved_embedding))
-                    .order_by("distance", "id")[:BRANCH_TOP_K]
+                    .order_by("distance", "id")[:FOCUS_TOP_K]
                 )
             else:
                 focus_chunks = list(
                     focus_qs.filter(content__word_similar=clean_query)
                     .annotate(trgm_sim=_WordSimilarity(Value(clean_query), F("content")))
-                    .order_by("-trgm_sim", "id")[:BRANCH_TOP_K]
+                    .order_by("-trgm_sim", "id")[:FOCUS_TOP_K]
                 )
 
     rrf_scores: dict[int, float] = {}

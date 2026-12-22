@@ -350,6 +350,41 @@ def test_rag_focus_list_uses_vector_ranking_in_hybrid_mode(tmp_path: Path) -> No
 
 
 @pytest.mark.django_db
+def test_rag_focus_list_does_not_push_out_other_experiment_match(tmp_path: Path) -> None:
+    """A question about another experiment keeps its best chunk in the top 5 (focus list <= 3)."""
+    focus_exp, other_exp = _seed_focus_fixture(tmp_path)
+    # Four more focus chunks (five in total), all slightly similar to the query vector so that they
+    # follow the best match in the building-wide vector list.
+    for i in range(4):
+        vec = _basis_vector(20 + i)
+        vec[10] = 0.5 - i * 0.05
+        RagChunk.objects.create(
+            experiment=focus_exp,
+            heading=f"현재 실험 {i}",
+            content=f"동기화 실험 — 현재 실험 {i}\n\n다른 이야기 {i}",
+            embedding=vec,
+            embed_model="text-embedding-3-large",
+            content_hash=f"fx{i}",
+        )
+    RagChunk.objects.filter(heading="세마포어와 소유권").update(
+        embedding=[0.2 if axis == 10 else v for axis, v in enumerate(_basis_vector(5))]
+    )
+
+    with override_settings(LLM_MODE="live"):
+        res = rag.search(
+            "unrelated english query",
+            experiment_slug=focus_exp.slug,
+            query_embedding=_basis_vector(10),  # exactly other_exp chunk 0
+            embed_model="text-embedding-3-large",
+        )
+    assert res.mode == "hybrid"
+    assert len(res.hits) == 5
+    assert "뮤텍스 0" in [h.heading for h in res.hits if h.experiment_slug == other_exp.slug]
+    # The current experiment is still preferred: its three best chunks lead.
+    assert [h.heading for h in res.hits[:3]] == ["현재 실험 0", "현재 실험 1", "현재 실험 2"]
+
+
+@pytest.mark.django_db
 def test_semantic_cache_is_keyed_by_experiment(tmp_path: Path) -> None:
     """A cached answer for one experiment is never served for another (same question vector)."""
     from datetime import timedelta
