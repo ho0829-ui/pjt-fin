@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { SIMULATORS, type SimulatorConfigInput } from "@/simulators";
+import NumberInput from "@/simulators/shared/NumberInput.vue";
 import PlaybackControls from "@/simulators/shared/PlaybackControls.vue";
 import { useFramePlayback } from "@/simulators/shared/useFramePlayback";
 
@@ -36,6 +37,9 @@ const emit = defineEmits<{
   activity: [payload: { tick: number; isFinished: boolean }];
   metricsChange: [metrics: { pages_read: number; relative_time: number } | null];
 }>();
+
+/** 소요 시간 차이가 10% 미만이면 "약 1배"가 되므로 거의 같다고 알린다 */
+const NOTICEABLE_RATIO = 1.1;
 
 const config = ref<DbIndexConfig>(SIMULATORS.db_index.withDefaults(props.initialConfig ?? {}));
 
@@ -152,14 +156,17 @@ const comparison = computed(() => {
   };
   const winner = rows[res.relative_time <= opposite.relative_time ? 0 : 1]!;
   const loser = winner === res ? opposite : res;
+  const ratio = loser.relative_time / winner.relative_time;
   return {
     metrics: [metric("pages_read", "읽은 페이지"), metric("relative_time", "상대 소요 시간")],
     summary:
       winner.relative_time === loser.relative_time
         ? "두 방법의 소요 시간이 같아요."
-        : `이 조건에서는 ${winner.config.index === "none" ? "전체 스캔이" : "B+트리가"} 약 ${formatNumber(
-            Number((loser.relative_time / winner.relative_time).toPrecision(2)),
-          )}배 빨라요.`,
+        : ratio < NOTICEABLE_RATIO
+          ? "두 방법의 소요 시간이 거의 같아요."
+          : `이 조건에서는 ${winner.config.index === "none" ? "전체 스캔이" : "B+트리가"} 약 ${formatNumber(
+              Number(ratio.toPrecision(2)),
+            )}배 빨라요.`,
   };
 });
 
@@ -256,15 +263,14 @@ defineExpose({ getSimulatorState });
                   })
                 "
               />
-              <input
+              <NumberInput
                 id="db-rows"
-                type="number"
                 class="form-control form-control-sm num-input num-input-wide font-mono"
                 :min="ROWS_RANGE.min"
                 :max="ROWS_RANGE.max"
                 :value="config.rows"
                 data-testid="db-rows-input"
-                @change="update({ rows: numberFrom($event) })"
+                @commit="update({ rows: $event })"
               />
             </div>
           </div>
@@ -306,9 +312,8 @@ defineExpose({ getSimulatorState });
                   })
                 "
               />
-              <input
+              <NumberInput
                 id="db-selectivity"
-                type="number"
                 class="form-control form-control-sm num-input num-input-wide font-mono"
                 :min="SELECTIVITY_RANGE.min"
                 :max="SELECTIVITY_RANGE.max"
@@ -316,36 +321,34 @@ defineExpose({ getSimulatorState });
                 :disabled="config.query !== 'range'"
                 :value="config.selectivity"
                 data-testid="db-selectivity-input"
-                @change="update({ selectivity: numberFrom($event) })"
+                @commit="update({ selectivity: $event })"
               />
             </div>
           </div>
 
           <div class="field">
             <label for="db-fanout" class="small text-ink">노드당 키 수 (4~200)</label>
-            <input
+            <NumberInput
               id="db-fanout"
-              type="number"
               class="form-control form-control-sm num-input font-mono"
               min="4"
               max="200"
               :value="config.fanout"
               data-testid="db-fanout-input"
-              @change="update({ fanout: numberFrom($event) })"
+              @commit="update({ fanout: $event })"
             />
           </div>
 
           <div class="field">
             <label for="db-rpp" class="small text-ink">페이지당 행 수 (10~200)</label>
-            <input
+            <NumberInput
               id="db-rpp"
-              type="number"
               class="form-control form-control-sm num-input font-mono"
               min="10"
               max="200"
               :value="config.rows_per_page"
               data-testid="db-rpp-input"
-              @change="update({ rows_per_page: numberFrom($event) })"
+              @commit="update({ rows_per_page: $event })"
             />
           </div>
         </div>

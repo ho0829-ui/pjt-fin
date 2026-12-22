@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+import { assertBakedTextures } from "./assets";
 import { disposeObject3D } from "./dispose";
 import {
   assignModelNodes,
@@ -751,9 +752,14 @@ export function createLabScene(
   function applyRoomModel(model: THREE.Group): void {
     const findNode = (role: string) =>
       model.children.find((child) => isModelNode(child.name, role));
-    if (!findNode(MODEL_FLAGSHIP_NODE)) {
+    try {
+      if (!findNode(MODEL_FLAGSHIP_NODE)) {
+        throw new Error(`방 모델에 ${MODEL_FLAGSHIP_NODE} 노드가 없습니다.`);
+      }
+      assertBakedTextures(model);
+    } catch (err) {
       disposeObject3D(model);
-      throw new Error(`방 모델에 ${MODEL_FLAGSHIP_NODE} 노드가 없습니다.`);
+      throw err;
     }
 
     // 조명이 텍스처에 구워져 있으므로 톤 매핑과 안개를 다시 입히지 않는다.

@@ -76,6 +76,22 @@ export const CAMPUS_MODEL_URL = "/models/campus-v1.glb";
 /** 캠퍼스 모델의 재질 이름 `Bake_<아틀라스>`에 쓰이는 아틀라스 */
 export const CAMPUS_ATLASES = ["ground", "trees", "hubs", "labs", "city", "movers"] as const;
 
+/**
+ * 텍스처를 구워 둔 재질(`Bake_*`)인데 텍스처가 비어 있으면 오류를 낸다.
+ * 텍스처 디코더만 못 받으면 GLTFLoader가 `map` 없이 성공으로 끝나 화면이 하얗게 보이기 때문이다.
+ * 연구동 모델의 `Flat*` 재질은 원래 텍스처가 없으므로 이름으로 구분한다.
+ */
+export function assertBakedTextures(model: THREE.Object3D): void {
+  model.traverse((object) => {
+    const { material } = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    for (const mat of Array.isArray(material) ? material : [material]) {
+      if (mat?.name.startsWith("Bake_") && !mat.map) {
+        throw new Error(`${mat.name} 재질의 텍스처를 불러오지 못했습니다.`);
+      }
+    }
+  });
+}
+
 export function campusNightTextureUrl(atlas: string): string {
   return `/models/campus-v1-${atlas}-night.ktx2`;
 }

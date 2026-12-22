@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 
 import { SIMULATORS, type SimulatorConfigInput } from "@/simulators";
+import NumberInput from "@/simulators/shared/NumberInput.vue";
 import PlaybackControls from "@/simulators/shared/PlaybackControls.vue";
 import { useFramePlayback } from "@/simulators/shared/useFramePlayback";
 
@@ -146,11 +147,6 @@ function update(patch: Partial<HashTableConfig>): void {
   playback.reset();
 }
 
-function numberFrom(event: Event): number {
-  const raw = (event.target as HTMLInputElement).value;
-  return raw.trim() === "" ? Number.NaN : Number(raw);
-}
-
 function submitKey(): void {
   const next = addKey(config.value, keyInput.value);
   if ("error" in next) {
@@ -233,30 +229,28 @@ defineExpose({ getSimulatorState });
 
           <div class="field">
             <label for="ht-capacity" class="small text-ink">사물함 수 (4~64)</label>
-            <input
+            <NumberInput
               id="ht-capacity"
-              type="number"
               min="4"
               max="64"
               class="form-control form-control-sm num-input font-mono"
               :value="config.capacity"
               data-testid="ht-capacity-input"
-              @change="update({ capacity: numberFrom($event) })"
+              @commit="update({ capacity: $event })"
             />
           </div>
 
           <div class="field">
             <label for="ht-load" class="small text-ink">최대 적재율 (0.5~1)</label>
-            <input
+            <NumberInput
               id="ht-load"
-              type="number"
               min="0.5"
               max="1"
               step="0.05"
               class="form-control form-control-sm num-input font-mono"
               :value="config.max_load_factor"
               data-testid="ht-load-input"
-              @change="update({ max_load_factor: numberFrom($event) })"
+              @commit="update({ max_load_factor: $event })"
             />
           </div>
         </div>
@@ -344,7 +338,11 @@ defineExpose({ getSimulatorState });
 
       <template v-if="result && frame && gauges">
         <div class="scene sim-scene p-3 p-md-4 d-flex flex-column gap-3" data-testid="ht-scene">
-          <p class="mb-0 text-ink-strong" aria-live="polite" data-testid="ht-description">
+          <p
+            class="scene-description mb-0 text-ink-strong"
+            aria-live="polite"
+            data-testid="ht-description"
+          >
             {{ description }}
           </p>
 
@@ -360,9 +358,10 @@ defineExpose({ getSimulatorState });
                   {{ hashFormula(frame.last, config.hash) }}
                 </span>
                 <strong class="text-ink-strong">사물함 {{ frame.last.home }}번</strong>
+                <!-- 자리를 늘 비워 두어 재생 중에 아래가 밀리지 않게 한다 -->
                 <span
-                  v-if="frame.last.collided"
                   class="collision-badge small"
+                  :class="{ invisible: !frame.last.collided }"
                   data-testid="ht-collision-badge"
                 >
                   충돌
@@ -380,9 +379,6 @@ defineExpose({ getSimulatorState });
 
             <!-- 사물함 벽 -->
             <div class="d-flex flex-column gap-2">
-              <p v-if="rehash" class="rehash-note small p-2 px-3 mb-0" data-testid="ht-rehash-note">
-                리해시: 사물함 {{ rehash.before }}칸 → {{ rehash.after }}칸
-              </p>
               <ol
                 :key="frame.capacity"
                 class="wall list-unstyled mb-0"
@@ -420,6 +416,17 @@ defineExpose({ getSimulatorState });
                   </span>
                 </li>
               </ol>
+              <!-- 벽 아래에 자리를 늘 비워 두어 리해시 때 벽이 밀리지 않게 한다 -->
+              <p
+                class="rehash-note small p-2 px-3 mb-0"
+                :class="{ invisible: !rehash }"
+                data-testid="ht-rehash-note"
+              >
+                <template v-if="rehash">
+                  리해시: 사물함 {{ rehash.before }}칸 → {{ rehash.after }}칸
+                </template>
+                <template v-else>&nbsp;</template>
+              </p>
             </div>
           </div>
         </div>
@@ -726,8 +733,13 @@ defineExpose({ getSimulatorState });
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* 키가 들어오거나 설명이 석 줄로 늘어도 아래가 밀리지 않게 자리를 잡아 둔다. */
   .machine {
-    min-height: 0;
+    min-height: 15.25rem;
+  }
+
+  .scene-description {
+    min-height: 4.5rem;
   }
 }
 

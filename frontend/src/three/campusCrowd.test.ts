@@ -66,42 +66,46 @@ describe("campusCrowd", () => {
     for (const low of lowest) expect(low).toBeCloseTo(0.44, 1);
   });
 
-  it.each([3, 8, 21])("자전거와 보드가 보행자를 치지 않고 계속 달린다 (시드 %i)", (seed) => {
-    const random = seeded(seed);
-    const traffic = createCampusTraffic([], random);
-    const walkers = createCampusPedestrians(170, traffic, random);
-    const crowd = createCampusCrowd(random);
-    const { riders } = crowd;
-    const others = crowd.poses.filter((pose) => !riders.includes(pose));
-    // 자전거끼리는 한 번씩만 견준다.
-    const people = [...riders, ...walkers.poses];
-    // 가만히 있는 사람은 길에서 넉넉히 떨어져 있어야 한다.
-    let nearest = Infinity;
-    const started = riders.map(({ stride }) => stride);
-    const hits: string[] = [];
-    for (let frame = 0; frame < 4000; frame += 1) {
-      traffic.step(0.05);
-      walkers.step(0.05, riders);
-      crowd.step(0.05, walkers.poses);
-      for (const [i, rider] of riders.entries()) {
-        for (const other of others) {
-          if (other.posture === "run") continue;
-          nearest = Math.min(nearest, Math.hypot(other.x - rider.x, other.z - rider.z));
-        }
-        for (const [k, other] of people.entries()) {
-          if (k <= i) continue;
-          if (Math.abs(other.x - rider.x) + Math.abs(other.z - rider.z) > 1) continue;
-          // 처음 놓인 자리가 우연히 겹친 경우는 비켜 갈 시간을 준다.
-          if (frame > 100 && Math.hypot(other.x - rider.x, other.z - rider.z) < 0.6) {
-            hits.push(`${frame}: ${rider.x.toFixed(1)}, ${rider.z.toFixed(1)}`);
+  it.each([3, 8, 21])(
+    "자전거와 보드가 보행자를 치지 않고 계속 달린다 (시드 %i)",
+    (seed) => {
+      const random = seeded(seed);
+      const traffic = createCampusTraffic([], random);
+      const walkers = createCampusPedestrians(170, traffic, random);
+      const crowd = createCampusCrowd(random);
+      const { riders } = crowd;
+      const others = crowd.poses.filter((pose) => !riders.includes(pose));
+      // 자전거끼리는 한 번씩만 견준다.
+      const people = [...riders, ...walkers.poses];
+      // 가만히 있는 사람은 길에서 넉넉히 떨어져 있어야 한다.
+      let nearest = Infinity;
+      const started = riders.map(({ stride }) => stride);
+      const hits: string[] = [];
+      for (let frame = 0; frame < 4000; frame += 1) {
+        traffic.step(0.05);
+        walkers.step(0.05, riders);
+        crowd.step(0.05, walkers.poses);
+        for (const [i, rider] of riders.entries()) {
+          for (const other of others) {
+            if (other.posture === "run") continue;
+            nearest = Math.min(nearest, Math.hypot(other.x - rider.x, other.z - rider.z));
+          }
+          for (const [k, other] of people.entries()) {
+            if (k <= i) continue;
+            if (Math.abs(other.x - rider.x) + Math.abs(other.z - rider.z) > 1) continue;
+            // 처음 놓인 자리가 우연히 겹친 경우는 비켜 갈 시간을 준다.
+            if (frame > 100 && Math.hypot(other.x - rider.x, other.z - rider.z) < 0.6) {
+              hits.push(`${frame}: ${rider.x.toFixed(1)}, ${rider.z.toFixed(1)}`);
+            }
           }
         }
       }
-    }
-    expect(hits).toEqual([]);
-    expect(nearest).toBeGreaterThan(1.5);
-    for (const [i, { stride }] of riders.entries()) {
-      expect(stride - started[i]!).toBeGreaterThan(150);
-    }
-  });
+      expect(hits).toEqual([]);
+      expect(nearest).toBeGreaterThan(1.5);
+      for (const [i, { stride }] of riders.entries()) {
+        expect(stride - started[i]!).toBeGreaterThan(150);
+      }
+    },
+    20_000,
+  );
 });

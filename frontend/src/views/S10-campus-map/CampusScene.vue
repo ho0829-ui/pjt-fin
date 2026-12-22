@@ -5,7 +5,7 @@ import dayUrl from "@/assets/campus/campus-day-v1.webp";
 import nightUrl from "@/assets/campus/campus-night-v1.webp";
 import type { CampusSceneHandle } from "@/three/createCampusScene";
 import { createFpsMonitor, detectDeviceQuality, type FpsMonitor } from "@/three/quality";
-import { isMobileViewport, readSavedViewMode } from "@/views/S12-lab/labHelpers";
+import { isMobileViewport } from "@/views/S12-lab/labHelpers";
 
 import type { CampusTime } from "./campusTime";
 
@@ -45,8 +45,8 @@ function dropScene(): void {
 
 async function startScene(): Promise<void> {
   if (isMobileViewport()) return;
-  const userPref = readSavedViewMode();
-  const { quality } = await detectDeviceQuality({ isMobile: false, userPref });
+  // 연구동의 2D·3D 선택(lab-view-mode)은 따르지 않는다. 지도에는 되돌리는 버튼이 없다.
+  const { quality } = await detectDeviceQuality({ isMobile: false });
   if (unmounted || quality === "2d" || quality === "low") return;
 
   const [{ createCampusScene }, { loadCampusModel, loadCampusNightTextures }] = await Promise.all([

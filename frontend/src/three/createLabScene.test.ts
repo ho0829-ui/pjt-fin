@@ -421,6 +421,14 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       return { model, material, texture };
     }
 
+    /** 텍스처 디코더를 못 받으면 구운 재질의 `map`만 빈 채로 온다 */
+    function makeUntexturedModel() {
+      const { model, material } = makeModel();
+      material.name = "Bake_props";
+      material.map = null;
+      return model;
+    }
+
     function makeCanvas() {
       const canvas = document.createElement("canvas");
       Object.defineProperty(canvas, "clientWidth", { value: 960 });
@@ -497,6 +505,7 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       ["불러오기 실패", () => Promise.reject(new Error("404"))],
       ["콘솔 노드 없음", () => Promise.resolve(makeModel("Other").model)],
       ["모델 없음", () => Promise.resolve(null)],
+      ["텍스처 없음", () => Promise.resolve(makeUntexturedModel())],
     ])("%s이면 기본 도형 연구실로 그린다", async (_name, loadModel) => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       const states: string[] = [];
@@ -512,6 +521,23 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       const renderer = rendererInstances[0]!;
       expect(pedestals(renderer.lastScene as THREE.Scene)[0]!.count).toBe(6);
       expect((renderer.lastCamera as THREE.PerspectiveCamera).fov).toBe(44);
+      handle.dispose();
+    });
+
+    it("원래 텍스처가 없는 단색 재질은 정상 모델로 본다", async () => {
+      const { model } = makeModel();
+      const flat = new THREE.MeshBasicMaterial();
+      flat.name = "FlatColor";
+      model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), flat));
+      const states: string[] = [];
+      const handle = createLabScene(makeCanvas(), {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(2),
+        loadModel: () => Promise.resolve(model),
+        onModelState: (s) => states.push(s),
+      });
+      await vi.waitFor(() => expect(states).toEqual(["loading", "ready"]));
       handle.dispose();
     });
 

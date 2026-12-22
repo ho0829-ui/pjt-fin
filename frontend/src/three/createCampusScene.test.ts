@@ -196,6 +196,23 @@ describe("createCampusScene", () => {
   });
 });
 
+describe("텍스처를 못 받은 모델", () => {
+  it("구운 재질에 텍스처가 없으면 하얗게 그리지 않고 onError를 부른다", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { model } = makeModel();
+    model.traverse((object) => {
+      const { material } = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      if (material) material.map = null;
+    });
+    const { handle, options } = setup({ loadModel: async () => model });
+    await settle();
+    expect(options.onError).toHaveBeenCalledOnce();
+    expect(options.onReady).not.toHaveBeenCalled();
+    expect(renderers[0]!.render).not.toHaveBeenCalled();
+    handle.dispose();
+  });
+});
+
 describe("campusLayout", () => {
   it("건물 12곳이 서로 다른 슬롯에 이어지고 모델 파일이 있다", () => {
     expect(new Set(Object.values(CAMPUS_ZONE_SLOTS)).size).toBe(12);

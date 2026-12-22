@@ -1,5 +1,6 @@
 import * as THREE from "three";
 
+import { assertBakedTextures } from "./assets";
 import { type CampusLife, createCampusLife } from "./campusLife";
 import {
   CAMPUS_CAMERA,
@@ -290,6 +291,12 @@ export function createCampusScene(
     if (disposed) {
       disposeObject3D(model);
       return;
+    }
+    try {
+      assertBakedTextures(model);
+    } catch (err) {
+      disposeObject3D(model);
+      throw err;
     }
     prepareModel(model);
     if (night) await ensureNightMaps();
