@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
+import { LoadingState } from "@/components/states";
+import { hasLabModel, loadLabModel } from "@/three/assets";
 import { MAX_BENCH_SLOTS } from "@/three/layout";
 import type {
   ActiveQualityTier,
   LabBenchInput,
+  LabModelState,
   LabSceneHandle,
   LabSceneStats,
 } from "@/three/types";
@@ -35,6 +38,7 @@ const emit = defineEmits<{
 }>();
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const modelState = ref<LabModelState | null>(null);
 let sceneHandle: LabSceneHandle | null = null;
 let unmounted = false;
 let lastDatasetUpdate = 0;
@@ -64,12 +68,17 @@ onMounted(async () => {
     const loadModule = props.loadSceneModule ?? (() => import("@/three/createLabScene"));
     const { createLabScene } = await loadModule();
     if (unmounted) return;
+    const theme = props.theme;
     sceneHandle = createLabScene(canvas, {
-      theme: props.theme,
+      theme,
       quality: props.quality,
       benches: props.benches,
       highlightedSlug: props.highlightedSlug,
       prefersReducedMotion: prefersReducedMotion(),
+      loadModel: hasLabModel(theme) ? (renderer) => loadLabModel(theme, renderer) : undefined,
+      onModelState: (state) => {
+        modelState.value = state;
+      },
       onSelect: (slug) => emit("select", slug),
       onHover: (slug) => emit("hover", slug),
       onContextLost: () => emit("contextLost"),
@@ -124,6 +133,12 @@ onBeforeUnmount(() => {
       :aria-label="canvasAriaLabel"
       data-testid="lab-3d-canvas"
     />
+    <LoadingState
+      v-if="modelState === 'loading'"
+      class="lab-canvas-loading position-absolute top-50 start-50 translate-middle"
+      label="연구실 모델을 불러오는 중…"
+      data-testid="lab-model-loading"
+    />
   </div>
 </template>
 
@@ -136,6 +151,10 @@ onBeforeUnmount(() => {
     color-mix(in srgb, var(--lab-accent, var(--color-building-os)) 40%, var(--color-line));
   border-radius: var(--panel-radius);
   overflow: hidden;
+}
+
+.lab-canvas-loading {
+  pointer-events: none;
 }
 
 .lab-canvas {

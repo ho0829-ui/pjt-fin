@@ -141,3 +141,57 @@ export function layoutBenches(count: number, flagshipIndex = 0): BenchPlacement[
 
   return placements;
 }
+
+/**
+ * Blender 방 모델(12×12m, 앞쪽 모서리가 +X·+Z)용 값.
+ * 실험은 모델 안의 물체가 맡는다: 대표 실험은 원형 콘솔, 나머지는 아래 순서대로 배정한다.
+ * 노드 이름은 `INT_<연구동>_<역할>`이고 아래 값은 역할(이름의 끝부분)이다. 예: INT_NET_Whiteboard
+ */
+export const MODEL_FLAGSHIP_NODE = "Console";
+export const MODEL_BENCH_NODES = [
+  "Researcher1",
+  "Researcher2",
+  "Researcher3",
+  "Whiteboard",
+  "Terminal",
+  "AiNpc",
+] as const;
+
+export function isModelNode(nodeName: string, role: string): boolean {
+  return nodeName.startsWith("INT_") && nodeName.endsWith(role);
+}
+export const MODEL_CAMERA = {
+  /** 모델을 만들 때 쓴 참고 이미지 시점 */
+  azimuth: Math.PI / 4,
+  radius: 38.18,
+  height: 18,
+  lookAtY: 1,
+  horizontalFov: 29.5,
+  /** 이보다 넓은 화면에서는 세로 화각을 고정한다. 앞 모서리까지 여백을 두고 들어오는 값. */
+  referenceAspect: 1.66,
+  /** 모델은 ±25° 밖에서 보이는 면을 만들지 않았다. */
+  yawLimit: (25 * Math.PI) / 180,
+} as const;
+
+const DEG = Math.PI / 180;
+
+/** 모델 방에서 가로 화각을 유지하는 세로 FOV. 좁은 화면에서도 방의 양 끝이 잘리지 않는다. */
+export function modelCameraFov(aspect: number): number {
+  const effective = Math.min(Math.max(aspect, 0.1), MODEL_CAMERA.referenceAspect);
+  return (2 * Math.atan(Math.tan((MODEL_CAMERA.horizontalFov * DEG) / 2) / effective)) / DEG;
+}
+
+/**
+ * 실험을 모델 물체에 배정한다. 대표 실험이 없으면 콘솔은 비워 두고,
+ * 물체보다 실험이 많으면 남는 실험은 뺀다(화면 옆 목록에서는 모두 고를 수 있다).
+ */
+export function assignModelNodes<T extends { is_flagship?: boolean }>(
+  benches: T[],
+): { bench: T; node: string }[] {
+  const flagship = benches.find((b) => b.is_flagship);
+  const others = benches.filter((b) => b !== flagship).slice(0, MODEL_BENCH_NODES.length);
+  return [
+    ...(flagship ? [{ bench: flagship, node: MODEL_FLAGSHIP_NODE }] : []),
+    ...others.map((bench, i) => ({ bench, node: MODEL_BENCH_NODES[i]! })),
+  ];
+}

@@ -274,6 +274,24 @@ describe("S12 LabView", () => {
     );
   });
 
+  it("실험이 없는 연구동도 안내와 함께 3D 방을 보여 주고, 2D로 바꾸면 안내만 남는다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValueOnce(
+      makeBuilding({ slug: "db", theme: "archive_stacks", experiments: [] }),
+    );
+    const { wrapper } = await mountLab("/labs/db");
+    await flushPromises();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='s12-empty']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='lab-3d-canvas']").exists()).toBe(true);
+    expect(lastSceneOptions?.theme).toBe("archive_stacks");
+    expect(lastSceneOptions?.benches).toEqual([]);
+    expect(lastSceneOptions?.loadModel).toBeTypeOf("function");
+
+    await wrapper.find("[data-testid='lab-mode-toggle']").trigger("click");
+    expect(wrapper.find("[data-testid='lab-3d-canvas']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='s12-empty']").exists()).toBe(true);
+  });
+
   it("로그인 시 진행 상태를 매핑(시작 전·진행 중·완료+점수)하고, 비로그인·진행 API 실패 시 표시 없이 정상 동작한다", async () => {
     vi.mocked(buildingsApi.getBuilding).mockResolvedValue(
       makeBuilding({
@@ -868,5 +886,39 @@ describe("S12 LabView", () => {
     await flushPromises();
 
     expect(delayedCreate).not.toHaveBeenCalled();
+  });
+
+  it("모델이 있는 테마만 loadModel을 넘기고, 받는 동안에만 안내를 보인다", async () => {
+    const mountCanvas = (theme: string) =>
+      mount(LabSceneCanvas, {
+        props: {
+          buildingName: "연구동",
+          theme,
+          benches: [],
+          highlightedSlug: null,
+          quality: "high",
+        },
+      });
+
+    const unknown = mountCanvas("unknown_theme");
+    await flushPromises();
+    expect(lastSceneOptions?.loadModel).toBeUndefined();
+    unknown.unmount();
+
+    const network = mountCanvas("harbor_post_office");
+    await flushPromises();
+    expect(lastSceneOptions?.loadModel).toBeTypeOf("function");
+    network.unmount();
+
+    const os = mountCanvas("engine_room");
+    await flushPromises();
+    expect(lastSceneOptions?.loadModel).toBeTypeOf("function");
+    lastSceneOptions?.onModelState?.("loading");
+    await flushPromises();
+    expect(os.find("[data-testid='lab-model-loading']").text()).toContain("모델을 불러오는 중");
+    lastSceneOptions?.onModelState?.("ready");
+    await flushPromises();
+    expect(os.find("[data-testid='lab-model-loading']").exists()).toBe(false);
+    os.unmount();
   });
 });

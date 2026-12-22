@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 const gltfLoadSpy = vi.fn();
@@ -33,29 +36,71 @@ vi.mock("three/examples/jsm/loaders/KTX2Loader.js", () => ({
   },
 }));
 
-import { DRACO_DECODER_PATH, KTX2_TRANSCODER_PATH, LAB_ASSETS, loadLabModel } from "./assets";
+import {
+  DRACO_DECODER_PATH,
+  hasLabModel,
+  KTX2_TRANSCODER_PATH,
+  LAB_ASSETS,
+  loadLabModel,
+} from "./assets";
+import { isModelNode, MODEL_BENCH_NODES, MODEL_FLAGSHIP_NODE } from "./layout";
 import type { LabThemeKey } from "./types";
 
 describe("three/assets glb 교체 자리", () => {
-  it("모든 테마의 url이 비어 있고, loadLabModel은 로더를 호출하지 않고 null을 반환한다", async () => {
-    expect(DRACO_DECODER_PATH).toBe("/decoders/draco/");
-    expect(KTX2_TRANSCODER_PATH).toBe("/decoders/basis/");
+  const themes = Object.keys(LAB_ASSETS) as LabThemeKey[];
 
-    const themes: LabThemeKey[] = [
-      "engine_room",
-      "harbor_post_office",
-      "archive_stacks",
-      "locker_room",
-    ];
-
-    for (const theme of themes) {
-      expect(LAB_ASSETS[theme].url).toBeUndefined();
-      const result = await loadLabModel(theme);
-      expect(result).toBeNull();
+  it("url이 비어 있는 테마는 로더를 호출하지 않고 null을 반환한다", async () => {
+    const original = LAB_ASSETS.locker_room;
+    LAB_ASSETS.locker_room = {};
+    try {
+      expect(hasLabModel("locker_room")).toBe(false);
+      await expect(loadLabModel("locker_room")).resolves.toBeNull();
+    } finally {
+      LAB_ASSETS.locker_room = original;
     }
-
     expect(gltfLoadSpy).not.toHaveBeenCalled();
     expect(dracoSpy).not.toHaveBeenCalled();
     expect(ktx2Spy).not.toHaveBeenCalled();
+  });
+
+  it("연구동 4곳 모두 자기 모델 url로 로더를 호출한다", async () => {
+    expect(themes).toHaveLength(4);
+    expect(new Set(themes.map((theme) => LAB_ASSETS[theme].url)).size).toBe(4);
+    for (const theme of themes) {
+      const scene = { name: theme };
+      gltfLoadSpy.mockResolvedValueOnce({ scene });
+      expect(hasLabModel(theme)).toBe(true);
+      await expect(loadLabModel(theme)).resolves.toBe(scene);
+      expect(gltfLoadSpy).toHaveBeenLastCalledWith(LAB_ASSETS[theme].url);
+    }
+  });
+
+  it("디코더 파일이 public에 있다", () => {
+    expect(DRACO_DECODER_PATH).toBe("/decoders/draco/");
+    expect(KTX2_TRANSCODER_PATH).toBe("/decoders/basis/");
+    for (const path of [
+      `${DRACO_DECODER_PATH}draco_wasm_wrapper.js`,
+      `${DRACO_DECODER_PATH}draco_decoder.wasm`,
+      `${KTX2_TRANSCODER_PATH}basis_transcoder.js`,
+      `${KTX2_TRANSCODER_PATH}basis_transcoder.wasm`,
+    ]) {
+      expect(existsSync(resolve("public", `.${path}`)), path).toBe(true);
+    }
+  });
+
+  it.each(themes)("%s 모델 파일에 실험을 맡는 물체가 역할마다 하나씩 있다", (theme) => {
+    const glb = readFileSync(resolve("public", `.${LAB_ASSETS[theme].url}`));
+    const json = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))) as {
+      nodes: { name: string }[];
+    };
+    for (const role of [MODEL_FLAGSHIP_NODE, ...MODEL_BENCH_NODES]) {
+      const matches = json.nodes.filter((node) => isModelNode(node.name, role));
+      expect(matches, role).toHaveLength(1);
+    }
+  });
+
+  it("알 수 없는 테마나 빈 테마에는 모델이 없다", () => {
+    expect(hasLabModel(null)).toBe(false);
+    expect(hasLabModel("toString")).toBe(false);
   });
 });

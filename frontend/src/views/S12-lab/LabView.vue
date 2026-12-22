@@ -9,6 +9,7 @@ import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
 import { buildingColorVar } from "@/styles/tokens";
+import { hasLabModel } from "@/three/assets";
 import {
   createFpsMonitor,
   detectDeviceQuality,
@@ -64,6 +65,11 @@ const rootStyle = computed(() => ({
 }));
 
 const experiments = computed<BuildingExperimentItem[]>(() => building.value?.experiments ?? []);
+
+// 아직 실험이 없는 연구동도 방 모델이 있으면 3D로 둘러볼 수 있다.
+const canShow3D = computed(
+  () => experiments.value.length > 0 || hasLabModel(building.value?.theme),
+);
 
 const labBenches = computed<LabBenchInput[]>(() =>
   experiments.value.map((exp) => ({
@@ -278,9 +284,9 @@ watch(
 );
 
 watch(
-  [() => viewMode.value, () => building.value?.slug, () => experiments.value.length],
-  ([mode, currentSlug, expCount]) => {
-    if (mode === "3d" && currentSlug && expCount > 0) {
+  [() => viewMode.value, () => building.value?.slug, canShow3D],
+  ([mode, currentSlug, can3D]) => {
+    if (mode === "3d" && currentSlug && can3D) {
       void resolveQualityFor3D();
     } else {
       qualitySeq += 1;
@@ -369,7 +375,7 @@ onBeforeUnmount(() => {
             </div>
 
             <span
-              v-if="viewMode === '3d' && qualityResolved && experiments.length > 0"
+              v-if="viewMode === '3d' && qualityResolved && canShow3D"
               class="progress-pill px-3 py-2 small text-ink-muted d-inline-flex align-items-center gap-1"
               data-testid="lab-quality-badge"
             >
@@ -378,7 +384,7 @@ onBeforeUnmount(() => {
             </span>
 
             <button
-              v-if="experiments.length > 0"
+              v-if="canShow3D"
               type="button"
               class="btn btn-outline-light btn-sm touch-btn"
               data-testid="lab-mode-toggle"
@@ -425,26 +431,36 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <Panel
-          v-if="experiments.length === 0"
-          :accent="accentSlug ?? undefined"
-          data-testid="s12-empty"
-        >
-          <EmptyState
-            title="아직 열린 실험이 없어요"
-            description="다른 연구동의 실험을 먼저 둘러보세요."
-          >
-            <template #action>
-              <RouterLink
-                to="/campus"
-                class="btn btn-outline-light btn-sm touch-btn"
-                data-testid="s12-empty-campus"
-              >
-                캠퍼스 지도로
-              </RouterLink>
-            </template>
-          </EmptyState>
-        </Panel>
+        <template v-if="experiments.length === 0">
+          <LabSceneCanvas
+            v-if="viewMode === '3d' && qualityResolved && canShow3D"
+            :key="building.slug"
+            :building-name="building.name"
+            :theme="building.theme"
+            :benches="labBenches"
+            :highlighted-slug="null"
+            :quality="activeQuality"
+            @frame="handleSceneFrame"
+            @context-lost="handleContextLost"
+            @init-error="handleSceneInitError"
+          />
+          <Panel :accent="accentSlug ?? undefined" data-testid="s12-empty">
+            <EmptyState
+              title="아직 열린 실험이 없어요"
+              description="다른 연구동의 실험을 먼저 둘러보세요."
+            >
+              <template #action>
+                <RouterLink
+                  to="/campus"
+                  class="btn btn-outline-light btn-sm touch-btn"
+                  data-testid="s12-empty-campus"
+                >
+                  캠퍼스 지도로
+                </RouterLink>
+              </template>
+            </EmptyState>
+          </Panel>
+        </template>
 
         <template v-else-if="viewMode === '2d'">
           <Panel :accent="accentSlug ?? undefined" as="section">
