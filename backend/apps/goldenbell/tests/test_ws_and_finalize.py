@@ -100,7 +100,12 @@ async def test_ws_ticket_admission_errors_and_one_time_use() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.django_db(transaction=True)
-async def test_ws_full_lifecycle_two_consumers_host_stats_and_reconnect() -> None:
+async def test_ws_full_lifecycle_two_consumers_host_stats_and_reconnect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The test calls `hub.tick_event` itself. On a slow machine the background 1s tick would push
+    # an extra `host_stats` in between and break the message order checked below.
+    monkeypatch.setattr("apps.goldenbell.hub.TICK_INTERVAL_SEC", 3600.0)
     try:
         ev = await sync_to_async(services.create_demo_event)(
             questions_count=2,
