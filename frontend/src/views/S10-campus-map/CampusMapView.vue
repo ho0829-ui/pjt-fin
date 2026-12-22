@@ -5,13 +5,17 @@ import { RouterLink, RouterView, useRouter } from "vue-router";
 import { getCampusMap, type CampusMapBuilding } from "@/api/campus";
 import { ApiError, normalizeApiError } from "@/api/errors";
 import { getGoldenBellEvents, type GbEvent } from "@/api/goldenBell";
-import aerialUrl from "@/assets/campus/aerial-v1.webp";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState } from "@/components/states";
-import { firstReadyTarget, isPlaceholderTarget } from "@/router/readiness";
+import { firstReadyTarget, isPlaceholderTarget, placeholderCheckFor } from "@/router/readiness";
 import { useAuthStore } from "@/stores/auth";
 
+import BuildingDirectory from "./BuildingDirectory.vue";
 import BuildingPin from "./BuildingPin.vue";
+import BuildingPreview from "./BuildingPreview.vue";
+import { buildingTarget } from "./buildingTarget";
+import CampusScene from "./CampusScene.vue";
+import { type CampusTime, initialCampusTime, saveCampusTime } from "./campusTime";
 import {
   GOLDEN_BELL_POLL_INTERVAL_MS,
   goldenBellBannerKey,
@@ -19,7 +23,8 @@ import {
 } from "./goldenBellBanner";
 import GoldenBellBanner from "./GoldenBellBanner.vue";
 import { getMapSlot, MAP_SLOTS, type MapSlotPosition } from "./mapSlots";
-import MobileBuildingList from "./MobileBuildingList.vue";
+import StartGuide from "./StartGuide.vue";
+import { useCampusGuide } from "./useCampusGuide";
 
 const SERVICE_NAME = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
 
@@ -80,6 +85,70 @@ const positionedBuildings = computed<PositionedBuilding[]>(() => {
   }
   return result;
 });
+
+const { labSummaries, guide } = useCampusGuide(buildings, auth);
+
+const time = ref<CampusTime>(initialCampusTime());
+const sceneRef = ref<InstanceType<typeof CampusScene> | null>(null);
+/** 핀·3D 건물·목록 중 어디서든 가리킨 건물의 map_slot */
+const hoveredSlot = ref<string | null>(null);
+/** 지도 위(핀·3D 건물)에서 가리켰을 때만 설명 카드를 띄운다. 목록에는 설명이 이미 있다. */
+const previewSlot = ref<string | null>(null);
+const entering = ref(false);
+
+const previewed = computed(
+  () =>
+    positionedBuildings.value.find((item) => item.building.map_slot === previewSlot.value) ?? null,
+);
+
+function toggleTime(): void {
+  time.value = time.value === "day" ? "night" : "day";
+  saveCampusTime(time.value);
+}
+
+function handleMapHover(slot: string | null): void {
+  hoveredSlot.value = slot;
+  previewSlot.value = slot;
+}
+
+/** 3D 지도에서는 건물로 다가간 뒤 이동한다. */
+async function enterBuilding(slot: string, to: string): Promise<void> {
+  if (entering.value) return;
+  entering.value = true;
+  handleMapHover(null);
+  try {
+    await sceneRef.value?.flyTo(slot);
+    await router.push(to);
+  } finally {
+    entering.value = false;
+    sceneRef.value?.resetView();
+  }
+}
+
+function handleSceneSelect(slot: string): void {
+  const item = positionedBuildings.value.find((entry) => entry.building.map_slot === slot);
+  if (!item) return;
+  const target = buildingTarget(
+    item.building,
+    goldenBellEvents.value,
+    undefined,
+    placeholderCheckFor(router),
+  );
+  if (target.type === "link") void enterBuilding(slot, target.to);
+  else showNotice(target.message);
+}
+
+/** 핀 링크도 같은 방식으로 들어간다. 새 탭 열기 같은 브라우저 동작은 그대로 둔다. */
+function handleStageClick(event: MouseEvent): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  const link = (event.target as Element).closest<HTMLAnchorElement>("a[data-enter-slot]");
+  const to = link?.getAttribute("href");
+  if (!link?.dataset.enterSlot || !to) return;
+  event.preventDefault();
+  void enterBuilding(link.dataset.enterSlot, to);
+}
 
 const skeletonPositions = SKELETON_SLOTS.map((slot) => ({
   slot,
@@ -208,6 +277,24 @@ onBeforeUnmount(() => {
       </div>
 
       <nav class="d-flex align-items-center gap-2" aria-label="캠퍼스 상단 메뉴">
+        <button
+          type="button"
+          class="btn btn-outline-light btn-sm campus-time-btn"
+          :aria-label="time === 'day' ? '밤 풍경으로 바꾸기' : '낮 풍경으로 바꾸기'"
+          :title="time === 'day' ? '밤 풍경으로 바꾸기' : '낮 풍경으로 바꾸기'"
+          data-testid="campus-time-toggle"
+          @click="toggleTime"
+        >
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path v-if="time === 'day'" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
+            <template v-else>
+              <circle cx="12" cy="12" r="4.5" />
+              <path
+                d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"
+              />
+            </template>
+          </svg>
+        </button>
         <!-- 세션 복구가 끝나기 전에는 로그인·닉네임 모두 숨기고 같은 크기의 자리만 둔다(깜빡임 방지) -->
         <span
           v-if="!auth.initialized"
@@ -247,17 +334,24 @@ onBeforeUnmount(() => {
       <GoldenBellBanner :banner="activeBanner" @dismiss="dismissBanner" />
     </div>
 
+    <StartGuide v-if="guide" :guide="guide" />
+
     <div
-      class="campus-map-viewport flex-grow-1 position-relative d-flex flex-column align-items-center justify-content-md-center"
+      class="campus-map-viewport flex-grow-1 position-relative d-flex flex-column align-items-center"
       data-testid="campus-map"
     >
-      <div class="campus-map-stage position-relative" data-testid="campus-map-stage">
-        <img
-          :src="aerialUrl"
-          alt=""
-          aria-hidden="true"
-          draggable="false"
-          class="campus-map-aerial"
+      <div
+        class="campus-map-stage position-relative"
+        :class="{ 'campus-map-stage--entering': entering }"
+        data-testid="campus-map-stage"
+        @click.capture="handleStageClick"
+      >
+        <CampusScene
+          ref="sceneRef"
+          :time="time"
+          :highlighted-slot="hoveredSlot"
+          @hover="handleMapHover"
+          @select="handleSceneSelect"
         />
 
         <div
@@ -285,7 +379,15 @@ onBeforeUnmount(() => {
             :building="item.building"
             :position="item.position"
             :events="goldenBellEvents"
+            :highlighted="hoveredSlot === item.building.map_slot"
             @notice="showNotice"
+            @hover="handleMapHover"
+          />
+          <BuildingPreview
+            v-if="previewed"
+            :building="previewed.building"
+            :position="previewed.position"
+            :summary="labSummaries[previewed.building.slug]"
           />
         </template>
 
@@ -309,11 +411,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <MobileBuildingList
+      <BuildingDirectory
         v-if="!loading && !mapError && sortedBuildings.length > 0"
         :buildings="sortedBuildings"
         :events="goldenBellEvents"
+        :lab-summaries="labSummaries"
         @notice="showNotice"
+        @hover="hoveredSlot = $event"
       />
 
       <div
@@ -403,16 +507,34 @@ onBeforeUnmount(() => {
 
 @media (min-width: 768px) {
   .campus-map-stage {
-    max-width: min(100%, calc((100dvh - 4.25rem) * 16 / 9));
+    max-width: min(100%, calc((100dvh - 6rem) * 16 / 9));
   }
 }
 
-.campus-map-aerial {
-  width: 100%;
-  height: 100%;
-  display: block;
-  user-select: none;
+/* 건물로 다가가는 동안에는 제자리에 남는 핀을 감춘다. */
+.campus-map-stage :deep(.campus-pin-anchor) {
+  transition: opacity 150ms ease;
+}
+
+.campus-map-stage--entering :deep(.campus-pin-anchor) {
   pointer-events: none;
+  opacity: 0;
+}
+
+.campus-time-btn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0;
+}
+
+.campus-time-btn svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .campus-skeleton-layer {
