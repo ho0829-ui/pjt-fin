@@ -209,13 +209,13 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/conference/submit",
     name: "S29",
-    component: placeholderView,
+    component: () => import("@/views/S29-submit/SubmissionFormView.vue"),
     meta: { screenIds: ["S29"], title: "학회 제출", owner: "B", layout: "default" },
   },
   {
     path: "/conference/:id",
     name: "S28",
-    component: placeholderView,
+    component: () => import("@/views/S28-submission/SubmissionDetailView.vue"),
     meta: { screenIds: ["S28"], title: "학회 제출물 상세·실행", owner: "B", layout: "default" },
   },
   {
