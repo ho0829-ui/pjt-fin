@@ -44,7 +44,7 @@ misconceptions:
 quizzes:
   - id: q1
     kind: choice
-    body: "회원 id는 1, 2, 3, 4이고 대출의 member_id는 1, 1, 2, NULL이다. 회원 LEFT JOIN 대출의 결과 행 수는?"
+    body: "회원 id는 1, 2, 3, 4이고 대출의 member_id는 1, 1, 2, NULL이다. 회원 LEFT JOIN 대출 ON 회원.id = 대출.member_id의 결과 행 수는?"
     choices: ["3행", "4행", "6행", "5행"]
     answer: "5행"
     hints:
