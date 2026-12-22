@@ -18,6 +18,9 @@ from apps.labs.collectors.fixtures import (
 )
 
 YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
+# Send the key as a header, not `?key=`: httpx logs request URLs at INFO, and only the logger
+# level set in apps.assistant keeps those lines out of the output.
+API_KEY_HEADER = "X-Goog-Api-Key"
 HTTP_TIMEOUT_SEC = 10.0
 MAX_DAILY_SEARCH_CALLS = 90
 QUOTA_UNITS_PER_SEARCH = 100
@@ -167,12 +170,11 @@ def search_first_video(
         "maxResults": "5",
         "safeSearch": "strict",
         "videoEmbeddable": "true",
-        "key": api_key,
     }
     try:
-        resp = client.get(YOUTUBE_SEARCH_URL, params=params)
-    except httpx.HTTPError as exc:
-        # Never propagate raw exception text that may include query strings with `key=`.
+        resp = client.get(YOUTUBE_SEARCH_URL, params=params, headers={API_KEY_HEADER: api_key})
+    except (httpx.HTTPError, UnicodeEncodeError) as exc:
+        # Never propagate raw exception text: an invalid header error quotes the key itself.
         raise YouTubeError(f"YouTube API transport error ({type(exc).__name__})") from None
 
     if resp.status_code >= 400:
