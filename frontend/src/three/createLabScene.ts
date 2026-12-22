@@ -10,6 +10,7 @@ import {
   MODEL_BENCH_NODES,
   MODEL_CAMERA,
   MODEL_FLAGSHIP_NODE,
+  MODEL_FOCUS,
   modelCameraFov,
   type CameraRig,
 } from "./layout";
@@ -216,8 +217,19 @@ export function createLabScene(
   selectionRing.visible = false;
   scene.add(selectionRing);
 
+  // 0이면 방 전체, 1이면 focusSlug 실험대로 다가간 구도
+  let focusAmount = 0;
+  const focusPoint = new THREE.Vector3();
+  let hasFocus = false;
+
+  function modelFov(): number {
+    return (
+      modelCameraFov(camera.aspect) * THREE.MathUtils.lerp(1, MODEL_FOCUS.fovScale, focusAmount)
+    );
+  }
+
   function updateCameraFov(): void {
-    const fov = modelSlots ? modelCameraFov(camera.aspect) : cameraRig.fov;
+    const fov = modelSlots ? modelFov() : cameraRig.fov;
     if (fov === camera.fov) return;
     camera.fov = fov;
     camera.updateProjectionMatrix();
@@ -552,7 +564,12 @@ export function createLabScene(
         MODEL_CAMERA.height,
         Math.cos(yaw) * MODEL_CAMERA.radius,
       );
-      camera.lookAt(0, MODEL_CAMERA.lookAtY, 0);
+      const pull = MODEL_FOCUS.pull * focusAmount;
+      camera.lookAt(
+        focusPoint.x * pull,
+        THREE.MathUtils.lerp(MODEL_CAMERA.lookAtY, focusPoint.y, pull),
+        focusPoint.z * pull,
+      );
       return;
     }
     camera.position.set(
@@ -649,7 +666,7 @@ export function createLabScene(
     const nextH = canvas.clientHeight || 540;
     if (nextW <= 0 || nextH <= 0) return;
     camera.aspect = nextW / nextH;
-    if (modelSlots) camera.fov = modelCameraFov(camera.aspect);
+    if (modelSlots) camera.fov = modelFov();
     camera.updateProjectionMatrix();
     renderer.setSize(nextW, nextH, false);
   }
@@ -710,6 +727,11 @@ export function createLabScene(
     } else {
       currentYaw += (targetYaw - currentYaw) * 0.12;
     }
+    if (hasFocus && focusAmount < 1) {
+      focusAmount =
+        reducedMotion || focusAmount > 0.999 ? 1 : focusAmount + (1 - focusAmount) * 0.045;
+      updateCameraFov();
+    }
     applyCameraTransform();
 
     renderer.render(scene, camera);
@@ -744,6 +766,11 @@ export function createLabScene(
       }
     });
     scene.fog = null;
+    // 모델 둘레는 화면 바탕과 같은 색으로 이어지게 한다.
+    const light = document.documentElement.dataset.bsTheme === "light";
+    scene.background = light
+      ? readCssTokenColor("--color-base", "light", "light")
+      : readCssTokenColor("--color-base");
 
     // 남은 조명은 진행 표시와 강조 링만 비춘다. 테마 색 조명 대신 구워 둔 방과 어울리는 중립색을 쓴다.
     hemiLight.color.copy(inkStrongColor);
@@ -781,6 +808,13 @@ export function createLabScene(
     }
 
     rebuildBenches(latestBenches);
+    const focused = [...modelSlots.values()].find(
+      (slot) => options.focusSlug && slot.object.userData.benchSlug === options.focusSlug,
+    );
+    if (focused) {
+      focusPoint.copy(focused.center);
+      hasFocus = true;
+    }
     applyCameraTransform();
   }
 

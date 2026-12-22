@@ -17,6 +17,8 @@ const props = defineProps<{
   theme?: string | null;
   benches: LabBenchInput[];
   highlightedSlug: string | null;
+  /** 처음에 다가갈 실험대 */
+  focusSlug?: string | null;
   quality: ActiveQualityTier;
   loadSceneModule?: () => Promise<typeof import("@/three/createLabScene")>;
 }>();
@@ -74,6 +76,7 @@ onMounted(async () => {
       quality: props.quality,
       benches: props.benches,
       highlightedSlug: props.highlightedSlug,
+      focusSlug: props.focusSlug,
       prefersReducedMotion: prefersReducedMotion(),
       loadModel: hasLabModel(theme) ? (renderer) => loadLabModel(theme, renderer) : undefined,
       onModelState: (state) => {
@@ -145,11 +148,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .lab-canvas-wrap {
   width: 100%;
-  height: clamp(360px, 56vh, 560px);
+  height: clamp(260px, 75vw, 560px);
   background-color: var(--color-device);
-  border: 1px solid
-    color-mix(in srgb, var(--lab-accent, var(--color-building-os)) 40%, var(--color-line));
-  border-radius: var(--panel-radius);
+  border-radius: 1.5rem;
   overflow: hidden;
 }
 

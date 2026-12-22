@@ -1,4 +1,5 @@
 import { mount } from "@vue/test-utils";
+import { createPinia } from "pinia";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
@@ -215,7 +216,10 @@ describe("ScreenPlaceholder — 준비 중 안내", () => {
     }
     await router.isReady();
     const props = options.showDevInfo === undefined ? {} : { showDevInfo: options.showDevInfo };
-    const wrapper = mount(ScreenPlaceholder, { props, global: { plugins: [router] } });
+    const wrapper = mount(ScreenPlaceholder, {
+      props,
+      global: { plugins: [router, createPinia()] },
+    });
     return { wrapper, router };
   }
 

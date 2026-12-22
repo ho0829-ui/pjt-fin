@@ -173,7 +173,7 @@ function goNextQuestion(): void {
 </script>
 
 <template>
-  <section class="d-flex flex-column gap-4" data-testid="step-predict">
+  <section class="step-flow" data-testid="step-predict">
     <EmptyState
       v-if="questions.length === 0"
       title="이 실험은 예측 퀴즈가 없어요"
@@ -194,7 +194,7 @@ function goNextQuestion(): void {
     <template v-else-if="currentQuestion">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="d-flex align-items-center gap-2">
-          <span class="badge bg-surface-card text-ink border font-mono" data-testid="quiz-progress">
+          <span class="tag quiz-count" data-testid="quiz-progress">
             {{ currentIndex + 1 }} / {{ questions.length }}
           </span>
           <span class="small text-ink-muted" data-testid="quiz-mode-notice">
@@ -224,11 +224,8 @@ function goNextQuestion(): void {
         </div>
       </div>
 
-      <article
-        class="quiz-card p-4 d-flex flex-column gap-3"
-        :data-testid="`quiz-card-${currentQuestion.id}`"
-      >
-        <h2 class="h5 text-ink-strong mb-0" data-testid="quiz-body">{{ currentQuestion.body }}</h2>
+      <article class="d-flex flex-column gap-4" :data-testid="`quiz-card-${currentQuestion.id}`">
+        <h2 class="step-title mb-0" data-testid="quiz-body">{{ currentQuestion.body }}</h2>
 
         <div
           v-if="currentQuestion.kind === 'ox'"
@@ -241,7 +238,7 @@ function goNextQuestion(): void {
             :key="opt.key"
             type="button"
             role="radio"
-            class="btn choice-btn"
+            class="btn choice-btn choice-btn--ox"
             :class="{ 'choice-btn-selected': currentAnswer?.answer === opt.value }"
             :aria-checked="currentAnswer?.answer === opt.value"
             :tabindex="getRadioTabIndex(OX_VALUES, oIdx)"
@@ -269,13 +266,14 @@ function goNextQuestion(): void {
             @click="selectAnswer(currentQuestion, choice)"
             @keydown="handleRadioKeydown($event, currentQuestion, currentQuestion.choices, cIdx)"
           >
-            {{ choice }}
+            <span class="choice-btn__no" aria-hidden="true">{{ cIdx + 1 }}</span>
+            <span>{{ choice }}</span>
           </button>
         </div>
 
         <div
           v-if="locked && currentAttemptResult"
-          class="graded-summary p-3 d-flex flex-column gap-1 small"
+          class="tint-box p-3 d-flex flex-column gap-1 small"
           data-testid="quiz-readonly-result"
         >
           <div class="d-flex align-items-center gap-2">
@@ -289,7 +287,7 @@ function goNextQuestion(): void {
           <p class="mb-0 text-ink">{{ currentAttemptResult.explanation }}</p>
         </div>
 
-        <div class="border-top border-line pt-3 d-flex flex-column gap-2">
+        <div class="d-flex flex-column gap-2">
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
             <span class="small text-ink-subtle" data-testid="hint-level-indicator">
               힌트 {{ currentHintState.maxViewedLevel }} / 3
@@ -329,7 +327,7 @@ function goNextQuestion(): void {
             <li
               v-for="item in currentHintState.hints"
               :key="item.level"
-              class="hint-box p-3 small"
+              class="tint-box p-3"
               :data-testid="`hint-item-${item.level}`"
             >
               <strong class="d-block text-ink-strong mb-1">힌트 {{ item.level }}단계</strong>
@@ -339,7 +337,7 @@ function goNextQuestion(): void {
         </div>
       </article>
 
-      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="step-footer justify-content-between">
         <div class="d-flex gap-2">
           <button
             v-if="currentIndex > 0"
@@ -376,64 +374,79 @@ function goNextQuestion(): void {
 </template>
 
 <style scoped>
-.quiz-card {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+.quiz-count {
+  --tag: var(--exp-accent, var(--color-building-os));
+
+  font-size: 0.875rem;
 }
 
 .choice-btn {
-  border: 1px solid var(--color-line);
-  background-color: var(--color-device);
+  gap: 0.875rem;
+  padding: 0.875rem 1.125rem;
   color: var(--color-ink);
-  padding: 0.75rem 1rem;
+  font-size: 1.0625rem;
+  background-color: var(--fill);
+  border: 0;
+  border-radius: 1.125rem;
 }
 
 .choice-btn:hover {
-  border-color: var(--exp-accent, var(--color-building-os));
   color: var(--color-ink-strong);
+  background-color: var(--fill-strong);
 }
 
-.choice-btn-selected {
-  background-color: color-mix(
-    in srgb,
-    var(--exp-accent, var(--color-building-os)) 20%,
-    transparent
-  );
-  border-color: var(--exp-accent, var(--color-building-os));
+.choice-btn__no {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
   color: var(--color-ink-strong);
-  font-weight: 600;
+  font-weight: 800;
+  background-color: var(--color-card);
+  border-radius: 0.625rem;
 }
 
-.hint-box,
-.graded-summary {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+.choice-btn--ox {
+  flex: 1 1 8rem;
+  min-height: 7rem;
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.choice-btn-selected,
+.choice-btn-selected:hover,
+.choice-btn-selected:disabled {
+  color: var(--color-on-accent);
+  font-weight: 700;
+  background-color: var(--exp-accent, var(--color-building-os));
 }
 
 .quiz-dot {
-  border: 1px solid var(--color-line);
-  background-color: var(--color-device);
   color: var(--color-ink-muted);
+  background-color: var(--fill);
+  border: 0;
 }
 
 .quiz-dot-answered {
-  border-color: var(--exp-accent, var(--color-building-os));
   color: var(--color-ink-strong);
+  background-color: color-mix(
+    in srgb,
+    var(--exp-accent, var(--color-building-os)) 24%,
+    transparent
+  );
 }
 
 .quiz-dot-active {
-  background-color: var(--exp-accent, var(--color-building-os));
-  border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
+  background-color: var(--exp-accent, var(--color-building-os));
 }
 
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 </style>

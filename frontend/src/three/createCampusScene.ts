@@ -1,8 +1,14 @@
 import * as THREE from "three";
 
-import { CAMPUS_CAMERA, CAMPUS_ROADS, CAMPUS_ZONE_SLOTS, campusCameraFov } from "./campusLayout";
+import { type CampusLife, createCampusLife } from "./campusLife";
+import {
+  CAMPUS_CAMERA,
+  CAMPUS_CORE_ASPECT,
+  CAMPUS_ZONE_SLOTS,
+  campusCameraFov,
+} from "./campusLayout";
+import { type CampusMotion, createCampusMotion } from "./campusMotion";
 import { disposeObject3D } from "./dispose";
-import { readCssTokenColor } from "./tokens";
 import type { ActiveQualityTier } from "./types";
 
 export interface CampusSceneOptions {
@@ -33,27 +39,11 @@ export interface CampusSceneHandle {
 
 const HIGHLIGHT_GAIN = 1.35;
 const FLY_MS = 750;
-const CARS_PER_ROAD = 4;
-const CAR_SPEED = 9;
-/** 오른쪽 차로: 도로 중심선에서 벗어난 거리(m) */
-const LANE_OFFSET = 1.8;
-const CAR_TOKENS = [
-  "--color-ink-strong",
-  "--color-building-lounge",
-  "--color-building-network",
-  "--color-building-hall",
-];
-
 interface Zone {
   object: THREE.Object3D;
   materials: THREE.MeshBasicMaterial[];
   center: THREE.Vector3;
   size: number;
-}
-
-interface Road {
-  curve: THREE.CatmullRomCurve3;
-  length: number;
 }
 
 function resolveDpr(quality: ActiveQualityTier): number {
@@ -73,7 +63,12 @@ export function createCampusScene(
   renderer.setPixelRatio(resolveDpr(options.quality));
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(campusCameraFov(16 / 9), 16 / 9, 1, 900);
+  const camera = new THREE.PerspectiveCamera(
+    campusCameraFov(CAMPUS_CORE_ASPECT),
+    CAMPUS_CORE_ASPECT,
+    5,
+    900,
+  );
   const homePosition = new THREE.Vector3(...CAMPUS_CAMERA.position);
   const homeTarget = new THREE.Vector3(...CAMPUS_CAMERA.target);
   const viewTarget = homeTarget.clone();
@@ -81,6 +76,7 @@ export function createCampusScene(
   camera.lookAt(viewTarget);
 
   const zones = new Map<string, Zone>();
+  let motion: CampusMotion | null = null;
   const bakedMaterials: THREE.MeshBasicMaterial[] = [];
   const dayMaps = new Map<string, THREE.Texture | null>();
   let nightMaps: Map<string, THREE.Texture> | null = null;
@@ -101,58 +97,8 @@ export function createCampusScene(
     done: () => void;
   } | null = null;
 
-  // --- 자동차 ---
-  const roads: Road[] = CAMPUS_ROADS.map((points) => {
-    const curve = new THREE.CatmullRomCurve3(
-      points.map(([x, z]) => new THREE.Vector3(x, 0, z)),
-      true,
-      "centripetal",
-    );
-    return { curve, length: curve.getLength() };
-  });
-  const animated = !options.prefersReducedMotion;
-  const carCount = animated ? roads.length * CARS_PER_ROAD : 0;
-  const carGeometry = new THREE.BoxGeometry(1.7, 1.1, 3.8);
-  const carMaterial = new THREE.MeshBasicMaterial();
-  const cabinGeometry = new THREE.BoxGeometry(1.45, 0.75, 1.9);
-  const cabinMaterial = new THREE.MeshBasicMaterial({ color: readCssTokenColor("--color-line") });
-  const cars = new THREE.InstancedMesh(carGeometry, carMaterial, carCount);
-  const cabins = new THREE.InstancedMesh(cabinGeometry, cabinMaterial, carCount);
-  cars.frustumCulled = false;
-  cabins.frustumCulled = false;
-  for (let i = 0; i < carCount; i += 1) {
-    cars.setColorAt(i, readCssTokenColor(CAR_TOKENS[i % CAR_TOKENS.length]!, "light"));
-  }
-  const carPose = new THREE.Object3D();
-  const carPoint = new THREE.Vector3();
-  const carTangent = new THREE.Vector3();
-
-  function placeCars(nowMs: number): void {
-    for (let i = 0; i < carCount; i += 1) {
-      const roadIndex = i % roads.length;
-      const road = roads[roadIndex]!;
-      // 두 길이 겹치는 구간에서 마주 보고 달리게 한 길은 반대로 돈다.
-      const direction = roadIndex === 0 ? 1 : -1;
-      const travelled = (nowMs / 1000) * CAR_SPEED * direction;
-      const slot = Math.floor(i / roads.length) / CARS_PER_ROAD;
-      const u = THREE.MathUtils.euclideanModulo(slot + travelled / road.length, 1);
-      road.curve.getPointAt(u, carPoint);
-      road.curve.getTangentAt(u, carTangent).multiplyScalar(direction);
-      carPose.position.set(
-        carPoint.x - carTangent.z * LANE_OFFSET,
-        0.75,
-        carPoint.z + carTangent.x * LANE_OFFSET,
-      );
-      carPose.rotation.set(0, Math.atan2(carTangent.x, carTangent.z), 0);
-      carPose.updateMatrix();
-      cars.setMatrixAt(i, carPose.matrix);
-      carPose.position.y = 1.65;
-      carPose.updateMatrix();
-      cabins.setMatrixAt(i, carPose.matrix);
-    }
-    cars.instanceMatrix.needsUpdate = true;
-    cabins.instanceMatrix.needsUpdate = true;
-  }
+  // --- 자동차·사람·신호등 --- 모션 줄이기에서는 두지 않는다.
+  const life: CampusLife | null = options.prefersReducedMotion ? null : createCampusLife();
 
   // --- 낮·밤, 강조 ---
   function applyTime(): void {
@@ -161,11 +107,7 @@ export function createCampusScene(
       const map = useNight ? nightMaps!.get(material.name) : dayMaps.get(material.name);
       if (map) material.map = map;
     }
-    carMaterial.color.setScalar(useNight ? 0.35 : 1);
-    // 밤에는 창문에 불이 켜진 것처럼 보이게 한다.
-    cabinMaterial.color.copy(
-      readCssTokenColor(useNight ? "--color-building-hall" : "--color-line"),
-    );
+    life?.setNight(useNight);
     needsRender = true;
   }
 
@@ -225,10 +167,10 @@ export function createCampusScene(
       });
     }
     scene.add(model);
-    if (carCount > 0) {
-      placeCars(0);
-      scene.add(cars, cabins);
-    }
+    // 모션 줄이기에서도 처음 자세는 맞춘다. 시계는 지금 시각을 가리킨다.
+    motion = createCampusMotion(model);
+    motion.update(0);
+    if (life) scene.add(life.group);
   }
 
   // --- 마우스 ---
@@ -306,6 +248,7 @@ export function createCampusScene(
 
   // --- 그리기 ---
   let rafId = 0;
+  let motionStart: number | null = null;
 
   function updateFly(now: number): void {
     if (!fly) return;
@@ -331,11 +274,14 @@ export function createCampusScene(
       pendingHover = null;
     }
     updateFly(now);
-    if (carCount > 0) placeCars(now);
-    else if (!needsRender) return;
+    if (life) {
+      life.update(now);
+      motionStart ??= now;
+      motion?.update((now - motionStart) / 1000);
+    } else if (!needsRender) return;
     needsRender = false;
     renderer.render(scene, camera);
-    if (carCount > 0) options.onFrame?.(now);
+    if (life) options.onFrame?.(now);
   }
   rafId = requestAnimationFrame(tick);
 
@@ -350,6 +296,7 @@ export function createCampusScene(
     if (disposed) return;
     applyTime();
     applyHighlight();
+    life?.update(performance.now());
     renderer.render(scene, camera);
     ready = true;
     options.onReady();
@@ -419,7 +366,7 @@ export function createCampusScene(
       canvas.removeEventListener("click", handleClick);
       canvas.removeEventListener("webglcontextlost", handleContextLost);
       disposeObject3D(scene);
-      for (const object of [cars, cabins]) disposeObject3D(object);
+      if (life) disposeObject3D(life.group);
       // 지금 화면에 쓰이지 않는 쪽(낮 또는 밤)의 텍스처도 해제한다.
       for (const texture of dayMaps.values()) texture?.dispose();
       for (const texture of nightMaps?.values() ?? []) texture.dispose();

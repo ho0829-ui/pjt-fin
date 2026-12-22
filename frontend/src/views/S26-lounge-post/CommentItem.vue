@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router";
 
 import { normalizeApiError } from "@/api/errors";
 import { updateComment, type LoungeComment } from "@/api/lounge";
+import UserAvatar from "@/components/UserAvatar.vue";
 
 import {
   COMMENT_BODY_MAX_LENGTH,
@@ -81,135 +82,152 @@ async function saveEdit(): Promise<void> {
 
 <template>
   <article
-    class="comment p-3"
+    class="comment"
     :class="{ 'comment-reply': isReply, 'comment-accepted': isAccepted }"
     :data-testid="`comment-${comment.id}`"
   >
-    <p v-if="comment.is_deleted" class="small text-ink-subtle mb-0" data-testid="comment-deleted">
-      삭제된 댓글입니다
-    </p>
-    <template v-else>
-      <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small">
-        <span v-if="isAccepted" class="badge accepted-badge" data-testid="comment-accepted-badge">
-          채택된 답변
-        </span>
-        <RouterLink
-          v-if="comment.author"
-          :to="`/researchers/${encodeURIComponent(comment.author.nickname)}`"
-          class="author-link fw-semibold"
-        >
-          {{ comment.author.nickname }}
-        </RouterLink>
-        <span v-else class="text-ink-muted">탈퇴한 연구원</span>
-        <time class="text-ink-muted" :datetime="comment.created_at">
-          {{ formatKstDateTime(comment.created_at) }}
-        </time>
-        <span v-if="edited" class="text-ink-subtle">(수정됨)</span>
-      </div>
-
-      <form v-if="editing" class="d-flex flex-column gap-2" @submit.prevent="saveEdit">
-        <label :for="`comment-edit-${comment.id}`" class="visually-hidden">댓글 수정</label>
-        <textarea
-          :id="`comment-edit-${comment.id}`"
-          v-model="editText"
-          class="form-control lounge-input"
-          rows="3"
-          :maxlength="COMMENT_BODY_MAX_LENGTH"
-          data-testid="comment-edit-input"
-        />
-        <p v-if="editError" class="small text-danger mb-0" role="alert">{{ editError }}</p>
-        <div class="d-flex gap-2">
-          <button
-            type="submit"
-            class="btn btn-sm lounge-btn touch-btn"
-            :disabled="saving"
-            data-testid="comment-edit-save"
+    <UserAvatar
+      :nickname="comment.is_deleted ? null : comment.author?.nickname"
+      class="comment__avatar"
+    />
+    <div class="comment__bubble">
+      <p v-if="comment.is_deleted" class="small text-ink-subtle mb-0" data-testid="comment-deleted">
+        삭제된 댓글입니다
+      </p>
+      <template v-else>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1 small">
+          <span v-if="isAccepted" class="tag tag--good" data-testid="comment-accepted-badge">
+            채택된 답변
+          </span>
+          <RouterLink
+            v-if="comment.author"
+            :to="`/researchers/${encodeURIComponent(comment.author.nickname)}`"
+            class="author-link fw-semibold"
           >
-            {{ saving ? "저장 중…" : "저장" }}
-          </button>
-          <button type="button" class="btn btn-sm btn-outline-light touch-btn" @click="cancelEdit">
-            취소
-          </button>
+            {{ comment.author.nickname }}
+          </RouterLink>
+          <span v-else class="text-ink-muted">탈퇴한 연구원</span>
+          <time class="text-ink-muted" :datetime="comment.created_at">
+            {{ formatKstDateTime(comment.created_at) }}
+          </time>
+          <span v-if="edited" class="text-ink-subtle">(수정됨)</span>
         </div>
-      </form>
-      <p v-else class="comment-body mb-0 text-ink" data-testid="comment-body">{{ comment.body }}</p>
 
-      <div v-if="!editing" class="d-flex flex-wrap align-items-center gap-2 mt-2">
-        <button
-          v-if="canReply && !isReply"
-          type="button"
-          class="btn btn-sm btn-link comment-action"
-          data-testid="comment-reply"
-          @click="emit('reply', comment)"
-        >
-          답글
-        </button>
-        <template v-if="isMine">
+        <form v-if="editing" class="d-flex flex-column gap-2" @submit.prevent="saveEdit">
+          <label :for="`comment-edit-${comment.id}`" class="visually-hidden">댓글 수정</label>
+          <textarea
+            :id="`comment-edit-${comment.id}`"
+            v-model="editText"
+            class="form-control"
+            rows="3"
+            :maxlength="COMMENT_BODY_MAX_LENGTH"
+            data-testid="comment-edit-input"
+          />
+          <p v-if="editError" class="small text-danger mb-0" role="alert">{{ editError }}</p>
+          <div class="d-flex gap-2">
+            <button
+              type="submit"
+              class="btn btn-sm btn-light"
+              :disabled="saving"
+              data-testid="comment-edit-save"
+            >
+              {{ saving ? "저장 중…" : "저장" }}
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-light" @click="cancelEdit">
+              취소
+            </button>
+          </div>
+        </form>
+        <p v-else class="comment-body mb-0 text-ink" data-testid="comment-body">
+          {{ comment.body }}
+        </p>
+
+        <div v-if="!editing" class="comment__actions">
           <button
+            v-if="canReply && !isReply"
             type="button"
             class="btn btn-sm btn-link comment-action"
-            data-testid="comment-edit"
-            @click="startEdit"
+            data-testid="comment-reply"
+            @click="emit('reply', comment)"
           >
-            수정
+            답글
           </button>
-          <button
-            type="button"
-            class="btn btn-sm btn-link comment-action"
-            data-testid="comment-delete"
-            @click="emit('delete', comment)"
-          >
-            삭제
-          </button>
-        </template>
-        <template v-if="canAccept && !isMine">
-          <button
-            v-if="isAccepted"
-            type="button"
-            class="btn btn-sm btn-outline-light"
-            :disabled="acceptBusy"
-            data-testid="comment-unaccept"
-            @click="emit('unaccept')"
-          >
-            채택 취소
-          </button>
-          <button
-            v-else
-            type="button"
-            class="btn btn-sm btn-outline-light"
-            :disabled="acceptBusy"
-            data-testid="comment-accept"
-            @click="emit('accept', comment)"
-          >
-            답변 채택
-          </button>
-        </template>
-      </div>
-    </template>
+          <template v-if="isMine">
+            <button
+              type="button"
+              class="btn btn-sm btn-link comment-action"
+              data-testid="comment-edit"
+              @click="startEdit"
+            >
+              수정
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-link comment-action"
+              data-testid="comment-delete"
+              @click="emit('delete', comment)"
+            >
+              삭제
+            </button>
+          </template>
+          <template v-if="canAccept && !isMine">
+            <button
+              v-if="isAccepted"
+              type="button"
+              class="btn btn-sm btn-outline-light"
+              :disabled="acceptBusy"
+              data-testid="comment-unaccept"
+              @click="emit('unaccept')"
+            >
+              채택 취소
+            </button>
+            <button
+              v-else
+              type="button"
+              class="btn btn-sm btn-outline-light"
+              :disabled="acceptBusy"
+              data-testid="comment-accept"
+              @click="emit('accept', comment)"
+            >
+              답변 채택
+            </button>
+          </template>
+        </div>
+      </template>
+    </div>
   </article>
 </template>
 
 <style scoped>
 .comment {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
 }
 
 .comment-reply {
-  margin-left: 1.5rem;
-  background-color: var(--color-device);
+  margin-left: 3.5rem;
 }
 
-.comment-accepted {
-  border-color: var(--color-live);
-  box-shadow: inset 3px 0 0 var(--color-live);
+.comment__avatar {
+  --tile-size: 2.75rem;
 }
 
-.accepted-badge {
-  background-color: color-mix(in srgb, var(--color-live) 22%, transparent);
-  border: 1px solid var(--color-live);
-  color: var(--color-ink-strong);
+.comment-reply .comment__avatar {
+  --tile-size: 2.25rem;
+}
+
+/* 말풍선. 채택된 답변은 초록 바탕으로 구분한다. */
+.comment__bubble {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+  background-color: var(--fill);
+  border-radius: 0.375rem 1.25rem 1.25rem;
+}
+
+.comment-accepted .comment__bubble {
+  background-color: color-mix(in srgb, var(--color-live) 16%, transparent);
 }
 
 .comment-body {
@@ -219,17 +237,28 @@ async function saveEdit(): Promise<void> {
 
 .author-link {
   color: var(--color-ink-strong);
+  text-decoration: none;
 }
 
-/* 링크형 버튼: 테두리·배경이 없으므로 보기 크기는 그대로 두고 누르는 영역만 44px로 맞춘다. */
-.comment-action {
-  color: var(--color-ink-muted);
-  padding: 0.25rem 0.6rem;
-  min-height: 44px;
-  min-width: 44px;
-  display: inline-flex;
+.author-link:hover {
+  text-decoration: underline;
+}
+
+.comment__actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  margin: 0 0 -0.5rem -0.5rem;
+}
+
+.comment__actions:empty {
+  display: none;
+}
+
+.comment-action {
+  padding: 0.25rem 0.5rem;
+  color: var(--color-ink-muted);
+  text-decoration: none;
 }
 
 .comment-action:hover,
@@ -237,23 +266,9 @@ async function saveEdit(): Promise<void> {
   color: var(--color-ink-strong);
 }
 
-.lounge-input {
-  background-color: var(--color-device);
-  border-color: var(--color-line);
-  color: var(--color-ink-strong);
-}
-
-.lounge-btn {
-  background-color: var(--color-building-lounge);
-  border-color: var(--color-building-lounge);
-  color: var(--color-base);
-  font-weight: 700;
-}
-
-.touch-btn {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+@media (max-width: 575.98px) {
+  .comment-reply {
+    margin-left: 1.5rem;
+  }
 }
 </style>

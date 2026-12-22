@@ -41,12 +41,12 @@ describe("MAP_SLOTS", () => {
       "lab-3": { x: 22.5, y: 83 },
       "lab-4": { x: 73.8, y: 83 },
       "lab-5": { x: 87, y: 24 },
-      "facility-1": { x: 50, y: 43 },
+      "facility-1": { x: 50, y: 51 },
       "facility-2": { x: 50, y: 78 },
       "facility-3": { x: 38.3, y: 58 },
       "facility-4": { x: 22.5, y: 54.5 },
       "facility-5": { x: 61, y: 58 },
-      "facility-6": { x: 73.6, y: 54.5 },
+      "facility-6": { x: 73.6, y: 47 },
       "facility-7": { x: 91, y: 56 },
     });
   });

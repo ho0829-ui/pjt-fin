@@ -4,6 +4,10 @@ import { RouterLink } from "vue-router";
 
 import { getMySubmissionsPage, type MySubmissionItem } from "@/api/myLab";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import { buildingColorVar } from "@/styles/tokens";
+import { experimentSlugForType } from "@/views/experimentTypePicture";
+import ExperimentPicture from "@/views/S12-lab/ExperimentPicture.vue";
+import { typeMeta } from "@/views/S23-conference/galleryQuery";
 
 import LoadMore from "./LoadMore.vue";
 import { SUBMISSION_STATUS_LABEL, canEditSubmission, formatKst } from "./tabs";
@@ -16,6 +20,17 @@ const { items, nextCursor, loading, error, loadingMore, moreError, reload, loadM
   );
 
 onMounted(() => void reload());
+
+const STATUS_TAG: Record<string, string> = {
+  reviewing: "tag--wait",
+  accepted: "tag--good",
+  rejected: "tag--bad",
+};
+
+function typeColor(typeKey: string): string {
+  const meta = typeMeta(typeKey);
+  return meta ? buildingColorVar(meta.building) : "var(--color-ink-subtle)";
+}
 </script>
 
 <template>
@@ -43,40 +58,39 @@ onMounted(() => void reload());
       </template>
     </EmptyState>
     <template v-else>
-      <ul class="list-unstyled d-flex flex-column gap-2 mb-0">
-        <li
-          v-for="sub in items"
-          :key="sub.id"
-          class="item"
-          :data-testid="`s20-submission-${sub.id}`"
-        >
-          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-            <RouterLink :to="`/conference/${sub.id}`" class="text-ink-strong">{{
-              sub.title
-            }}</RouterLink>
-            <span
-              class="badge status"
-              :class="`is-${sub.status}`"
-              :data-testid="`s20-submission-status-${sub.id}`"
-            >
-              {{ SUBMISSION_STATUS_LABEL[sub.status] ?? sub.status }}
+      <ul class="feed">
+        <li v-for="sub in items" :key="sub.id" :data-testid="`s20-submission-${sub.id}`">
+          <div class="feed__row">
+            <span class="tile" :style="{ '--tile': typeColor(sub.type_key) }">
+              <ExperimentPicture :slug="experimentSlugForType(sub.type_key)" />
             </span>
-          </div>
-          <p
-            v-if="sub.status === 'rejected' && sub.review_note"
-            class="small text-ink mb-1 mt-1"
-            :data-testid="`s20-submission-note-${sub.id}`"
-          >
-            반려 사유: {{ sub.review_note }}
-          </p>
-          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-1">
-            <span class="small text-ink-muted"
-              >{{ formatKst(sub.updated_at) }} · 좋아요 {{ sub.like_count }}</span
-            >
+            <div class="feed__text">
+              <RouterLink :to="`/conference/${sub.id}`" class="feed__title stretched-link">{{
+                sub.title
+              }}</RouterLink>
+              <p
+                v-if="sub.status === 'rejected' && sub.review_note"
+                class="small text-ink mb-0"
+                :data-testid="`s20-submission-note-${sub.id}`"
+              >
+                반려 사유: {{ sub.review_note }}
+              </p>
+              <div class="feed__meta">
+                <span
+                  class="tag"
+                  :class="STATUS_TAG[sub.status]"
+                  :data-testid="`s20-submission-status-${sub.id}`"
+                >
+                  {{ SUBMISSION_STATUS_LABEL[sub.status] ?? sub.status }}
+                </span>
+                <span>{{ formatKst(sub.updated_at) }}</span>
+                <span>좋아요 {{ sub.like_count }}</span>
+              </div>
+            </div>
             <RouterLink
               v-if="canEditSubmission(sub.status)"
               :to="{ path: '/conference/submit', query: { edit: String(sub.id) } }"
-              class="btn btn-outline-light btn-sm touch-btn"
+              class="btn btn-outline-light btn-sm above-link"
               :data-testid="`s20-submission-edit-${sub.id}`"
             >
               수정
@@ -94,29 +108,3 @@ onMounted(() => void reload());
     </template>
   </div>
 </template>
-
-<style scoped>
-.item {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--panel-radius-sm);
-}
-
-.status {
-  border: 1px solid currentcolor;
-  background: transparent;
-  color: var(--color-ink-muted);
-}
-
-.status.is-reviewing {
-  color: var(--color-building-hall);
-}
-
-.status.is-accepted {
-  color: var(--color-live);
-}
-
-.status.is-rejected {
-  color: var(--color-building-lounge);
-}
-</style>

@@ -39,6 +39,8 @@ export interface LabSceneOptions {
   quality: ActiveQualityTier;
   benches: LabBenchInput[];
   highlightedSlug?: string | null;
+  /** 이 실험을 맡은 물체로 카메라가 다가간다. 방 모델이 없으면 무시한다. */
+  focusSlug?: string | null;
   prefersReducedMotion?: boolean;
   /** Blender 방 모델을 불러오는 함수. 없으면 처음부터 기본 도형 연구실을 그린다. */
   loadModel?: (renderer: THREE.WebGLRenderer) => Promise<THREE.Group | null>;

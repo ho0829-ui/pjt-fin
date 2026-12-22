@@ -12,6 +12,7 @@ import {
 } from "@/api/recommendations";
 import { EmptyState, ErrorState } from "@/components/states";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
+import ExperimentPicture from "@/views/S12-lab/ExperimentPicture.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -114,19 +115,19 @@ watch(
     data-testid="recommendation-list"
   >
     <div class="d-flex align-items-center justify-content-between gap-2">
-      <h2 class="h5 mb-0 text-ink-strong">{{ title }}</h2>
+      <h2 class="section-title">{{ title }}</h2>
     </div>
 
     <div
       v-if="loading"
-      class="row g-3"
+      class="pic-grid"
       role="status"
       aria-busy="true"
       aria-label="추천 실험을 불러오는 중"
       data-testid="rec-loading"
     >
-      <div v-for="n in 3" :key="n" class="col-12 col-md-6 col-lg-4">
-        <div class="rec-card rec-skeleton p-3 d-flex flex-column gap-2" aria-hidden="true">
+      <div v-for="n in 3" :key="n">
+        <div class="pic-card rec-skeleton p-3 d-flex flex-column gap-2" aria-hidden="true">
           <div class="skeleton-bar skeleton-bar-sm" />
           <div class="skeleton-bar skeleton-bar-lg" />
           <div class="skeleton-bar skeleton-bar-md" />
@@ -134,7 +135,7 @@ watch(
       </div>
     </div>
 
-    <div v-else-if="error" class="rec-state-box" data-testid="rec-error">
+    <div v-else-if="error" class="panel" data-testid="rec-error">
       <ErrorState
         :error="error"
         title="추천 실험을 불러오지 못했어요"
@@ -142,7 +143,7 @@ watch(
       />
     </div>
 
-    <div v-else-if="items.length === 0" class="rec-state-box" data-testid="rec-empty">
+    <div v-else-if="items.length === 0" class="panel" data-testid="rec-empty">
       <EmptyState
         title="추천할 실험이 아직 없어요"
         description="캠퍼스 지도에서 관심 있는 연구동의 실험을 직접 둘러보세요."
@@ -159,43 +160,32 @@ watch(
       </EmptyState>
     </div>
 
-    <div v-else class="row g-3" data-testid="rec-grid">
-      <div
-        v-for="item in items"
-        :key="`${item.log_id}-${item.experiment.slug}`"
-        class="col-12 col-md-6 col-lg-4"
-      >
+    <div v-else class="pic-grid" data-testid="rec-grid">
+      <div v-for="item in items" :key="`${item.log_id}-${item.experiment.slug}`">
         <button
           type="button"
-          class="rec-card w-100 h-100 text-start p-3 d-flex flex-column justify-content-between gap-3"
-          :style="{ '--rec-accent': accentColorFor(item.experiment.building_slug) }"
+          class="pic-card"
+          :style="{ '--tile': accentColorFor(item.experiment.building_slug) }"
           :data-testid="`rec-card-${item.experiment.slug}`"
           @click="handleSelect(item)"
           @keydown.enter.prevent="handleSelect(item)"
         >
-          <span class="d-flex flex-column gap-2">
-            <span class="d-flex flex-wrap align-items-center gap-2">
-              <span class="rec-dot" aria-hidden="true" />
-              <span class="badge rec-badge font-mono" data-testid="rec-difficulty">
+          <span class="color-banner pic-card__banner">
+            <span class="pic-card__label">
+              <span class="d-block" data-testid="rec-difficulty">
                 {{ difficultyLabel(item.experiment.difficulty) }}
               </span>
-              <span
-                v-if="item.experiment.is_flagship"
-                class="badge rec-flagship-badge"
-                data-testid="rec-flagship"
-              >
-                대표 실험
-              </span>
+              <span v-if="item.experiment.is_flagship" data-testid="rec-flagship">대표 실험</span>
             </span>
-            <span class="h6 mb-0 text-ink-strong d-block" data-testid="rec-title">
-              {{ item.experiment.title }}
-            </span>
-            <span class="small text-ink-muted mb-0 d-block" data-testid="rec-reason">
+            <ExperimentPicture :slug="item.experiment.slug" />
+          </span>
+          <span class="pic-card__body">
+            <span class="feed__title" data-testid="rec-title">{{ item.experiment.title }}</span>
+            <span class="small text-ink-muted flex-grow-1" data-testid="rec-reason">
               {{ item.reason }}
             </span>
+            <span class="rec-cta" aria-hidden="true">실험 시작하기</span>
           </span>
-
-          <span class="small rec-cta" aria-hidden="true">실험 시작하기 →</span>
         </button>
       </div>
     </div>
@@ -203,75 +193,30 @@ watch(
 </template>
 
 <style scoped>
-.rec-state-box {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.rec-card {
-  min-height: 9.5rem;
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-top: 3px solid var(--rec-accent, var(--color-building-os));
-  border-radius: var(--panel-radius-sm);
-  color: var(--color-ink);
-  transition:
-    border-color 0.15s ease,
-    transform 0.15s ease;
-}
-
-.rec-card:hover,
-.rec-card:focus-visible {
-  border-color: var(--rec-accent, var(--color-building-os));
-  transform: translateY(-2px);
-  outline: none;
-}
-
-.rec-card:focus-visible {
-  box-shadow: 0 0 0 0.2rem
-    color-mix(in srgb, var(--rec-accent, var(--color-building-os)) 45%, transparent);
-}
-
-.rec-dot {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 999px;
-  background-color: var(--rec-accent, var(--color-building-os));
-  flex-shrink: 0;
-}
-
-.rec-badge {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  color: var(--color-ink-muted);
-  font-weight: 500;
-}
-
-.rec-flagship-badge {
-  background-color: color-mix(
-    in srgb,
-    var(--rec-accent, var(--color-building-os)) 20%,
-    transparent
-  );
-  border: 1px solid var(--rec-accent, var(--color-building-os));
-  color: var(--color-ink-strong);
-  font-weight: 600;
-}
-
 .rec-cta {
-  color: var(--rec-accent, var(--color-building-os));
-  font-weight: 600;
+  display: grid;
+  place-items: center;
+  min-height: var(--touch-min);
+  margin-top: 0.625rem;
+  color: var(--color-ink-strong);
+  font-weight: 700;
+  background-color: color-mix(in srgb, var(--tile) 18%, transparent);
+  border-radius: 0.875rem;
+}
+
+.pic-card:hover .rec-cta {
+  color: var(--color-on-accent);
+  background-color: var(--tile);
 }
 
 .rec-skeleton {
-  border-top-color: var(--color-line);
+  min-height: 15rem;
 }
 
 .skeleton-bar {
   height: 0.9rem;
-  border-radius: 4px;
-  background-color: var(--color-device);
+  background-color: var(--fill-strong);
+  border-radius: 999px;
 }
 
 .skeleton-bar-sm {

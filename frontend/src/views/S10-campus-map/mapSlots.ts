@@ -14,12 +14,12 @@ export const MAP_SLOTS: Readonly<Record<string, MapSlotPosition>> = {
   "lab-3": { x: 22.5, y: 83 }, // 데이터베이스 — 왼쪽 아래
   "lab-4": { x: 73.8, y: 83 }, // 자료구조 — 오른쪽 아래
   "lab-5": { x: 87, y: 24 }, // 컴퓨터구조 예정 부지 — 오른쪽 위 끝
-  "facility-1": { x: 50, y: 43 }, // 관제실 — 가운데
+  "facility-1": { x: 50, y: 51 }, // 관제실 — 가운데
   "facility-2": { x: 50, y: 78 }, // 대강당 — 가운데 아래 돔
   "facility-3": { x: 38.3, y: 58 }, // 내 연구실
   "facility-4": { x: 22.5, y: 54.5 }, // 도서관
   "facility-5": { x: 61, y: 58 }, // 라운지
-  "facility-6": { x: 73.6, y: 54.5 }, // 학회장
+  "facility-6": { x: 73.6, y: 47 }, // 학회장
   "facility-7": { x: 91, y: 56 }, // 모의 면접장 공사 부지 — 오른쪽 끝
 };
 

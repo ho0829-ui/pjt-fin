@@ -140,14 +140,14 @@ const percent = computed(() => (props.guide.completed / props.guide.total) * 100
   justify-content: center;
   min-height: var(--touch-min);
   padding-inline: 1.25rem;
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
   background-color: var(--guide-accent);
   border-radius: var(--panel-radius-sm);
 }
 
 .start-guide__action:hover {
-  color: var(--color-base);
+  color: var(--color-on-accent);
   background-color: color-mix(in srgb, var(--guide-accent) 85%, var(--color-ink-strong));
 }
 

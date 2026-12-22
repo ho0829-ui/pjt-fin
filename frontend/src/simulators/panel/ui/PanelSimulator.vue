@@ -58,7 +58,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="d-flex flex-column gap-3" data-testid="panel-simulator">
+  <div class="d-flex flex-column gap-4" data-testid="panel-simulator">
     <EmptyState
       v-if="steps.length === 0"
       title="단계 카드가 없어요"
@@ -67,13 +67,13 @@ defineExpose({
 
     <template v-else-if="activeCard">
       <div class="d-flex align-items-center justify-content-between gap-2">
-        <span class="badge bg-surface-card text-ink border font-mono" data-testid="panel-counter">
+        <span class="tag" data-testid="panel-counter">
           {{ currentStep + 1 }} / {{ steps.length }}
         </span>
       </div>
 
-      <article class="step-card p-4 d-flex flex-column gap-3" data-testid="panel-card">
-        <h2 class="h5 text-ink-strong mb-0" data-testid="panel-card-title">
+      <article class="step-card d-flex flex-column gap-3" data-testid="panel-card">
+        <h2 class="step-title mb-0" data-testid="panel-card-title">
           {{ activeCard.title }}
         </h2>
 
@@ -83,7 +83,7 @@ defineExpose({
           <img
             :src="activeCard.image"
             :alt="activeCard.caption || activeCard.title"
-            class="img-fluid rounded border border-line"
+            class="img-fluid rounded-4"
             data-testid="panel-card-image"
           />
           <figcaption
@@ -122,15 +122,13 @@ defineExpose({
 
 <style scoped>
 .step-card {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  font-size: 1.0625rem;
 }
 
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 </style>

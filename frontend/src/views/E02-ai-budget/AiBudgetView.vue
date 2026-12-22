@@ -3,7 +3,8 @@ import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import AiBudgetExceeded from "@/components/ai/AiBudgetExceeded.vue";
-import Panel from "@/components/Panel.vue";
+import BuildingScene from "@/components/BuildingScene.vue";
+import LeaveButton from "@/components/LeaveButton.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -24,14 +25,16 @@ function goBack(): void {
 </script>
 
 <template>
-  <section class="container py-5" data-testid="view-e02">
-    <Panel as="article" class="p-0">
+  <section class="campus-backdrop stage" data-testid="view-e02">
+    <article class="stage__card">
+      <LeaveButton />
+      <div class="stage__picture"><BuildingScene place="control-room" variant="card" /></div>
       <AiBudgetExceeded title-as="h1" :fallback-hint="fallbackHint">
         <button type="button" class="btn btn-light" data-testid="e02-back" @click="goBack">
           돌아가기
         </button>
         <RouterLink to="/campus" class="btn btn-outline-light">캠퍼스 지도</RouterLink>
       </AiBudgetExceeded>
-    </Panel>
+    </article>
   </section>
 </template>

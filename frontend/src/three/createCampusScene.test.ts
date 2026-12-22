@@ -48,6 +48,10 @@ function makeModel() {
     mesh.position.set(index === 0 ? 0 : -60, 10, 0);
     model.add(mesh);
   });
+  const gear = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), shared);
+  gear.name = "MOVE_gear0";
+  gear.userData = { motion: "spin", axis: [0, 1, 0], speed: 0.5 };
+  model.getObjectByName("ZONE_os-lab")!.add(gear);
   return { model, dayMap };
 }
 
@@ -75,7 +79,7 @@ function setup(overrides: Partial<CampusSceneOptions> = {}) {
   const material = (name: string) =>
     (model.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>)
       .material;
-  return { canvas, handle, options, material, dayMap, nightMap };
+  return { canvas, handle, options, model, material, dayMap, nightMap };
 }
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
@@ -99,6 +103,20 @@ describe("createCampusScene", () => {
     expect(options.onReady).toHaveBeenCalledOnce();
     expect(options.loadNightTextures).not.toHaveBeenCalled();
     handle.dispose();
+  });
+
+  it("건물의 부품을 움직이고, 모션 줄이기에서는 멈춰 둔다", async () => {
+    const turned = async (prefersReducedMotion: boolean) => {
+      const { handle, model } = setup({ prefersReducedMotion });
+      await settle();
+      runFrame(1000);
+      runFrame(2000);
+      const angle = model.getObjectByName("MOVE_gear0")!.rotation.y;
+      handle.dispose();
+      return angle;
+    };
+    expect(await turned(false)).toBeCloseTo(0.5);
+    expect(await turned(true)).toBe(0);
   });
 
   it("건물을 누르거나 가리키면 그 건물의 슬롯을 알린다", async () => {
@@ -186,10 +204,12 @@ describe("campusLayout", () => {
     }
   });
 
-  it("화면 비율이 달라도 가로 시야는 같다", () => {
-    for (const aspect of [16 / 9, 1]) {
-      const half = Math.tan((campusCameraFov(aspect) * Math.PI) / 360) * aspect;
-      expect(half).toBeCloseTo(CAMPUS_CAMERA.halfWidthTan, 6);
+  it("어떤 화면 비율에서도 16:9 기준 구도가 다 들어온다", () => {
+    const coreHeight = CAMPUS_CAMERA.halfWidthTan / (16 / 9);
+    for (const aspect of [1, 4 / 3, 16 / 9, 2.4]) {
+      const halfHeight = Math.tan((campusCameraFov(aspect) * Math.PI) / 360);
+      expect(halfHeight).toBeGreaterThanOrEqual(coreHeight - 1e-9);
+      expect(halfHeight * aspect).toBeGreaterThanOrEqual(CAMPUS_CAMERA.halfWidthTan - 1e-9);
     }
   });
 });

@@ -11,10 +11,17 @@ import {
   type ResearcherProfile,
 } from "@/api/conference";
 import { normalizeApiError, type ApiError } from "@/api/errors";
+import AppIcon from "@/components/AppIcon.vue";
+import BuildingScene from "@/components/BuildingScene.vue";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import UserAvatar from "@/components/UserAvatar.vue";
+import { avatarColor } from "@/components/avatarColor";
 import { useAuthStore } from "@/stores/auth";
 import { buildingColorVar } from "@/styles/tokens";
+import { experimentSlugForType } from "@/views/experimentTypePicture";
+import ExperimentPicture from "@/views/S12-lab/ExperimentPicture.vue";
 import { typeMeta } from "@/views/S23-conference/galleryQuery";
 
 const MAX_SUBMISSIONS = 6;
@@ -72,7 +79,7 @@ const loginLink = computed(() => ({ path: "/login", query: { redirect: route.ful
 function badgeStyle(typeKey: string) {
   const meta = typeMeta(typeKey);
   return {
-    "--badge-color": meta ? buildingColorVar(meta.building) : "var(--color-ink-muted)",
+    "--tile": meta ? buildingColorVar(meta.building) : "var(--color-ink-muted)",
   };
 }
 
@@ -179,8 +186,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="researcher-page min-vh-100 py-4" data-testid="view-s30">
-    <div class="container-xl d-flex flex-column gap-4">
+  <div class="page-shell accent-conference" data-testid="view-s30">
+    <PageBar title="연구원 프로필" title-as="p" accent="var(--color-building-conference)" />
+
+    <BuildingScene place="lounge" />
+    <div class="page-body page-body--scene d-flex flex-column gap-4">
       <Panel v-if="loading" data-testid="s30-loading">
         <LoadingState label="연구원 정보를 불러오는 중…" variant="skeleton" />
       </Panel>
@@ -191,11 +201,7 @@ onBeforeUnmount(() => {
           description="닉네임이 바뀌었거나 탈퇴한 연구원일 수 있어요."
         >
           <template #action>
-            <RouterLink
-              to="/lounge"
-              class="btn btn-outline-light btn-sm touch-btn"
-              data-testid="s30-back-lounge"
-            >
+            <RouterLink to="/lounge" class="btn btn-outline-light" data-testid="s30-back-lounge">
               라운지로 가기
             </RouterLink>
           </template>
@@ -211,17 +217,21 @@ onBeforeUnmount(() => {
       </Panel>
 
       <template v-else-if="profile">
-        <Panel class="p-4" data-testid="s30-header">
-          <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
-            <div class="d-flex flex-column gap-1">
-              <p class="small text-ink-muted mb-0">연구원</p>
-              <h1 class="h3 mb-0 page-title" data-testid="s30-nickname">{{ profile.nickname }}</h1>
-              <p v-if="joinedLabel" class="small text-ink-subtle mb-0">{{ joinedLabel }}</p>
+        <header
+          class="color-banner profile"
+          :style="{ '--tile': avatarColor(profile.nickname) }"
+          data-testid="s30-header"
+        >
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            <UserAvatar :nickname="profile.nickname" class="profile__avatar" />
+            <div class="me-auto">
+              <h1 class="profile__name mb-0" data-testid="s30-nickname">{{ profile.nickname }}</h1>
+              <p v-if="joinedLabel" class="mb-0">{{ joinedLabel }}</p>
             </div>
             <RouterLink
               v-if="profile.is_me"
               to="/my-lab"
-              class="btn btn-outline-light btn-sm touch-btn"
+              class="btn btn-outline-light px-4"
               data-testid="s30-my-lab"
             >
               내 연구실로
@@ -229,8 +239,8 @@ onBeforeUnmount(() => {
             <button
               v-else
               type="button"
-              class="btn btn-sm touch-btn follow-btn"
-              :class="profile.is_following ? 'is-following' : ''"
+              class="btn px-4"
+              :class="profile.is_following ? 'btn-outline-light' : 'profile__follow'"
               :aria-pressed="profile.is_following === true"
               :aria-busy="followPending"
               data-testid="s30-follow"
@@ -240,72 +250,73 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <dl class="d-flex flex-wrap gap-4 mt-3 mb-0">
+          <dl class="profile__stats mb-0">
             <div>
-              <dt class="small text-ink-muted fw-normal">팔로워</dt>
-              <dd class="h5 mb-0 text-ink-strong" data-testid="s30-followers">
+              <dt>팔로워</dt>
+              <dd class="profile__number" data-testid="s30-followers">
                 {{ profile.followers_count }}
               </dd>
             </div>
             <div>
-              <dt class="small text-ink-muted fw-normal">팔로잉</dt>
-              <dd class="h5 mb-0 text-ink-strong" data-testid="s30-following">
+              <dt>팔로잉</dt>
+              <dd class="profile__number" data-testid="s30-following">
                 {{ profile.following_count }}
               </dd>
             </div>
-            <div class="flex-grow-1 progress-box">
-              <dt class="small text-ink-muted fw-normal">실험 진행</dt>
+            <div class="profile__progress">
+              <dt>실험 진행</dt>
               <dd class="mb-0" data-testid="s30-progress">
-                <span class="small text-ink">
+                <strong>
                   완료 {{ profile.progress.completed }} / 전체 {{ profile.progress.total }}
-                </span>
+                </strong>
                 <div
-                  class="progress mt-1 progress-track"
+                  class="profile__track"
                   role="progressbar"
                   :aria-valuenow="progressPercent"
                   aria-valuemin="0"
                   aria-valuemax="100"
                   aria-label="실험 진행률"
                 >
-                  <div
-                    class="progress-bar progress-fill"
-                    :style="{ width: `${progressPercent}%` }"
-                  />
+                  <div :style="{ width: `${progressPercent}%` }" />
                 </div>
               </dd>
             </div>
           </dl>
-        </Panel>
+        </header>
 
         <section class="d-flex flex-column gap-3" aria-labelledby="s30-submissions-title">
-          <h2 id="s30-submissions-title" class="h5 mb-0 text-ink-strong">채택된 실험</h2>
+          <h2 id="s30-submissions-title" class="section-title">채택된 실험</h2>
           <Panel v-if="submissions.length === 0" data-testid="s30-submissions-empty">
             <EmptyState title="아직 채택된 실험이 없어요" />
           </Panel>
-          <div v-else class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3">
-            <div v-for="sub in submissions" :key="sub.id" class="col">
+          <ul v-else class="pic-grid">
+            <li v-for="sub in submissions" :key="sub.id">
               <RouterLink
                 :to="`/conference/${sub.id}`"
-                class="card h-100 text-decoration-none sub-card"
+                class="pic-card"
+                :style="badgeStyle(sub.type_key)"
                 :data-testid="`s30-submission-${sub.id}`"
               >
-                <div class="card-body d-flex flex-column gap-2">
-                  <span
-                    class="type-badge align-self-start small fw-semibold"
-                    :style="badgeStyle(sub.type_key)"
-                  >
+                <span class="color-banner pic-card__banner">
+                  <span class="pic-card__label">
                     {{ typeMeta(sub.type_key)?.label ?? sub.type_key }}
                   </span>
-                  <span class="fw-semibold text-ink-strong">{{ sub.title }}</span>
-                  <span class="small text-ink-muted">좋아요 {{ sub.like_count }}</span>
-                </div>
+                  <ExperimentPicture :slug="experimentSlugForType(sub.type_key)" />
+                </span>
+                <span class="pic-card__body">
+                  <span class="feed__title flex-grow-1">{{ sub.title }}</span>
+                  <span class="count small text-ink-muted">
+                    <AppIcon name="heart" />
+                    <span class="visually-hidden">좋아요</span> {{ sub.like_count }}
+                  </span>
+                </span>
               </RouterLink>
-            </div>
-          </div>
+            </li>
+          </ul>
         </section>
 
         <section class="d-flex flex-column gap-3" aria-labelledby="s30-posts-title">
-          <h2 id="s30-posts-title" class="h5 mb-0 text-ink-strong">라운지 글</h2>
+          <h2 id="s30-posts-title" class="section-title">라운지 글</h2>
           <Panel v-if="postsState === 'loading'" data-testid="s30-posts-loading">
             <LoadingState label="글을 불러오는 중…" />
           </Panel>
@@ -318,25 +329,28 @@ onBeforeUnmount(() => {
           <Panel v-else-if="posts.length === 0" data-testid="s30-posts-empty">
             <EmptyState title="아직 쓴 글이 없어요" />
           </Panel>
-          <Panel v-else class="p-0">
-            <ul class="list-unstyled mb-0" data-testid="s30-posts">
-              <li v-for="post in posts" :key="post.id" class="post-row">
-                <RouterLink
-                  :to="`/lounge/posts/${post.id}`"
-                  class="d-flex align-items-center gap-3 px-3 py-2 text-decoration-none"
-                  :data-testid="`s30-post-${post.id}`"
+          <ul v-else class="feed" data-testid="s30-posts">
+            <li v-for="post in posts" :key="post.id">
+              <RouterLink
+                :to="`/lounge/posts/${post.id}`"
+                class="feed__row post-row"
+                :data-testid="`s30-post-${post.id}`"
+              >
+                <span
+                  class="tag post-row__category"
+                  :class="`post-row__category--${post.category}`"
                 >
-                  <span class="small text-ink-muted category flex-shrink-0">
-                    {{ CATEGORY_LABEL[post.category] ?? post.category }}
-                  </span>
-                  <span class="text-ink flex-grow-1 text-truncate">{{ post.title }}</span>
-                  <span class="small text-ink-subtle text-nowrap flex-shrink-0"
-                    >댓글 {{ post.comment_count ?? 0 }}</span
-                  >
-                </RouterLink>
-              </li>
-            </ul>
-          </Panel>
+                  {{ CATEGORY_LABEL[post.category] ?? post.category }}
+                </span>
+                <span class="feed__title flex-grow-1">{{ post.title }}</span>
+                <span class="count small text-ink-muted">
+                  <AppIcon name="comment" />
+                  <span class="visually-hidden">댓글</span> {{ post.comment_count ?? 0 }}
+                </span>
+                <span class="feed__chevron" aria-hidden="true" />
+              </RouterLink>
+            </li>
+          </ul>
         </section>
       </template>
     </div>
@@ -352,7 +366,7 @@ onBeforeUnmount(() => {
       <RouterLink
         v-if="notice.login"
         :to="loginLink"
-        class="btn btn-outline-light btn-sm touch-btn"
+        class="btn btn-outline-light"
         data-testid="s30-login-link"
       >
         로그인
@@ -362,61 +376,85 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.page-title {
-  font-family: var(--font-heading);
+.profile {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  padding: 1.5rem;
+  border-radius: 1.5rem;
+}
+
+.profile__avatar {
+  --tile-size: 5rem;
+
   color: var(--color-ink-strong);
+  background: var(--color-card);
 }
 
-.follow-btn {
-  color: var(--color-base);
-  background-color: var(--color-building-conference);
-  border: 1px solid var(--color-building-conference);
-  min-width: 6rem;
+.profile__name {
+  font-family: var(--font-body);
+  font-size: 1.875rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
 }
 
-.follow-btn.is-following {
-  color: var(--color-building-conference);
-  background-color: transparent;
+.profile__follow,
+.profile__follow:hover {
+  color: var(--color-card);
+  font-weight: 700;
+  background-color: var(--color-ink-strong);
 }
 
-.progress-box {
-  min-width: 12rem;
-  max-width: 24rem;
+.profile__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2.5rem;
 }
 
-.progress-track {
-  height: 0.5rem;
-  background-color: var(--color-line);
+.profile__stats dt {
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
-.progress-fill {
-  background-color: var(--color-building-conference);
+.profile__number {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.2;
 }
 
-.type-badge {
-  color: var(--badge-color);
-  border: 1px solid var(--badge-color);
-  border-radius: var(--panel-radius-sm);
-  padding: 0.1rem 0.5rem;
+.profile__progress {
+  flex: 1 1 14rem;
 }
 
-.sub-card:hover,
-.sub-card:focus-visible {
-  border-color: var(--color-building-conference);
+.profile__track {
+  height: 0.625rem;
+  margin-top: 0.625rem;
+  overflow: hidden;
+  background-color: color-mix(in srgb, var(--color-on-accent) 20%, transparent);
+  border-radius: 999px;
 }
 
-.post-row + .post-row {
-  border-top: 1px solid var(--color-line);
+.profile__track > div {
+  height: 100%;
+  background-color: var(--color-on-accent);
+  border-radius: inherit;
 }
 
-.post-row a:hover .text-ink,
-.post-row a:focus-visible .text-ink {
-  color: var(--color-ink-strong);
-  text-decoration: underline;
+.post-row.feed__row {
+  min-height: 3.75rem;
 }
 
-.category {
-  min-width: 2.5rem;
+.post-row__category--question {
+  --tag: var(--color-building-lounge);
+}
+
+.post-row__category--free {
+  --tag: var(--color-building-network);
+}
+
+.post-row__category--conference {
+  --tag: var(--color-building-conference);
 }
 
 .s30-notice {

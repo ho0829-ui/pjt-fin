@@ -127,7 +127,10 @@ defineExpose({
     :data-mode="sceneReady ? '3d' : 'image'"
     data-testid="campus-scene"
   >
-    <div class="campus-scene__posters" :class="{ 'campus-scene__posters--hidden': sceneReady }">
+    <div
+      class="campus-scene__posters campus-frame"
+      :class="{ 'campus-scene__posters--hidden': sceneReady }"
+    >
       <img
         :src="dayUrl"
         alt=""
@@ -160,16 +163,14 @@ defineExpose({
   position: absolute;
   inset: 0;
   user-select: none;
-  transition: background-color 400ms ease;
-}
-
-/* 모델 바깥 바탕. 그림과 캔버스는 투명해서 이 색이 비친다. */
-.campus-scene--day {
-  background-color: var(--color-ink);
-}
-
-.campus-scene--night {
   background-color: var(--color-line);
+}
+
+/* 그림은 기준 구도보다 가로·세로로 1.5배 넓게 뽑아, 지도 칸이 길쭉해도 주변 시가지가 이어진다. */
+.campus-scene__posters .campus-scene__layer {
+  inset: -25%;
+  width: 150%;
+  height: 150%;
 }
 
 .campus-scene__posters--hidden {
@@ -195,7 +196,6 @@ defineExpose({
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .campus-scene,
   .campus-scene__posters--hidden,
   .campus-scene__layer {
     transition: none;

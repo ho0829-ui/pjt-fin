@@ -10,10 +10,10 @@ export function campusTimeAt(nowMs: number): CampusTime {
   return hour >= 6 && hour < 18 ? "day" : "night";
 }
 
-/** 이 탭에서 직접 고른 값이 있으면 그것을, 없으면 지금 시각을 따른다. */
+/** 직접 고른 값이 있으면 그것을, 없으면 지금 시각을 따른다. */
 export function initialCampusTime(nowMs: number = Date.now()): CampusTime {
   try {
-    const saved = window.sessionStorage.getItem(STORAGE_KEY);
+    const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved === "day" || saved === "night") return saved;
   } catch {
     // 저장소를 쓸 수 없으면 시각만 따른다.
@@ -23,7 +23,7 @@ export function initialCampusTime(nowMs: number = Date.now()): CampusTime {
 
 export function saveCampusTime(time: CampusTime): void {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, time);
+    window.localStorage.setItem(STORAGE_KEY, time);
   } catch {
     // 저장하지 못해도 화면은 바뀐다.
   }

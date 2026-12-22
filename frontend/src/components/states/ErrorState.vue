@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 import type { ApiError } from "@/api/errors";
+import AppIcon from "@/components/AppIcon.vue";
 
 interface Props {
   error: ApiError;
@@ -48,10 +49,11 @@ const description = computed(() => {
   <div
     v-if="error.code !== 'CANCELED'"
     role="alert"
-    class="d-flex flex-column align-items-start gap-2 p-4"
+    class="state-message state-message--error"
     data-testid="error-state"
   >
-    <p class="fw-semibold text-ink-strong mb-0">{{ title }}</p>
+    <span class="tile tile--lg mb-2"><AppIcon name="alert" /></span>
+    <p class="state-message__title fw-bold text-ink-strong mb-0">{{ title }}</p>
     <p class="small text-ink-muted mb-0">{{ description }}</p>
     <p v-if="error.traceId" class="font-mono small text-ink-subtle mb-0" data-testid="error-trace">
       {{ error.code }} · {{ error.traceId }}

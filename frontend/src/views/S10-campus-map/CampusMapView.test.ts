@@ -901,7 +901,7 @@ describe("CampusMapView (S10)", () => {
           mapCalls += 1;
           return okResponse(config, { buildings: SAMPLE_BUILDINGS });
         }
-        return okResponse(config, { events: [] });
+        return okResponse(config, { events: [], concepts: [] });
       };
 
       const { wrapper, router } = await mountMap();

@@ -91,6 +91,7 @@ beforeAll(() => {
 afterEach(() => {
   apiClient.defaults.adapter = originalAdapter;
   window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 describe("S10 처음 온 사용자와 돌아온 사용자 안내", () => {
@@ -195,7 +196,7 @@ describe("S10 지도 조작", () => {
   });
 
   it("낮·밤을 바꾸면 버튼 이름과 풍경이 함께 바뀐다", async () => {
-    window.sessionStorage.setItem("s10-campus-time", "day");
+    window.localStorage.setItem("s10-campus-time", "day");
     serve();
     const { wrapper } = await mountCampus();
     const toggle = wrapper.find("[data-testid='campus-time-toggle']");
@@ -206,7 +207,7 @@ describe("S10 지도 조작", () => {
     expect(toggle.attributes("aria-label")).toBe("낮 풍경으로 바꾸기");
     expect(wrapper.find("[data-testid='campus-scene']").classes()).toContain("campus-scene--night");
     expect(wrapper.findAll("[data-testid='campus-scene'] img")).toHaveLength(2);
-    expect(window.sessionStorage.getItem("s10-campus-time")).toBe("night");
+    expect(window.localStorage.getItem("s10-campus-time")).toBe("night");
     wrapper.unmount();
   });
 });

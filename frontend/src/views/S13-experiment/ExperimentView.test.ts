@@ -144,6 +144,48 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(resolvedLogin.query.redirect).toBe("/experiments/cpu-scheduling?assignment=7");
   });
 
+  it("설명을 소제목마다 한 장씩 넘기고 출처는 마지막 장에 둔다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ content: "## 개념 소개\n첫 장\n\n## 결과 해석\n둘째 장" }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    const content = () => wrapper.find("[data-testid='experiment-content']").text();
+    expect(content()).toContain("첫 장");
+    expect(content()).not.toContain("둘째 장");
+    expect(wrapper.find("[data-testid='experiment-sources']").exists()).toBe(false);
+
+    await wrapper.find("[data-testid='intro-next-section']").trigger("click");
+    expect(content()).toContain("둘째 장");
+    expect(wrapper.find("[data-testid='experiment-sources']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='intro-next-section']").exists()).toBe(false);
+
+    await wrapper.find("[data-testid='intro-section-0']").trigger("click");
+    expect(content()).toContain("첫 장");
+  });
+
+  it("넓은 화면에서는 버튼으로 조교를 열고 닫는다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    const toggle = wrapper.find("[data-testid='desktop-assistant-toggle']");
+    const drawer = wrapper.find("[data-testid='desktop-assistant-slot']");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(drawer.attributes("style")).toContain("display: none");
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(drawer.attributes("style") ?? "").not.toContain("display: none");
+
+    await drawer.get("[data-testid='assistant-close']").trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(drawer.attributes("style")).toContain("display: none");
+  });
+
   it("404 응답이면 없는 실험 안내와 캠퍼스로 돌아가기 링크를 보여 준다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockRejectedValue(
       new ApiError({ status: 404, code: "NOT_FOUND", message: "실험을 찾을 수 없어요." }),
@@ -169,6 +211,8 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     await flushPromises();
 
     expect(wrapper.find("[data-testid='s13-error']").exists()).toBe(true);
+    // 화면이 뜨지 않아도 나가는 버튼은 있다
+    expect(wrapper.get("[data-testid='home-button']").attributes("href")).toBe("/campus");
     await wrapper.find("[data-testid='error-retry']").trigger("click");
     await flushPromises();
 

@@ -4,8 +4,12 @@ import { RouterLink, useRoute, useRouter, type LocationQueryRaw } from "vue-rout
 
 import { normalizeApiError, type ApiError } from "@/api/errors";
 import { isPostCategory, listPosts, type PostCategory, type PostListItem } from "@/api/lounge";
+import AppIcon from "@/components/AppIcon.vue";
+import BuildingScene from "@/components/BuildingScene.vue";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import UserAvatar from "@/components/UserAvatar.vue";
 import { useAuthStore } from "@/stores/auth";
 
 import LoungeAuthNotice from "./LoungeAuthNotice.vue";
@@ -165,23 +169,19 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="lounge-page min-vh-100 py-4" data-testid="view-s22">
-    <div class="container-xl d-flex flex-column gap-4">
-      <header class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div class="d-flex flex-column gap-1">
-          <div class="d-flex align-items-center gap-2">
-            <span class="lounge-dot" aria-hidden="true" />
-            <h1 class="h3 mb-0 text-ink-strong">연구원 라운지</h1>
-          </div>
-          <p class="small text-ink-muted mb-0">
-            실험하다 막힌 점을 묻고, 알게 된 것을 나누는 곳이에요.
-          </p>
-        </div>
-        <RouterLink :to="writeLink" class="btn lounge-btn touch-btn" data-testid="s22-write">
-          글쓰기
-        </RouterLink>
-      </header>
+  <div class="page-shell accent-lounge" data-testid="view-s22">
+    <PageBar
+      title="연구원 라운지"
+      eyebrow="실험하다 막힌 점을 묻고, 알게 된 것을 나누는 곳이에요."
+      accent="var(--color-building-lounge)"
+    >
+      <RouterLink :to="writeLink" class="btn btn-light" data-testid="s22-write">
+        글쓰기
+      </RouterLink>
+    </PageBar>
 
+    <BuildingScene place="lounge" />
+    <div class="page-body page-body--scene d-flex flex-column gap-4">
       <LoungeAuthNotice
         v-if="authStore.initialized && !authStore.isAuthenticated"
         reason="login"
@@ -194,13 +194,12 @@ onBeforeUnmount(() => {
 
       <section class="d-flex flex-column gap-3" aria-label="라운지 필터">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <div class="nav nav-pills lounge-tabs gap-1" role="group" aria-label="카테고리">
+          <div class="segment" role="group" aria-label="카테고리">
             <button
               v-for="tab in CATEGORY_TABS"
               :key="tab.key ?? 'all'"
               type="button"
-              class="nav-link touch-btn"
-              :class="{ active: category === tab.key }"
+              :class="{ 'is-active': category === tab.key }"
               :aria-pressed="category === tab.key"
               :data-testid="`s22-tab-${tab.key ?? 'all'}`"
               @click="selectCategory(tab.key)"
@@ -211,8 +210,8 @@ onBeforeUnmount(() => {
           <button
             v-if="authStore.isAuthenticated"
             type="button"
-            class="btn btn-sm touch-btn"
-            :class="mine ? 'lounge-btn' : 'btn-outline-light'"
+            class="btn"
+            :class="mine ? 'btn-light' : 'btn-outline-light'"
             :aria-pressed="mine"
             data-testid="s22-mine"
             @click="toggleMine"
@@ -228,18 +227,21 @@ onBeforeUnmount(() => {
           @submit.prevent="submitSearch"
         >
           <label for="s22-search-input" class="visually-hidden">제목·본문 검색</label>
-          <input
-            id="s22-search-input"
-            v-model="searchInput"
-            type="search"
-            class="form-control lounge-input"
-            placeholder="제목·본문 검색"
-            :maxlength="SEARCH_MAX_LENGTH"
-            data-testid="s22-search-input"
-          />
+          <span class="search-field">
+            <AppIcon name="search" />
+            <input
+              id="s22-search-input"
+              v-model="searchInput"
+              type="search"
+              class="form-control"
+              placeholder="제목·본문 검색"
+              :maxlength="SEARCH_MAX_LENGTH"
+              data-testid="s22-search-input"
+            />
+          </span>
           <button
             type="submit"
-            class="btn btn-outline-light touch-btn text-nowrap"
+            class="btn btn-outline-light text-nowrap"
             data-testid="s22-search-submit"
           >
             검색
@@ -247,7 +249,7 @@ onBeforeUnmount(() => {
           <button
             v-if="searchQuery"
             type="button"
-            class="btn btn-outline-light touch-btn text-nowrap"
+            class="btn btn-outline-light text-nowrap"
             data-testid="s22-search-clear"
             @click="clearSearch"
           >
@@ -278,72 +280,71 @@ onBeforeUnmount(() => {
           "
         >
           <template #action>
-            <RouterLink :to="writeLink" class="btn btn-outline-light btn-sm touch-btn">
-              글쓰기
-            </RouterLink>
+            <RouterLink :to="writeLink" class="btn btn-light"> 글쓰기 </RouterLink>
           </template>
         </EmptyState>
       </Panel>
 
       <section v-else class="d-flex flex-column gap-3" aria-label="라운지 글 목록">
-        <ul class="list-unstyled d-flex flex-column gap-2 mb-0" data-testid="s22-list">
-          <li v-for="post in posts" :key="post.id" class="post-card p-3" data-testid="s22-post">
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-              <PostCategoryBadge :category="post.category" />
-              <span
-                v-if="post.category === 'question' && post.is_answered"
-                class="badge answered-badge"
-                data-testid="s22-answered"
-              >
-                채택 완료
-              </span>
-              <span v-if="post.has_simulator_state" class="badge sim-badge" data-testid="s22-sim">
-                시뮬레이터 첨부
-              </span>
-            </div>
-            <RouterLink
-              :to="`/lounge/posts/${post.id}`"
-              class="post-title h6 d-block mb-1 text-ink-strong text-decoration-none"
-              data-testid="s22-post-link"
-            >
-              {{ post.title }}
-            </RouterLink>
-            <p v-if="post.excerpt" class="small text-ink-muted mb-2 post-excerpt">
-              {{ post.excerpt }}
-            </p>
-            <div class="d-flex flex-wrap align-items-center gap-3 small text-ink-muted">
-              <RouterLink
-                v-if="post.author"
-                :to="`/researchers/${encodeURIComponent(post.author.nickname)}`"
-                class="author-link"
-                data-testid="s22-author"
-              >
-                {{ post.author.nickname }}
-              </RouterLink>
-              <span v-else data-testid="s22-author-gone">탈퇴한 연구원</span>
-              <time :datetime="post.created_at">{{ formatKstDateTime(post.created_at) }}</time>
-              <span class="ms-auto d-flex gap-3" data-testid="s22-counts">
-                <span
-                  >좋아요 <span class="font-mono">{{ post.like_count ?? 0 }}</span></span
+        <ul class="feed" data-testid="s22-list">
+          <li v-for="post in posts" :key="post.id" data-testid="s22-post">
+            <div class="feed__row post-row">
+              <UserAvatar :nickname="post.author?.nickname" />
+              <div class="feed__text">
+                <RouterLink
+                  :to="`/lounge/posts/${post.id}`"
+                  class="feed__title stretched-link"
+                  data-testid="s22-post-link"
                 >
-                <span
-                  >댓글 <span class="font-mono">{{ post.comment_count ?? 0 }}</span></span
-                >
-                <span
-                  >조회 <span class="font-mono">{{ post.view_count ?? 0 }}</span></span
-                >
+                  {{ post.title }}
+                </RouterLink>
+                <p v-if="post.excerpt" class="post-excerpt text-ink mb-0">{{ post.excerpt }}</p>
+                <div class="feed__meta mt-1">
+                  <PostCategoryBadge :category="post.category" />
+                  <span
+                    v-if="post.category === 'question' && post.is_answered"
+                    class="tag tag--good"
+                    data-testid="s22-answered"
+                  >
+                    채택 완료
+                  </span>
+                  <span v-if="post.has_simulator_state" class="tag" data-testid="s22-sim">
+                    시뮬레이터 첨부
+                  </span>
+                  <RouterLink
+                    v-if="post.author"
+                    :to="`/researchers/${encodeURIComponent(post.author.nickname)}`"
+                    class="author-link above-link"
+                    data-testid="s22-author"
+                  >
+                    {{ post.author.nickname }}
+                  </RouterLink>
+                  <span v-else data-testid="s22-author-gone">탈퇴한 연구원</span>
+                  <time :datetime="post.created_at">{{ formatKstDateTime(post.created_at) }}</time>
+                </div>
+              </div>
+              <span class="post-counts" data-testid="s22-counts">
+                <span class="count">
+                  <AppIcon name="heart" />
+                  <span class="visually-hidden">좋아요</span> {{ post.like_count ?? 0 }}
+                </span>
+                <span class="count">
+                  <AppIcon name="comment" />
+                  <span class="visually-hidden">댓글</span> {{ post.comment_count ?? 0 }}
+                </span>
+                <span class="post-counts__views">조회 {{ post.view_count ?? 0 }}</span>
               </span>
             </div>
           </li>
         </ul>
 
-        <div v-if="moreError" class="more-error" data-testid="s22-more-error">
+        <div v-if="moreError" class="panel" data-testid="s22-more-error">
           <ErrorState :error="moreError" title="다음 글을 불러오지 못했어요" @retry="loadMore" />
         </div>
         <button
           v-else-if="nextCursor"
           type="button"
-          class="btn btn-outline-light touch-btn align-self-center"
+          class="btn btn-outline-light align-self-center px-4"
           :disabled="loadingMore"
           data-testid="s22-more"
           @click="loadMore"
@@ -356,106 +357,79 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.lounge-page {
-  background:
-    radial-gradient(
-      circle at 82% 6%,
-      color-mix(in srgb, var(--color-building-lounge) 14%, transparent),
-      transparent 50%
-    ),
-    var(--color-base);
+.search-field {
+  position: relative;
+  flex: 1 1 auto;
 }
 
-.lounge-dot {
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 999px;
-  background-color: var(--color-building-lounge);
-  flex-shrink: 0;
-}
-
-.touch-btn {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lounge-btn {
-  background-color: var(--color-building-lounge);
-  border-color: var(--color-building-lounge);
-  color: var(--color-base);
-  font-weight: 700;
-}
-
-.lounge-tabs .nav-link {
-  color: var(--color-ink-muted);
-  border: 1px solid var(--color-line);
-  background-color: var(--color-card);
-}
-
-.lounge-tabs .nav-link.active {
-  color: var(--color-base);
-  background-color: var(--color-building-lounge);
-  border-color: var(--color-building-lounge);
-  font-weight: 700;
-}
-
-.lounge-input {
-  background-color: var(--color-device);
-  border-color: var(--color-line);
-  color: var(--color-ink-strong);
-  min-height: 44px;
-}
-
-.lounge-input::placeholder {
+.search-field > svg {
+  position: absolute;
+  top: 50%;
+  left: 1rem;
   color: var(--color-ink-subtle);
+  translate: 0 -50%;
 }
 
-.post-card,
-.more-error {
+.search-field > input {
+  padding-left: 2.75rem;
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
 }
 
-.post-card:hover,
-.post-card:focus-within {
-  border-color: var(--color-building-lounge);
-}
-
-.post-title {
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
-.post-title:hover,
-.post-title:focus-visible {
-  text-decoration: underline !important;
+.post-row {
+  align-items: flex-start;
+  padding-block: 1.125rem;
 }
 
 .post-excerpt {
-  overflow-wrap: anywhere;
   display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.9375rem;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   -webkit-box-orient: vertical;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .author-link {
   color: var(--color-ink);
+  font-weight: 600;
+  text-decoration: none;
 }
 
-.answered-badge {
-  background-color: color-mix(in srgb, var(--color-live) 20%, transparent);
-  border: 1px solid var(--color-live);
-  color: var(--color-ink-strong);
+.author-link:hover {
+  text-decoration: underline;
 }
 
-.sim-badge {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
+.post-counts {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(2, 2.75rem);
+  gap: 0.375rem 0.5rem;
+  align-items: center;
   color: var(--color-ink-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.post-counts__views {
+  grid-column: 1 / -1;
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+@media (max-width: 575.98px) {
+  .post-row {
+    flex-wrap: wrap;
+  }
+
+  .post-row > .feed__text {
+    flex-basis: calc(100% - 4rem);
+  }
+
+  .post-counts {
+    display: flex;
+    gap: 1rem;
+    margin-left: 3.875rem;
+  }
 }
 </style>

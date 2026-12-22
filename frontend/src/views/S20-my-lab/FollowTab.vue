@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router";
 
 import { getMyFollowPage, type FollowDirection, type FollowResearcherItem } from "@/api/myLab";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import UserAvatar from "@/components/UserAvatar.vue";
 
 import LoadMore from "./LoadMore.vue";
 import { useCursorList } from "./useCursorList";
@@ -27,10 +28,9 @@ onMounted(() => void reload());
 
 <template>
   <div data-testid="s20-follow">
-    <div class="d-flex gap-2 mb-3" role="group" aria-label="팔로우 목록 종류">
+    <div class="segment segment--sub mb-3" role="group" aria-label="팔로우 목록 종류">
       <button
         type="button"
-        class="btn btn-sm touch-btn chip"
         :class="direction === 'following' ? 'is-active' : ''"
         :aria-pressed="direction === 'following'"
         data-testid="s20-follow-following"
@@ -40,7 +40,6 @@ onMounted(() => void reload());
       </button>
       <button
         type="button"
-        class="btn btn-sm touch-btn chip"
         :class="direction === 'followers' ? 'is-active' : ''"
         :aria-pressed="direction === 'followers'"
         data-testid="s20-follow-followers"
@@ -73,14 +72,15 @@ onMounted(() => void reload());
       </template>
     </EmptyState>
     <template v-else>
-      <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0">
+      <ul class="people">
         <li v-for="r in items" :key="r.nickname">
           <RouterLink
             :to="`/researchers/${encodeURIComponent(r.nickname)}`"
-            class="item d-inline-block"
+            class="person"
             :data-testid="`s20-researcher-${r.nickname}`"
           >
-            {{ r.nickname }}
+            <UserAvatar :nickname="r.nickname" class="person__avatar" />
+            <span class="person__name">{{ r.nickname }}</span>
           </RouterLink>
         </li>
       </ul>
@@ -96,29 +96,40 @@ onMounted(() => void reload());
 </template>
 
 <style scoped>
-.item {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--panel-border);
-  border-radius: 999px;
+.people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 1rem 0.5rem;
   color: var(--color-ink-strong);
   text-decoration: none;
-  min-height: 44px;
-  line-height: 1.75;
+  border-radius: 1.25rem;
 }
 
-.item:hover,
-.item:focus-visible {
-  border-color: var(--color-ink-subtle);
+.person:hover {
+  background-color: var(--fill);
 }
 
-.chip {
-  color: var(--color-ink);
-  border: 1px solid var(--color-line);
+.person__avatar {
+  --tile-size: 4rem;
 }
 
-.chip.is-active {
-  color: var(--color-ink-strong);
-  border-color: var(--color-building-my-lab);
-  box-shadow: inset 0 0 0 1px var(--color-building-my-lab);
+.person__name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

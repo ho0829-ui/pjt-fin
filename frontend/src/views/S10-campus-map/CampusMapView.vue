@@ -1,21 +1,23 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { RouterLink, RouterView, useRouter } from "vue-router";
+import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
 import { getCampusMap, type CampusMapBuilding } from "@/api/campus";
 import { ApiError, normalizeApiError } from "@/api/errors";
 import { getGoldenBellEvents, type GbEvent } from "@/api/goldenBell";
+import AppHeader from "@/components/AppHeader.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState } from "@/components/states";
-import { firstReadyTarget, isPlaceholderTarget, placeholderCheckFor } from "@/router/readiness";
+import { firstReadyTarget, placeholderCheckFor } from "@/router/readiness";
 import { useAuthStore } from "@/stores/auth";
+import { useThemeStore } from "@/stores/theme";
 
 import BuildingDirectory from "./BuildingDirectory.vue";
 import BuildingPin from "./BuildingPin.vue";
 import BuildingPreview from "./BuildingPreview.vue";
 import { buildingTarget } from "./buildingTarget";
 import CampusScene from "./CampusScene.vue";
-import { type CampusTime, initialCampusTime, saveCampusTime } from "./campusTime";
 import {
   GOLDEN_BELL_POLL_INTERVAL_MS,
   goldenBellBannerKey,
@@ -26,12 +28,11 @@ import { getMapSlot, MAP_SLOTS, type MapSlotPosition } from "./mapSlots";
 import StartGuide from "./StartGuide.vue";
 import { useCampusGuide } from "./useCampusGuide";
 
-const SERVICE_NAME = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
-
 const SKELETON_SLOTS = ["lab-1", "lab-2", "lab-3", "lab-4", "facility-1", "facility-2"] as const;
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
 
 /** 단말기 버튼: 준비된 첫 단말기 화면으로 연다(모두 자리표시면 홈). */
 const TERMINAL_CANDIDATES = [
@@ -39,11 +40,11 @@ const TERMINAL_CANDIDATES = [
   "/campus/terminal/ta",
   "/campus/terminal/assignments",
 ] as const;
+const terminalOpen = computed(() => route.path.startsWith("/campus/terminal"));
 const terminalTarget = computed(() =>
   firstReadyTarget(router, TERMINAL_CANDIDATES, "/campus/terminal/home"),
 );
 /** 내 연구실(S20)이 아직 자리표시면 닉네임을 링크가 아닌 글자로 보인다. */
-const myLabReady = computed(() => !isPlaceholderTarget(router, "/my-lab"));
 
 const buildings = ref<CampusMapBuilding[]>([]);
 const goldenBellEvents = ref<GbEvent[]>([]);
@@ -88,7 +89,8 @@ const positionedBuildings = computed<PositionedBuilding[]>(() => {
 
 const { labSummaries, guide } = useCampusGuide(buildings, auth);
 
-const time = ref<CampusTime>(initialCampusTime());
+const themeStore = useThemeStore();
+const { time } = storeToRefs(themeStore);
 const sceneRef = ref<InstanceType<typeof CampusScene> | null>(null);
 /** 핀·3D 건물·목록 중 어디서든 가리킨 건물의 map_slot */
 const hoveredSlot = ref<string | null>(null);
@@ -100,11 +102,6 @@ const previewed = computed(
   () =>
     positionedBuildings.value.find((item) => item.building.map_slot === previewSlot.value) ?? null,
 );
-
-function toggleTime(): void {
-  time.value = time.value === "day" ? "night" : "day";
-  saveCampusTime(time.value);
-}
 
 function handleMapHover(slot: string | null): void {
   hoveredSlot.value = slot;
@@ -266,84 +263,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="campus-shell min-vh-100 d-flex flex-column" data-testid="campus-shell">
-    <header
-      class="campus-header px-3 px-md-4 py-2 d-flex align-items-center justify-content-between"
-    >
-      <div class="d-flex align-items-center gap-2">
-        <span class="campus-brand-dot" aria-hidden="true" />
-        <h1 class="h5 mb-0 fw-bold text-ink-strong" data-testid="campus-service-name">
-          {{ SERVICE_NAME }}
-        </h1>
+    <div class="campus-screen d-flex flex-column">
+      <AppHeader brand-as="h1" class="campus-header" />
+
+      <div v-if="activeBanner" class="campus-banner-bar px-3 px-md-4 pt-2">
+        <GoldenBellBanner :banner="activeBanner" @dismiss="dismissBanner" />
       </div>
 
-      <nav class="d-flex align-items-center gap-2" aria-label="캠퍼스 상단 메뉴">
-        <button
-          type="button"
-          class="btn btn-outline-light btn-sm campus-time-btn"
-          :aria-label="time === 'day' ? '밤 풍경으로 바꾸기' : '낮 풍경으로 바꾸기'"
-          :title="time === 'day' ? '밤 풍경으로 바꾸기' : '낮 풍경으로 바꾸기'"
-          data-testid="campus-time-toggle"
-          @click="toggleTime"
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <path v-if="time === 'day'" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" />
-            <template v-else>
-              <circle cx="12" cy="12" r="4.5" />
-              <path
-                d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"
-              />
-            </template>
-          </svg>
-        </button>
-        <!-- 세션 복구가 끝나기 전에는 로그인·닉네임 모두 숨기고 같은 크기의 자리만 둔다(깜빡임 방지) -->
-        <span
-          v-if="!auth.initialized"
-          class="btn btn-outline-light btn-sm px-3 campus-auth-placeholder"
-          aria-hidden="true"
-          data-testid="campus-auth-placeholder"
-        >
-          로그인
-        </span>
-        <RouterLink
-          v-else-if="!auth.isAuthenticated"
-          to="/login?redirect=/campus"
-          class="btn btn-outline-light btn-sm px-3"
-          data-testid="campus-login-link"
-        >
-          로그인
-        </RouterLink>
-        <RouterLink
-          v-else-if="myLabReady"
-          to="/my-lab"
-          class="btn btn-outline-light btn-sm px-3"
-          data-testid="campus-mylab-link"
-        >
-          {{ auth.me?.nickname ?? "내 연구실" }}
-        </RouterLink>
-        <span
-          v-else
-          class="campus-nickname small fw-semibold text-ink-strong px-2"
-          data-testid="campus-nickname"
-        >
-          {{ auth.me?.nickname ?? "연구원" }}
-        </span>
-      </nav>
-    </header>
+      <StartGuide v-if="guide" :guide="guide" />
 
-    <div v-if="activeBanner" class="campus-banner-bar px-3 px-md-4 pt-2">
-      <GoldenBellBanner :banner="activeBanner" @dismiss="dismissBanner" />
-    </div>
-
-    <StartGuide v-if="guide" :guide="guide" />
-
-    <div
-      class="campus-map-viewport flex-grow-1 position-relative d-flex flex-column align-items-center"
-      data-testid="campus-map"
-    >
       <div
         class="campus-map-stage position-relative"
         :class="{ 'campus-map-stage--entering': entering }"
-        data-testid="campus-map-stage"
+        data-testid="campus-map"
         @click.capture="handleStageClick"
       >
         <CampusScene
@@ -354,42 +286,44 @@ onBeforeUnmount(() => {
           @select="handleSceneSelect"
         />
 
-        <div
-          v-if="loading"
-          class="campus-skeleton-layer position-absolute top-0 start-0 w-100 h-100"
-          aria-busy="true"
-          aria-label="캠퍼스 지도를 불러오는 중"
-          data-testid="campus-map-loading"
-        >
-          <span class="visually-hidden">캠퍼스 지도를 불러오는 중</span>
-          <span
-            v-for="item in skeletonPositions"
-            :key="item.slot"
-            class="campus-skeleton-pin position-absolute"
-            :style="{ left: `${item.position.x}%`, top: `${item.position.y}%` }"
-            aria-hidden="true"
-            data-testid="map-skeleton-pin"
-          />
-        </div>
+        <div class="campus-frame campus-frame--pins">
+          <div
+            v-if="loading"
+            class="campus-skeleton-layer position-absolute top-0 start-0 w-100 h-100"
+            aria-busy="true"
+            aria-label="캠퍼스 지도를 불러오는 중"
+            data-testid="campus-map-loading"
+          >
+            <span class="visually-hidden">캠퍼스 지도를 불러오는 중</span>
+            <span
+              v-for="item in skeletonPositions"
+              :key="item.slot"
+              class="campus-skeleton-pin position-absolute"
+              :style="{ left: `${item.position.x}%`, top: `${item.position.y}%` }"
+              aria-hidden="true"
+              data-testid="map-skeleton-pin"
+            />
+          </div>
 
-        <template v-else-if="!mapError && positionedBuildings.length > 0">
-          <BuildingPin
-            v-for="item in positionedBuildings"
-            :key="item.building.id"
-            :building="item.building"
-            :position="item.position"
-            :events="goldenBellEvents"
-            :highlighted="hoveredSlot === item.building.map_slot"
-            @notice="showNotice"
-            @hover="handleMapHover"
-          />
-          <BuildingPreview
-            v-if="previewed"
-            :building="previewed.building"
-            :position="previewed.position"
-            :summary="labSummaries[previewed.building.slug]"
-          />
-        </template>
+          <template v-else-if="!mapError && positionedBuildings.length > 0">
+            <BuildingPin
+              v-for="item in positionedBuildings"
+              :key="item.building.id"
+              :building="item.building"
+              :position="item.position"
+              :events="goldenBellEvents"
+              :highlighted="hoveredSlot === item.building.map_slot"
+              @notice="showNotice"
+              @hover="handleMapHover"
+            />
+            <BuildingPreview
+              v-if="previewed"
+              :building="previewed.building"
+              :position="previewed.position"
+              :summary="labSummaries[previewed.building.slug]"
+            />
+          </template>
+        </div>
 
         <div
           v-if="!loading && (mapError || buildings.length === 0)"
@@ -410,7 +344,11 @@ onBeforeUnmount(() => {
           </Panel>
         </div>
       </div>
+    </div>
 
+    <div
+      class="campus-map-viewport flex-grow-1 position-relative d-flex flex-column align-items-center"
+    >
       <BuildingDirectory
         v-if="!loading && !mapError && sortedBuildings.length > 0"
         :buildings="sortedBuildings"
@@ -439,17 +377,23 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="campus-terminal-fab">
+    <div class="campus-terminal-fab" :class="{ 'campus-terminal-fab--open': terminalOpen }">
       <RouterLink
         :to="terminalTarget"
-        class="btn btn-dark campus-terminal-btn px-3"
+        class="campus-phone campus-terminal-btn ios-screen"
         data-testid="open-terminal-btn"
       >
-        연구원 단말기
+        <span class="campus-phone__island" aria-hidden="true" />
+        <span class="campus-phone__label">연구원 단말기</span>
+        <span class="campus-phone__apps" aria-hidden="true"><i /><i /><i /><i /></span>
       </RouterLink>
     </div>
 
-    <RouterView />
+    <RouterView v-slot="{ Component }">
+      <Transition name="campus-phone-up">
+        <component :is="Component" />
+      </Transition>
+    </RouterView>
   </div>
 </template>
 
@@ -459,21 +403,8 @@ onBeforeUnmount(() => {
 }
 
 .campus-header {
-  min-height: 3.75rem;
-  background-color: var(--panel-bg);
-  border-bottom: 1px solid var(--panel-border);
-  backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
-  z-index: 20;
-}
-
-.campus-brand-dot {
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  background-color: var(--color-live);
-  flex-shrink: 0;
 }
 
 .campus-banner-bar {
@@ -489,12 +420,12 @@ onBeforeUnmount(() => {
 }
 
 /*
- * 모바일: 화면 아래 고정된 "연구원 단말기" 버튼(bottom 1.25rem + 높이 --touch-min)이
+ * 모바일: 화면 아래 고정된 "연구원 단말기" 휴대폰 버튼(높이 5.75rem)이
  * 맨 아래까지 스크롤한 마지막 목록 항목을 가리지 않도록 버튼 높이보다 큰 아래 여백을 둔다.
  */
 @media (max-width: 767.98px) {
   .campus-map-viewport {
-    padding-bottom: calc(var(--touch-min) + 2.5rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(7.25rem + env(safe-area-inset-bottom));
   }
 }
 
@@ -503,12 +434,41 @@ onBeforeUnmount(() => {
   aspect-ratio: 16 / 9;
   background-color: var(--color-device);
   overflow: hidden;
+  container-type: size;
 }
 
+/* 데스크톱: 머리말 아래 남은 화면을 지도가 모두 채운다. */
 @media (min-width: 768px) {
-  .campus-map-stage {
-    max-width: min(100%, calc((100dvh - 6rem) * 16 / 9));
+  .campus-screen {
+    height: 100dvh;
+    min-height: 34rem;
   }
+
+  .campus-map-stage {
+    flex: 1 1 0;
+    min-height: 0;
+    aspect-ratio: auto;
+  }
+}
+
+/*
+ * 기준 구도(16:9). 지도 칸 비율이 달라도 늘 통째로 들어오며(campusCameraFov와 같은 규칙),
+ * 핀과 풍경 그림은 이 칸을 기준으로 놓는다.
+ */
+.campus-map-stage :deep(.campus-frame) {
+  position: absolute;
+  inset: 0;
+  width: min(100cqw, 100cqh * 16 / 9);
+  height: min(100cqh, 100cqw * 9 / 16);
+  margin: auto;
+}
+
+.campus-frame--pins {
+  pointer-events: none;
+}
+
+.campus-frame--pins :deep(.campus-pin-anchor) {
+  pointer-events: auto;
 }
 
 /* 건물로 다가가는 동안에는 제자리에 남는 핀을 감춘다. */
@@ -521,22 +481,6 @@ onBeforeUnmount(() => {
   opacity: 0;
 }
 
-.campus-time-btn {
-  display: inline-grid;
-  place-items: center;
-  width: var(--touch-min);
-  height: var(--touch-min);
-  padding: 0;
-}
-
-.campus-time-btn svg {
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .campus-skeleton-layer {
   z-index: 3;
   pointer-events: none;
@@ -547,7 +491,6 @@ onBeforeUnmount(() => {
   width: 6.5rem;
   height: var(--touch-min);
   border-radius: var(--panel-radius-sm);
-  border: 1px solid var(--panel-border);
   background-color: var(--panel-bg);
   opacity: 0.75;
   animation: campus-pulse 1.4s ease-in-out infinite;
@@ -583,22 +526,40 @@ onBeforeUnmount(() => {
 
 .campus-terminal-fab {
   position: fixed;
-  right: 1.25rem;
-  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  right: 1.5rem;
+  bottom: 0;
   z-index: 25;
 }
 
-.campus-terminal-btn {
-  background-color: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  color: var(--color-ink-strong);
-  border-radius: var(--panel-radius);
-  backdrop-filter: blur(12px);
-  font-weight: 600;
+/* 단말기가 열려 있으면 큰 휴대폰 뒤로 숨긴다. 닫을 때 포커스가 돌아오므로 없애지는 않는다. */
+.campus-terminal-fab--open {
+  pointer-events: none;
+  opacity: 0;
 }
 
-.campus-terminal-btn:hover {
-  border-color: var(--color-ink-strong);
+/* 화면 아래로 윗부분만 내민 휴대폰. 누르면 단말기가 올라온다. */
+.campus-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: center;
+  width: 8rem;
+  height: calc(5.75rem + env(safe-area-inset-bottom));
+  padding: 0.5rem 0.5rem 0;
+  color: var(--ios-on-tint);
+  text-decoration: none;
+  background: var(--ios-wallpaper);
+  border: 5px solid var(--phone-rim);
+  border-bottom: 0;
+  border-radius: 1.6rem 1.6rem 0 0;
+  box-shadow:
+    0 0 0 2px var(--phone-key),
+    var(--phone-shadow);
+  transition: height 220ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.campus-phone:hover {
+  height: calc(6.75rem + env(safe-area-inset-bottom));
 }
 
 .campus-terminal-btn:focus-visible {
@@ -606,14 +567,66 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-.campus-auth-placeholder {
-  visibility: hidden;
-  pointer-events: none;
+.campus-phone__island {
+  width: 2.5rem;
+  height: 0.7rem;
+  background-color: var(--ios-island);
+  border-radius: 999px;
+}
+
+.campus-phone__label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-shadow: 0 1px 4px black;
+}
+
+.campus-phone__apps {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.campus-phone__apps i {
+  width: 1.25rem;
+  height: 1.25rem;
+  background-color: var(--color-building-os);
+  border-radius: 23%;
+}
+
+.campus-phone__apps i:nth-child(2) {
+  background-color: var(--color-building-network);
+}
+
+.campus-phone__apps i:nth-child(3) {
+  background-color: var(--color-building-db);
+}
+
+.campus-phone__apps i:nth-child(4) {
+  background-color: var(--color-building-ds);
+}
+
+/* 단말기가 화면 아래에서 살짝 기울어진 채 올라왔다가 내려간다. */
+.campus-phone-up-enter-active {
+  transition: transform 460ms cubic-bezier(0.18, 1.1, 0.35, 1);
+}
+
+.campus-phone-up-leave-active {
+  transition: transform 260ms cubic-bezier(0.5, 0, 0.9, 0.5);
+}
+
+.campus-phone-up-enter-from,
+.campus-phone-up-leave-to {
+  transform: translateY(105%) rotate(var(--phone-tilt, 0deg));
 }
 
 @media (prefers-reduced-motion: reduce) {
   .campus-skeleton-pin {
     animation: none;
+  }
+
+  .campus-phone,
+  .campus-phone-up-enter-active,
+  .campus-phone-up-leave-active {
+    transition: none;
   }
 }
 </style>

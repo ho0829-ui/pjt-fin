@@ -3,6 +3,7 @@ import { RouterLink } from "vue-router";
 
 import type { MyLabSummary } from "@/api/myLab";
 import { EmptyState } from "@/components/states";
+import ExperimentPicture from "@/views/S12-lab/ExperimentPicture.vue";
 
 import { buildingColor, formatKst } from "./tabs";
 
@@ -18,7 +19,7 @@ const STATUS_LABEL: Record<string, string> = {
 <template>
   <div class="row g-4" data-testid="s20-progress">
     <section class="col-12 col-lg-6" aria-labelledby="s20-recent-title">
-      <h3 id="s20-recent-title" class="h6 text-ink-strong">최근 실험</h3>
+      <h3 id="s20-recent-title" class="section-title mb-2">최근 실험</h3>
       <EmptyState
         v-if="summary.recent_experiments.length === 0"
         title="아직 해 본 실험이 없어요"
@@ -34,50 +35,54 @@ const STATUS_LABEL: Record<string, string> = {
           </RouterLink>
         </template>
       </EmptyState>
-      <ul v-else class="list-unstyled d-flex flex-column gap-2 mb-0">
+      <ul v-else class="feed">
         <li v-for="e in summary.recent_experiments" :key="e.slug">
           <RouterLink
             :to="`/experiments/${e.slug}`"
-            class="item d-flex align-items-center gap-3"
+            class="feed__row"
             :data-testid="`s20-recent-${e.slug}`"
           >
-            <span
-              class="dot"
-              :style="{ background: buildingColor(e.building_slug) }"
-              aria-hidden="true"
-            />
-            <span class="flex-grow-1">
-              <span class="d-block text-ink-strong">{{ e.title }}</span>
-              <span class="small text-ink-muted">
-                {{ STATUS_LABEL[e.status] ?? e.status }}
-                <template v-if="e.best_score !== null"> · 최고 {{ e.best_score }}점</template>
-                · {{ formatKst(e.last_visited_at) }}
+            <span class="tile" :style="{ '--tile': buildingColor(e.building_slug) }">
+              <ExperimentPicture :slug="e.slug" />
+            </span>
+            <span class="feed__text">
+              <span class="feed__title">{{ e.title }}</span>
+              <span class="feed__meta">
+                <span class="tag" :class="e.status === 'completed' ? 'tag--good' : 'tag--wait'">{{
+                  STATUS_LABEL[e.status] ?? e.status
+                }}</span>
+                <span v-if="e.best_score !== null">최고 {{ e.best_score }}점</span>
+                <span>{{ formatKst(e.last_visited_at) }}</span>
               </span>
             </span>
-            <span class="small text-ink">이어하기 →</span>
+            <span class="feed__chevron" aria-hidden="true" />
           </RouterLink>
         </li>
       </ul>
     </section>
 
     <section class="col-12 col-lg-6" aria-labelledby="s20-weak-title">
-      <h3 id="s20-weak-title" class="h6 text-ink-strong">
-        약점 개념 <span class="small text-ink-muted">(최근 30일)</span>
+      <h3 id="s20-weak-title" class="section-title mb-2">
+        약점 개념 <span class="small fw-normal text-ink-muted">최근 30일</span>
       </h3>
       <EmptyState
         v-if="summary.weak_concepts.length === 0"
         title="최근 틀린 개념이 없어요"
         description="실험 퀴즈를 풀면 자주 틀리는 개념을 여기서 알려 드려요."
       />
-      <ul v-else class="list-unstyled d-flex flex-column gap-2 mb-0">
+      <ul v-else class="feed">
         <li v-for="c in summary.weak_concepts" :key="c.slug">
           <RouterLink
             :to="{ path: '/campus/terminal/metro', query: { focus: c.slug } }"
-            class="item d-flex align-items-center justify-content-between gap-3"
+            class="feed__row"
             :data-testid="`s20-weak-${c.slug}`"
           >
-            <span class="text-ink-strong">{{ c.name }}</span>
-            <span class="small text-ink-muted">{{ c.wrong_count }}번 틀림 · 노선도에서 보기 →</span>
+            <span class="tile weak-count" aria-hidden="true">{{ c.wrong_count }}</span>
+            <span class="feed__text">
+              <span class="feed__title">{{ c.name }}</span>
+              <span class="feed__meta">{{ c.wrong_count }}번 틀림 · 노선도에서 보기</span>
+            </span>
+            <span class="feed__chevron" aria-hidden="true" />
           </RouterLink>
         </li>
       </ul>
@@ -86,23 +91,9 @@ const STATUS_LABEL: Record<string, string> = {
 </template>
 
 <style scoped>
-.item {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--panel-radius-sm);
-  text-decoration: none;
-  min-height: 44px;
-}
+.weak-count {
+  --tile: var(--color-building-lounge);
 
-.item:hover,
-.item:focus-visible {
-  border-color: var(--color-ink-subtle);
-}
-
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
+  font-size: 1.375rem;
 }
 </style>

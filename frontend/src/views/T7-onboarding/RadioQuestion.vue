@@ -36,19 +36,18 @@ const model = defineModel<T | null>({ required: true });
 <style scoped>
 .choice {
   min-height: var(--touch-min);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  border: 2px solid transparent;
+  border-radius: var(--ios-radius);
   background-color: var(--color-card);
   cursor: pointer;
 }
 
 .choice.is-selected {
-  border-color: var(--color-live);
-  box-shadow: inset 0 0 0 1px var(--color-live);
+  border-color: var(--ios-tint);
 }
 
 .choice:focus-within {
-  outline: 2px solid var(--color-live);
+  outline: 2px solid var(--ios-tint);
   outline-offset: 2px;
 }
 </style>

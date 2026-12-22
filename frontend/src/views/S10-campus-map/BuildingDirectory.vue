@@ -4,7 +4,10 @@ import { RouterLink, useRouter } from "vue-router";
 
 import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
+import BuildingScene from "@/components/BuildingScene.vue";
 import { placeholderCheckFor } from "@/router/readiness";
+
+import { BUILDING_SLUGS, type BuildingSlug } from "@/styles/tokens";
 
 import { buildingDescription } from "./buildingInfo";
 import { buildingStatusLabel, resolveBuildingColorToken } from "./buildingMeta";
@@ -39,6 +42,11 @@ function metaLabel(building: CampusMapBuilding, summary: LabSummary | undefined)
     : `${summary.completed} / ${summary.total} 완료`;
 }
 
+/** 지도 그림에 있는 건물이면 사진을, 아니면 건물 색만 보인다. */
+function photoPlace(slug: string): BuildingSlug | null {
+  return (BUILDING_SLUGS as readonly string[]).includes(slug) ? (slug as BuildingSlug) : null;
+}
+
 const groups = computed(() => {
   const items = props.buildings.map((building) => {
     const target = buildingTarget(building, props.events, undefined, isPlaceholder);
@@ -49,6 +57,7 @@ const groups = computed(() => {
       isOpen: building.status === "open",
       description: buildingDescription(building),
       meta: metaLabel(building, props.labSummaries[building.slug]),
+      place: photoPlace(building.slug),
       accent: resolveBuildingColorToken(building.slug),
     };
   });
@@ -75,7 +84,7 @@ function handleClick(item: (typeof groups.value)[number]["items"][number]): void
     data-testid="building-directory"
   >
     <div v-for="group in groups" :key="group.id" class="building-directory__group">
-      <h2 class="h6 fw-bold text-ink-strong mb-2">
+      <h2 class="section-title mb-3">
         {{ group.title }}
         <span class="small fw-normal text-ink-muted ms-1">{{ group.lead }}</span>
       </h2>
@@ -84,7 +93,7 @@ function handleClick(item: (typeof groups.value)[number]["items"][number]): void
           <component
             :is="item.target.type === 'link' ? RouterLink : 'button'"
             v-bind="item.linkProps"
-            class="building-row touch-target w-100 h-100 text-decoration-none px-3 py-2"
+            class="building-row touch-target w-100 h-100 text-decoration-none"
             :class="item.isOpen ? 'building-row--open' : 'building-row--inactive'"
             :style="{ '--row-accent': item.accent }"
             :data-enter-slot="item.target.type === 'link' ? item.building.map_slot : null"
@@ -94,13 +103,15 @@ function handleClick(item: (typeof groups.value)[number]["items"][number]): void
             @focus="emit('hover', item.building.map_slot)"
             @blur="emit('hover', null)"
           >
-            <span class="d-flex align-items-center gap-2">
-              <span class="building-row__dot" aria-hidden="true" />
-              <span class="fw-semibold text-ink-strong">{{ item.building.name }}</span>
-              <span v-if="item.meta" class="small text-ink ms-auto">{{ item.meta }}</span>
+            <span class="building-row__photo" aria-hidden="true">
+              <BuildingScene v-if="item.place" :place="item.place" variant="thumb" />
             </span>
-            <span class="building-row__description small text-ink-muted">
-              {{ item.description }}
+            <span class="feed__text">
+              <span class="feed__title">{{ item.building.name }}</span>
+              <span class="building-row__description small text-ink-muted">
+                {{ item.description }}
+              </span>
+              <span v-if="item.meta" class="building-row__meta">{{ item.meta }}</span>
             </span>
           </component>
         </li>
@@ -120,47 +131,55 @@ function handleClick(item: (typeof groups.value)[number]["items"][number]): void
 .building-directory__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
-  gap: 0.625rem;
+  gap: 0.875rem;
 }
 
 .building-row {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  gap: 1rem;
+  align-items: center;
   justify-content: flex-start;
-  gap: 0.25rem;
+  padding: 0.75rem;
   color: var(--color-ink-strong);
   text-align: left;
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-  transition: border-color 140ms ease;
+  border: 0;
+  border-radius: 1.25rem;
+  box-shadow: var(--card-shadow);
+  transition: transform 140ms ease;
 }
 
 .building-row:hover {
-  border-color: var(--row-accent);
+  transform: translateY(-2px);
+}
+
+.building-row__photo {
+  flex-shrink: 0;
+  width: 5.5rem;
+  height: 5.5rem;
+  overflow: hidden;
+  background-color: var(--row-accent);
+  border-radius: 1rem;
+}
+
+.building-row--inactive .building-row__photo {
+  filter: grayscale(0.8);
+  opacity: 0.75;
+}
+
+.building-row__description {
+  word-break: keep-all;
+}
+
+.building-row__meta {
+  color: color-mix(in srgb, var(--row-accent) var(--accent-text-mix), var(--color-ink-strong));
+  font-size: 0.8125rem;
+  font-weight: 700;
 }
 
 .building-row:focus-visible {
   outline: 2px solid var(--color-ink-strong);
   outline-offset: 2px;
-}
-
-.building-row--inactive {
-  border-style: dashed;
-}
-
-.building-row__dot {
-  flex-shrink: 0;
-  width: 0.625rem;
-  height: 0.625rem;
-  background-color: var(--row-accent);
-  border-radius: 50%;
-}
-
-.building-row__description {
-  word-break: keep-all;
-  padding-left: 1.125rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
