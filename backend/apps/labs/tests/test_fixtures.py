@@ -89,8 +89,10 @@ def test_committed_fixtures_have_timestamps_and_no_content_slug_overlap() -> Non
     assert "scheduling-computing" not in fixture_slugs
     assert "round-robin-scheduling" not in fixture_slugs
     # L2: B+ tree uses semantic `-plus` slug instead of collision suffix `b-tree-2`
-    assert "b-plus-tree" in fixture_slugs
-    assert "b-tree-2" not in fixture_slugs
+    # (defined by the DB lab content, so look in both sets)
+    all_slugs = fixture_slugs | content_slugs
+    assert "b-plus-tree" in all_slugs
+    assert "b-tree-2" not in all_slugs
     # M1' + seed enhancement: restored core concepts and major RDBMS must be present
     expected_core = {
         "quicksort",
