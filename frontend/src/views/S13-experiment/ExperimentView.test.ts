@@ -1377,6 +1377,31 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
   });
 
+  it("조교 패널에 slug·문항 DB 번호 대신 실험 제목과 '예측 문제'를 보여 준다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      {
+        id: 7319,
+        key: "q1",
+        kind: "ox",
+        body: "FCFS는 도착한 순서대로 실행한다.",
+        choices: null,
+      },
+    ]);
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const panel = wrapper.find("[data-testid='assistant-panel']");
+    expect(panel.find("[data-testid='assistant-state-empty']").text()).toBe(
+      "지금 보고 있는 화면: CPU 스케줄링 실험실",
+    );
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await flushPromises();
+    expect(panel.find("[data-testid='assistant-question-id']").text()).toContain("예측 문제");
+    expect(panel.text()).not.toMatch(/7319|cpu-scheduling/);
+  });
+
   it("로그인 상태에서 ③ RR·tick 진행 후 ④→③→④로 재진입해도 알고리즘·tick·④ 지표·조교 요약·질문 첨부가 유지된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
