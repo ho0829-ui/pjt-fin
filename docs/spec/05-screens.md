@@ -71,7 +71,7 @@
 | ID | 화면 | 경로 | API (`/api/v1`) | 요구사항 | 담당 |
 |---|---|---|---|---|---|
 | A1 | 골든벨 회차 관리·시작 | `/admin/golden-bell` | `/admin/golden-bell/*` | F1318 | A |
-| A2 | 학회 검수 | `/admin/conference` | `GET /admin/submissions?status=reviewing`, `PATCH /admin/submissions/{id}` | F1318 | B |
+| A2 | 학회 검수 — 검수 대기·채택·반려 탭, 제출물(제목·작성자·종류·설명·설정 요약) 확인 후 채택·반려(의견 필수), 채택하면 토론 글 링크 | `/admin/conference` (`/admin`도 여기로 온다) | `GET /admin/submissions?status=reviewing\|accepted\|rejected`, `PATCH /admin/submissions/{id}` | F1318 | B |
 | A3 | 콘텐츠·데이터 동기화 | `/admin/content` | `GET·POST /admin/content/sync` | F1318 | A |
 | A4 | AI 연결 상태 (GMS 점검 결과, 현재 모드) | `/admin/ai` | `GET /admin/ai/check` | F1318 | A |
 

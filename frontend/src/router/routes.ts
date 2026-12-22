@@ -257,6 +257,7 @@ export const routes: RouteRecordRaw[] = [
   },
 
   // F. 관리자 (4개)
+  { path: "/admin", redirect: "/admin/conference" },
   {
     path: "/admin/golden-bell",
     name: "A1",
@@ -266,7 +267,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/admin/conference",
     name: "A2",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminConferenceView.vue"),
     meta: { screenIds: ["A2"], title: "학회 검수", owner: "B", layout: "default" },
   },
   {
