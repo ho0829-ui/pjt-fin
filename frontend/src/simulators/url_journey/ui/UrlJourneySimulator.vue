@@ -10,9 +10,11 @@ import type {
 } from "@/simulators/url_journey";
 
 import {
-  buildLiveAnnouncement,
+  buildSliderText,
+  buildStageAnnouncement,
   buildTimeTicks,
   compareVariants,
+  displayUrl,
   ENDPOINT_LABELS,
   fieldErrors,
   formatMs,
@@ -29,6 +31,7 @@ import {
   stageColorVar,
   stageRows,
   stationsAt,
+  tcpAckNote,
   type CompareVariant,
   type UrlJourneyField,
 } from "./urlJourneyHelpers";
@@ -46,6 +49,9 @@ const SPEED_OPTIONS = [
   { label: "1x", playbackMs: 7000 },
   { label: "2x", playbackMs: 3500 },
 ] as const;
+
+/** 프레임 하나에 나아가는 실제 시간 상한. 숨은 탭에서 멈췄다 돌아와도 여정을 건너뛰지 않는다 */
+const MAX_FRAME_MS = 100;
 
 const props = withDefaults(
   defineProps<{
@@ -74,6 +80,8 @@ const currentT = ref(
   Number.isFinite(props.initialTick) ? Math.max(0, Math.trunc(props.initialTick)) : 0,
 );
 const playing = ref(false);
+/** 재생을 일시정지해 둔 상태 (화면 읽기 안내용). 시각이 바뀌면 풀린다 */
+const paused = ref(false);
 const speedIndex = ref(1);
 const compareKey = ref<CompareVariant["key"] | null>(null);
 const prefersReducedMotion = ref(
@@ -83,8 +91,9 @@ const prefersReducedMotion = ref(
 );
 
 let rafId: number | null = null;
-let playStartTime = 0;
-let playStartT = 0;
+let lastFrameAt = 0;
+/** 재생 중인 시각의 소수까지 (currentT는 정수 ms) */
+let playT = 0;
 let lastAnnouncedSpanKey = "";
 let mediaQuery: MediaQueryList | null = null;
 
@@ -162,13 +171,18 @@ const lostMarks = computed(() => {
     }));
 });
 
+/** 단계가 바뀔 때·멈출 때·끝날 때만 문구가 달라진다. 흐르는 시각은 슬라이더의 aria-valuetext가 맡는다 */
 const liveAnnouncement = computed(() => {
   const res = simulationResult.value;
   if (!res) return "";
-  return buildLiveAnnouncement(res, currentT.value);
+  const text = buildStageAnnouncement(res, currentT.value);
+  return paused.value ? `t=${currentT.value}ms에서 일시정지. ${text}` : text;
 });
 
-const sliderValueText = computed(() => liveAnnouncement.value || `t=${currentT.value}ms`);
+const sliderValueText = computed(() => {
+  const res = simulationResult.value;
+  return res ? buildSliderText(res, currentT.value) : `t=${currentT.value}ms`;
+});
 
 const variants = computed(() => compareVariants(formConfig.value));
 
@@ -206,7 +220,7 @@ function spanKey(span: StageSpan | null): string {
   return span ? `${span.request}-${span.stage}` : "done";
 }
 
-/** 재생 중에는 프레임마다가 아니라 단계가 바뀔 때만 알린다 (조교 상태·진행 저장 부하) */
+/** 재생 중에는 프레임마다가 아니라 단계가 바뀔 때만 activity를 보낸다 (진행 저장 부하) */
 function emitActivityOnStageChange(): void {
   const key = spanKey(currentSpan.value);
   if (key !== lastAnnouncedSpanKey) {
@@ -216,6 +230,7 @@ function emitActivityOnStageChange(): void {
 }
 
 function setT(next: number): void {
+  paused.value = false;
   currentT.value = Math.max(0, Math.min(Math.trunc(next), totalMs.value));
 }
 
@@ -234,8 +249,10 @@ function playLoop(now: number): void {
     return;
   }
   const playbackMs = SPEED_OPTIONS[speedIndex.value]?.playbackMs ?? 7000;
-  const elapsed = now - playStartTime;
-  setT(playStartT + (elapsed / playbackMs) * res.total_ms);
+  const frameMs = Math.max(0, Math.min(now - lastFrameAt, MAX_FRAME_MS));
+  lastFrameAt = now;
+  playT += (frameMs / playbackMs) * res.total_ms;
+  setT(playT);
   emitActivityOnStageChange();
   if (currentT.value >= res.total_ms) {
     stopPlayback();
@@ -245,30 +262,24 @@ function playLoop(now: number): void {
   rafId = requestAnimationFrame(playLoop);
 }
 
-function restartClock(): void {
-  playStartTime = performance.now();
-  playStartT = currentT.value;
-}
-
 function togglePlay(): void {
   if (!simulationResult.value) return;
   if (playing.value) {
     stopPlayback();
+    paused.value = true;
     emitActivity();
     return;
   }
-  if (isFinished.value) {
-    currentT.value = 0;
-  }
+  setT(isFinished.value ? 0 : currentT.value);
   playing.value = true;
   lastAnnouncedSpanKey = spanKey(currentSpan.value);
-  restartClock();
+  lastFrameAt = performance.now();
+  playT = currentT.value;
   rafId = requestAnimationFrame(playLoop);
 }
 
 function selectSpeed(idx: number): void {
   speedIndex.value = idx;
-  if (playing.value) restartClock();
 }
 
 function stepForward(): void {
@@ -288,7 +299,7 @@ function runToEnd(): void {
 
 function resetPlayback(): void {
   stopPlayback();
-  currentT.value = 0;
+  setT(0);
   emitActivity();
 }
 
@@ -307,14 +318,48 @@ function jumpToSpan(span: StageSpan): void {
 function updateField<K extends UrlJourneyField>(field: K, value: UrlJourneyConfig[K]): void {
   stopPlayback();
   formConfig.value = { ...formConfig.value, [field]: value };
-  currentT.value = 0;
+  setT(0);
   emitActivity();
 }
 
-function readNumber(event: Event): number {
+/** 주소는 표시용이라 계산이 달라지지 않는다 → 재생과 시각을 그대로 둔다 */
+function updateUrl(value: string): void {
+  formConfig.value = { ...formConfig.value, url: value };
+  emitActivity();
+}
+
+type NumberField = "rtt_ms" | "packet_loss" | "seed";
+
+/**
+ * 숫자 칸에 입력 중인 글자. 숫자로 바꾼 값을 칸에 다시 쓰면 "0.0"이 "0"이 되어
+ * 0.05를 칠 수 없으므로, 입력을 마칠 때까지 친 글자를 그대로 보여 준다.
+ */
+const numberDrafts = ref<Partial<Record<NumberField, string>>>({});
+
+function numberText(field: NumberField): string {
+  const value = formConfig.value[field];
+  return numberDrafts.value[field] ?? (Number.isFinite(value) ? String(value) : "");
+}
+
+function setNumber(field: NumberField, value: number): void {
+  // "0" → "0.0"처럼 값이 그대로면 재생을 되돌리지 않는다
+  if (!Object.is(formConfig.value[field], value)) updateField(field, value);
+}
+
+function typeNumber(field: NumberField, event: Event): void {
   const raw = (event.target as HTMLInputElement).value;
+  numberDrafts.value = { ...numberDrafts.value, [field]: raw };
   // 빈 칸은 NaN으로 두어 엔진 검증이 오류를 내게 한다
-  return raw.trim() === "" ? Number.NaN : Number(raw);
+  setNumber(field, raw.trim() === "" ? Number.NaN : Number(raw));
+}
+
+function clearDraft(field: NumberField): void {
+  numberDrafts.value = { ...numberDrafts.value, [field]: undefined };
+}
+
+function slideNumber(field: NumberField, event: Event): void {
+  clearDraft(field);
+  setNumber(field, Number((event.target as HTMLInputElement).value));
 }
 
 function readChecked(event: Event): boolean {
@@ -384,7 +429,7 @@ defineExpose({
           :aria-invalid="errors.url ? 'true' : 'false'"
           :aria-describedby="errors.url ? 'url-input-error' : undefined"
           data-testid="url-input"
-          @input="updateField('url', ($event.target as HTMLInputElement).value)"
+          @input="updateUrl(($event.target as HTMLInputElement).value)"
         />
         <p
           v-if="errors.url"
@@ -482,7 +527,7 @@ defineExpose({
               :value="Number.isFinite(formConfig.rtt_ms) ? formConfig.rtt_ms : 50"
               class="form-range accent-range"
               aria-label="RTT 슬라이더"
-              @input="updateField('rtt_ms', readNumber($event))"
+              @input="slideNumber('rtt_ms', $event)"
             />
             <input
               id="url-rtt"
@@ -490,13 +535,14 @@ defineExpose({
               min="10"
               max="500"
               step="1"
-              :value="Number.isFinite(formConfig.rtt_ms) ? formConfig.rtt_ms : ''"
+              :value="numberText('rtt_ms')"
               class="form-control font-mono num-input"
               :class="{ 'is-invalid': errors.rtt_ms }"
               :aria-invalid="errors.rtt_ms ? 'true' : 'false'"
               :aria-describedby="errors.rtt_ms ? 'url-rtt-error' : undefined"
               data-testid="url-rtt"
-              @input="updateField('rtt_ms', readNumber($event))"
+              @input="typeNumber('rtt_ms', $event)"
+              @change="clearDraft('rtt_ms')"
             />
           </div>
           <p
@@ -525,7 +571,7 @@ defineExpose({
               :value="Number.isFinite(formConfig.packet_loss) ? formConfig.packet_loss : 0"
               class="form-range accent-range"
               aria-label="패킷 손실률 슬라이더"
-              @input="updateField('packet_loss', readNumber($event))"
+              @input="slideNumber('packet_loss', $event)"
             />
             <input
               id="url-loss"
@@ -533,13 +579,14 @@ defineExpose({
               min="0"
               max="0.5"
               step="0.05"
-              :value="Number.isFinite(formConfig.packet_loss) ? formConfig.packet_loss : ''"
+              :value="numberText('packet_loss')"
               class="form-control font-mono num-input"
               :class="{ 'is-invalid': errors.packet_loss }"
               :aria-invalid="errors.packet_loss ? 'true' : 'false'"
               :aria-describedby="errors.packet_loss ? 'url-loss-error' : undefined"
               data-testid="url-loss"
-              @input="updateField('packet_loss', readNumber($event))"
+              @input="typeNumber('packet_loss', $event)"
+              @change="clearDraft('packet_loss')"
             />
           </div>
           <p
@@ -560,13 +607,14 @@ defineExpose({
             id="url-seed"
             type="number"
             step="1"
-            :value="Number.isFinite(formConfig.seed) ? formConfig.seed : ''"
+            :value="numberText('seed')"
             class="form-control font-mono num-input"
             :class="{ 'is-invalid': errors.seed }"
             :aria-invalid="errors.seed ? 'true' : 'false'"
             :aria-describedby="errors.seed ? 'url-seed-error' : undefined"
             data-testid="url-seed"
-            @input="updateField('seed', readNumber($event))"
+            @input="typeNumber('seed', $event)"
+            @change="clearDraft('seed')"
           />
           <p
             v-if="errors.seed"
@@ -660,7 +708,9 @@ defineExpose({
             <strong class="text-ink-strong d-block" data-testid="url-current-request">
               {{ REQUEST_LABELS[stationView.request] }}
             </strong>
-            <span class="font-mono small text-ink-muted text-break">{{ formConfig.url }}</span>
+            <span class="font-mono small text-ink-muted text-break" data-testid="url-scene-url">{{
+              displayUrl(formConfig)
+            }}</span>
           </div>
         </div>
 
@@ -726,6 +776,13 @@ defineExpose({
             class="small text-ink-subtle mb-0"
           >
             앞선 메시지 {{ currentState.packets_omitted }}개는 줄였어요
+          </p>
+          <p
+            v-if="currentSpan?.stage === 'tcp'"
+            class="small text-ink-muted mt-1 mb-0"
+            data-testid="url-tcp-ack-note"
+          >
+            {{ tcpAckNote(formConfig) }}
           </p>
         </div>
       </div>
@@ -1007,14 +1064,29 @@ defineExpose({
   color: var(--color-ink-muted);
 }
 
-.seg-btn:disabled {
-  color: var(--color-ink-subtle);
-}
-
 .seg-btn-active {
   background-color: var(--exp-accent, var(--color-building-network));
   color: var(--color-base);
   font-weight: 700;
+}
+
+.seg-btn:disabled {
+  background-color: transparent;
+  color: var(--color-ink-subtle);
+  opacity: 1;
+}
+
+/* 잠긴 동안에도 골라 둔 버전은 테두리로 알 수 있게 한다 */
+.seg-btn-active:disabled {
+  box-shadow: inset 0 0 0 1px var(--color-ink-subtle);
+  color: var(--color-ink-muted);
+}
+
+/* Bootstrap .btn이 지운 전역 포커스 외곽선을 되살린다 */
+.seg-btn:focus-visible,
+.accent-btn:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
 }
 
 .accent-range {

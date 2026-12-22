@@ -1,5 +1,7 @@
-import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+import { type DOMWrapper, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SIMULATORS, SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
 import SimulatorHost from "@/simulators/SimulatorHost.vue";
@@ -7,7 +9,12 @@ import { stateByteLength } from "@/simulators/simulatorState";
 import { resolveStartState } from "@/views/S13-experiment/configPriority";
 
 import UrlJourneySimulator from "./UrlJourneySimulator.vue";
-import { buildTimeTicks, fieldErrors, nextBoundary } from "./urlJourneyHelpers";
+import {
+  buildTimeTicks,
+  fieldErrors,
+  nextBoundary,
+  secondRequestReason,
+} from "./urlJourneyHelpers";
 
 const sel = (id: string) => `[data-testid='${id}']`;
 
@@ -173,6 +180,279 @@ describe("UrlJourneySimulator", () => {
     await wrapper.find(sel("url-compare-btn-dns_cached")).trigger("click");
     expect(wrapper.find(sel("url-compare-result")).text()).toContain("300ms");
     expect(wrapper.text()).toContain("Keep-Alive 켜기"); // 내 예측 카드
+  });
+});
+
+describe("UrlJourneySimulator — 설명 문구", () => {
+  it("HTTPS를 끄면 장면의 주소도 http://로 보이고, 입력한 주소는 그대로다", async () => {
+    const wrapper = mount(UrlJourneySimulator);
+    expect(wrapper.find(sel("url-scene-url")).text()).toBe("https://campus.example/lab");
+
+    await wrapper.find(sel("url-https")).setValue(false);
+
+    expect(wrapper.find(sel("url-scene-url")).text()).toBe("http://campus.example/lab");
+    expect((wrapper.find(sel("url-input")).element as HTMLInputElement).value).toBe(
+      "https://campus.example/lab",
+    );
+  });
+
+  it("DNS 캐시를 켜면 '첫 요청 때 캐시됐어요'라고 하지 않는다", async () => {
+    const wrapper = mount(UrlJourneySimulator);
+    expect(wrapper.find(sel("url-second-request")).text()).toContain("DNS는 첫 요청 때 캐시됐어요");
+
+    await wrapper.find(sel("url-dns-cached")).setValue(true);
+
+    const text = wrapper.find(sel("url-second-request")).text();
+    expect(text).toContain("DNS는 이미 캐시에 있어서 두 요청 모두 조회하지 않아요");
+    expect(text).not.toContain("첫 요청 때 캐시");
+  });
+
+  it("HTTPS가 꺼져 있으면 두 번째 요청 설명에 TLS가 나오지 않는다", () => {
+    const base = SIMULATORS.url_journey.withDefaults({ https: false });
+    for (const keep_alive of [true, false]) {
+      expect(secondRequestReason({ ...base, keep_alive })).not.toContain("TLS");
+      expect(secondRequestReason({ ...base, keep_alive, https: true })).toContain("TCP·TLS");
+    }
+  });
+
+  it("TCP 단계에서만 마지막 ACK가 실리는 메시지를 설명하고, 그 이름은 엔진의 다음 메시지와 같다", async () => {
+    for (const https of [true, false]) {
+      const wrapper = mount(UrlJourneySimulator, { props: { initialConfig: { https } } });
+      expect(wrapper.find(sel("url-tcp-ack-note")).exists()).toBe(false); // DNS 단계
+
+      await wrapper.find(sel("url-seg-1-tcp")).trigger("click");
+      const { packets } = SIMULATORS.url_journey.run({ https });
+      const next = packets[packets.findIndex((p) => p.label === "SYN-ACK") + 1]!;
+      const note = wrapper.find(sel("url-tcp-ack-note")).text();
+      expect(note).toContain("마지막 ACK");
+      expect(note).toContain(`(${next.label})`);
+
+      await wrapper.find(sel("url-step-btn")).trigger("click");
+      expect(wrapper.find(sel("url-tcp-ack-note")).exists()).toBe(false);
+    }
+  });
+});
+
+describe("UrlJourneySimulator — 숫자 입력", () => {
+  /** 키 입력처럼 input만 보낸다 (setValue는 change까지 보내 입력을 마친 것이 된다) */
+  async function typeInto(input: DOMWrapper<Element>, text: string): Promise<void> {
+    (input.element as HTMLInputElement).value = text;
+    await input.trigger("input");
+  }
+
+  it("손실률 0.05를 한 글자씩 쳐도 칸의 글자가 되돌아가지 않는다", async () => {
+    const wrapper = mount(UrlJourneySimulator);
+    const input = wrapper.find(sel("url-loss"));
+    const el = input.element as HTMLInputElement;
+
+    await typeInto(input, "0");
+    await typeInto(input, "0.0");
+    expect(el.value).toBe("0.0");
+    await typeInto(input, `${el.value}5`);
+
+    expect(el.value).toBe("0.05");
+    expect(wrapper.find(sel("url-error-packet_loss")).exists()).toBe(false);
+    const vm = wrapper.vm as unknown as { getSimulatorState: () => unknown };
+    expect(vm.getSimulatorState()).toMatchObject({ config: { packet_loss: 0.05 } });
+  });
+
+  it("입력을 마치면 숫자로 정리하고, 슬라이더로 바꾸면 칸도 따라온다", async () => {
+    const wrapper = mount(UrlJourneySimulator);
+    const input = wrapper.find(sel("url-loss"));
+    const el = input.element as HTMLInputElement;
+
+    await typeInto(input, "0.10");
+    expect(el.value).toBe("0.10");
+    await input.trigger("change");
+    expect(el.value).toBe("0.1");
+
+    await typeInto(input, "0.20");
+    await wrapper.find("[aria-label='패킷 손실률 슬라이더']").setValue("0.3");
+    expect(el.value).toBe("0.3");
+  });
+});
+
+describe("UrlJourneySimulator — 재생", () => {
+  let frames: Map<number, FrameRequestCallback>;
+  let clock: number;
+
+  beforeEach(() => {
+    frames = new Map();
+    clock = 1000;
+    let nextId = 1;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.set(nextId, cb);
+      return nextId++;
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  type Wrapper = ReturnType<typeof mountSim>;
+  const mountSim = () => mount(UrlJourneySimulator);
+  const timeOf = (w: Wrapper) => Number(/t = (\d+)ms/.exec(w.find(sel("url-time")).text())![1]);
+
+  /** 실제 시간 ms만큼 지난 뒤 프레임 하나를 그린다 */
+  async function frame(w: Wrapper, ms: number): Promise<void> {
+    clock += ms;
+    const pending = [...frames.values()];
+    frames.clear();
+    for (const cb of pending) cb(clock);
+    await w.vm.$nextTick();
+  }
+
+  async function playFor(w: Wrapper, ms: number, step = 50): Promise<void> {
+    for (let passed = 0; passed < ms; passed += step) await frame(w, step);
+  }
+
+  it("1x는 7초에 전체 여정을 재생하고, 끝나면 멈춘 뒤 다시 누르면 처음부터 재생한다", async () => {
+    const wrapper = mountSim();
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    expect(wrapper.find(sel("url-play-btn")).text()).toBe("일시정지");
+
+    await playFor(wrapper, 3500);
+    expect(Math.abs(timeOf(wrapper) - 175)).toBeLessThanOrEqual(1);
+
+    await playFor(wrapper, 3600);
+    expect(timeOf(wrapper)).toBe(350);
+    expect(wrapper.find(sel("url-play-btn")).text()).toBe("▶ 재생");
+    expect(frames.size).toBe(0);
+    expect(wrapper.emitted("activity")?.at(-1)).toEqual([{ tick: 350, isFinished: true }]);
+
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    expect(timeOf(wrapper)).toBe(0);
+    await playFor(wrapper, 1000);
+    expect(Math.abs(timeOf(wrapper) - 50)).toBeLessThanOrEqual(1);
+  });
+
+  it("재생 중 배속을 바꾸면 그 시점부터 새 속도로 이어 간다", async () => {
+    const wrapper = mountSim();
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    await playFor(wrapper, 2000);
+    await wrapper.find(sel("url-speed-btn-2x")).trigger("click");
+    await playFor(wrapper, 1000);
+    expect(Math.abs(timeOf(wrapper) - 200)).toBeLessThanOrEqual(1);
+  });
+
+  it("탭을 떠나 프레임이 멈췄다 돌아와도 시간이 건너뛰지 않는다", async () => {
+    const wrapper = mountSim();
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    await playFor(wrapper, 1000);
+    const before = timeOf(wrapper);
+
+    await frame(wrapper, 10_000);
+
+    expect(timeOf(wrapper) - before).toBeLessThanOrEqual(5);
+    expect(wrapper.find(sel("url-play-btn")).text()).toBe("일시정지");
+  });
+
+  it("계산에 쓰는 설정을 바꾸면 멈추고 t=0으로 돌아가고, 주소만 고치면 이어서 재생한다", async () => {
+    const wrapper = mountSim();
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    await playFor(wrapper, 1000);
+
+    await wrapper.find(sel("url-input")).setValue("https://campus.example/ok");
+    expect(timeOf(wrapper)).toBeGreaterThan(40);
+    expect(frames.size).toBe(1);
+
+    await wrapper.find(sel("url-keep-alive")).setValue(true);
+    expect(timeOf(wrapper)).toBe(0);
+    expect(wrapper.find(sel("url-play-btn")).text()).toBe("▶ 재생");
+    expect(frames.size).toBe(0);
+  });
+
+  it("재생 중 화면을 떠나면 예약한 프레임을 취소한다", async () => {
+    const wrapper = mountSim();
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    await playFor(wrapper, 500);
+    expect(frames.size).toBe(1);
+
+    wrapper.unmount();
+
+    expect(frames.size).toBe(0);
+  });
+
+  it("화면 읽기 안내는 단계가 바뀔 때·멈출 때·끝날 때만 바뀌고, 시각은 슬라이더가 알린다", async () => {
+    const wrapper = mountSim();
+    const live = () => wrapper.find(sel("url-live-region")).text();
+    const heard = [live()];
+    const listen = () => {
+      if (live() !== heard.at(-1)) heard.push(live());
+    };
+
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    for (let i = 0; i < 145; i++) {
+      await frame(wrapper, 50);
+      listen();
+    }
+
+    expect(heard).toEqual([
+      "요청 1 DNS 조회 진행 중",
+      "요청 1 TCP 3-way 진행 중",
+      "요청 1 TLS 핸드셰이크 진행 중",
+      "요청 1 HTTP 요청/응답 진행 중",
+      "요청 2 TCP 3-way 진행 중",
+      "요청 2 TLS 핸드셰이크 진행 중",
+      "요청 2 HTTP 요청/응답 진행 중",
+      "두 요청 완료. 총 350ms",
+    ]);
+
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    await playFor(wrapper, 1100);
+    await wrapper.find(sel("url-play-btn")).trigger("click");
+    const t = timeOf(wrapper);
+    expect(live()).toBe(`t=${t}ms에서 일시정지. 요청 1 TCP 3-way 진행 중`);
+    expect(wrapper.find(sel("url-time-slider")).attributes("aria-valuetext")).toBe(
+      `t=${t}ms, 요청 1 TCP 3-way 진행 중`,
+    );
+  });
+});
+
+describe("UrlJourneySimulator — 버튼 스타일 (Bootstrap과 겹친 결과)", () => {
+  let styles: HTMLStyleElement;
+
+  beforeEach(() => {
+    const read = (path: string) => readFileSync(path, "utf8");
+    const sfc = read("src/simulators/url_journey/ui/UrlJourneySimulator.vue");
+    styles = document.createElement("style");
+    styles.textContent = [
+      read("node_modules/bootstrap/dist/css/bootstrap.min.css"),
+      read("src/styles/tokens.css"),
+      /<style scoped>([\s\S]*)<\/style>/.exec(sfc)![1],
+    ].join("\n");
+    document.head.append(styles);
+  });
+
+  afterEach(() => styles.remove());
+
+  it("HTTPS를 끄면 골라 둔 TLS 버튼은 강조 배경 없이 테두리로만 보인다", async () => {
+    const wrapper = mount(UrlJourneySimulator, { attachTo: document.body });
+    const style = () => getComputedStyle(wrapper.find(sel("url-tls-1.3")).element);
+    const activeBackground = style().backgroundColor;
+
+    await wrapper.find(sel("url-https")).setValue(false);
+
+    expect(style().backgroundColor).not.toBe(activeBackground);
+    expect(style().opacity).toBe("1");
+    expect(style().boxShadow).toContain("inset");
+    wrapper.unmount();
+  });
+
+  it("재생 버튼과 TLS 버튼에 키보드 포커스 외곽선이 보인다", () => {
+    const wrapper = mount(UrlJourneySimulator, { attachTo: document.body });
+    for (const id of ["url-play-btn", "url-tls-1.3", "url-tls-1.2"]) {
+      const el = wrapper.find(sel(id)).element as HTMLElement;
+      el.focus();
+      expect(el.matches(":focus-visible")).toBe(true);
+      expect(getComputedStyle(el).outlineStyle).toBe("solid");
+      expect(getComputedStyle(el).outlineWidth).toBe("2px");
+    }
+    wrapper.unmount();
   });
 });
 

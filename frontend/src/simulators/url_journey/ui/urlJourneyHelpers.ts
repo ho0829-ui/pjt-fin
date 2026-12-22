@@ -178,12 +178,25 @@ export function requestPath(result: UrlJourneyResult, request: RequestNo): strin
 
 /** 두 번째 요청이 짧아지는(또는 아닌) 이유 한 줄 */
 export function secondRequestReason(config: UrlJourneyConfig): string {
-  if (config.keep_alive) {
-    return "Keep-Alive로 연결을 재사용해서 TCP·TLS 없이 HTTP만 주고받아요. DNS는 첫 요청 때 캐시됐어요.";
-  }
-  return config.https
-    ? "Keep-Alive가 꺼져 있어 TCP·TLS 연결을 처음부터 다시 맺어요. DNS는 첫 요청 때 캐시됐어요."
-    : "Keep-Alive가 꺼져 있어 TCP 연결을 처음부터 다시 맺어요. DNS는 첫 요청 때 캐시됐어요.";
+  const handshake = config.https ? "TCP·TLS" : "TCP";
+  const connection = config.keep_alive
+    ? `Keep-Alive로 연결을 재사용해서 ${handshake} 연결 과정 없이 HTTP만 주고받아요.`
+    : `Keep-Alive가 꺼져 있어 ${handshake} 연결을 처음부터 다시 맺어요.`;
+  const dns = config.dns_cached
+    ? "DNS는 이미 캐시에 있어서 두 요청 모두 조회하지 않아요."
+    : "DNS는 첫 요청 때 캐시됐어요.";
+  return `${connection} ${dns}`;
+}
+
+/** 장면에 보여 줄 주소. 입력한 주소는 두고 앞부분만 HTTPS 설정에 맞춘다 */
+export function displayUrl(config: UrlJourneyConfig): string {
+  return config.url.replace(/^https?:\/\//i, config.https ? "https://" : "http://");
+}
+
+/** TCP 단계에 메시지가 2개만 보이는 이유 (엔진 규칙 2: 마지막 ACK는 다음 메시지에 실음) */
+export function tcpAckNote(config: UrlJourneyConfig): string {
+  const next = config.https ? "ClientHello" : "GET";
+  return `3-way의 마지막 ACK는 브라우저가 답을 기다리지 않고 보내서 시간이 더 들지 않아요. 여기서는 바로 다음 메시지(${next})에 함께 실어 보내요.`;
 }
 
 export interface CompareVariant {
@@ -240,12 +253,15 @@ export function formatMs(ms: number): string {
   return `${ms.toLocaleString("ko-KR")}ms`;
 }
 
-export function buildLiveAnnouncement(result: UrlJourneyResult, t: number): string {
-  if (t >= result.total_ms) {
-    return `t=${result.total_ms}ms, 두 요청 완료. 총 ${result.total_ms}ms`;
-  }
+/** 화면 읽기 안내: 시각을 넣지 않아 같은 단계 안에서는 문구가 바뀌지 않는다 */
+export function buildStageAnnouncement(result: UrlJourneyResult, t: number): string {
   const span = spanAt(result, t);
-  if (!span) return `t=${t}ms`;
+  if (!span) return `두 요청 완료. 총 ${result.total_ms}ms`;
   const retrans = span.retransmissions > 0 ? `, 재전송 ${span.retransmissions}회` : "";
-  return `t=${t}ms, 요청 ${span.request} ${STAGE_LABELS[span.stage]} 진행 중${retrans}`;
+  return `요청 ${span.request} ${STAGE_LABELS[span.stage]} 진행 중${retrans}`;
+}
+
+/** 시간 슬라이더의 aria-valuetext */
+export function buildSliderText(result: UrlJourneyResult, t: number): string {
+  return `t=${t}ms, ${buildStageAnnouncement(result, t)}`;
 }
