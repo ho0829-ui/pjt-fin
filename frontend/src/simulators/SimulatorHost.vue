@@ -5,6 +5,8 @@ import { EmptyState } from "@/components/states";
 import type { SimulatorConfigInput } from "@/simulators";
 import type { PanelConfig } from "@/simulators/config.generated";
 import CpuSchedulerSimulator from "@/simulators/cpu_scheduler/ui/CpuSchedulerSimulator.vue";
+import DbIndexSimulator from "@/simulators/db_index/ui/DbIndexSimulator.vue";
+import HashTableSimulator from "@/simulators/hash_table/ui/HashTableSimulator.vue";
 import PanelSimulator from "@/simulators/panel/ui/PanelSimulator.vue";
 import type { SimulatorState } from "@/simulators/simulatorState";
 import UrlJourneySimulator from "@/simulators/url_journey/ui/UrlJourneySimulator.vue";
@@ -40,6 +42,8 @@ const emit = defineEmits<{
 const panelRef = ref<InstanceType<typeof PanelSimulator> | null>(null);
 const cpuRef = ref<InstanceType<typeof CpuSchedulerSimulator> | null>(null);
 const urlJourneyRef = ref<InstanceType<typeof UrlJourneySimulator> | null>(null);
+const dbIndexRef = ref<InstanceType<typeof DbIndexSimulator> | null>(null);
+const hashTableRef = ref<InstanceType<typeof HashTableSimulator> | null>(null);
 
 const panelConfig = computed<PanelConfig>(() => {
   const raw = props.config as Partial<PanelConfig> | null | undefined;
@@ -62,6 +66,16 @@ const urlJourneyConfig = computed<SimulatorConfigInput<"url_journey">>(() => {
     : {};
 });
 
+const dbIndexConfig = computed<SimulatorConfigInput<"db_index">>(() => {
+  const raw = props.config;
+  return typeof raw === "object" && raw !== null ? (raw as SimulatorConfigInput<"db_index">) : {};
+});
+
+const hashTableConfig = computed<SimulatorConfigInput<"hash_table">>(() => {
+  const raw = props.config;
+  return typeof raw === "object" && raw !== null ? (raw as SimulatorConfigInput<"hash_table">) : {};
+});
+
 function getSimulatorState(): SimulatorState | null {
   if (props.typeKey === "panel") {
     return panelRef.value?.getSimulatorState() ?? null;
@@ -71,6 +85,12 @@ function getSimulatorState(): SimulatorState | null {
   }
   if (props.typeKey === "url_journey") {
     return urlJourneyRef.value?.getSimulatorState() ?? null;
+  }
+  if (props.typeKey === "db_index") {
+    return dbIndexRef.value?.getSimulatorState() ?? null;
+  }
+  if (props.typeKey === "hash_table") {
+    return hashTableRef.value?.getSimulatorState() ?? null;
   }
   return null;
 }
@@ -113,6 +133,26 @@ defineExpose({
       :initial-tick="initialTick"
       :prediction-summary="predictionSummary"
       @activity="emit('activity')"
+    />
+
+    <DbIndexSimulator
+      v-else-if="typeKey === 'db_index'"
+      ref="dbIndexRef"
+      :initial-config="dbIndexConfig"
+      :initial-tick="initialTick"
+      :prediction-summary="predictionSummary"
+      @activity="emit('activity')"
+      @metrics-change="emit('metricsChange', $event)"
+    />
+
+    <HashTableSimulator
+      v-else-if="typeKey === 'hash_table'"
+      ref="hashTableRef"
+      :initial-config="hashTableConfig"
+      :initial-tick="initialTick"
+      :prediction-summary="predictionSummary"
+      @activity="emit('activity')"
+      @metrics-change="emit('metricsChange', $event)"
     />
 
     <EmptyState
