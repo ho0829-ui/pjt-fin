@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { BuildingExperimentItem } from "@/api/buildings";
 import type { MyProgressItem } from "@/api/experiments";
+import type { RecommendationItem } from "@/api/recommendations";
 
 import { type LabExperiments, pickGuide, summarizeLab } from "./campusGuide";
 import { campusTimeAt, initialCampusTime, saveCampusTime } from "./campusTime";
@@ -43,6 +44,24 @@ describe("campusGuide", () => {
       ["cpu", "memory", "url"].map((slug) => progress(slug, "completed")),
     );
     expect(done).toMatchObject({ kind: "done", experiment: null, completed: 3 });
+  });
+
+  it("하던 것이 없으면 추천 API가 고른 실험을 권하고, 하던 실험이 있으면 그것이 먼저다", () => {
+    const rec = (slug: string) => ({ log_id: 7, experiment: { slug } }) as RecommendationItem;
+    const picked = pickGuide(LABS, [], rec("url"));
+    expect(picked).toMatchObject({ kind: "first", recommendationLogId: 7 });
+    expect(picked?.experiment).toMatchObject({ slug: "url", labSlug: "network" });
+
+    const running = pickGuide(LABS, [progress("memory", "in_progress")], rec("url"));
+    expect(running).toMatchObject({ kind: "continue", recommendationLogId: null });
+    expect(running?.experiment?.slug).toBe("memory");
+
+    // 지도에 없거나 이미 끝낸 실험이면 기존 규칙으로 고른다
+    for (const slug of ["none", "cpu"]) {
+      const fallback = pickGuide(LABS, [progress("cpu", "completed")], rec(slug));
+      expect(fallback?.experiment?.slug).toBe("memory");
+      expect(fallback?.recommendationLogId).toBeNull();
+    }
   });
 
   it("실험이 하나도 없으면 권하지 않는다", () => {

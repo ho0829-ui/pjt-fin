@@ -1127,8 +1127,9 @@ defineExpose({
     max-width: calc(100% - 2rem);
   }
 
+  /* 조작 단계에서는 간트 차트·결과 표를 가리지 않게 오른쪽 설정 칸 위에 놓는다. */
   .experiment-stage--operate .assistant-drawer {
-    right: calc(var(--sim-side-width) + 1rem);
+    right: 1rem;
   }
 }
 

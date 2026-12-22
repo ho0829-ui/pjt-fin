@@ -38,7 +38,14 @@ const EXPERIMENTS = [
 
 const originalAdapter = apiClient.defaults.adapter;
 
-function serve(options: { buildingFails?: boolean; progressFails?: boolean } = {}): string[] {
+function serve(
+  options: {
+    buildingFails?: boolean;
+    progressFails?: boolean;
+    noProgress?: boolean;
+    recommendationFails?: boolean;
+  } = {},
+): string[] {
   const calls: string[] = [];
   apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const url = config.url ?? "";
@@ -57,10 +64,25 @@ function serve(options: { buildingFails?: boolean; progressFails?: boolean } = {
     }
     if (url.includes("/me/progress")) {
       if (options.progressFails) throw new Error("network");
+      if (options.noProgress) return ok({ progress: [] });
       return ok({
         progress: [
           { experiment_slug: "cpu-scheduling", status: "completed", last_visited_at: null },
           { experiment_slug: "file-system", status: "in_progress", last_visited_at: null },
+        ],
+      });
+    }
+    if (url.includes("/clicks")) return ok({});
+    if (url.includes("/recommendations")) {
+      if (options.recommendationFails) throw new Error("network");
+      return ok({
+        recommendations: [
+          {
+            log_id: 31,
+            rank: 1,
+            reason: "",
+            experiment: { ...EXPERIMENTS[1], building_slug: "os" },
+          },
         ],
       });
     }
@@ -123,6 +145,32 @@ describe("S10 처음 온 사용자와 돌아온 사용자 안내", () => {
     );
     expect(wrapper.find("[data-testid='building-item']").text()).toContain("1 / 2 완료");
     wrapper.unmount();
+  });
+
+  it("로그인했고 하던 실험이 없으면 추천 API의 첫 실험을 권하고 클릭을 기록한다", async () => {
+    const calls = serve({ noProgress: true });
+    const { wrapper } = await mountCampus(true);
+    const action = wrapper.find("[data-testid='campus-guide-action']");
+    expect(action.attributes("href")).toBe("/experiments/file-system");
+    // 실험 화면까지 띄우지 않고 클릭 기록만 확인한다
+    await action.trigger("click", { ctrlKey: true });
+    await flushPromises();
+    expect(calls).toContain("/recommendations/31/clicks");
+    wrapper.unmount();
+  });
+
+  it("추천을 못 받으면 아직 안 끝낸 첫 실험을 권하고, 하던 실험이 있으면 추천을 요청하지 않는다", async () => {
+    serve({ noProgress: true, recommendationFails: true });
+    const failed = await mountCampus(true);
+    expect(failed.wrapper.find("[data-testid='campus-guide-action']").attributes("href")).toBe(
+      "/experiments/cpu-scheduling",
+    );
+    failed.wrapper.unmount();
+
+    const calls = serve();
+    const running = await mountCampus(true);
+    expect(calls.some((url) => url.includes("/recommendations"))).toBe(false);
+    running.wrapper.unmount();
   });
 
   it("부가 정보를 못 받아도 지도와 목록은 그대로 쓴다", async () => {

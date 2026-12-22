@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, type Ref, ref, watch } from "vue";
 import { getBuilding } from "@/api/buildings";
 import type { CampusMapBuilding } from "@/api/campus";
 import { getMyProgress, type MyProgressItem } from "@/api/experiments";
+import { getRecommendations, type RecommendationItem } from "@/api/recommendations";
 import type { useAuthStore } from "@/stores/auth";
 
 import { type LabExperiments, type LabSummary, pickGuide, summarizeLab } from "./campusGuide";
@@ -17,7 +18,8 @@ export function useCampusGuide(
 ) {
   const labs = ref<LabExperiments[]>([]);
   const progress = ref<MyProgressItem[] | null>(null);
-  /** 목록과 진행도를 모두 확인한 뒤에만 권한다(안내가 바뀌며 깜빡이지 않게). */
+  const recommendation = ref<RecommendationItem | null>(null);
+  /** 목록·진행도·추천을 모두 확인한 뒤에만 권한다(안내가 바뀌며 깜빡이지 않게). */
   const progressSettled = ref(false);
   let labSeq = 0;
   let progressSeq = 0;
@@ -44,15 +46,26 @@ export function useCampusGuide(
     const seq = ++progressSeq;
     progressSettled.value = false;
     let items: MyProgressItem[] | null = null;
+    let picked: RecommendationItem | null = null;
     if (isAuthenticated) {
       try {
         items = (await getMyProgress()) ?? null;
       } catch {
         items = null;
       }
+      if (seq !== progressSeq) return;
+      // 하던 실험이 있으면 그것을 권하므로, 보여 주지 않을 추천은 요청하지 않는다(노출이 기록된다).
+      if (!items?.some((item) => item.status === "in_progress")) {
+        try {
+          picked = (await getRecommendations({ context: "home", limit: 1 }))[0] ?? null;
+        } catch {
+          picked = null;
+        }
+      }
     }
     if (seq !== progressSeq) return;
     progress.value = items;
+    recommendation.value = picked;
     progressSettled.value = true;
   }
 
@@ -73,7 +86,7 @@ export function useCampusGuide(
     Object.fromEntries(labs.value.map((lab) => [lab.slug, summarizeLab(lab, progress.value)])),
   );
   const guide = computed(() =>
-    progressSettled.value ? pickGuide(labs.value, progress.value) : null,
+    progressSettled.value ? pickGuide(labs.value, progress.value, recommendation.value) : null,
   );
 
   return { labSummaries, guide };

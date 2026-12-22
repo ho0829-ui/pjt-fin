@@ -79,11 +79,12 @@ const label = computed(() => {
 .home-app__label {
   max-width: 100%;
   overflow: hidden;
+  color: var(--ios-home-label);
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
-  text-shadow: 0 1px 3px black;
+  text-shadow: var(--ios-home-label-shadow);
 }
 
 .home-app__soon {

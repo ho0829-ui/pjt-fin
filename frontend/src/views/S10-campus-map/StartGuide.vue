@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 
+import { recordRecommendationClick } from "@/api/recommendations";
+
 import { resolveBuildingColorToken } from "./buildingMeta";
 import type { CampusGuide } from "./campusGuide";
 
@@ -29,6 +31,13 @@ const target = computed(() =>
     : "/conference",
 );
 const accent = computed(() => resolveBuildingColorToken(props.guide.experiment?.labSlug ?? "hall"));
+
+function recordClick(): void {
+  const logId = props.guide.recommendationLogId;
+  // 클릭 기록 실패가 이동을 막지 않는다.
+  if (logId !== null) void recordRecommendationClick(logId).catch(() => {});
+}
+
 const percent = computed(() => (props.guide.completed / props.guide.total) * 100);
 </script>
 
@@ -69,7 +78,12 @@ const percent = computed(() => (props.guide.completed / props.guide.total) * 100
       </span>
     </div>
 
-    <RouterLink :to="target" class="btn start-guide__action" data-testid="campus-guide-action">
+    <RouterLink
+      :to="target"
+      class="btn start-guide__action"
+      data-testid="campus-guide-action"
+      @click="recordClick"
+    >
       {{ copy.action }}
     </RouterLink>
   </section>

@@ -17,6 +17,9 @@
   --ios-island: #000000;
   --ios-material: rgba(30, 32, 38, 0.72);
   --ios-dock: rgba(60, 64, 74, 0.45);
+  /* 배경 그림 위의 앱 이름 */
+  --ios-home-label: #ffffff;
+  --ios-home-label-shadow: 0 1px 3px black;
   --ios-wallpaper:
     radial-gradient(90% 55% at 100% 8%, #2f5fb8, transparent 70%),
     radial-gradient(80% 50% at 0% 38%, #5a3f9e, transparent 72%),
@@ -61,6 +64,8 @@
   --ios-red: #e5281e;
   --ios-material: rgba(255, 255, 255, 0.8);
   --ios-dock: rgba(255, 255, 255, 0.42);
+  --ios-home-label: #000000;
+  --ios-home-label-shadow: none;
   --ios-wallpaper:
     radial-gradient(90% 55% at 100% 5%, #4f9df0, transparent 70%),
     radial-gradient(80% 50% at 0% 35%, #9a7be0, transparent 72%),

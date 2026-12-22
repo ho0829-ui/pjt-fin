@@ -120,10 +120,10 @@ const stateSummary = computed(() =>
 @media (min-width: 992px) {
   .assistant-panel {
     /*
-     * 데스크톱 sticky 열(top 1.5rem). 스크롤하기 전에는 패널이 머리글 아래(약 84px)에서 시작하므로
-     * 그 위치에서도 입력창·상태 요약이 화면 안에 들어오게 머리글 높이만큼 더 뺀다.
+     * 데스크톱 서랍. 머리글 아래에서 시작하고, 조작 단계에서는 화면 맨 아래의
+     * "결과 확인하기" 줄도 가리지 않아야 하므로 위아래 높이를 함께 뺀다.
      */
-    max-height: calc(100vh - 7rem);
+    max-height: calc(100vh - 13rem);
   }
 }
 </style>
