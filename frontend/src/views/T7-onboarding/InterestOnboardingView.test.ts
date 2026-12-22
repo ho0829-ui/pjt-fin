@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -28,6 +28,10 @@ const savedResponse = {
   level: "beginner" as const,
   updated_at: "2026-12-21T00:00:00Z",
 };
+
+// 저장에 성공하면 화면이 0.8초 뒤 이동한다. 화면을 남긴 채 끝내면 jsdom이 닫힌 뒤 라우터가 움직여
+// `history is not defined`가 나므로, 테스트마다 화면을 내려 타이머를 정리한다.
+const mounted = new Set<VueWrapper>();
 
 type AuthMode = "authenticated" | "anonymous" | "pending";
 
@@ -87,6 +91,7 @@ async function mountT7(
     global: { plugins: [pinia, router] },
     attachTo: document.body,
   });
+  mounted.add(wrapper);
   await flushPromises();
   return { wrapper, router };
 }
@@ -115,6 +120,8 @@ describe("T7 InterestOnboardingView", () => {
   });
 
   afterEach(() => {
+    mounted.forEach((wrapper) => wrapper.unmount());
+    mounted.clear();
     document.body.innerHTML = "";
   });
 
@@ -292,6 +299,7 @@ describe("T7 InterestOnboardingView", () => {
     await answerAll(wrapper);
     await q(wrapper, "t7-save").trigger("click");
     wrapper.unmount();
+    mounted.delete(wrapper);
     resolveSave(savedResponse);
     await flushPromises();
     vi.advanceTimersByTime(5000);

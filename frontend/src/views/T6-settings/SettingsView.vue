@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 
-import { deleteAccount, logout, updateNickname } from "@/api/auth";
+import { deleteAccount, updateNickname } from "@/api/auth";
 import { normalizeApiError } from "@/api/errors";
 import { LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
@@ -97,8 +97,12 @@ async function confirm(): Promise<void> {
   working.value = true;
   confirmError.value = null;
   try {
-    await (kind === "logout" ? logout() : deleteAccount());
-    auth.clear();
+    if (kind === "logout") {
+      await auth.logout();
+    } else {
+      await deleteAccount();
+      auth.clear();
+    }
     confirming.value = null;
     notice.value = kind === "logout" ? "로그아웃했어요." : "탈퇴가 끝났어요.";
     await nextTick();

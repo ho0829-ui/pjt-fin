@@ -101,6 +101,12 @@ onMounted(() => {
           <span class="metric__label">{{ box.label }}</span>
           <strong class="metric__value">{{ box.value }}</strong>
         </div>
+        <div v-for="box in structureBoxes" :key="box.key" class="col-12 col-sm-4">
+          <div class="metric-box p-3" :data-testid="`metric-${box.key}`">
+            <span class="small text-ink-subtle d-block">{{ box.label }}</span>
+            <strong class="font-mono fs-4 text-ink-strong">{{ box.value }}</strong>
+          </div>
+        </div>
       </div>
     </div>
 

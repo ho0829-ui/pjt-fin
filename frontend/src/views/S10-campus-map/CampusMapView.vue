@@ -44,7 +44,6 @@ const terminalOpen = computed(() => route.path.startsWith("/campus/terminal"));
 const terminalTarget = computed(() =>
   firstReadyTarget(router, TERMINAL_CANDIDATES, "/campus/terminal/home"),
 );
-/** 내 연구실(S20)이 아직 자리표시면 닉네임을 링크가 아닌 글자로 보인다. */
 
 const buildings = ref<CampusMapBuilding[]>([]);
 const goldenBellEvents = ref<GbEvent[]>([]);
@@ -53,6 +52,7 @@ const dismissedBannerKeys = ref<ReadonlySet<string>>(new Set());
 const loading = ref(true);
 const mapError = ref<ApiError | null>(null);
 const noticeMessage = ref<string | null>(null);
+const loggingOut = ref(false);
 
 let mapAbort: AbortController | null = null;
 let gbAbort: AbortController | null = null;
@@ -153,14 +153,9 @@ const skeletonPositions = SKELETON_SLOTS.map((slot) => ({
 }));
 
 function showNotice(message: string): void {
+  dismissNotice();
   noticeMessage.value = message;
-  if (noticeTimer !== null) {
-    clearTimeout(noticeTimer);
-  }
-  noticeTimer = setTimeout(() => {
-    noticeMessage.value = null;
-    noticeTimer = null;
-  }, 5000);
+  noticeTimer = setTimeout(dismissNotice, 5000);
 }
 
 function dismissNotice(): void {
@@ -169,6 +164,23 @@ function dismissNotice(): void {
     clearTimeout(noticeTimer);
     noticeTimer = null;
   }
+}
+
+async function onLogout(): Promise<void> {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  dismissNotice();
+  try {
+    await auth.logout();
+  } catch {
+    // 놓치면 로그아웃된 줄 알고 자리를 뜰 수 있어, 저절로 사라지지 않고 닫을 때까지 보인다.
+    noticeMessage.value =
+      "로그아웃하지 못했어요. 아직 로그인된 상태예요. 잠시 뒤 다시 시도해 주세요.";
+    return;
+  } finally {
+    loggingOut.value = false;
+  }
+  await router.push("/");
 }
 
 async function loadMap(): Promise<void> {
@@ -264,7 +276,19 @@ onBeforeUnmount(() => {
 <template>
   <div class="campus-shell min-vh-100 d-flex flex-column" data-testid="campus-shell">
     <div class="campus-screen d-flex flex-column">
-      <AppHeader brand-as="h1" class="campus-header" />
+      <AppHeader brand-as="h1" class="campus-header">
+        <!-- disabled 대신 aria-disabled: 실패했을 때 키보드 포커스가 버튼에 남는다. -->
+        <button
+          v-if="auth.initialized && auth.isAuthenticated"
+          type="button"
+          class="btn btn-sm campus-logout-btn px-2"
+          :aria-disabled="loggingOut ? 'true' : undefined"
+          data-testid="campus-logout"
+          @click="onLogout"
+        >
+          로그아웃
+        </button>
+      </AppHeader>
 
       <div v-if="activeBanner" class="campus-banner-bar px-3 px-md-4 pt-2">
         <GoldenBellBanner :banner="activeBanner" @dismiss="dismissBanner" />
@@ -521,7 +545,28 @@ onBeforeUnmount(() => {
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
+  width: max-content;
   max-width: calc(100vw - 2rem);
+}
+
+.campus-logout-btn {
+  flex-shrink: 0;
+  color: var(--color-ink-muted);
+  white-space: nowrap;
+}
+
+.campus-logout-btn:hover {
+  color: var(--color-ink-strong);
+}
+
+.campus-logout-btn:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
+}
+
+.campus-logout-btn[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.55;
 }
 
 .campus-terminal-fab {

@@ -120,10 +120,17 @@ function forceFollowBottom(): void {
 }
 
 // 새 메시지·토큰·끝난 뒤 출처/오류 안내가 붙을 때, 맨 아래 근처에 있으면 따라 내린다.
+// 중간 오류의 "다시 시도" 버튼은 오류 안내보다 한 박자 늦게(`sending`이 false가 될 때) 나타난다.
 watch(
   () => {
     const last = messages.value[messages.value.length - 1];
-    return [messages.value.length, last?.content.length ?? 0, last?.status, last?.sources.length];
+    return [
+      messages.value.length,
+      last?.content.length ?? 0,
+      last?.status,
+      last?.sources.length,
+      sending.value,
+    ];
   },
   async () => {
     await nextTick();

@@ -43,7 +43,7 @@ const loginTarget = computed(() => {
 
 <template>
   <header
-    class="app-header px-3 px-md-4 py-2 d-flex align-items-center justify-content-between"
+    class="app-header px-3 px-md-4 py-2 d-flex align-items-center justify-content-between gap-2"
     data-testid="app-header"
   >
     <component
@@ -55,14 +55,14 @@ const loginTarget = computed(() => {
       <span class="app-header__dot" aria-hidden="true" />
       <component
         :is="brandAs"
-        class="h5 mb-0 fw-bold text-ink-strong"
+        class="h5 mb-0 fw-bold text-ink-strong text-truncate"
         data-testid="campus-service-name"
       >
         {{ SERVICE_NAME }}
       </component>
     </component>
 
-    <nav class="d-flex align-items-center gap-2" aria-label="상단 메뉴">
+    <nav class="app-header__nav d-flex align-items-center gap-2" aria-label="상단 메뉴">
       <button
         type="button"
         class="btn btn-outline-light btn-sm app-header__time"
@@ -103,14 +103,20 @@ const loginTarget = computed(() => {
       <RouterLink
         v-else-if="myLabReady"
         to="/my-lab"
-        class="btn btn-outline-light btn-sm px-3"
+        class="btn btn-outline-light btn-sm px-3 app-header__user"
         data-testid="campus-mylab-link"
       >
-        {{ auth.me?.nickname ?? "내 연구실" }}
+        <span class="text-truncate">{{ auth.me?.nickname ?? "내 연구실" }}</span>
       </RouterLink>
-      <span v-else class="small fw-semibold text-ink-strong px-2" data-testid="campus-nickname">
+      <span
+        v-else
+        class="app-header__user text-truncate small fw-semibold text-ink-strong px-2"
+        data-testid="campus-nickname"
+      >
         {{ auth.me?.nickname ?? "연구원" }}
       </span>
+      <!-- 화면이 더하는 버튼 -->
+      <slot />
     </nav>
   </header>
 </template>
@@ -126,7 +132,20 @@ const loginTarget = computed(() => {
   backdrop-filter: blur(12px);
 }
 
+/* 좁은 화면에서 줄이 바뀌지 않게 닉네임부터 말줄임한다. */
+.app-header__brand,
+.app-header__nav,
+.app-header__user {
+  min-width: 0;
+}
+
+.app-header__user {
+  max-width: 14rem;
+}
+
 .app-header__brand {
+  flex-shrink: 0;
+  max-width: 50%;
   min-height: var(--touch-min);
   text-decoration: none;
 }

@@ -84,11 +84,6 @@ export async function googleExchange(code: string, state: string): Promise<Googl
 
 export type Me = components["schemas"]["Me"];
 
-/** 이 기기의 세션을 끝낸다. 실패하면 쿠키가 남으므로 화면도 로그인 상태를 유지해야 한다. */
-export async function logout(): Promise<void> {
-  await apiClient.post("/auth/logout");
-}
-
 export async function updateNickname(nickname: string): Promise<Me> {
   const res = await apiClient.patch<ApiEnvelope<Me>>("/me", { nickname });
   return unwrap(res).data;

@@ -5,6 +5,7 @@ from typing import Any
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from apps.lounge.excerpt import make_excerpt
 from apps.lounge.models import (
     COMMENT_BODY_MAX_LENGTH,
     POST_BODY_MAX_LENGTH,
@@ -141,7 +142,7 @@ class PostListItemSerializer(serializers.ModelSerializer):
         return _author(obj.user)
 
     def get_excerpt(self, obj: Post) -> str:
-        return obj.body[:EXCERPT_LENGTH]
+        return make_excerpt(obj.body, EXCERPT_LENGTH)
 
     def get_has_simulator_state(self, obj: Post) -> bool:
         return obj.simulator_state is not None

@@ -978,6 +978,7 @@ defineExpose({
         >
           <AssistantPanel
             :experiment-slug="experiment.slug"
+            :experiment-title="experiment.title"
             :simulator-state="assistantSimulatorState"
             :current-question-id="currentQuestionId"
             closable
@@ -1021,6 +1022,7 @@ defineExpose({
           </div>
           <AssistantPanel
             :experiment-slug="experiment.slug"
+            :experiment-title="experiment.title"
             :simulator-state="assistantSimulatorState"
             :current-question-id="currentQuestionId"
           />

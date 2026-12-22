@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
-import { isPlaceholderTarget } from "@/router/readiness";
+import { firstReadyTarget, isPlaceholderTarget } from "@/router/readiness";
 
 import HomeAppIcon from "./HomeAppIcon.vue";
 import { DOCK_APPS, HOME_APPS, type TerminalApp } from "./terminalApps";
@@ -38,9 +38,17 @@ const APP_TESTIDS: Record<string, string> = {
   T6: "terminal-tab-T6",
 };
 
+/** 단말기 요약(T5)이 자리표시인 동안 "내 연구실"은 전체 화면(S20)으로 보낸다. */
+function resolveApp(app: TerminalApp): TerminalApp {
+  return app.id === "T5"
+    ? { ...app, to: firstReadyTarget(router, [app.to, "/my-lab"], app.to) }
+    : app;
+}
+
 /** 단말기 화면은 아직 없으면 "준비 중"으로 남기고, 단말기 밖 바로가기는 갈 수 있을 때만 보인다. */
 function toEntries(apps: readonly TerminalApp[]): AppEntry[] {
   return apps
+    .map(resolveApp)
     .map((app) => ({
       app,
       ready: !isPlaceholderTarget(router, app.to),

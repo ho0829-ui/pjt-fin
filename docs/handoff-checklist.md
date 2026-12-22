@@ -150,7 +150,7 @@
 | pgvector | 차원 변경 불가, HNSW 메모리 | GMS 임베딩 모델·차원 먼저 확정 후 인덱스 생성 |
 | JWT / OAuth | Refresh 탈취, state 누락 | `simplejwt` Access 전용 + Redis 불투명 refresh 회전(10초 유예·재사용 전 세션 폐기) + `Origin` 검사 + PKCE `oauth_state` 쿠키·Redis 검증 (D58) |
 | 시간대 | KST·UTC 혼용 | DB·API는 UTC, 날짜 경계는 `apps.common.time.service_date()`(KST) |
-| 3D·큰 파일 | 거대한 glb·원본 영상 커밋 | Draco·KTX2 압축, `.blend`·원본 영상은 저장소 밖 |
+| 3D·큰 파일 | 거대한 glb·원본 영상 커밋 | Draco·KTX2로 압축한 웹용 모델만 `frontend/public/models/`에 커밋(이 폴더만 pre-commit 1MB 제한 예외). `.blend`·압축 전 원본·영상은 저장소 밖 |
 | AI | 프롬프트 인젝션, 비용 폭주 | nonce 경계, Django 분당 제한·일일 한도 + `ai-proxy` 일일 예산 가드 (D52) |
 | 실데이터 500+ | 저작권·출처 누락 | 실제 출처(위키백과 등) `ConceptSource`에 URL·라이선스 저장 |
 

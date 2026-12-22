@@ -3,6 +3,7 @@ import { createPinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as authApi from "@/api/auth";
+import { apiClient } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import { useAuthStore } from "@/stores/auth";
 
@@ -73,23 +74,24 @@ describe("T6 설정", () => {
   });
 
   it("로그아웃은 한 번 묻고, 취소하면 아무 일도 하지 않는다", async () => {
-    vi.mocked(authApi.logout).mockResolvedValue();
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ status: 204 });
     const { wrapper, auth } = await mountView();
     await wrapper.get("[data-testid='t6-logout']").trigger("click");
     await flushPromises();
     expect(document.activeElement).toBe(wrapper.get("[data-testid='t6-cancel']").element);
     await wrapper.get("[data-testid='t6-cancel']").trigger("click");
-    expect(authApi.logout).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
 
     await wrapper.get("[data-testid='t6-logout']").trigger("click");
     await wrapper.get("[data-testid='t6-confirm']").trigger("click");
     await flushPromises();
+    expect(post.mock.calls.map(([url]) => url)).toEqual(["/auth/logout"]);
     expect(auth.isAuthenticated).toBe(false);
     expect(wrapper.find("[data-testid='t6-login']").exists()).toBe(true);
   });
 
   it("서버가 실패하면 로그인 상태를 유지하고 이유를 보인다", async () => {
-    vi.mocked(authApi.logout).mockRejectedValue(
+    vi.spyOn(apiClient, "post").mockRejectedValue(
       new ApiError({ code: "SERVICE_UNAVAILABLE", message: "점검", status: 503 }),
     );
     const { wrapper, auth } = await mountView();

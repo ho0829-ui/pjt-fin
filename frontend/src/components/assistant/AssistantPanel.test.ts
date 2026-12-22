@@ -87,6 +87,7 @@ describe("AssistantPanel", () => {
     );
     const wrapper = await mountPanel({
       experimentSlug: "cpu-scheduling",
+      experimentTitle: "CPU 스케줄링 실험실",
       simulatorState: state,
       currentQuestionId: null,
     });
@@ -109,7 +110,7 @@ describe("AssistantPanel", () => {
     );
   });
 
-  it("panel 상태와 보고 있는 퀴즈 문항 ID를 표시하고, 상태가 없으면 simulator_state를 빼고 보낸다", async () => {
+  it("panel 상태와 예측 문제를 보는 중임을 DB 번호·slug 없이 표시하고, 상태가 없으면 simulator_state를 빼고 보낸다", async () => {
     const panelState: PanelSimulatorState = {
       type: "panel",
       config: {
@@ -125,6 +126,7 @@ describe("AssistantPanel", () => {
 
     const wrapper = await mountPanel({
       experimentSlug: "os-basics",
+      experimentTitle: "운영체제 기초",
       simulatorState: panelState,
       currentQuestionId: 101,
     });
@@ -132,10 +134,15 @@ describe("AssistantPanel", () => {
     expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toBe(
       "지금 보고 있는 화면: 단계 카드 · 2 / 3",
     );
-    expect(wrapper.find("[data-testid='assistant-question-id']").text()).toContain("101");
+    expect(wrapper.find("[data-testid='assistant-question-id']").text()).toBe(
+      "보고 있는 문항: 예측 문제",
+    );
 
     await wrapper.setProps({ simulatorState: null });
-    expect(wrapper.find("[data-testid='assistant-state-empty']").text()).toContain("os-basics");
+    expect(wrapper.find("[data-testid='assistant-state-empty']").text()).toBe(
+      "지금 보고 있는 화면: 운영체제 기초",
+    );
+    expect(wrapper.text()).not.toMatch(/101|os-basics/);
 
     await wrapper.find("[data-testid='ta-input']").setValue("단계 카드 질문");
     await wrapper.find("[data-testid='ta-form']").trigger("submit");
@@ -147,6 +154,7 @@ describe("AssistantPanel", () => {
   it("다른 실험으로 바뀌면 대화를 새로 시작한다", async () => {
     const wrapper = await mountPanel({
       experimentSlug: "cpu-scheduling",
+      experimentTitle: "CPU 스케줄링 실험실",
       simulatorState: null,
       currentQuestionId: null,
     });
