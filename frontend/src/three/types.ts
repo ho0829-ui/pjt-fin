@@ -1,3 +1,5 @@
+import type * as THREE from "three";
+
 export type LabThemeKey = "engine_room" | "harbor_post_office" | "archive_stacks" | "locker_room";
 
 export type QualityTier = "high" | "medium" | "low" | "2d";
@@ -29,12 +31,18 @@ export interface LabSceneStats {
   fps: number;
 }
 
+/** loading: 모델을 받는 중(장면을 그리지 않음), ready: 모델 표시, fallback: 실패해서 기본 도형으로 표시 */
+export type LabModelState = "loading" | "ready" | "fallback";
+
 export interface LabSceneOptions {
   theme?: string | null;
   quality: ActiveQualityTier;
   benches: LabBenchInput[];
   highlightedSlug?: string | null;
   prefersReducedMotion?: boolean;
+  /** Blender 방 모델을 불러오는 함수. 없으면 처음부터 기본 도형 연구실을 그린다. */
+  loadModel?: (renderer: THREE.WebGLRenderer) => Promise<THREE.Group | null>;
+  onModelState?: (state: LabModelState) => void;
   onSelect?: (slug: string) => void;
   onHover?: (slug: string | null) => void;
   onContextLost?: () => void;

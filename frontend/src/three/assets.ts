@@ -6,7 +6,9 @@ import type { LabThemeKey } from "./types";
  * 에셋 규칙 (docs/handoff-checklist.md):
  * - 원본 .blend·.glb 원본 파일은 Git 저장소 밖에 보관한다.
  * - 배포 경로에는 Draco(메시) + KTX2(텍스처)로 압축된 웹용 glTF만 올린다.
- * - 현재는 Blender 모델 제작 전이므로 모든 url을 비워 두고 기본 도형 스킨을 사용한다.
+ * - url이 비어 있는 테마는 아직 모델이 없으므로 기본 도형 스킨을 사용한다.
+ * - 디코더는 외부 CDN 대신 `public/decoders/`에 둔다. `three` 버전을 올리면
+ *   `three/examples/jsm/libs/{draco/gltf,basis}`에서 다시 복사한다.
  */
 export const DRACO_DECODER_PATH = "/decoders/draco/";
 export const KTX2_TRANSCODER_PATH = "/decoders/basis/";
@@ -16,11 +18,15 @@ export interface LabAssetEntry {
 }
 
 export const LAB_ASSETS: Record<LabThemeKey, LabAssetEntry> = {
-  engine_room: {},
-  harbor_post_office: {},
-  archive_stacks: {},
-  locker_room: {},
+  engine_room: { url: "/models/os-lab-v1.glb" },
+  harbor_post_office: { url: "/models/network-lab-v1.glb" },
+  archive_stacks: { url: "/models/db-lab-v1.glb" },
+  locker_room: { url: "/models/ds-lab-v1.glb" },
 };
+
+export function hasLabModel(theme: string | null | undefined): theme is LabThemeKey {
+  return Boolean(theme && Object.hasOwn(LAB_ASSETS, theme) && LAB_ASSETS[theme as LabThemeKey].url);
+}
 
 /**
  * 연구동 테마에 연결된 glTF 모델이 있으면 Draco + KTX2 로더로 불러온다.

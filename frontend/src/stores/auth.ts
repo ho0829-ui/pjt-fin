@@ -9,22 +9,20 @@ import {
   type AuthUser,
 } from "@/api/client";
 import { normalizeApiError } from "@/api/errors";
+import { S27_HANDOFF_STORAGE_KEY } from "@/stores/experimentHandoffKey";
 
 /** 응답 없는 서버 때문에 로그아웃 버튼이 계속 멈춰 있지 않게 한다. */
 const LOGOUT_TIMEOUT_MS = 10_000;
 
 /**
- * S13 → S14·S27로 넘기던 풀이 결과·질문 첨부를 지운다. 다른 저장소와 달리 사용자가 바뀌어도 남는다.
- * 시뮬레이터 엔진까지 딸려 오는 모듈이라 첫 화면 번들에 넣지 않고 로그아웃할 때 불러온다.
+ * 저장소에 남은 S13 → S27 질문 첨부를 지운다.
+ * 메모리에 남은 풀이 결과·첨부는 `experimentHandoff`가 주인을 확인해 다른 사용자에게 주지 않는다.
  */
-async function forgetExperimentHandoff(): Promise<void> {
+function forgetStoredAttachment(): void {
   try {
-    const { useExperimentHandoffStore } = await import("@/stores/experimentHandoff");
-    const handoff = useExperimentHandoffStore();
-    handoff.clearResult();
-    handoff.take();
+    sessionStorage.removeItem(S27_HANDOFF_STORAGE_KEY);
   } catch {
-    // 모듈을 못 받아도 로그아웃은 이미 끝났다.
+    // 저장소를 쓸 수 없는 환경이면 남은 첨부도 없다.
   }
 }
 
@@ -111,7 +109,7 @@ export const useAuthStore = defineStore("auth", () => {
     }
     signedOut = true;
     clear();
-    await forgetExperimentHandoff();
+    forgetStoredAttachment();
   }
 
   /**

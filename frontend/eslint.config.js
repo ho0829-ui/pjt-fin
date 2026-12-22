@@ -5,7 +5,7 @@ import pluginVue from "eslint-plugin-vue";
 export default defineConfigWithVueTs(
   {
     name: "app/ignores",
-    ignores: ["**/dist/**", "**/coverage/**", "src/api/schema.d.ts"],
+    ignores: ["**/dist/**", "**/coverage/**", "src/api/schema.d.ts", "public/decoders/**"],
   },
   pluginVue.configs["flat/recommended"],
   vueTsConfigs.recommended,

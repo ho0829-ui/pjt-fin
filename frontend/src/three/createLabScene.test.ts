@@ -400,4 +400,137 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
     }
     handle.dispose();
   });
+
+  describe("방 모델", () => {
+    function makeModel(nodeName = "INT_OS_CpuConsole") {
+      const texture = new THREE.Texture();
+      const material = new THREE.MeshBasicMaterial({ map: texture });
+      const flagship = new THREE.Group();
+      flagship.name = nodeName;
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 1), material);
+      mesh.position.set(-0.8, 0.5, -0.1);
+      flagship.add(mesh);
+      const model = new THREE.Group();
+      model.add(flagship);
+      for (const [i, x] of [-1, 2.4, 3.8].entries()) {
+        const person = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.5), material);
+        person.name = `INT_OS_Researcher${i + 1}`;
+        person.position.set(x, 0.9, 4);
+        model.add(person);
+      }
+      return { model, material, texture };
+    }
+
+    function makeCanvas() {
+      const canvas = document.createElement("canvas");
+      Object.defineProperty(canvas, "clientWidth", { value: 960 });
+      Object.defineProperty(canvas, "clientHeight", { value: 540 });
+      canvas.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 960, height: 540 }) as DOMRect;
+      return canvas;
+    }
+
+    function pedestals(scene: THREE.Scene): THREE.InstancedMesh[] {
+      const found: THREE.InstancedMesh[] = [];
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh && obj.userData.instanceSlugs) found.push(obj);
+      });
+      return found;
+    }
+
+    function click(canvas: HTMLCanvasElement, world: THREE.Vector3, camera: THREE.Camera) {
+      const p = world.clone().project(camera);
+      const init = { clientX: ((p.x + 1) / 2) * 960, clientY: ((1 - p.y) / 2) * 540 };
+      canvas.dispatchEvent(new MouseEvent("pointerdown", init));
+      canvas.dispatchEvent(new MouseEvent("pointerup", init));
+    }
+
+    it("받는 동안 그리지 않고, 받은 뒤 콘솔은 대표 실험·연구원은 나머지 실험으로 선택된다", async () => {
+      const { model, material, texture } = makeModel();
+      let resolveModel!: (m: THREE.Group) => void;
+      const states: string[] = [];
+      const onSelect = vi.fn();
+      const onFrame = vi.fn();
+      const canvas = makeCanvas();
+      const handle = createLabScene(canvas, {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(3),
+        loadModel: () => new Promise((resolve) => (resolveModel = resolve)),
+        onModelState: (s) => states.push(s),
+        onSelect,
+        onFrame,
+      });
+      rafCallback?.(1000);
+      expect(onFrame).not.toHaveBeenCalled();
+
+      // 받는 동안 바뀐 목록도 모델 방에 반영된다
+      handle.setBenches(makeBenches(6));
+      resolveModel(model);
+      await vi.waitFor(() => expect(states).toEqual(["loading", "ready"]));
+      rafCallback?.(2000);
+      expect(onFrame).toHaveBeenCalledTimes(1);
+      expect(material.toneMapped).toBe(false);
+
+      const scene = rendererInstances[0]!.lastScene as THREE.Scene;
+      const camera = rendererInstances[0]!.lastCamera as THREE.PerspectiveCamera;
+      camera.updateMatrixWorld();
+      // 모델 방에는 받침 상자가 없다
+      expect(pedestals(scene)).toHaveLength(0);
+
+      click(canvas, new THREE.Vector3(-0.8, 1, -0.1), camera);
+      expect(onSelect).toHaveBeenLastCalledWith("exp-1");
+      click(canvas, new THREE.Vector3(2.4, 1, 4), camera);
+      expect(onSelect).toHaveBeenLastCalledWith("exp-3");
+      // 실험이 줄어 맡은 실험이 없는 연구원은 선택되지 않는다
+      handle.setBenches(makeBenches(2));
+      onSelect.mockClear();
+      click(canvas, new THREE.Vector3(2.4, 1, 4), camera);
+      expect(onSelect).not.toHaveBeenCalled();
+
+      const textureDispose = vi.spyOn(texture, "dispose");
+      handle.dispose();
+      expect(textureDispose).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["불러오기 실패", () => Promise.reject(new Error("404"))],
+      ["콘솔 노드 없음", () => Promise.resolve(makeModel("Other").model)],
+      ["모델 없음", () => Promise.resolve(null)],
+    ])("%s이면 기본 도형 연구실로 그린다", async (_name, loadModel) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const states: string[] = [];
+      const handle = createLabScene(makeCanvas(), {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(6),
+        loadModel,
+        onModelState: (s) => states.push(s),
+      });
+      await vi.waitFor(() => expect(states).toEqual(["loading", "fallback"]));
+      rafCallback?.(1000);
+      const renderer = rendererInstances[0]!;
+      expect(pedestals(renderer.lastScene as THREE.Scene)[0]!.count).toBe(6);
+      expect((renderer.lastCamera as THREE.PerspectiveCamera).fov).toBe(44);
+      handle.dispose();
+    });
+
+    it("받는 중에 화면을 떠나면 늦게 온 모델을 해제하고 알리지 않는다", async () => {
+      const { model, texture } = makeModel();
+      const textureDispose = vi.spyOn(texture, "dispose");
+      let resolveModel!: (m: THREE.Group) => void;
+      const states: string[] = [];
+      const handle = createLabScene(makeCanvas(), {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(2),
+        loadModel: () => new Promise((resolve) => (resolveModel = resolve)),
+        onModelState: (s) => states.push(s),
+      });
+      handle.dispose();
+      resolveModel(model);
+      await vi.waitFor(() => expect(textureDispose).toHaveBeenCalledTimes(1));
+      expect(states).toEqual(["loading"]);
+    });
+  });
 });
