@@ -534,6 +534,24 @@ describe("TaChat — 검수 반영(#70)", () => {
     wrapper.unmount();
   });
 
+  it("조사가 붙은 굵은 글씨도 **가 남지 않고, 외부 링크는 새 창 속성을 유지한다", async () => {
+    responder = () =>
+      okStream(
+        "**호위 효과(convoy effect)**는 긴 작업 뒤에 짧은 작업이 밀리는 현상이에요. [참고](https://example.com)",
+      );
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "FCFS가 왜 느려?");
+
+    const view = wrapper.find("[data-testid='ta-message-assistant'] [data-testid='markdown-view']");
+    expect(view.find("strong").text()).toBe("호위 효과(convoy effect)");
+    expect(view.text()).toBe(
+      "호위 효과(convoy effect)는 긴 작업 뒤에 짧은 작업이 밀리는 현상이에요. 참고",
+    );
+    expect(view.find("a").attributes("target")).toBe("_blank");
+    expect(view.find("a").attributes("rel")).toBe("noopener noreferrer");
+    wrapper.unmount();
+  });
+
   it("출처 slug가 형식에 맞지 않으면 링크 없이 제목만 보여 준다", async () => {
     responder = () =>
       sseResponse([

@@ -6,8 +6,6 @@ import { EmptyState } from "@/components/states";
 import type { PanelConfig } from "@/simulators/config.generated";
 import type { PanelSimulatorState } from "@/simulators/simulatorState";
 
-import { fixAdjacentEmphasis } from "./emphasis";
-
 const props = withDefaults(
   defineProps<{
     config: PanelConfig;
@@ -32,7 +30,6 @@ function clampStep(index: number): number {
 const currentStep = ref(clampStep(props.initialStep));
 
 const activeCard = computed(() => steps.value[currentStep.value] ?? null);
-const activeBody = computed(() => fixAdjacentEmphasis(activeCard.value?.body ?? ""));
 
 function buildState(): PanelSimulatorState {
   return {
@@ -80,7 +77,7 @@ defineExpose({
           {{ activeCard.title }}
         </h2>
 
-        <MarkdownView :source="activeBody" />
+        <MarkdownView :source="activeCard.body" />
 
         <figure v-if="activeCard.image" class="mb-0 d-flex flex-column gap-2">
           <img
