@@ -100,6 +100,49 @@ describe("T1 단말기 홈", () => {
     expect(router.currentRoute.value.path).toBe("/experiments/array-list");
   });
 
+  it("추천이 여럿이면 버튼과 점으로 넘기고, 하나면 넘기는 버튼이 없다", async () => {
+    const one = await mountHome(false);
+    expect(one.wrapper.find("[data-testid='t1-rec-next']").exists()).toBe(false);
+    expect(one.wrapper.find("[data-testid='t1-rec-dot']").exists()).toBe(false);
+
+    vi.mocked(recApi.getRecommendations).mockResolvedValue(
+      ["a", "b", "c"].map((slug, i) => ({
+        ...RECOMMENDATION,
+        log_id: i,
+        experiment: { ...RECOMMENDATION.experiment, slug, title: `실험 ${slug}` },
+      })),
+    );
+    const { wrapper } = await mountHome(false);
+    const strip = wrapper.get<HTMLElement>("[data-testid='t1-recommendations']");
+    [...strip.element.children].forEach((card, i) =>
+      Object.defineProperty(card, "offsetLeft", { value: 20 + i * 300 }),
+    );
+    const scrollTo = vi.fn(({ left }: ScrollToOptions) => {
+      strip.element.scrollLeft = left!;
+      strip.element.dispatchEvent(new Event("scroll"));
+    });
+    strip.element.scrollTo = scrollTo as typeof strip.element.scrollTo;
+    const current = () =>
+      wrapper
+        .findAll("[data-testid='t1-rec-dot']")
+        .findIndex((dot) => dot.attributes("aria-current") === "true");
+    expect(current()).toBe(0);
+
+    await wrapper.get("[data-testid='t1-rec-next']").trigger("click");
+    expect(current()).toBe(1);
+    await wrapper.findAll("[data-testid='t1-rec-dot']")[2]!.trigger("click");
+    expect(current()).toBe(2);
+    // 끝에서 더 넘기면 처음으로 돈다
+    await wrapper.get("[data-testid='t1-rec-next']").trigger("click");
+    expect(current()).toBe(0);
+    await wrapper.get("[data-testid='t1-rec-prev']").trigger("click");
+    expect(current()).toBe(2);
+    // 밀어서 넘겨도 점이 따라온다
+    strip.element.scrollLeft = 310;
+    await strip.trigger("scroll");
+    expect(current()).toBe(1);
+  });
+
   it("추천이 실패하면 다시 시도할 수 있고, 비어 있으면 관심사 문답으로 안내한다", async () => {
     vi.mocked(recApi.getRecommendations).mockRejectedValueOnce(serverError());
     const { wrapper } = await mountHome(false);
