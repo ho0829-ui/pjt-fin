@@ -568,6 +568,17 @@ function handleVisibilityChange(): void {
   }
 }
 
+/** 왼쪽 장면의 실험대에 붙는 이름표. 설명 단계에서만 다음 단계로 이어진다. */
+const introRef = ref<InstanceType<typeof ExperimentIntroStep> | null>(null);
+const sceneStartLabel = computed(() => {
+  if (currentStep.value !== 1) return null;
+  return questions.value.length > 0 ? "예측 퀴즈 풀기 →" : "실험 시작하기 →";
+});
+
+function openAssistantFromScene(): void {
+  assistantDrawerOpen.value = true;
+}
+
 async function openAssistantSheet(): Promise<void> {
   assistantSheetOpen.value = true;
   await nextTick();
@@ -838,11 +849,21 @@ defineExpose({
     </div>
 
     <template v-else>
-      <div class="experiment-stage" :class="{ 'experiment-stage--operate': operating }">
+      <div
+        class="experiment-stage"
+        :class="{
+          'experiment-stage--operate': operating,
+          'experiment-stage--intro': currentStep === 1,
+        }"
+      >
         <ExperimentScene
           v-if="isDesktop ? !operating : currentStep === 1"
           :experiment="experiment"
           :live="isDesktop"
+          :start-label="sceneStartLabel"
+          @start="goToStep(questions.length > 0 ? 2 : 3)"
+          @ask="openAssistantFromScene"
+          @concept="introRef?.showConcept($event)"
         />
 
         <div class="experiment-panel" :class="{ 'experiment-panel--steps': !operating }">
@@ -890,6 +911,7 @@ defineExpose({
 
           <ExperimentIntroStep
             v-if="currentStep === 1"
+            ref="introRef"
             :experiment="experiment"
             :has-questions="questions.length > 0"
             @next="goToStep(2)"
@@ -1079,6 +1101,11 @@ defineExpose({
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) var(--panel-width);
     min-height: 0;
+  }
+
+  /* 설명은 짧게 나눠 보여 주므로 장면을 더 넓게 쓴다. */
+  .experiment-stage--intro {
+    --panel-width: clamp(25rem, 31vw, 36rem);
   }
 
   .experiment-stage--operate {

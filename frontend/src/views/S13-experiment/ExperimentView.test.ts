@@ -166,6 +166,36 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(content()).toContain("첫 장");
   });
 
+  it("왼쪽 장면에서 다음 단계·조교·개념 설명으로 갈 수 있다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        content:
+          "## 개념 소개\n첫 문장이다. 둘째다. 셋째다. 넷째다.\n\n## 결과 해석\n시작이다. 가다. 나다. CPU 스케줄링은 순서를 정한다.",
+      }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    // 처음에는 핵심 문장과 두 문장만 보이고, 나머지는 눌러서 편다
+    expect(wrapper.find("[data-testid='intro-lead']").text()).toBe("첫 문장이다.");
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(2);
+    await wrapper.find("[data-testid='intro-more']").trigger("click");
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(3);
+
+    // 개념 이름표 → 그 개념을 설명하는 장을 열고 접힌 문장도 펼친다
+    await wrapper.find("[data-testid='concept-chip']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".is-focused").text()).toContain("CPU 스케줄링은 순서를 정한다.");
+
+    // 3D가 없는 환경에서는 같은 버튼이 장면 아래에 나온다
+    await wrapper.find("[data-testid='scene-action-ask']").trigger("click");
+    expect(wrapper.find("[data-testid='desktop-assistant-toggle']").text()).toBe("조교 닫기");
+    await wrapper.find("[data-testid='scene-action-start']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='step-operate']").exists()).toBe(true);
+  });
+
   it("넓은 화면에서는 버튼으로 조교를 열고 닫는다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);

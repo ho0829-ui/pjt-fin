@@ -5,12 +5,18 @@ import { getBuilding } from "@/api/buildings";
 import type { ExperimentDetail } from "@/api/experiments";
 import { useThemeStore } from "@/stores/theme";
 import { createFpsMonitor, detectDeviceQuality, type FpsMonitor } from "@/three/quality";
-import type { ActiveQualityTier, LabBenchInput } from "@/three/types";
+import type {
+  ActiveQualityTier,
+  LabBenchInput,
+  LabSceneSpot,
+  LabSceneSpotPosition,
+} from "@/three/types";
 import { isMobileViewport, readSavedViewMode } from "@/views/S12-lab/labHelpers";
 
 /**
  * 실험 화면의 왼쪽 장면. 방금 들어온 연구실에서 이 실험의 실험대로 다가간다.
- * 3D를 쓸 수 없거나 사용자가 2D를 골랐으면 캠퍼스 그림을 보인다.
+ * 실험대를 누르면 다음 단계로, 로봇을 누르면 조교로, 개념 이름표를 누르면 그 설명으로 간다.
+ * 3D를 쓸 수 없거나 사용자가 2D를 골랐으면 캠퍼스 그림 위에 같은 버튼을 둔다.
  */
 const LabSceneCanvas = defineAsyncComponent(() => import("@/views/S12-lab/LabSceneCanvas.vue"));
 
@@ -18,6 +24,14 @@ const props = defineProps<{
   experiment: ExperimentDetail;
   /** 3D 연구실을 띄울지. 좁은 화면에서는 데이터를 아끼려고 그림만 보인다. */
   live: boolean;
+  /** 실험대를 누르면 할 일. 없으면(설명 단계가 아니면) 실험대와 개념 이름표를 누를 수 없다. */
+  startLabel?: string | null;
+}>();
+
+const emit = defineEmits<{
+  start: [];
+  ask: [];
+  concept: [name: string];
 }>();
 
 const themeStore = useThemeStore();
@@ -27,11 +41,49 @@ const benches = ref<LabBenchInput[]>([]);
 let monitor: FpsMonitor | null = null;
 let unmounted = false;
 
+const spots = computed<LabSceneSpot[]>(() => [
+  ...(props.startLabel ? [{ id: "start", benchSlug: props.experiment.slug }] : []),
+  { id: "ask", node: "AiNpc" },
+]);
+const positions = ref<LabSceneSpotPosition[]>([]);
+/** 이름표나 물체를 가리키면 둘을 함께 강조한다. */
+const hovered = ref<string | null>(null);
+
+/** 두 이름표가 겹치면 위쪽 것을 더 올린다. 이름표 하나는 대략 140×44px이다. */
+const LABEL_WIDTH = 150;
+const LABEL_HEIGHT = 54;
+const placed = computed<LabSceneSpotPosition[]>(() => {
+  const [upper, lower] = [...positions.value].sort((a, b) => a.y - b.y);
+  if (!upper || !lower) return positions.value;
+  const overlaps =
+    Math.abs(upper.x - lower.x) < LABEL_WIDTH && Math.abs(upper.y - lower.y) < LABEL_HEIGHT;
+  return overlaps ? [{ ...upper, y: lower.y - LABEL_HEIGHT }, lower] : positions.value;
+});
+
+const actions = computed(() =>
+  spots.value.map(({ id }) => ({
+    id,
+    label: id === "start" ? (props.startLabel ?? "") : "조교에게 묻기",
+    position: ready.value ? (placed.value.find((item) => item.id === id) ?? null) : null,
+  })),
+);
+const placedActions = computed(() => actions.value.filter(({ position }) => position !== null));
+/** 장면에 자리가 없는 버튼은 아래 줄에 둔다. 좁은 화면에는 같은 버튼이 이미 아래에 있다. */
+const looseActions = computed(() =>
+  props.live ? actions.value.filter(({ position }) => position === null) : [],
+);
+
+function run(id: string): void {
+  if (id === "start") emit("start");
+  else if (id === "ask") emit("ask");
+}
+
 const ready = computed(() => quality.value !== null && benches.value.length > 0);
 
 function showPoster(): void {
   quality.value = null;
   monitor = null;
+  positions.value = [];
 }
 
 function handleVisibilityChange(): void {
@@ -85,27 +137,67 @@ onBeforeUnmount(() => {
       :building-name="experiment.building_name"
       :theme="theme"
       :benches="benches"
-      :highlighted-slug="null"
+      :highlighted-slug="hovered"
       :focus-slug="experiment.slug"
+      :spots="spots"
       :quality="quality"
+      @select="run"
+      @hover="hovered = $event"
+      @spots-move="positions = $event"
       @frame="(now: number) => monitor?.recordFrame(now)"
       @context-lost="showPoster"
       @init-error="showPoster"
     />
-    <ul
-      v-if="experiment.concepts.length > 0"
-      class="experiment-scene__pins list-unstyled mb-0"
-      aria-label="이 실험에서 배우는 개념"
+    <button
+      v-for="action in placedActions"
+      :key="action.id"
+      type="button"
+      class="scene-spot"
+      :class="[`scene-spot--${action.id}`, { 'is-hovered': hovered === action.id }]"
+      :style="{ '--x': `${action.position?.x}px`, '--y': `${action.position?.y}px` }"
+      :data-testid="`scene-spot-${action.id}`"
+      @pointerenter="hovered = action.id"
+      @pointerleave="hovered = null"
+      @focus="hovered = action.id"
+      @blur="hovered = null"
+      @click="run(action.id)"
     >
-      <li
-        v-for="concept in experiment.concepts"
-        :key="concept.id"
-        class="experiment-scene__pin"
-        data-testid="concept-chip"
+      {{ action.label }}
+    </button>
+
+    <div class="experiment-scene__dock">
+      <div v-if="looseActions.length > 0" class="experiment-scene__actions">
+        <button
+          v-for="action in looseActions"
+          :key="action.id"
+          type="button"
+          class="btn scene-action"
+          :class="`scene-action--${action.id}`"
+          :data-testid="`scene-action-${action.id}`"
+          @click="run(action.id)"
+        >
+          {{ action.label }}
+        </button>
+      </div>
+      <ul
+        v-if="experiment.concepts.length > 0"
+        class="experiment-scene__pins list-unstyled mb-0"
+        aria-label="이 실험에서 배우는 개념"
       >
-        {{ concept.name }}
-      </li>
-    </ul>
+        <li v-for="concept in experiment.concepts" :key="concept.id">
+          <component
+            :is="startLabel ? 'button' : 'span'"
+            :type="startLabel ? 'button' : undefined"
+            class="experiment-scene__pin"
+            :title="startLabel ? '눌러서 설명 보기' : undefined"
+            data-testid="concept-chip"
+            @click="startLabel && emit('concept', concept.name)"
+          >
+            {{ concept.name }}
+          </component>
+        </li>
+      </ul>
+    </div>
   </div>
 </template>
 
@@ -122,15 +214,83 @@ onBeforeUnmount(() => {
   border-radius: 0;
 }
 
-.experiment-scene__pins {
+.experiment-scene__dock {
   position: absolute;
   right: 1.5rem;
   bottom: 1.5rem;
   left: 1.5rem;
   display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  /* 이름표 사이로는 장면을 끌어 돌릴 수 있게 둔다. */
+  pointer-events: none;
+}
+
+.experiment-scene__pins,
+.experiment-scene__actions {
+  display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  pointer-events: none;
+}
+
+/* 누를 수 있는 물체 위에 뜨는 이름표. 가장자리에서 잘리지 않게 안쪽으로 민다. */
+.scene-spot {
+  position: absolute;
+  top: clamp(3.75rem, var(--y), 100%);
+  left: clamp(6rem, var(--x), 100% - 6rem);
+  min-height: var(--touch-min);
+  padding: 0.4rem 1rem;
+  color: var(--color-ink-strong);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background-color: var(--color-card);
+  border: 2px solid var(--exp-accent);
+  border-radius: 999px;
+  box-shadow: 0 6px 18px color-mix(in srgb, black 35%, transparent);
+  transform: translate(-50%, calc(-100% - 0.625rem));
+  transition: background-color 120ms ease;
+}
+
+.scene-spot::after {
+  position: absolute;
+  bottom: -0.5rem;
+  left: 50%;
+  width: 0.75rem;
+  height: 0.75rem;
+  background-color: inherit;
+  border: solid var(--exp-accent);
+  border-width: 0 2px 2px 0;
+  transform: translateX(-50%) rotate(45deg);
+  content: "";
+}
+
+.scene-spot--start,
+.scene-action--start {
+  color: var(--color-on-accent);
+  background-color: var(--exp-accent);
+}
+
+.scene-spot.is-hovered,
+.scene-spot:hover {
+  background-color: color-mix(in srgb, var(--exp-accent) 30%, var(--color-card));
+}
+
+.scene-spot--start.is-hovered,
+.scene-spot--start:hover,
+.scene-action--start:hover {
+  background-color: color-mix(in srgb, var(--exp-accent) 82%, var(--color-ink-strong));
+}
+
+.scene-action {
+  font-weight: 700;
+  pointer-events: auto;
+}
+
+.scene-action--ask {
+  color: var(--color-ink-strong);
+  background-color: var(--color-card);
+  border: 2px solid var(--exp-accent);
 }
 
 /* 캠퍼스 지도의 건물 이름표와 같은 모양 */
@@ -144,7 +304,16 @@ onBeforeUnmount(() => {
   font-size: 0.9375rem;
   font-weight: 700;
   background-color: var(--color-card);
+  border: 0;
   border-radius: 999px;
+}
+
+button.experiment-scene__pin {
+  pointer-events: auto;
+}
+
+button.experiment-scene__pin:hover {
+  background-color: color-mix(in srgb, var(--exp-accent) 25%, var(--color-card));
 }
 
 .experiment-scene__pin::before {
@@ -163,7 +332,7 @@ onBeforeUnmount(() => {
     padding: 1rem;
   }
 
-  .experiment-scene__pins {
+  .experiment-scene__dock {
     position: static;
   }
 

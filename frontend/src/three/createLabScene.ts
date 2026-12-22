@@ -24,6 +24,8 @@ import type {
   LabBenchInput,
   LabSceneHandle,
   LabSceneOptions,
+  LabSceneSpot,
+  LabSceneSpotPosition,
   LabSceneStats,
 } from "./types";
 
@@ -242,11 +244,62 @@ export function createLabScene(
   let raycastTargets: THREE.Object3D[] = [];
   let highlightedSlug: string | null = options.highlightedSlug ?? null;
   let hoveredSlug: string | null = null;
+  let spots: LabSceneSpot[] | undefined = options.spots;
+  let assignedSlots = new Map<string, ModelSlot>();
+  /** 누를 수 있는 물체의 이름표 자리와 바닥 강조 링 */
+  let spotAnchors: {
+    id: string;
+    top: THREE.Vector3;
+    floor: { x: number; z: number };
+    scale: number;
+  }[] = [];
+
+  /** 누를 수 있는 물체만 남긴다. 방 모델이 없으면 실험대만 누를 수 있다. */
+  function applySpots(): void {
+    spotAnchors = [];
+    if (!spots) return;
+    if (modelSlots) {
+      for (const slot of modelSlots.values()) delete slot.object.userData.benchSlug;
+      raycastTargets = [];
+    }
+    for (const spot of spots) {
+      const slot = spot.node ? modelSlots?.get(spot.node) : assignedSlots.get(spot.benchSlug ?? "");
+      if (slot) {
+        slot.object.userData.benchSlug = spot.id;
+        raycastTargets.push(slot.object);
+        spotAnchors.push({
+          id: spot.id,
+          top: new THREE.Vector3(slot.center.x, slot.top + 0.25, slot.center.z),
+          floor: slot.floor,
+          scale: slot.radius / RING_INNER_RADIUS,
+        });
+        continue;
+      }
+      const placement = activePlacements[activeBenches.findIndex((b) => b.slug === spot.benchSlug)];
+      if (!modelSlots && placement) {
+        spotAnchors.push({
+          id: spot.id,
+          top: new THREE.Vector3(placement.x, 1.6 * placement.scale, placement.z),
+          floor: placement,
+          scale: placement.scale,
+        });
+      }
+    }
+  }
 
   function updateHighlightRing(): void {
     const targetSlug = highlightedSlug ?? hoveredSlug;
     if (!targetSlug) {
       selectionRing.visible = false;
+      return;
+    }
+    if (spots) {
+      const anchor = spotAnchors.find(({ id }) => id === targetSlug);
+      selectionRing.visible = Boolean(anchor);
+      if (!anchor) return;
+      selectionRing.position.set(anchor.floor.x, 0.03, anchor.floor.z);
+      selectionRing.scale.setScalar(anchor.scale * 1.08);
+      selectionRingMat.emissiveIntensity = 1.15;
       return;
     }
     const idx = activeBenches.findIndex((b) => b.slug === targetSlug);
@@ -311,8 +364,10 @@ export function createLabScene(
       slot.object.userData.benchSlug = bench.slug;
       raycastTargets.push(slot.object);
     }
+    assignedSlots = new Map((assigned ?? []).map(({ bench, slot }) => [bench.slug, slot]));
 
     if (clamped.length === 0) {
+      applySpots();
       updateHighlightRing();
       return;
     }
@@ -543,6 +598,7 @@ export function createLabScene(
       notStartedMatrices,
     );
 
+    applySpots();
     updateHighlightRing();
   }
 
@@ -601,7 +657,8 @@ export function createLabScene(
       return (obj?.userData.benchSlug as string | undefined) ?? null;
     }
     const slugs = first.object.userData.instanceSlugs as string[] | undefined;
-    return slugs?.[first.instanceId] ?? null;
+    const slug = slugs?.[first.instanceId] ?? null;
+    return spots ? (spots.find((spot) => spot.benchSlug === slug)?.id ?? null) : slug;
   }
 
   function handlePointerDown(ev: PointerEvent): void {
@@ -640,8 +697,10 @@ export function createLabScene(
     if (movedDistance < CLICK_DRAG_THRESHOLD_PX) {
       const hitSlug = pickBenchSlug(ev.clientX, ev.clientY);
       if (hitSlug) {
-        highlightedSlug = hitSlug;
-        updateHighlightRing();
+        if (!spots) {
+          highlightedSlug = hitSlug;
+          updateHighlightRing();
+        }
         options.onSelect?.(hitSlug);
       }
     }
@@ -703,6 +762,29 @@ export function createLabScene(
     };
   }
 
+  const spotPoint = new THREE.Vector3();
+  let lastSpots = "";
+
+  /** 이름표가 물체를 따라가게 화면 좌표를 알린다. 1px도 안 움직였으면 알리지 않는다. */
+  function reportSpots(): void {
+    if (!spots || !options.onSpotsMove) return;
+    camera.updateMatrixWorld();
+    const positions: LabSceneSpotPosition[] = [];
+    for (const { id, top } of spotAnchors) {
+      spotPoint.copy(top).project(camera);
+      if (Math.abs(spotPoint.x) > 1 || Math.abs(spotPoint.y) > 1) continue;
+      positions.push({
+        id,
+        x: Math.round(((spotPoint.x + 1) / 2) * canvas.clientWidth),
+        y: Math.round(((1 - spotPoint.y) / 2) * canvas.clientHeight),
+      });
+    }
+    const key = positions.map(({ id, x, y }) => `${id}:${x},${y}`).join("|");
+    if (key === lastSpots) return;
+    lastSpots = key;
+    options.onSpotsMove(positions);
+  }
+
   function tick(now: number): void {
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
@@ -736,6 +818,7 @@ export function createLabScene(
     applyCameraTransform();
 
     renderer.render(scene, camera);
+    reportSpots();
 
     fpsFrames += 1;
     const elapsed = now - fpsWindowStart;
@@ -814,9 +897,7 @@ export function createLabScene(
     }
 
     rebuildBenches(latestBenches);
-    const focused = [...modelSlots.values()].find(
-      (slot) => options.focusSlug && slot.object.userData.benchSlug === options.focusSlug,
-    );
+    const focused = options.focusSlug ? assignedSlots.get(options.focusSlug) : undefined;
     if (focused) {
       focusPoint.copy(focused.center);
       hasFocus = true;
@@ -855,6 +936,13 @@ export function createLabScene(
     setHighlight(nextSlug: string | null): void {
       if (disposed) return;
       highlightedSlug = nextSlug;
+      updateHighlightRing();
+    },
+    setSpots(nextSpots: LabSceneSpot[]): void {
+      if (disposed) return;
+      spots = nextSpots;
+      hoveredSlug = null;
+      applySpots();
       updateHighlightRing();
     },
     setQuality(nextQuality: ActiveQualityTier): void {

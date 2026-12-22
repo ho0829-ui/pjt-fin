@@ -9,6 +9,8 @@ import type {
   LabBenchInput,
   LabModelState,
   LabSceneHandle,
+  LabSceneSpot,
+  LabSceneSpotPosition,
   LabSceneStats,
 } from "@/three/types";
 
@@ -19,6 +21,8 @@ const props = defineProps<{
   highlightedSlug: string | null;
   /** 처음에 다가갈 실험대 */
   focusSlug?: string | null;
+  /** 정하면 이 물체들만 누를 수 있고 select·hover가 spot id를 알린다 */
+  spots?: LabSceneSpot[];
   quality: ActiveQualityTier;
   loadSceneModule?: () => Promise<typeof import("@/three/createLabScene")>;
 }>();
@@ -34,6 +38,7 @@ const canvasAriaLabel = computed(() => {
 const emit = defineEmits<{
   select: [slug: string];
   hover: [slug: string | null];
+  spotsMove: [positions: LabSceneSpotPosition[]];
   contextLost: [];
   frame: [nowMs: number, stats: LabSceneStats];
   initError: [];
@@ -77,6 +82,8 @@ onMounted(async () => {
       benches: props.benches,
       highlightedSlug: props.highlightedSlug,
       focusSlug: props.focusSlug,
+      spots: props.spots,
+      onSpotsMove: (positions) => emit("spotsMove", positions),
       prefersReducedMotion: prefersReducedMotion(),
       loadModel: hasLabModel(theme) ? (renderer) => loadLabModel(theme, renderer) : undefined,
       onModelState: (state) => {
@@ -108,6 +115,13 @@ watch(
   () => props.highlightedSlug,
   (next) => {
     sceneHandle?.setHighlight(next);
+  },
+);
+
+watch(
+  () => props.spots,
+  (next) => {
+    if (next) sceneHandle?.setSpots(next);
   },
 );
 
