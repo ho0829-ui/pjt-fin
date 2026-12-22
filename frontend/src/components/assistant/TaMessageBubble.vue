@@ -107,13 +107,17 @@ const budgetLink = computed(() => ({
         <span class="spinner-border spinner-border-sm" aria-hidden="true" />
         조교가 답을 준비하고 있어요…
       </p>
-      <p
+      <!--
+        토큰마다 DOM을 새로 그리므로 스트리밍 중에는 라이브 영역에서 뺀다(글 전체를 되풀이해 읽지 않게).
+        끝나면 아래 TaMarkdown이 새로 붙어 대화 영역(aria-live)이 답을 한 번 읽는다.
+      -->
+      <div
         v-else-if="message.status === 'streaming'"
-        class="mb-0 ta-plain"
+        aria-live="off"
         data-testid="ta-streaming-text"
       >
-        {{ message.content }}<span class="ta-caret" aria-hidden="true" />
-      </p>
+        <TaMarkdown :source="message.content" streaming />
+      </div>
       <TaMarkdown v-else-if="message.content !== ''" :source="message.content" />
 
       <p
@@ -206,28 +210,6 @@ const budgetLink = computed(() => ({
 .ta-plain {
   white-space: pre-wrap;
   color: var(--color-ink);
-}
-
-.ta-caret {
-  display: inline-block;
-  width: 0.45em;
-  height: 1em;
-  margin-left: 2px;
-  vertical-align: text-bottom;
-  background-color: var(--color-ink-muted);
-  animation: ta-blink 1s steps(1) infinite;
-}
-
-@keyframes ta-blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ta-caret {
-    animation: none;
-  }
 }
 
 .ta-error {
