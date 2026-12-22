@@ -72,22 +72,33 @@ return {'missing', ''}
 """
 
 # Atomic secret-verified revocation for logout/re-login (L2):
-# Only revokes when presented secret matches current hash (or previous hash within grace).
+# Revokes only when the presented secret is the current one or a superseded one still kept in
+# prev_hashes, regardless of REUSE_GRACE_SEC. A client whose rotated cookie is still in flight logs
+# out with the old secret; ignoring it would leave the session alive for the late cookie to restore.
+# Replaying such a secret on refresh already revokes every session, so this grants nothing new.
+# Unrelated/forged secrets never match.
 _REVOKE_IF_MATCH_SCRIPT = """
 local key = KEYS[1]
 if redis.call('EXISTS', key) == 0 then
   return ''
 end
-local t = redis.call('TIME')
-local now = tonumber(t[1]) + tonumber(t[2]) / 1000000.0
 local uid = redis.call('HGET', key, 'user_id') or ''
 local cur = redis.call('HGET', key, 'secret_hash') or ''
 local prev = redis.call('HGET', key, 'prev_secret_hash') or ''
-local rotated = tonumber(redis.call('HGET', key, 'rotated_at') or '0')
+local prev_hashes = redis.call('HGET', key, 'prev_hashes') or ''
 local presented = ARGV[1]
-local grace = tonumber(ARGV[2])
 
-if cur == presented or (prev ~= '' and prev == presented and (now - rotated) <= grace) then
+local matched = cur == presented or (prev ~= '' and prev == presented)
+if not matched then
+  for h in string.gmatch(prev_hashes, '[^,]+') do
+    if h == presented then
+      matched = true
+      break
+    end
+  end
+end
+
+if matched then
   redis.call('DEL', key)
   return uid
 end
@@ -225,7 +236,7 @@ def rotate_session(raw_token: str | None) -> RotateResult:
 
 
 def revoke_session_by_token(raw_token: str | None) -> bool:
-    """Revoke the session referenced by an opaque refresh token only if its secret matches (L2)."""
+    """Revoke the token's session if its secret is the current or a recently rotated one (L2)."""
     parsed = parse_refresh_token(raw_token)
     if parsed is None:
         return False
@@ -236,7 +247,6 @@ def revoke_session_by_token(raw_token: str | None) -> bool:
         1,
         rkey("auth", "refresh", sid),
         presented_hash,
-        repr(REUSE_GRACE_SEC),
     )
     stored_uid = _to_user_id(uid_raw)
     if stored_uid is None:
