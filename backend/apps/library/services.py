@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from django.db.models import Prefetch
@@ -13,17 +14,30 @@ from apps.lounge.excerpt import make_excerpt
 # 문서 하나에 보여 줄 강의 영상 수. 지금 데이터는 문서당 최대 4개라 모두 보이고,
 # 개념이나 영상이 늘어도 YouTube 임베드가 본문보다 길어지지 않게 막는다.
 MAX_DOC_VIDEOS = 6
+# 한 문서의 절이 검색 결과를 다 차지하지 않게 한다
+MAX_SECTIONS_PER_DOC = 2
 
 
 def search_library(query: str, *, building_slug: str | None, limit: int) -> dict[str, Any]:
     """조교와 같은 검색 모듈로 공개 실험 절과 위키백과 개념 요약을 함께 찾는다."""
-    found = rag.search(query, building_slug=building_slug, include_concepts=True, limit=limit)
-    results = [_to_result(hit, query) for hit in found.hits]
-    return {
-        "query": query,
-        "mode": found.mode,
-        "results": [item for item in results if item is not None],
-    }
+    found = rag.search(
+        query,
+        building_slug=building_slug,
+        include_concepts=True,
+        limit=rag.MAX_SEARCH_LIMIT,
+    )
+    results: list[dict[str, Any]] = []
+    sections: Counter[str] = Counter()
+    for hit in found.hits:
+        item = _to_result(hit, query)
+        if item is None:
+            continue
+        if item["kind"] == "doc":
+            sections[item["doc_slug"]] += 1
+            if sections[item["doc_slug"]] > MAX_SECTIONS_PER_DOC:
+                continue
+        results.append(item)
+    return {"query": query, "mode": found.mode, "results": results[:limit]}
 
 
 def _to_result(hit: rag.SearchHit, query: str) -> dict[str, Any] | None:

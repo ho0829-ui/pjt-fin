@@ -163,7 +163,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | GET | `/library/docs/{slug}` | 문서 = published 실험 읽기 화면(본문·출처·개념·관련 강의 영상). draft·없는 slug 404 | 완전 공개·캐시 |
 
 - **`/library/search` 응답**: `{query, mode, results[]}`(커서 없음, 순위 순). `query`는 공백을 정리한 검색어. 결과 항목은 `{kind, title, building_slug|null, heading|null, snippet, score, doc_slug|null, concept_slug|null, source_url|null, license|null}`이며 모든 키가 항상 있다.
-  - `kind=doc`: published 실험 문서의 한 절. `title`은 실험 제목, `heading`은 절 제목, `doc_slug`는 `/library/docs/{slug}`의 slug. `concept_slug`·`source_url`·`license`는 null. 한 문서의 여러 절이 함께 나올 수 있다.
+  - `kind=doc`: published 실험 문서의 한 절. `title`은 실험 제목, `heading`은 절 제목, `doc_slug`는 `/library/docs/{slug}`의 slug. `concept_slug`·`source_url`·`license`는 null. 한 문서의 절은 순위가 높은 것부터 최대 2개만 준다. 그래서 결과가 `limit`보다 적을 수 있다.
   - `kind=concept`: 위키백과 개념 요약. `title`은 개념 이름, `concept_slug`는 `/concepts/{slug}`의 slug. `source_url`·`license`가 **항상 있고 화면에 표시해야 한다**(CC BY-SA). 둘 중 하나라도 없는 개념은 결과에서 뺀다. `heading`·`doc_slug`는 null.
   - `snippet`은 200자 이하 한 줄 글자다(마크다운 기호 제거, HTML 아님). 검색어가 뒤쪽에 있으면 그 둘레를 보여 주고 잘린 쪽에 `…`를 붙인다. `score`는 같은 검색 안의 RRF 점수로 백분율이 아니다.
   - `building_slug`는 건물에 속한 실험·개념만 남긴다. 모르는 slug는 빈 결과(200), 빈 값·잘못된 형식·반복은 400.

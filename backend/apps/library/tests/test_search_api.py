@@ -124,13 +124,30 @@ def test_unknown_building_is_empty_not_an_error(api_client: APIClient, seeded: E
 
 
 def test_limit_default_and_bounds(api_client: APIClient) -> None:
-    experiment = make_experiment(make_building("os"), "long")
+    building = make_building("os")
     for i in range(20):
-        make_doc_chunk(experiment, f"절 {i}", "페이지 교체 알고리즘")
+        make_doc_chunk(make_experiment(building, f"exp-{i}"), "절", "페이지 교체 알고리즘")
 
     assert len(_search(api_client, q="페이지")["results"]) == 10
     assert len(_search(api_client, q="페이지", limit=1)["results"]) == 1
     assert len(_search(api_client, q="페이지", limit=20)["results"]) == 20
+
+
+def test_one_document_shows_at_most_two_sections(api_client: APIClient) -> None:
+    building = make_building("os")
+    long_doc = make_experiment(building, "long")
+    for i in range(5):
+        make_doc_chunk(long_doc, f"절 {i}", "페이지 교체 페이지 교체")
+    make_doc_chunk(make_experiment(building, "other"), "절", "페이지 교체")
+    for i in range(3):
+        make_concept_chunk(make_concept(f"concept-{i}", building, summary="페이지 교체"))
+
+    # 걸러 낸 자리는 다음 순위의 다른 글이 채운다
+    results = _search(api_client, q="페이지 교체", limit=5)["results"]
+    assert [item["doc_slug"] for item in results].count("long") == 2
+    assert len(results) == 5
+    scores = [item["score"] for item in results]
+    assert scores == sorted(scores, reverse=True)
 
 
 def test_query_length_is_checked_after_cleaning_spaces(api_client: APIClient) -> None:
