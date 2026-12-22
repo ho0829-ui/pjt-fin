@@ -144,7 +144,14 @@ describe("S14 ExperimentResultView", () => {
   });
 
   it("전달 저장소 결과가 있으면 문제 본문·정답·해설·지표·점수를 표시하고 전달 저장소를 지우지 않는다", async () => {
-    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        misconceptions: [
+          { id: "rr-always-fast", text: "RR은 항상 빠르다" },
+          { id: "fcfs-is-preemptive", text: "선점과 비선점 혼동" },
+        ],
+      }),
+    );
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
       {
         id: 101,
@@ -174,7 +181,7 @@ describe("S14 ExperimentResultView", () => {
             is_correct: false,
             answer: false,
             explanation: "FCFS는 비선점형입니다.",
-            misconception: "선점과 비선점 혼동",
+            misconception: "fcfs-is-preemptive",
           },
         ],
         metrics: { avg_wait: 4, avg_turnaround: 8.75, context_switches: 6 },
@@ -199,9 +206,10 @@ describe("S14 ExperimentResultView", () => {
     expect(wrapper.find("[data-testid='s14-explanation-101']").text()).toContain(
       "RR은 긴 작업의 호위 효과를 완화합니다.",
     );
-    expect(wrapper.find("[data-testid='s14-misconception-102']").text()).toContain(
-      "선점과 비선점 혼동",
+    expect(wrapper.find("[data-testid='s14-misconception-102']").text()).toBe(
+      "확인해 볼 오개념: 선점과 비선점 혼동",
     );
+    expect(wrapper.text()).not.toContain("fcfs-is-preemptive");
 
     // 시뮬레이터 요약
     expect(wrapper.find("[data-testid='s14-metrics']").text()).toContain("4.00");
@@ -215,6 +223,36 @@ describe("S14 ExperimentResultView", () => {
     // 하단 링크
     expect(wrapper.find("[data-testid='go-lab-btn']").attributes("href")).toBe("/labs/os");
     expect(wrapper.find("[data-testid='go-campus-btn']").attributes("href")).toBe("/campus");
+  });
+
+  it("오개념 id와 맞는 문장이 실험 정보에 없으면 오개념 줄을 숨기고 id를 노출하지 않는다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ misconceptions: [{ id: "rr-always-fast", text: "RR은 항상 빠르다" }] }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 102, key: "q2", kind: "ox", body: "FCFS는 선점형이다.", choices: null },
+    ]);
+
+    const { wrapper } = await mountS14("/experiments/cpu-scheduling/result", {
+      handoff: {
+        experimentSlug: "cpu-scheduling",
+        attempts: [
+          {
+            questionId: 102,
+            is_correct: false,
+            answer: false,
+            explanation: "FCFS는 비선점형입니다.",
+            misconception: "fcfs-is-preemptive",
+          },
+        ],
+        metrics: null,
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='s14-verdict-102']").text()).toContain("틀림");
+    expect(wrapper.find("[data-testid='s14-misconception-102']").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("fcfs-is-preemptive");
   });
 
   it("전달 저장소가 없고 로그인 상태면 /me/attempts에서 문제별 최신 풀이를 복원하고 재방문 안내를 표시한다", async () => {
