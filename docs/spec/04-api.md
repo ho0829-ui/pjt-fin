@@ -162,6 +162,16 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | GET | `/library/docs` | 문서 색인: 건물별 published 실험 목록(S21) | 완전 공개·캐시 |
 | GET | `/library/docs/{slug}` | 문서 = published 실험 읽기 화면(본문·출처·개념·관련 강의 영상). draft·없는 slug 404 | 완전 공개·캐시 |
 
+- **`/library/search` 응답**: `{query, mode, results[]}`(커서 없음, 순위 순). `query`는 공백을 정리한 검색어. 결과 항목은 `{kind, title, building_slug|null, heading|null, snippet, score, doc_slug|null, concept_slug|null, source_url|null, license|null}`이며 모든 키가 항상 있다.
+  - `kind=doc`: published 실험 문서의 한 절. `title`은 실험 제목, `heading`은 절 제목, `doc_slug`는 `/library/docs/{slug}`의 slug. `concept_slug`·`source_url`·`license`는 null. 한 문서의 절은 순위가 높은 것부터 최대 2개만 준다. 그래서 결과가 `limit`보다 적을 수 있다.
+  - `kind=concept`: 위키백과 개념 요약. `title`은 개념 이름, `concept_slug`는 `/concepts/{slug}`의 slug. `source_url`·`license`가 **항상 있고 화면에 표시해야 한다**(CC BY-SA). 둘 중 하나라도 없는 개념은 결과에서 뺀다. `heading`·`doc_slug`는 null.
+  - `snippet`은 200자 이하 한 줄 글자다(마크다운 기호 제거, HTML 아님). 검색어가 뒤쪽에 있으면 그 둘레를 보여 주고 잘린 쪽에 `…`를 붙인다. `score`는 같은 검색 안의 RRF 점수로 백분율이 아니다.
+  - `building_slug`는 건물에 속한 실험·개념만 남긴다. 모르는 slug는 빈 결과(200), 빈 값·잘못된 형식·반복은 400.
+  - 요청 제한은 로그인 여부와 무관하게 IP 기준이며 검증·임베딩보다 먼저 센다(400도 1회). 응답은 `X-RateLimit-Remaining`·`Cache-Control: no-store`, 초과는 429 + `Retry-After`.
+- **`/library/docs` 응답**: `{buildings: [{slug, name, color, docs: [{slug, title, type_key, difficulty, is_flagship}]}]}`. published 실험이 있는 건물만 `sort_order`, `slug` 순, 문서도 `sort_order`, `slug` 순.
+- **`/library/docs/{slug}` 응답**: `{slug, title, building_slug, building_name, type_key, difficulty, content, sources[{title, url, license|null}], concepts[{id, slug, name}], videos[{youtube_id, title, channel, published_at|null}], updated_at}`. `content`는 마크다운 원문. `videos`는 연결된 개념의 영상을 중복 없이 최대 6개. 시뮬레이터 설정·오개념·퀴즈는 넣지 않는다.
+- 실험을 draft로 되돌리면 검색에서는 바로 빠진다. 문서 두 API는 관리자 화면·`sync_content`로 바꾸면 커밋 직후 캐시를 비우고, DB를 직접 바꾼 경우나 그 순간 만들던 응답은 최대 `PUBLIC_CACHE_TTL_SEC`(기본 60초) 뒤에 사라진다.
+
 ### 라운지 (`lounge` · v2 · F1303 · D54)
 > 글·댓글 작성은 사용자당 분당 10회(`rl:community_write:{user_id}`) 제한. 본문은 원문 저장, 프론트는 마크다운 렌더 후 DOMPurify로 정화한다.
 > **(D63)** 쓰기는 이메일 인증 사용자만. 사용자가 고를 수 있는 `category`는 `question`·`free`(학회 글은 서버가 생성). `?tag=`는 `PostTag`(F-LAB 뒤) 전까지 400. 목록 항목 `{id, category, title, excerpt(120자), author{nickname}|null, like_count, comment_count, view_count, has_simulator_state, is_answered, created_at}`(도메인 키 `posts`), 상세는 `body`·`simulator_state`·`accepted_comment_id`·`liked_by_me`(비로그인 null)·`is_mine`·`updated_at` 추가. 댓글 목록은 오래된 순(도메인 키 `comments`), 삭제됐지만 답글이 있는 댓글은 `is_deleted: true`·빈 본문. 좋아요 응답 `{liked, like_count}`.

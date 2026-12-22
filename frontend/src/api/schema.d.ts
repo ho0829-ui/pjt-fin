@@ -785,6 +785,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List library documents by building
+         * @description 공개 실험이 있는 건물만 지도 순서(`sort_order`, `slug`)로, 건물 안은 실험 순서로 반환합니다.
+         */
+        get: operations["library_docs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/docs/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get library document
+         * @description 공개 실험의 본문(마크다운)·출처·개념·관련 강의 영상(최대 6개)을 반환합니다. draft 또는 없는 slug는 404를 반환합니다.
+         */
+        get: operations["library_doc_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search experiment documents and concept summaries
+         * @description 공개 실험 문서의 절(`kind=doc`)과 위키백과 개념 요약(`kind=concept`)을 함께 찾습니다. 목업 모드·임베딩 실패·예산 초과면 `mode=keyword`로 200을 반환합니다. `concept` 결과에는 `source_url`과 `license`를 화면에 표시해야 합니다(CC BY-SA).
+         */
+        get: operations["library_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -1920,6 +1980,78 @@ export interface components {
          * @enum {string}
          */
         LevelEnum: "beginner" | "intermediate" | "advanced";
+        LibraryBuildingDocs: {
+            slug: string;
+            name: string;
+            color: string;
+            readonly docs: components["schemas"]["LibraryDocSummary"][];
+        };
+        /** @description 문서 읽기 화면. 시뮬레이터 `config`·오개념·퀴즈는 넣지 않는다. */
+        LibraryDoc: {
+            slug: string;
+            title: string;
+            readonly building_slug: string;
+            readonly building_name: string;
+            readonly type_key: string;
+            difficulty?: number;
+            content?: string;
+            readonly sources: components["schemas"]["LibraryDocSource"][];
+            readonly concepts: components["schemas"]["LabConceptSummary"][];
+            readonly videos: components["schemas"]["ConceptVideoItem"][];
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        LibraryDocIndex: {
+            buildings: components["schemas"]["LibraryBuildingDocs"][];
+        };
+        LibraryDocSource: {
+            title: string;
+            url: string;
+            license: string | null;
+        };
+        LibraryDocSummary: {
+            slug: string;
+            title: string;
+            readonly type_key: string;
+            difficulty?: number;
+            is_flagship?: boolean;
+        };
+        LibrarySearchResponse: {
+            /** @description 공백을 정리한 검색어 */
+            query: string;
+            mode: components["schemas"]["LibrarySearchResponseModeEnum"];
+            results: components["schemas"]["LibrarySearchResult"][];
+        };
+        /**
+         * @description * `hybrid` - hybrid
+         *     * `keyword` - keyword
+         * @enum {string}
+         */
+        LibrarySearchResponseModeEnum: "hybrid" | "keyword";
+        LibrarySearchResult: {
+            /** @description `doc` = 실험 문서의 한 절, `concept` = 위키백과 개념 요약 */
+            kind: "doc" | "concept";
+            /** @description 실험 제목 또는 개념 이름 */
+            title: string;
+            building_slug: string | null;
+            /** @description 절 제목. `concept`이면 null */
+            heading: string | null;
+            /** @description HTML이 아닌 한 줄 글자. 잘린 쪽에는 `…`가 붙는다 */
+            snippet: string;
+            /**
+             * Format: double
+             * @description 순위를 정한 RRF 점수. 백분율이 아니다
+             */
+            score: number;
+            /** @description `concept`이면 null */
+            doc_slug: string | null;
+            /** @description `doc`이면 null */
+            concept_slug: string | null;
+            /** @description 위키백과 출처 주소. `concept`이면 항상 있고 `doc`이면 null */
+            source_url: string | null;
+            /** @description 출처 라이선스. `concept`이면 항상 있고 `doc`이면 null */
+            license: string | null;
+        };
         LikeResult: {
             liked: boolean;
             like_count: number;
@@ -4852,6 +4984,171 @@ export interface operations {
             };
             /** @description Dependency failed */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    library_docs_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document index grouped by building */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LibraryDocIndex"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    library_doc_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Library document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LibraryDoc"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Document not found or not published (`NOT_FOUND`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Client error response */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Server error response */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+        };
+    };
+    library_search: {
+        parameters: {
+            query: {
+                /** @description 건물 slug. 모르는 slug는 빈 결과, 빈 값이나 잘못된 형식은 400 */
+                building_slug?: string;
+                /** @description 결과 수 (기본 10, 최소 1, 최대 20) */
+                limit?: number;
+                /** @description 검색어. 공백을 정리한 뒤 1~100자 */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Search results in rank order (no pagination) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LibrarySearchResponse"];
+                        meta: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid query parameters (`VALIDATION_FAILED`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeSchema"];
+                };
+            };
+            /** @description Per-IP rate limit exceeded (`RATE_LIMITED`) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
