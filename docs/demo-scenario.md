@@ -73,7 +73,7 @@ uv run python manage.py loaddata fixtures/concepts.json fixtures/concept_links.j
 
 - 확인 결과(슬롯 1)
   - `sync_content`: `status=ok … experiments=+24 … questions=+72 … errors=0`
-  - `loaddata`: `Installed 2383 object(s) from 4 fixture(s)`. 개념 579 + 출처 579, 선후 관계 925, 영상 119, 커뮤니티 181개다(임시 DB에서 확인).
+  - `loaddata`: `Installed 2557 object(s) from 4 fixture(s)`. 개념 579 + 출처 579, 선후 관계 925, 영상 293, 커뮤니티 181개다(임시 DB에서 확인).
   - 이미 데이터를 넣은 DB는 `sync_content` 뒤에 `concepts.json`·`concept_links.json`·`videos.json` 3개만 다시 넣는다. `community.json`은 다시 넣지 않는다.
 - **순서를 지킨다.** `concept_links.json`(58개)과 `videos.json`(71개)은 `sync_content`가 만드는 실험 연계 개념을 참조한다. `community.json`의 학회 제출물은 `sync_content`가 만드는 실험 타입을 참조한다.
 - **`community.json`은 새 DB에 한 번만 적재한다.** 다시 적재하면 샘플 글의 좋아요·댓글 수가 fixture 값으로 되돌아간다. 그러면 리허설 중 눌린 실제 좋아요 행과 어긋난다(슬롯 1에서 확인: 다시 적재한 뒤 `like_count` 1, 실제 좋아요 2).
