@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [database-transaction, acid, write-ahead-logging]
-status: draft
+status: published
 sort_order: 2
 config:
   steps:
