@@ -167,13 +167,13 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/library",
     name: "S21",
-    component: placeholderView,
+    component: () => import("@/views/S21-library/LibraryView.vue"),
     meta: { screenIds: ["S21"], title: "도서관", owner: "A", layout: "default" },
   },
   {
     path: "/library/docs/:slug",
     name: "S21-docs",
-    component: placeholderView,
+    component: () => import("@/views/S21-library/LibraryDocView.vue"),
     meta: { screenIds: ["S21"], title: "도서관 문서", owner: "A", layout: "default" },
   },
   {

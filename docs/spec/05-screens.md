@@ -43,7 +43,7 @@
 | ID | 화면 | 경로 | 주요 요소 | API (`/api/v1`) | 요구사항 | 담당 |
 |---|---|---|---|---|---|---|
 | S20 | 내 연구실 🖥📱 | `/my-lab` | 내 진행도, 풀이 기록, 내 게시글·제출물, 팔로우 목록 | `/me/lab`, `/me/attempts`, `/me/submissions`, `GET /posts?author=me`, `/me/following`, `/me/followers` | F1315 | B |
-| S21 | 도서관 🖥📱 | `/library`, `/library/docs/:slug` | 하이브리드 검색 + 실험 문서 읽기 + 관련 강의 영상(YouTube 임베드) | `GET /library/search`, `/library/docs`, `/library/docs/{slug}`, `/concepts/{slug}/videos` | F1316, F1302 | A |
+| S21 | 도서관 🖥📱 | `/library`, `/library/docs/:slug` | 검색 전에는 건물별 문서 목록. 하이브리드 검색(Enter·버튼으로만, `?q=&building=` 유지) → 실험 문서의 절(그 절로 이동)과 위키백과 개념(출처·라이선스 표시, 강의 영상은 누를 때 불러옴). 문서 읽기: 목차·본문·출처·관련 개념·관련 강의 영상(YouTube 임베드)·S13 이동 | `GET /library/search`, `/library/docs`, `/library/docs/{slug}`, `/concepts/{slug}/videos` | F1316, F1302 | A |
 | S22 | 라운지 목록 🖥📱 | `/lounge` | 질문·자유·학회 카테고리 필터, 개념·실험 태그, 검색, 글쓰기(→ S27) | `GET /posts` | **F1303** | A |
 | S26 | 라운지 글 상세 (v2) 🖥📱 | `/lounge/posts/:id` | 본문(DOMPurify 정화), 첨부 시뮬레이터 상태 미리보기, 좋아요, 댓글·대댓글, 질문 답변 채택, **관련 실험 추천** | `GET /posts/{id}`, `/posts/{id}/comments`, `/posts/{id}/like`, `PUT·DELETE /posts/{id}/accepted-comment`, `GET /recommendations?context=post&post={id}` | **F1303**, **F1301** | A |
 | S27 | 라운지 글 작성·수정 (v2) 🖥📱 | `/lounge/write`, `/lounge/posts/:id/edit` | 카테고리, 개념·실험 태그, 시뮬레이터 상태 첨부(S13 연동) | `POST /posts`, `PATCH /posts/{id}` | **F1303** | A |
