@@ -40,3 +40,75 @@ export async function reviewSubmission(
   );
   return unwrap(res).data;
 }
+
+// --- A3 콘텐츠·데이터 동기화 ---
+
+export type ContentSyncStatus = components["schemas"]["ContentSyncStatus"];
+export type ContentSyncAccepted = components["schemas"]["ContentSyncAccepted"];
+
+export async function getContentSyncStatus(): Promise<ContentSyncStatus> {
+  const res = await apiClient.get<ApiEnvelope<ContentSyncStatus>>("/admin/content/sync");
+  return unwrap(res).data;
+}
+
+/** 바뀐 콘텐츠만 다시 넣는 작업을 맡긴다. 끝났는지는 상태를 다시 읽어 안다. */
+export async function startContentSync(): Promise<ContentSyncAccepted> {
+  const res = await apiClient.post<ApiEnvelope<ContentSyncAccepted>>("/admin/content/sync", {
+    force: false,
+  });
+  return unwrap(res).data;
+}
+
+// --- A4 AI 연결 상태 ---
+
+export type AiCheck = components["schemas"]["AdminAiCheck"];
+export type AiCheckItem = components["schemas"]["LlmCheckItem"];
+export type AiMode = AiCheck["ai_mode"];
+
+/** 실제 AI 모드에서는 한 번에 GMS를 최대 5번 부른다. 사람이 눌렀을 때만 쓴다. */
+export async function runAiCheck(): Promise<AiCheck> {
+  const res = await apiClient.get<ApiEnvelope<AiCheck>>("/admin/ai/check");
+  return unwrap(res).data;
+}
+
+// --- A1 골든벨 회차 ---
+
+export type GbEvent = components["schemas"]["GbEvent"];
+export type GbAdminEvent = components["schemas"]["GbAdminEvent"];
+export type GbPoolQuestion = components["schemas"]["GbPoolQuestion"];
+export type GbCreateEventRequest = components["schemas"]["GbCreateEventRequest"];
+
+export async function getAdminGbEvents(cursor: string | null = null): Promise<CursorPage<GbEvent>> {
+  const res = await apiClient.get<ApiEnvelope<{ events: GbEvent[] }>>("/admin/golden-bell/events", {
+    params: cursor ? { cursor } : {},
+  });
+  const body = unwrap(res);
+  return { items: body.data.events, nextCursor: nextCursorOf(body.meta) };
+}
+
+export async function getAdminGbEvent(eventId: number): Promise<GbAdminEvent> {
+  const res = await apiClient.get<ApiEnvelope<GbAdminEvent>>(
+    `/admin/golden-bell/events/${eventId}`,
+  );
+  return unwrap(res).data;
+}
+
+export async function createGbEvent(payload: GbCreateEventRequest): Promise<GbAdminEvent> {
+  const res = await apiClient.post<ApiEnvelope<GbAdminEvent>>("/admin/golden-bell/events", payload);
+  return unwrap(res).data;
+}
+
+export async function getGbQuestionPool(query: {
+  building?: string | null;
+  cursor?: string | null;
+}): Promise<CursorPage<GbPoolQuestion>> {
+  const params: Record<string, string> = {};
+  if (query.building) params.building_slug = query.building;
+  if (query.cursor) params.cursor = query.cursor;
+  const res = await apiClient.get<ApiEnvelope<{ questions: GbPoolQuestion[] }>>(
+    "/admin/golden-bell/questions",
+    { params },
+  );
+  const body = unwrap(res);
+  return { items: body.data.questions, nextCursor: nextCursorOf(body.meta) };
+}

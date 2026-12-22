@@ -191,7 +191,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div role="status" aria-live="polite">
+    <div role="status" aria-live="polite" class="live-region">
       <div
         v-if="notice"
         ref="noticeBox"
@@ -359,6 +359,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* 알릴 것이 없을 때 빈 줄 간격을 남기지 않는다. */
+.live-region:empty {
+  margin-bottom: -1rem;
+}
+
 .config-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));

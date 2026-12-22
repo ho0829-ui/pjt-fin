@@ -86,7 +86,7 @@ const loginTarget = computed(() => {
       <RouterLink
         v-if="isAdmin"
         to="/admin"
-        class="btn btn-outline-light btn-sm px-2 px-sm-3 flex-shrink-0"
+        class="btn btn-outline-light btn-sm px-3 flex-shrink-0 app-header__admin"
         data-testid="app-header-admin"
       >
         관리자
@@ -182,6 +182,13 @@ const loginTarget = computed(() => {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* 관리자 화면은 데스크톱용이다. 좁은 화면에서는 닉네임·로그아웃 자리를 지키려고 숨긴다. */
+@media (max-width: 575.98px) {
+  .app-header__admin {
+    display: none;
+  }
 }
 
 .campus-auth-placeholder {

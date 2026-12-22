@@ -261,7 +261,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/admin/golden-bell",
     name: "A1",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminGoldenBellView.vue"),
     meta: { screenIds: ["A1"], title: "골든벨 회차 관리", owner: "A", layout: "default" },
   },
   {
@@ -273,13 +273,13 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/admin/content",
     name: "A3",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminContentView.vue"),
     meta: { screenIds: ["A3"], title: "콘텐츠·데이터 동기화", owner: "A", layout: "default" },
   },
   {
     path: "/admin/ai",
     name: "A4",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminAiView.vue"),
     meta: { screenIds: ["A4"], title: "AI 연결 상태", owner: "A", layout: "default" },
   },
 
