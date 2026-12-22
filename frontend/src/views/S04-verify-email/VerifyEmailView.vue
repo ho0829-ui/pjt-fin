@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { resendVerification, verifyEmail } from "@/api/auth";
@@ -10,7 +10,11 @@ import AuthCard from "@/views/_auth/AuthCard.vue";
 import { formatCommonAuthError } from "@/views/_auth/errors";
 import { validateEmail } from "@/views/_auth/policy";
 
-type VerifyStatus = "loading" | "success" | "failed";
+/**
+ * - `resend`: 토큰 없이 들어옴(T3·S14 등의 "이메일 인증하기" 링크). 경고 없이 재발송 폼만 보여 준다.
+ * - `failed`: 링크의 토큰이 만료·사용됨·잘못됨.
+ */
+type VerifyStatus = "loading" | "success" | "failed" | "resend";
 
 const route = useRoute();
 const router = useRouter();
@@ -25,6 +29,9 @@ const resendSent = ref(false);
 const resending = ref(false);
 
 const emailInputRef = ref<HTMLInputElement | null>(null);
+const cardTitle = computed(() =>
+  status.value === "resend" ? "인증 메일 다시 받기" : "이메일 인증",
+);
 let initialized = false;
 
 async function handleResend(): Promise<void> {
@@ -70,8 +77,11 @@ onMounted(async () => {
   initialized = true;
 
   const rawToken = typeof route.query.token === "string" ? route.query.token.trim() : "";
+  // 토큰 자리가 아예 없으면 인증 링크가 아니라 "다시 받기" 진입이다. `?token=`처럼 비어 있으면
+  // 깨진 링크이므로 기존처럼 만료 안내를 보여 준다.
+  const hasTokenParam = "token" in route.query;
 
-  if ("token" in route.query) {
+  if (hasTokenParam) {
     await router.replace({ path: route.path, query: {} });
   }
 
@@ -83,6 +93,10 @@ onMounted(async () => {
     await auth.ready;
     if (auth.me?.email && !resendEmail.value) {
       resendEmail.value = auth.me.email;
+    }
+    if (!hasTokenParam) {
+      status.value = "resend";
+      return;
     }
     status.value = "failed";
     failureMessage.value = "링크가 만료되었거나 이미 사용되었어요.";
@@ -114,7 +128,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <AuthCard title="이메일 인증" data-testid="view-s04">
+  <AuthCard :title="cardTitle" data-testid="view-s04">
     <LoadingState v-if="status === 'loading'" label="이메일을 확인하고 있어요…" />
 
     <div v-else-if="status === 'success'" class="d-flex flex-column gap-3" data-testid="verify-ok">
@@ -124,10 +138,22 @@ onMounted(async () => {
       <RouterLink to="/campus" class="btn btn-light w-100">캠퍼스로</RouterLink>
     </div>
 
-    <div v-else class="d-flex flex-column gap-3" data-testid="verify-failed">
-      <div role="alert" class="alert alert-warning small mb-0" data-testid="verify-failure-msg">
+    <div
+      v-else
+      class="d-flex flex-column gap-3"
+      :data-testid="status === 'resend' ? 'verify-resend' : 'verify-failed'"
+    >
+      <div
+        v-if="status === 'failed'"
+        role="alert"
+        class="alert alert-warning small mb-0"
+        data-testid="verify-failure-msg"
+      >
         {{ failureMessage }}
       </div>
+      <p v-else class="small text-ink mb-0" data-testid="verify-resend-intro">
+        가입한 이메일 주소로 인증 메일을 다시 보내 드려요. 메일 속 링크를 누르면 인증이 끝나요.
+      </p>
 
       <div
         v-if="resendSent"

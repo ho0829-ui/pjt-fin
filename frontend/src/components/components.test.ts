@@ -167,6 +167,10 @@ describe("shared AI components & aiState mapping", () => {
     expect(withH1AndHint.find("[data-testid='ai-fallback-hint']").text()).toContain(
       "준비 큐의 순서를 먼저 확인해 보세요.",
     );
+    // 조교 패널(T2·S13)과 같은 사용자 말 "기본 힌트"를 쓴다.
+    const hintBox = withH1AndHint.get("[data-testid='ai-fallback-hint']").text();
+    expect(hintBox).toContain("대신 기본 힌트를 보여 드려요");
+    expect(hintBox).not.toContain("정적");
   });
 
   it("applies building color token border on Panel when accent is set", () => {

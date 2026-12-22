@@ -309,6 +309,7 @@ describe("routing & terminal frame behavior", () => {
     expect(wrapper.find("[data-testid='ai-fallback-hint']").text()).toContain(
       "준비 큐 순서를 먼저 살펴보세요.",
     );
+    expect(wrapper.find("[data-testid='ai-fallback-hint']").text()).toContain("기본 힌트");
 
     // With in-app back history (/campus -> E02), 돌아가기 calls router.back() to return to /campus
     const backSpy = vi.spyOn(router, "back");

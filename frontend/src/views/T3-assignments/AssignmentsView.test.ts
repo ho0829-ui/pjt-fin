@@ -1,6 +1,6 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import * as advisorApi from "@/api/advisor";
@@ -74,7 +74,9 @@ function deferred<T>() {
 
 async function mountT3(
   path = "/campus/terminal/assignments",
-  options: { authenticated?: boolean; emailVerified?: boolean } = { authenticated: true },
+  options: { authenticated?: boolean; emailVerified?: boolean; attach?: boolean } = {
+    authenticated: true,
+  },
 ) {
   const pinia = createPinia();
   setActivePinia(pinia);
@@ -112,7 +114,10 @@ async function mountT3(
   await router.push(path);
   await router.isReady();
 
-  const wrapper = mount(AssignmentsView, { global: { plugins: [pinia, router] } });
+  const wrapper = mount(AssignmentsView, {
+    global: { plugins: [pinia, router] },
+    ...(options.attach ? { attachTo: document.body } : {}),
+  });
   await flushPromises();
   return { wrapper, router };
 }
@@ -357,5 +362,164 @@ describe("formatDueLabel", () => {
     expect(done?.date).toContain("12월 24일");
     expect(formatDueLabel(null, "assigned", now)).toBeNull();
     expect(formatDueLabel("not-a-date", "assigned", now)).toBeNull();
+  });
+});
+
+describe("T3 검수 후속 — 포커스·안내·접근성", () => {
+  it("완료로 표시하면 같은 카드의 '다시 실험하기'로 포커스가 가고 결과를 알린다", async () => {
+    const pending = deferred<advisorApi.AdvisorAssignmentItem>();
+    completeMock.mockReturnValueOnce(pending.promise);
+    const { wrapper } = await mountT3("/campus/terminal/assignments", {
+      authenticated: true,
+      attach: true,
+    });
+
+    const button = wrapper.get<HTMLButtonElement>("[data-testid='t3-complete-7']");
+    button.element.focus();
+    expect(document.activeElement).toBe(button.element);
+    await button.trigger("click");
+    await flushPromises();
+
+    const start = wrapper.get("[data-testid='t3-start-7']");
+    expect(start.text()).toBe("다시 실험하기");
+    expect(document.activeElement).toBe(start.element);
+    expect(document.activeElement).not.toBe(document.body);
+    // 응답 전에는 아직 알리지 않는다.
+    expect(wrapper.get("[data-testid='t3-announcer']").text()).toBe("");
+
+    pending.resolve(makeItem({ status: "done" }));
+    await flushPromises();
+    const announcer = wrapper.get("[data-testid='t3-announcer']");
+    expect(announcer.attributes("role")).toBe("status");
+    expect(announcer.text()).toBe("‘CPU 스케줄링 실험실’ 과제를 완료로 표시했어요.");
+    wrapper.unmount();
+  });
+
+  it("완료가 실패하면 되살아난 '완료로 표시' 버튼으로 포커스를 돌려준다", async () => {
+    completeMock.mockRejectedValueOnce(
+      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "x" }),
+    );
+    const { wrapper } = await mountT3("/campus/terminal/assignments", {
+      authenticated: true,
+      attach: true,
+    });
+
+    const button = wrapper.get<HTMLButtonElement>("[data-testid='t3-complete-7']");
+    button.element.focus();
+    await button.trigger("click");
+    await flushPromises();
+
+    const restored = wrapper.get("[data-testid='t3-complete-7']");
+    expect(document.activeElement).toBe(restored.element);
+    expect(wrapper.get("[data-testid='t3-announcer']").text()).toBe("");
+    expect(wrapper.get("[data-testid='t3-complete-error-7']").attributes("role")).toBe("alert");
+    wrapper.unmount();
+  });
+
+  it("응답 전에 탭을 바꾸면 실패해도 새 목록의 같은 카드를 되돌리지 않는다", async () => {
+    const pending = deferred<advisorApi.AdvisorAssignmentItem>();
+    completeMock.mockReturnValueOnce(pending.promise);
+    const { wrapper, router } = await mountT3();
+
+    await wrapper.get("[data-testid='t3-complete-7']").trigger("click");
+    await flushPromises();
+
+    listMock.mockResolvedValueOnce({
+      assignments: [makeItem({ status: "done" })],
+      nextCursor: null,
+    });
+    await router.replace({ query: { status: "done" } });
+    await flushPromises();
+
+    pending.reject(new ApiError({ status: 0, code: "NETWORK_ERROR", message: "timeout" }));
+    await flushPromises();
+    expect(wrapper.get("[data-testid='t3-status-7']").text()).toBe("완료");
+    expect(wrapper.find("[data-testid='t3-complete-error-7']").exists()).toBe(false);
+  });
+
+  it("카드 버튼 이름에 실험 제목이 들어가고 오개념으로 설명된다", async () => {
+    listMock.mockResolvedValueOnce({
+      assignments: [
+        makeItem({ id: 1, misconception: "오개념 A" }),
+        makeItem({ id: 2, misconception: "오개념 B" }),
+        makeItem({ id: 3, misconception: null, experiment_title: "URL 여정" }),
+      ],
+      nextCursor: null,
+    });
+    const { wrapper } = await mountT3();
+
+    const start1 = wrapper.get("[data-testid='t3-start-1']");
+    expect(start1.attributes("aria-label")).toBe("과제 시작 · CPU 스케줄링 실험실");
+    expect(start1.attributes("aria-describedby")).toBe("t3-assignment-1-misconception");
+    expect(wrapper.get("#t3-assignment-2-misconception").text()).toContain("오개념 B");
+    expect(wrapper.get("[data-testid='t3-complete-2']").attributes("aria-label")).toBe(
+      "완료로 표시 · CPU 스케줄링 실험실",
+    );
+    const start3 = wrapper.get("[data-testid='t3-start-3']");
+    expect(start3.attributes("aria-label")).toBe("과제 시작 · URL 여정");
+    expect(start3.attributes("aria-describedby")).toBeUndefined();
+  });
+
+  it("비로그인 로그인 링크는 ?status까지 돌아오도록 현재 경로 전체를 넘긴다", async () => {
+    const { wrapper, router } = await mountT3("/campus/terminal/assignments?status=expired", {
+      authenticated: false,
+    });
+
+    const href = wrapper.get("[data-testid='t3-login-link']").attributes("href")!;
+    const resolved = router.resolve(href);
+    expect(resolved.path).toBe("/login");
+    expect(resolved.query.redirect).toBe("/campus/terminal/assignments?status=expired");
+  });
+
+  it("복습 실패 문구는 role=status로 알린다", async () => {
+    reviewsMock.mockRejectedValueOnce(
+      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "boom" }),
+    );
+    const { wrapper } = await mountT3();
+
+    const error = wrapper.get("[data-testid='t3-reviews-error']");
+    expect(error.get("[role='status']").text()).toBe("복습 일정을 불러오지 못했어요.");
+  });
+
+  it("단말기 대화 상자 안이라 h1을 쓰지 않고 h2 → h3 → h4 순서다", async () => {
+    const { wrapper } = await mountT3();
+
+    expect(wrapper.find("h1").exists()).toBe(false);
+    expect(wrapper.get("h2").text()).toBe("지도교수 과제함");
+    expect(wrapper.findAll("h3").map((h) => h.text())).toEqual(["오늘 복습할 개념", "과제 목록"]);
+    expect(wrapper.get("h4").text()).toBe("CPU 스케줄링 실험실");
+  });
+});
+
+describe("T3 기한 표시 갱신", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("탭을 연 채 자정을 넘기면 1분 안에 D-1이 오늘 마감으로 바뀐다", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    // 기한 12-24 23:59 KST, 지금 12-23 23:59:30 KST → D-1
+    vi.setSystemTime(new Date("2026-12-23T14:59:30Z"));
+    const { wrapper } = await mountT3();
+    expect(wrapper.get("[data-testid='t3-due-7']").text()).toContain("D-1");
+
+    vi.advanceTimersByTime(60_000); // KST 자정을 넘김
+    await flushPromises();
+    expect(wrapper.get("[data-testid='t3-due-7']").text()).toContain("오늘 마감");
+    wrapper.unmount();
+  });
+
+  it("숨은 탭에서 돌아오면 바로 다시 계산한다", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date("2026-12-24T14:58:00Z")); // 기한 1분 전 → 오늘 마감
+    const { wrapper } = await mountT3();
+    expect(wrapper.get("[data-testid='t3-due-7']").text()).toContain("오늘 마감");
+
+    vi.setSystemTime(new Date("2026-12-24T16:00:00Z")); // 타이머 없이 시간만 흐름(잠자기)
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flushPromises();
+    expect(wrapper.get("[data-testid='t3-due-7']").text()).toContain("기한 지남");
+    wrapper.unmount();
   });
 });

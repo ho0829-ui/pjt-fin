@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
   <div class="s01 d-flex flex-column flex-grow-1" data-testid="view-s01">
     <section class="s01-hero" :style="heroStyle" aria-labelledby="s01-title">
       <div class="container-xl s01-hero__inner d-flex flex-column justify-content-end gap-3">
-        <p class="s01-hero__eyebrow small fw-semibold mb-0">
+        <p class="s01-hero__eyebrow small fw-semibold mb-0" data-testid="s01-eyebrow">
           <span class="s01-hero__dot" aria-hidden="true" />
           AI 기반 인터랙티브 CS 실험 캠퍼스
         </p>
@@ -105,7 +105,27 @@ onBeforeUnmount(() => {
         <p class="s01-hero__tagline mb-0" data-testid="s01-tagline">{{ SERVICE_TAGLINE }}</p>
 
         <div class="d-flex flex-wrap gap-2 mt-2" data-testid="s01-actions">
-          <template v-if="auth.initialized && auth.isAuthenticated">
+          <!--
+            세션 복구가 끝나기 전에는 두 버튼 모두 같은 크기의 숨은 자리만 둔다.
+            "캠퍼스 둘러보기" → "캠퍼스로 가기"로 문구가 바뀌며 깜빡이지 않게 한다.
+          -->
+          <template v-if="!auth.initialized">
+            <span
+              class="btn btn-lg s01-cta touch-btn invisible"
+              aria-hidden="true"
+              data-testid="s01-cta-placeholder"
+            >
+              캠퍼스 둘러보기
+            </span>
+            <span
+              class="btn btn-lg btn-outline-light touch-btn invisible"
+              aria-hidden="true"
+              data-testid="s01-auth-placeholder"
+            >
+              로그인
+            </span>
+          </template>
+          <template v-else-if="auth.isAuthenticated">
             <RouterLink
               to="/campus"
               class="btn btn-lg s01-cta touch-btn"
@@ -118,17 +138,7 @@ onBeforeUnmount(() => {
             <RouterLink to="/campus" class="btn btn-lg s01-cta touch-btn" data-testid="s01-explore">
               캠퍼스 둘러보기
             </RouterLink>
-            <!-- 세션 복구가 끝나기 전에는 같은 크기의 자리만 둔다(깜빡임 방지) -->
-            <span
-              v-if="!auth.initialized"
-              class="btn btn-lg btn-outline-light touch-btn invisible"
-              aria-hidden="true"
-              data-testid="s01-auth-placeholder"
-            >
-              로그인
-            </span>
             <RouterLink
-              v-else
               to="/login"
               class="btn btn-lg btn-outline-light touch-btn s01-login"
               data-testid="s01-login"
@@ -204,11 +214,16 @@ onBeforeUnmount(() => {
   padding-bottom: 3rem;
 }
 
+/* 조감도의 밝은 부분 위에서도 대비가 4.5 이상이 되도록 어두운 바탕을 깐다. */
 .s01-hero__eyebrow {
-  color: var(--color-ink);
+  color: var(--color-ink-strong);
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--color-base) 80%, transparent);
 }
 
 .s01-hero__dot {
