@@ -9,7 +9,7 @@ import pytest
 from celery.exceptions import Retry
 from django.db import OperationalError
 
-from apps.advisor import services, tasks
+from apps.advisor import agent, services, tasks
 from apps.advisor.models import AgentRun, AgentRunStatus, Assignment, ReviewSchedule
 from apps.advisor.tests.helpers import (
     DEFAULT_CPU_CONFIG,
@@ -754,8 +754,220 @@ def test_llm_path_never_shows_question_key(settings: Any) -> None:
             assert "question_key" not in message["content"]
 
 
-def test_question_key_replacement_keeps_other_words() -> None:
-    from apps.advisor.agent import _clean_card_text
+@pytest.mark.parametrize(
+    "text",
+    [
+        "SQ3R 방식",
+        "seq1 값",
+        "퀀텀 1로 돌려 봐요",
+        "q=1일 때",
+        # A bare capital Q + number means something else.
+        "MLFQ의 Q0 큐에서 기다려요",
+        "사분위수 Q1은 25%예요",
+        # Code
+        "q1.append(x)를 불러요",
+        "q1 = deque()",
+        "q1[0]을 꺼내요",
+        "SELECT * FROM q1",
+        "FAQ1, q1_total, q1q2",
+    ],
+)
+def test_question_key_replacement_keeps_other_words(text: str) -> None:
+    assert agent._clean_card_text(text, max_chars=300) == text
 
-    for text in ("SQ3R 방식", "seq1 값", "퀀텀 1로 돌려 봐요", "q=1일 때"):
-        assert _clean_card_text(text, max_chars=300) == text
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("q1은 다시 봐요", "예측 문제는 다시 봐요"),
+        ("q1이 헷갈려요", "예측 문제가 헷갈려요"),
+        ("q1을 다시 봐요", "예측 문제를 다시 봐요"),
+        ("q1과 비교해요", "예측 문제와 비교해요"),
+        ("q3으로 돌아가요", "예측 문제로 돌아가요"),
+        ("q2는 q2가 q2를 q2와 q2로", "예측 문제는 예측 문제가 예측 문제를 예측 문제와 예측 문제로"),
+        ("q10에서", "예측 문제에서"),
+        ("q1번 문항은", "예측 문제는"),
+        ("q1번을", "예측 문제를"),
+        ("q1 번갈아", "예측 문제 번갈아"),
+        ("틀린 답(q1)을 봐요.", "틀린 답(예측 문제)을 봐요."),
+        ("예측 문제 q1에서", "예측 문제에서"),
+        ("예측 q1을", "예측 문제를"),
+        ("예측 퀴즈 Q2를", "예측 문제를"),
+        ("Q1 문항이 어려워요", "예측 문제가 어려워요"),
+        ("문제 Q1으로", "예측 문제로"),
+    ],
+)
+def test_question_key_replacement_fits_particle_and_prefix(text: str, expected: str) -> None:
+    assert agent._clean_card_text(text, max_chars=300) == expected
+
+
+CHECK_TAIL = " 시뮬레이터를 돌려 결과 수치가 처음 예상한 것과 같은지 확인해 봐요."
+
+
+def _run_with_replies(attempt_id: int, replies: list[dict[str, Any]]) -> Assignment:
+    with mock.patch.object(ai_proxy, "chat", side_effect=replies):
+        result = services.run_for_attempt(attempt_id)
+    return Assignment.objects.get(pk=result.assignment_id)
+
+
+def _seed_cpu_scheduling() -> dict[str, Any]:
+    """``cpu-scheduling`` as content sync stores it, with a question that has no misconception."""
+    base = {**DEFAULT_CPU_CONFIG, "algorithm": "FCFS"}
+    return seed_lab_fixture(
+        question_misconception=None,
+        base_config=base,
+        misconceptions=[
+            {
+                "id": "sjf-always-optimal",
+                "text": "SJF는 도착 시간과 상관없이 항상 평균 대기 시간이 가장 짧다",
+                "config": {**base, "algorithm": "SJF"},
+            }
+        ],
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("built_for", [{}, {"misconception_id": "unknown-id"}])
+def test_llm_valid_config_not_applied_replaces_reason_cpu_scheduling(
+    settings: Any, built_for: dict[str, str]
+) -> None:
+    """Built (and accepted) without the chosen id, so the content config opens instead."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = _seed_cpu_scheduling()
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    assignment = _run_with_replies(
+        attempt.id,
+        [
+            _tool_call_reply(
+                "build_simulator_config",
+                {"config": {"algorithm": "RR", "quantum": 1}, **built_for},
+            ),
+            _tool_call_reply(
+                "assign_task",
+                {
+                    "misconception_id": "sjf-always-optimal",
+                    "reason": "RR 퀀텀 1에서 문맥 교환이 늘어나는지 보세요.",
+                },
+            ),
+        ],
+    )
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"}
+    assert assignment.reason == f"과제 실험은 알고리즘 SJF 설정으로 열려요.{CHECK_TAIL}"
+
+
+@pytest.mark.django_db
+def test_llm_valid_config_not_applied_replaces_reason_process_and_thread(settings: Any) -> None:
+    """Panel lab ``process-and-thread`` q2: the model's own steps are not the ones that open."""
+    settings.LLM_MODE = "live"
+    schema_path = settings.BASE_DIR.parent / "docs/openapi/schemas/experiment-types" / "panel.json"
+    content_steps = [
+        {"title": "스택을 공유하면 생기는 일", "body": "복귀 주소가 덮어써져요."},
+        {"title": "독립 영역과 공유 영역 구분", "body": "스택과 레지스터는 따로 가져요."},
+    ]
+    user = make_user(verified=True)
+    suite = seed_lab_fixture(
+        question_misconception=None,
+        experiment_type_key="panel",
+        config_schema=json.loads(schema_path.read_text(encoding="utf-8")),
+        base_config={"steps": [{"title": "1단계: 프로그램에서 프로세스로", "body": "본문"}]},
+        misconceptions=[
+            {
+                "id": "thread-shares-stack",
+                "text": "같은 프로세스의 스레드들은 스택 영역까지 모두 공유한다",
+                "config": {"steps": content_steps},
+            }
+        ],
+    )
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer=False)
+
+    model_steps = [{"title": "모델이 만든 단계", "body": "본문"}]
+    assignment = _run_with_replies(
+        attempt.id,
+        [
+            _tool_call_reply("build_simulator_config", {"config": {"steps": model_steps}}),
+            _tool_call_reply(
+                "assign_task",
+                {
+                    "misconception_id": "thread-shares-stack",
+                    "reason": "「모델이 만든 단계」를 읽어 보세요.",
+                },
+            ),
+        ],
+    )
+    assert assignment.simulator_config == {"steps": content_steps}
+    assert assignment.reason == (
+        "과제 실험에서 「스택을 공유하면 생기는 일」 → 「독립 영역과 공유 영역 구분」 단계를 "
+        "차례로 읽으며, 처음 고른 답과 어디가 다른지 확인해 봐요."
+    )
+
+
+@pytest.mark.django_db
+def test_llm_non_object_inline_config_counts_as_rejected(settings: Any) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = _seed_cpu_scheduling()
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    assignment = _run_with_replies(
+        attempt.id,
+        [
+            _tool_call_reply(
+                "assign_task",
+                {
+                    "misconception_id": "sjf-always-optimal",
+                    "reason": "퀀텀 1에서 확인해 보세요.",
+                    "config": "quantum=1",
+                },
+            )
+        ],
+    )
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"}
+    assert assignment.reason == f"과제 실험은 알고리즘 SJF 설정으로 열려요.{CHECK_TAIL}"
+    run = AgentRun.objects.get(user=user)
+    inline_step = next(s for s in run.steps if s["input"].get("source") == "llm_inline")
+    assert inline_step["output"] == {"valid": False, "errors": 1}
+
+
+@pytest.mark.django_db
+def test_llm_config_in_refused_assign_call_still_counts_as_last_request(settings: Any) -> None:
+    """The first assign_task is refused (unknown id); its config is never applied."""
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = _seed_cpu_scheduling()
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    args = {"reason": "퀀텀 1에서 확인해 보세요."}
+    assignment = _run_with_replies(
+        attempt.id,
+        [
+            _tool_call_reply(
+                "assign_task", {**args, "misconception_id": "nope", "config": {"quantum": 1}}
+            ),
+            _tool_call_reply("assign_task", {**args, "misconception_id": "sjf-always-optimal"}),
+        ],
+    )
+    assert assignment.reason == f"과제 실험은 알고리즘 SJF 설정으로 열려요.{CHECK_TAIL}"
+
+
+@pytest.mark.django_db
+def test_llm_reason_is_kept_when_applied_config_is_the_requested_one(settings: Any) -> None:
+    settings.LLM_MODE = "live"
+    user = make_user(verified=True)
+    suite = _seed_cpu_scheduling()
+    attempt = make_attempt(user=user, question=suite["question"], is_correct=False, answer="RR")
+
+    # Built without the id, but identical to the content config that opens.
+    reason = "SJF로 돌려 P1이 끝나는 시각을 보세요."
+    assignment = _run_with_replies(
+        attempt.id,
+        [
+            _tool_call_reply("build_simulator_config", {"config": {"algorithm": "SJF"}}),
+            _tool_call_reply(
+                "assign_task", {"misconception_id": "sjf-always-optimal", "reason": reason}
+            ),
+        ],
+    )
+    assert assignment.simulator_config == {**DEFAULT_CPU_CONFIG, "algorithm": "SJF"}
+    assert assignment.reason == reason
