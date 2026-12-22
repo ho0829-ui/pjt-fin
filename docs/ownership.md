@@ -74,4 +74,4 @@ A가 공용 Vue 컴포넌트가 필요하면 B에게 요청한다. 급하면 자
 | `docs/v1/`, `docs/planning/`(단, `docs/planning/work-orders/` 제외) | 보관 문서 (수정 불필요) |
 | `docs/planning/work-orders/` | B 작업 지시서 (B 소유, 지시서 PR로만 변경 — D62) |
 | `docs/worklog/jaeho/` | A만 |
-| `docs/worklog/giyoung/` | B만 |
+| `docs/worklog/kiyoung/` | B만 |

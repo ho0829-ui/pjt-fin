@@ -90,7 +90,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "ta",
             name: "T2",
-            component: placeholderView,
+            component: () => import("@/views/T2-ta/TaChatView.vue"),
             meta: { screenIds: ["T2"], title: "조교 채팅", owner: "A", layout: "terminal" },
           },
           {
@@ -120,7 +120,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "onboarding",
             name: "T7",
-            component: placeholderView,
+            component: () => import("@/views/T7-onboarding/InterestOnboardingView.vue"),
             meta: { screenIds: ["T7"], title: "관심사 문답", owner: "B", layout: "terminal" },
           },
         ],
@@ -161,7 +161,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/my-lab",
     name: "S20",
-    component: placeholderView,
+    component: () => import("@/views/S20-my-lab/MyLabView.vue"),
     meta: { screenIds: ["S20"], title: "내 연구실", owner: "B", layout: "default" },
   },
   {
@@ -179,25 +179,25 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/lounge",
     name: "S22",
-    component: placeholderView,
+    component: () => import("@/views/S22-lounge/LoungeListView.vue"),
     meta: { screenIds: ["S22"], title: "라운지 목록", owner: "A", layout: "default" },
   },
   {
     path: "/lounge/write",
     name: "S27-write",
-    component: placeholderView,
+    component: () => import("@/views/S27-lounge-write/PostWriteView.vue"),
     meta: { screenIds: ["S27"], title: "라운지 글 작성", owner: "A", layout: "default" },
   },
   {
     path: "/lounge/posts/:id",
     name: "S26",
-    component: placeholderView,
+    component: () => import("@/views/S26-lounge-post/PostDetailView.vue"),
     meta: { screenIds: ["S26"], title: "라운지 글 상세", owner: "A", layout: "default" },
   },
   {
     path: "/lounge/posts/:id/edit",
     name: "S27-edit",
-    component: placeholderView,
+    component: () => import("@/views/S27-lounge-write/PostWriteView.vue"),
     meta: { screenIds: ["S27"], title: "라운지 글 수정", owner: "A", layout: "default" },
   },
   {
@@ -221,7 +221,7 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/researchers/:nickname",
     name: "S30",
-    component: placeholderView,
+    component: () => import("@/views/S30-researcher/ResearcherProfileView.vue"),
     meta: { screenIds: ["S30"], title: "연구원 프로필·팔로우", owner: "B", layout: "default" },
   },
   {

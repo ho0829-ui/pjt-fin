@@ -3,9 +3,13 @@ import { computed } from "vue";
 
 import { formatSimulatorStateSummary, type SimulatorState } from "@/simulators/simulatorState";
 
+import TaChat from "./TaChat.vue";
+
 /**
- * 조교 패널 자리(placeholder) — A 예외 소유 경로(`components/assistant/**`).
- * S13은 이 props 계약만 지키며, 실제 조교 대화·SSE 기능은 A(F-TA)가 구현한다.
+ * S13 조교 패널 — A 예외 소유 경로(`components/assistant/**`).
+ * S13은 이 props 계약만 지킨다. 질문에는 `experiment_slug`와 현재 `simulator_state`(4KB 이내)를 싣는다.
+ * 데스크톱 사이드 패널과 모바일 시트 양쪽에서 쓰이며, 높이가 넘치면 대화 영역 안에서 스크롤한다.
+ * 모바일 시트는 닫을 때 패널을 지우므로 대화는 패널 밖에 보관한다(`persist`).
  */
 const props = defineProps<{
   experimentSlug: string;
@@ -20,25 +24,26 @@ const stateSummary = computed(() =>
 
 <template>
   <aside
-    class="assistant-panel panel p-4 d-flex flex-column gap-3"
+    class="assistant-panel panel p-3 d-flex flex-column gap-2"
     aria-label="조교 패널"
     data-testid="assistant-panel"
   >
     <div class="d-flex align-items-center justify-content-between gap-2">
       <h2 class="h6 text-ink-strong mb-0">조교</h2>
-      <span class="badge bg-surface-card text-ink-subtle border small">준비 중</span>
+      <span class="small text-ink-subtle">힌트 3단계</span>
     </div>
 
-    <div class="assistant-placeholder-box p-3 d-flex flex-column gap-2">
-      <p class="fw-semibold text-ink-strong mb-0" data-testid="assistant-status">
-        조교 연결 준비 중
-      </p>
-      <p class="small text-ink-muted mb-0">
-        실험 진행 상태를 바탕으로 3단계 힌트를 안내하는 AI 조교가 곧 연결돼요.
-      </p>
-    </div>
+    <!-- 대화는 실험 slug별로 패널 밖(stores/taConversation)에 둔다. 시트를 닫았다 열어도 이어진다. -->
+    <TaChat
+      :key="experimentSlug"
+      class="assistant-chat"
+      :experiment-slug="experimentSlug"
+      :simulator-state="simulatorState"
+      variant="panel"
+      persist
+    />
 
-    <div class="small text-ink-muted d-flex flex-column gap-1 border-top border-line pt-3">
+    <div class="small text-ink-muted d-flex flex-column gap-1 border-top border-line pt-2">
       <span v-if="stateSummary" class="text-ink" data-testid="assistant-state-summary">
         지금 보고 있는 화면: <span class="font-mono">{{ stateSummary }}</span>
       </span>
@@ -58,12 +63,23 @@ const stateSummary = computed(() =>
 
 <style scoped>
 .assistant-panel {
-  height: 100%;
+  /* 모바일 시트(최대 75vh) 안에서도 패널 자체가 넘치지 않게 한다. */
+  max-height: calc(75vh - 4rem);
+  min-height: 0;
 }
 
-.assistant-placeholder-box {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+.assistant-chat {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+@media (min-width: 992px) {
+  .assistant-panel {
+    /*
+     * 데스크톱 sticky 열(top 1.5rem). 스크롤하기 전에는 패널이 머리글 아래(약 84px)에서 시작하므로
+     * 그 위치에서도 입력창·상태 요약이 화면 안에 들어오게 머리글 높이만큼 더 뺀다.
+     */
+    max-height: calc(100vh - 7rem);
+  }
 }
 </style>
