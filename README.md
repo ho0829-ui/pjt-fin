@@ -59,7 +59,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 | B | 최기영 | `kyzxyzxyz` | Vue 셸·디자인 시스템, 지도·3D 연구실, 실험·퀴즈·시뮬레이터, 단말기, 내 연구실, 학회장·팔로우, 추천(F-REC), 학습 데이터(F-DATA) |
 
 - 처음 분담은 [`docs/spec/10-roles-schedule.md`](docs/spec/10-roles-schedule.md)(A 23화면 · B 20화면)와 [`docs/ownership.md`](docs/ownership.md)를 따랐다.
-- **12/13~12/20에는 A가 B 담당분을 맡았다.** B가 쓴 작업 지시서([`docs/planning/work-orders/`](docs/planning/work-orders/))대로 A가 구현해 병합했고, B는 병합된 PR을 지시서와 대조해 확인했다([`docs/worklog/giyoung/2026-12-19.md`](docs/worklog/giyoung/2026-12-19.md)).
+- **12/13~12/20에는 A가 B 담당분을 맡았다.** B가 쓴 작업 지시서([`docs/planning/work-orders/`](docs/planning/work-orders/))대로 A가 구현해 병합했고, B는 병합된 PR을 지시서와 대조해 확인했다([`docs/worklog/kiyoung/2026-12-19.md`](docs/worklog/kiyoung/2026-12-19.md)).
 - 병합 기록 기준 실제 담당:
 
 | 기능 ID / 화면 | 원래 담당 | 실제 구현 (PR) |
@@ -290,7 +290,7 @@ cd frontend && pnpm install && pnpm dev
 |---|---|---|
 | `feat/<기능·화면 ID>-…` | 기능·화면 구현 | `feat/F-REC-api`, `feat/S23-conference-gallery` |
 | `fix/…` | 버그 수정·리뷰 반영 | `fix/auth-refresh-reload` |
-| `docs/…` | 명세·지시서·작업 일지 | `docs/v2-spec`, `docs/worklog-giyoung-1221` |
+| `docs/…` | 명세·지시서·작업 일지 | `docs/v2-spec`, `docs/worklog-kiyoung-1221` |
 | `content/…` | 실험 콘텐츠 초안·검수 | `content/publish-os-network` |
 | `data/…` | 수집 데이터 fixture | `data/videos-fixture` |
 | `chore/…` | 설정·선행 작업 | `chore/F-BASE-b-prereqs` |
