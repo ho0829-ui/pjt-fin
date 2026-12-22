@@ -17,8 +17,7 @@ SETTING_VALUE_MAX_CHARS = 20
 MAX_GUIDE_STEPS = 3
 MAX_GUIDE_SETTINGS = 3
 
-# Setting names as shown on the simulator screens (frontend/src/simulators/*/ui/), in screen
-# order. db_index and hash_table have no screen yet: names follow docs/spec/11.
+# Setting names as shown on the simulator screens (frontend/src/simulators/*/ui/), in screen order.
 SETTING_LABELS: dict[str, str] = {
     # cpu_scheduler
     "algorithm": "알고리즘",
@@ -34,22 +33,22 @@ SETTING_LABELS: dict[str, str] = {
     "packet_loss": "패킷 손실률",
     "seed": "손실 시드",
     # db_index
-    "rows": "테이블 행 수",
     "index": "인덱스",
-    "query": "조회 유형",
-    "selectivity": "결과 행 비율",
-    "fanout": "노드당 자식 수",
+    "query": "조회 방식",
+    "rows": "행 수",
+    "selectivity": "선택도",
+    "fanout": "노드당 키 수",
     "rows_per_page": "페이지당 행 수",
     # hash_table
-    "capacity": "버킷 수",
     "hash": "해시 함수",
-    "collision": "충돌 해결 방식",
-    "max_load_factor": "임계 적재율",
+    "collision": "충돌 처리",
+    "capacity": "사물함 수",
+    "max_load_factor": "최대 적재율",
 }
 # List settings are too long to print; only the fact that they changed is mentioned.
 LIST_SETTING_LABELS: dict[str, str] = {
     "processes": "프로세스 구성",
-    "keys": "키 구성",
+    "keys": "넣을 키",
 }
 
 
@@ -111,6 +110,12 @@ def _steps_guidance(titles: list[str]) -> str:
     return f"과제 실험에서 {target} 차례로 읽으며, 처음 고른 답과 어디가 다른지 확인해 봐요."
 
 
+def _with_object_particle(label: str) -> str:
+    """Append 을/를 by whether the last Hangul syllable has a final consonant."""
+    has_final = (ord(label[-1]) - ord("가")) % 28 != 0
+    return f"{label}{'을' if has_final else '를'}"
+
+
 def _settings_guidance(changed: Mapping[str, Any]) -> str:
     pairs: list[str] = []
     for key, label in SETTING_LABELS.items():
@@ -125,7 +130,7 @@ def _settings_guidance(changed: Mapping[str, Any]) -> str:
         opening = f"{shown}{' 등의' if has_more else ''} 설정으로"
         opening += f" 열리고, {'·'.join(lists)}도 바뀌어요." if lists else " 열려요."
     elif lists:
-        opening = f"{'·'.join(lists)}을 바꿔서 열려요."
+        opening = f"{_with_object_particle('·'.join(lists))} 바꿔서 열려요."
     else:
         opening = "기본 설정을 바꿔서 열려요."
     return (
