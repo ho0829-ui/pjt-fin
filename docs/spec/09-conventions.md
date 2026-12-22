@@ -51,6 +51,6 @@
 [범위] apps/web/src/screens/S13-experiment/ 만 수정 (docs/ownership.md의 내 담당 경로 안에서)
 [완료 기준] FCFS/SJF/SRTF/RR 전환, 퀀텀 조절, 실행/한 단계/초기화, 간트 차트, 로딩·에러 상태, 테스트 1개
 [금지] 공용 컴포넌트·API 타입 직접 수정
-[기록] 끝나면 docs/worklog/giyoung/오늘날짜.md에 요약 추가
+[기록] 끝나면 docs/worklog/kiyoung/오늘날짜.md에 요약 추가
 먼저 계획을 보여주고, 확인 후 구현해.
 ```
