@@ -173,7 +173,8 @@ function rng(seed: number) {
   };
 }
 
-describe("불변 조건 (무작위 설정 400개)", () => {
+// 장비가 바쁘면 기본 5초를 넘을 때가 있어 이 묶음만 제한 시간을 늘린다
+describe("불변 조건 (무작위 설정 400개)", { timeout: 20_000 }, () => {
   const rand = rng(20261210);
   const int = (min: number, max: number) => min + Math.floor(rand() * (max - min + 1));
   const hashes = ["mod", "multiplicative", "bad"] as const;

@@ -4,7 +4,7 @@ import { RouterLink } from "vue-router";
 
 import type { ApiError } from "@/api/errors";
 import type { ExperimentMisconceptionPublic } from "@/api/experiments";
-import { structureMetricBoxes } from "@/simulators/metricBoxes";
+import { simulatorMetricBoxes } from "@/simulators/metricBoxes";
 
 import {
   formatAnswerLabel,
@@ -38,7 +38,7 @@ const answeredQuestions = computed(() =>
   props.questions.filter((q) => props.answers[q.id]?.answer !== undefined),
 );
 
-const structureBoxes = computed(() => structureMetricBoxes(props.metrics));
+const metricBoxes = computed(() => simulatorMetricBoxes(props.metrics));
 
 const resultLink = computed(() => {
   const path = `/experiments/${props.experimentSlug}/result`;
@@ -93,19 +93,13 @@ onMounted(() => {
           <strong class="metric__value">{{ metrics.context_switches }}회</strong>
         </div>
         <div
-          v-for="box in structureBoxes"
+          v-for="box in metricBoxes"
           :key="box.key"
           class="metric soft-box"
           :data-testid="`metric-${box.key}`"
         >
           <span class="metric__label">{{ box.label }}</span>
           <strong class="metric__value">{{ box.value }}</strong>
-        </div>
-        <div v-for="box in structureBoxes" :key="box.key" class="col-12 col-sm-4">
-          <div class="metric-box p-3" :data-testid="`metric-${box.key}`">
-            <span class="small text-ink-subtle d-block">{{ box.label }}</span>
-            <strong class="font-mono fs-4 text-ink-strong">{{ box.value }}</strong>
-          </div>
         </div>
       </div>
     </div>

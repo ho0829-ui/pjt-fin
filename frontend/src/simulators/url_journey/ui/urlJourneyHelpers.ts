@@ -9,15 +9,11 @@ import {
   type UrlJourneyResult,
 } from "@/simulators/url_journey";
 
-export const STAGE_ORDER: readonly Stage[] = ["dns", "tcp", "tls", "http"];
+import { STAGE_LABELS } from "./urlJourneyLabels";
 
-/** 단계 이름 (색과 함께 항상 글자로 표시) */
-export const STAGE_LABELS: Record<Stage, string> = {
-  dns: "DNS 조회",
-  tcp: "TCP 3-way",
-  tls: "TLS 핸드셰이크",
-  http: "HTTP 요청/응답",
-};
+export { STAGE_LABELS };
+
+export const STAGE_ORDER: readonly Stage[] = ["dns", "tcp", "tls", "http"];
 
 export const STAGE_SHORT: Record<Stage, string> = {
   dns: "DNS",
@@ -49,6 +45,8 @@ export const REQUEST_LABELS: Record<RequestNo, string> = {
   1: "요청 1 · HTML",
   2: "요청 2 · 리소스",
 };
+
+export const TOTAL_TIME_LABEL = "총 시간";
 
 export const ENDPOINT_LABELS = {
   client: "브라우저",

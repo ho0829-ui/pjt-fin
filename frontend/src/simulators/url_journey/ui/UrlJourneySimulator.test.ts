@@ -426,6 +426,8 @@ describe("UrlJourneySimulator — 버튼 스타일 (Bootstrap과 겹친 결과)"
     styles.textContent = [
       read("node_modules/bootstrap/dist/css/bootstrap.min.css"),
       read("src/styles/tokens.css"),
+      // 위에서 직접 넣은 파일을 가리키는 @import는 뺀다
+      read("src/styles/main.css").replace(/^@import .*$/gm, ""),
       /<style scoped>([\s\S]*)<\/style>/.exec(sfc)![1],
     ].join("\n");
     document.head.append(styles);
