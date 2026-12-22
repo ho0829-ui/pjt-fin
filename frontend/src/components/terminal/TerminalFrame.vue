@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
-import { isPlaceholderTarget } from "@/router/readiness";
+import { firstReadyTarget, isPlaceholderTarget } from "@/router/readiness";
 
 const router = useRouter();
 const route = useRoute();
@@ -25,8 +25,16 @@ const bottomTabs = [
 const quickLinkItems = computed(() =>
   quickLinks.map((link) => ({ ...link, ready: !isPlaceholderTarget(router, link.to) })),
 );
+/** 단말기 요약(T5)이 자리표시인 동안 "내 연구실" 탭은 전체 화면(S20)으로 보낸다. */
+const MY_LAB_FALLBACK = "/my-lab";
 const bottomTabItems = computed(() =>
-  bottomTabs.map((tab) => ({ ...tab, ready: !isPlaceholderTarget(router, tab.to) })),
+  bottomTabs.map((tab) => {
+    const target =
+      tab.id === "T5"
+        ? firstReadyTarget<string>(router, [tab.to, MY_LAB_FALLBACK], tab.to)
+        : tab.to;
+    return { ...tab, target, ready: !isPlaceholderTarget(router, target) };
+  }),
 );
 
 function closeTerminal(): void {
@@ -120,7 +128,7 @@ onBeforeUnmount(() => {
       <template v-for="tab in bottomTabItems" :key="tab.id">
         <RouterLink
           v-if="tab.ready"
-          :to="tab.to"
+          :to="tab.target"
           class="terminal-tab touch-target text-decoration-none small"
           :class="{ 'terminal-tab-active': route.path === tab.to }"
           :data-testid="`terminal-tab-${tab.id}`"

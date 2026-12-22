@@ -16,7 +16,11 @@ const TERMINAL_CHILDREN = [
   ["settings", "T6"],
 ] as const;
 
-async function mountFrame(readyNames: readonly string[], start = "/campus/terminal/home") {
+async function mountFrame(
+  readyNames: readonly string[],
+  start = "/campus/terminal/home",
+  extraRoutes: RouteRecordRaw[] = [],
+) {
   const children: RouteRecordRaw[] = TERMINAL_CHILDREN.map(([path, name]) => ({
     path,
     name,
@@ -28,6 +32,7 @@ async function mountFrame(readyNames: readonly string[], start = "/campus/termin
     routes: [
       { path: "/campus", name: "S10", component: { template: "<div />" } },
       { path: "/campus/terminal", name: "terminal", component: TerminalFrame, children },
+      ...extraRoutes,
     ],
   });
   await router.push(start);
@@ -118,6 +123,41 @@ describe("TerminalFrame — 준비 안 된 메뉴", () => {
     expect(wrapper.get("[data-testid='terminal-tab-T6']").attributes("aria-disabled")).toBe("true");
     expect(wrapper.get("[data-testid='terminal-tab-T4']").attributes("aria-disabled")).toBe("true");
     expect(wrapper.get("[data-testid='terminal-tab-T1']").element.tagName).toBe("A");
+    wrapper.unmount();
+  });
+});
+
+describe("TerminalFrame — 내 연구실 탭", () => {
+  const myLab = (component: RouteRecordRaw["component"]): RouteRecordRaw[] => [
+    { path: "/my-lab", name: "S20", component } as RouteRecordRaw,
+  ];
+  const TAB = "[data-testid='terminal-tab-T5']";
+
+  it("T5가 자리표시인 동안 S20 `/my-lab`으로 보낸다", async () => {
+    const { wrapper, router } = await mountFrame(["T1"], undefined, myLab(READY));
+    const tab = wrapper.get(TAB);
+    expect(tab.element.tagName).toBe("A");
+    expect(tab.attributes("href")).toBe("/my-lab");
+    expect(tab.text()).toBe("내 연구실");
+
+    await tab.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("S20");
+    wrapper.unmount();
+  });
+
+  it("T5가 실제 화면이 되면 T5로 간다", async () => {
+    const { wrapper } = await mountFrame(["T1", "T5"], undefined, myLab(READY));
+    expect(wrapper.get(TAB).attributes("href")).toBe("/campus/terminal/my-lab");
+    wrapper.unmount();
+  });
+
+  it("T5와 S20이 모두 자리표시면 비활성 '준비 중'이다", async () => {
+    const { wrapper } = await mountFrame(["T1"], undefined, myLab(placeholderView));
+    const tab = wrapper.get(TAB);
+    expect(tab.element.tagName).toBe("SPAN");
+    expect(tab.attributes("aria-disabled")).toBe("true");
+    expect(tab.text()).toContain("준비 중");
     wrapper.unmount();
   });
 });
