@@ -202,19 +202,19 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(wrapper.find("[data-testid='step-intro']").exists()).toBe(true);
   });
 
-  it("지원하지 않는 시뮬레이터 타입(db_index)이면 ③에서 준비 중 안내를 표시한다", async () => {
+  it("지원하지 않는 시뮬레이터 타입(cache_toggle)이면 ③에서 준비 중 안내를 표시한다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({
-        slug: "db-index-lab",
-        building_slug: "db",
-        building_name: "데이터베이스 연구동",
-        type_key: "db_index",
-        title: "인덱스 실험실",
+        slug: "cache-toggle",
+        building_slug: "control-room",
+        building_name: "관제실",
+        type_key: "cache_toggle",
+        title: "캐시 끄기",
       }),
     );
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
 
-    const { wrapper } = await mountS13("/experiments/db-index-lab");
+    const { wrapper } = await mountS13("/experiments/cache-toggle");
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
@@ -222,6 +222,27 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
       "이 시뮬레이터는 준비 중이에요",
     );
   });
+
+  it.each([
+    ["db_index", "db-index-simulator", "metric-pages_read"],
+    ["hash_table", "hash-table-simulator", "metric-collisions"],
+  ])(
+    "%s 실험은 ③에서 시뮬레이터를, ④에서 결과 지표를 보여 준다",
+    async (typeKey, simId, metricId) => {
+      vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+        makeExperiment({ slug: "structure-lab", type_key: typeKey, config: {} }),
+      );
+      vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+      const { wrapper } = await mountS13("/experiments/structure-lab");
+      await flushPromises();
+
+      await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+      expect(wrapper.find(`[data-testid='${simId}']`).exists()).toBe(true);
+      await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+      expect(wrapper.find(`[data-testid='${metricId}']`).exists()).toBe(true);
+    },
+  );
 
   it("출처 URL이 http/https가 아니면(javascript: 등) 링크가 아닌 텍스트로만 표시한다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
@@ -1375,6 +1396,31 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
 
     expect(wrapper.find("[data-testid='hint-item-1']").text()).toContain("유일한 1단계 힌트");
     expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
+  });
+
+  it("조교 패널에 slug·문항 DB 번호 대신 실험 제목과 '예측 문제'를 보여 준다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      {
+        id: 7319,
+        key: "q1",
+        kind: "ox",
+        body: "FCFS는 도착한 순서대로 실행한다.",
+        choices: null,
+      },
+    ]);
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const panel = wrapper.find("[data-testid='assistant-panel']");
+    expect(panel.find("[data-testid='assistant-state-empty']").text()).toBe(
+      "지금 보고 있는 화면: CPU 스케줄링 실험실",
+    );
+
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await flushPromises();
+    expect(panel.find("[data-testid='assistant-question-id']").text()).toContain("예측 문제");
+    expect(panel.text()).not.toMatch(/7319|cpu-scheduling/);
   });
 
   it("로그인 상태에서 ③ RR·tick 진행 후 ④→③→④로 재진입해도 알고리즘·tick·④ 지표·조교 요약·질문 첨부가 유지된다", async () => {

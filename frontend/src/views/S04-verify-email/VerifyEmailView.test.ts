@@ -248,6 +248,57 @@ describe("S04 VerifyEmailView", () => {
     wrapper.unmount();
   });
 
+  it("without a token, an already verified account sees a done message instead of the resend form", async () => {
+    const calls: string[] = [];
+    apiClient.defaults.adapter = async (config) => {
+      calls.push(config.url ?? "");
+      if (config.url === "/auth/token/refresh") {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return {
+          status: 200,
+          statusText: "OK",
+          data: {
+            data: {
+              ...unverifiedSession,
+              user: { ...unverifiedSession.user, email_verified: true },
+            },
+            meta: {},
+          },
+          headers: new AxiosHeaders(),
+          config,
+        };
+      }
+      throw new Error(`unexpected call ${config.url}`);
+    };
+
+    // 인증 성공 뒤 새로고침: 주소에 토큰이 없고 세션은 아직 복구 중이다.
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const restorePromise = useAuthStore().restoreSession();
+    const router = createCampusRouter(createMemoryHistory());
+    await router.push("/auth/verify-email");
+    await router.isReady();
+    const wrapper = mount(VerifyEmailView, {
+      global: { plugins: [pinia, router] },
+      attachTo: document.body,
+    });
+    expect(wrapper.find("[data-testid='verify-resend']").exists()).toBe(false);
+    await restorePromise;
+    await flushPromises();
+
+    const done = wrapper.get("[data-testid='verify-already']");
+    expect(done.get("[role='status']").text()).toBe("이미 인증된 계정이에요.");
+    expect(wrapper.get("[data-testid='verify-already-campus']").attributes("href")).toBe("/campus");
+    expect(wrapper.get("h1").text()).toBe("이메일 인증");
+    expect(wrapper.find("form").exists()).toBe(false);
+    // 이미 로그인한 사용자이므로 아래 "로그인" 링크는 숨긴다.
+    expect(wrapper.find("a[href='/login']").exists()).toBe(false);
+    expect(wrapper.get("footer").text()).toBe("캠퍼스 지도");
+    expect(wrapper.find("[role='alert']").exists()).toBe(false);
+    expect(calls).toEqual(["/auth/token/refresh"]);
+    wrapper.unmount();
+  });
+
   it("without a token, resending still works from the neutral screen (no login)", async () => {
     let resendCalls = 0;
     apiClient.defaults.adapter = async (config) => {
@@ -271,6 +322,7 @@ describe("S04 VerifyEmailView", () => {
     const { wrapper } = await mountVerify("/auth/verify-email", false, true);
 
     expect(wrapper.get("h1").text()).toBe("인증 메일 다시 받기");
+    expect(wrapper.get("footer a[href='/login']").text()).toBe("로그인");
     expect(wrapper.get("[data-testid='verify-resend-intro']").text()).toContain(
       "인증 메일을 다시 보내 드려요",
     );

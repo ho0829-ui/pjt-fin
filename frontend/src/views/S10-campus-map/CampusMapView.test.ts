@@ -1170,4 +1170,96 @@ describe("CampusMapView (S10)", () => {
       wrapper.unmount();
     });
   });
+
+  describe("로그아웃 버튼", () => {
+    const BUTTON = "[data-testid='campus-logout']";
+
+    async function mountSignedIn(
+      logout: (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>,
+    ) {
+      const logoutCalls: string[] = [];
+      apiClient.defaults.adapter = async (config) => {
+        if (config.url === "/auth/logout") {
+          logoutCalls.push(config.method ?? "");
+          return logout(config);
+        }
+        return config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+          : okResponse(config, { events: [] });
+      };
+      const mounted = await mountMap({ readyRoutes: [...LINK_TARGET_ROUTES, "S01"] });
+      expect(mounted.wrapper.find(BUTTON).exists()).toBe(false);
+      mounted.auth.setSession({
+        access_token: "placeholder",
+        token_type: "Bearer",
+        expires_in: 900,
+        user: {
+          id: 1,
+          email: "logout@example.com",
+          nickname: "나가는사람",
+          role: "user",
+          email_verified: true,
+          auth_provider: "local",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      });
+      await flushPromises();
+      return { ...mounted, logoutCalls };
+    }
+
+    it("두 번 눌러도 한 번만 보내고, 끝나면 로그아웃된 채 `/`로 간다", async () => {
+      let finish!: () => void;
+      const { wrapper, router, auth, logoutCalls } = await mountSignedIn(
+        (config) =>
+          new Promise((resolve) => {
+            finish = () => resolve({ data: "", status: 204, statusText: "", headers: {}, config });
+          }),
+      );
+      const button = wrapper.get(BUTTON);
+      expect(button.text()).toBe("로그아웃");
+      await button.trigger("click");
+      await button.trigger("click");
+      await flushPromises();
+      expect(logoutCalls).toEqual(["post"]);
+      expect(button.attributes("aria-disabled")).toBe("true");
+      expect(router.currentRoute.value.path).toBe("/campus");
+
+      finish();
+      await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/"));
+      expect(auth.isAuthenticated).toBe(false);
+      expect(logoutCalls).toHaveLength(1);
+      wrapper.unmount();
+    });
+
+    it("실패하면 로그인 상태로 남아 닫을 때까지 알리고, 다시 누르면 로그아웃된다", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let fail = true;
+        const { wrapper, router, auth } = await mountSignedIn(async (config) => {
+          if (fail) throw makeHttpError(config, 503, "SERVICE_UNAVAILABLE", "x", "tr_x");
+          return { data: "", status: 204, statusText: "", headers: {}, config };
+        });
+        await wrapper.get(BUTTON).trigger("click");
+        await flushPromises();
+        const notice = "[data-testid='campus-notice']";
+        expect(wrapper.get(notice).text()).toContain("로그아웃하지 못했어요");
+        expect(auth.isAuthenticated).toBe(true);
+        expect(router.currentRoute.value.path).toBe("/campus");
+
+        vi.advanceTimersByTime(60_000);
+        await nextTick();
+        expect(wrapper.find(notice).exists()).toBe(true);
+        expect(wrapper.get(BUTTON).attributes("aria-disabled")).toBeUndefined();
+
+        vi.useRealTimers();
+        fail = false;
+        await wrapper.get(BUTTON).trigger("click");
+        await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/"));
+        expect(auth.isAuthenticated).toBe(false);
+        wrapper.unmount();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
 });

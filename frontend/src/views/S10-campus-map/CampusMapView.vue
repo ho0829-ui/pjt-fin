@@ -47,6 +47,7 @@ const dismissedBannerKeys = ref<ReadonlySet<string>>(new Set());
 const loading = ref(true);
 const mapError = ref<ApiError | null>(null);
 const noticeMessage = ref<string | null>(null);
+const loggingOut = ref(false);
 
 let mapAbort: AbortController | null = null;
 let gbAbort: AbortController | null = null;
@@ -87,14 +88,9 @@ const skeletonPositions = SKELETON_SLOTS.map((slot) => ({
 }));
 
 function showNotice(message: string): void {
+  dismissNotice();
   noticeMessage.value = message;
-  if (noticeTimer !== null) {
-    clearTimeout(noticeTimer);
-  }
-  noticeTimer = setTimeout(() => {
-    noticeMessage.value = null;
-    noticeTimer = null;
-  }, 5000);
+  noticeTimer = setTimeout(dismissNotice, 5000);
 }
 
 function dismissNotice(): void {
@@ -103,6 +99,23 @@ function dismissNotice(): void {
     clearTimeout(noticeTimer);
     noticeTimer = null;
   }
+}
+
+async function onLogout(): Promise<void> {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  dismissNotice();
+  try {
+    await auth.logout();
+  } catch {
+    // 놓치면 로그아웃된 줄 알고 자리를 뜰 수 있어, 저절로 사라지지 않고 닫을 때까지 보인다.
+    noticeMessage.value =
+      "로그아웃하지 못했어요. 아직 로그인된 상태예요. 잠시 뒤 다시 시도해 주세요.";
+    return;
+  } finally {
+    loggingOut.value = false;
+  }
+  await router.push("/");
 }
 
 async function loadMap(): Promise<void> {
@@ -198,16 +211,16 @@ onBeforeUnmount(() => {
 <template>
   <div class="campus-shell min-vh-100 d-flex flex-column" data-testid="campus-shell">
     <header
-      class="campus-header px-3 px-md-4 py-2 d-flex align-items-center justify-content-between"
+      class="campus-header px-3 px-md-4 py-2 d-flex align-items-center justify-content-between gap-2"
     >
-      <div class="d-flex align-items-center gap-2">
+      <div class="campus-brand d-flex align-items-center gap-2">
         <span class="campus-brand-dot" aria-hidden="true" />
-        <h1 class="h5 mb-0 fw-bold text-ink-strong" data-testid="campus-service-name">
+        <h1 class="h5 mb-0 fw-bold text-ink-strong text-truncate" data-testid="campus-service-name">
           {{ SERVICE_NAME }}
         </h1>
       </div>
 
-      <nav class="d-flex align-items-center gap-2" aria-label="캠퍼스 상단 메뉴">
+      <nav class="campus-nav d-flex align-items-center gap-2" aria-label="캠퍼스 상단 메뉴">
         <!-- 세션 복구가 끝나기 전에는 로그인·닉네임 모두 숨기고 같은 크기의 자리만 둔다(깜빡임 방지) -->
         <span
           v-if="!auth.initialized"
@@ -228,18 +241,29 @@ onBeforeUnmount(() => {
         <RouterLink
           v-else-if="myLabReady"
           to="/my-lab"
-          class="btn btn-outline-light btn-sm px-3"
+          class="btn btn-outline-light btn-sm px-3 campus-user"
           data-testid="campus-mylab-link"
         >
-          {{ auth.me?.nickname ?? "내 연구실" }}
+          <span class="text-truncate">{{ auth.me?.nickname ?? "내 연구실" }}</span>
         </RouterLink>
         <span
           v-else
-          class="campus-nickname small fw-semibold text-ink-strong px-2"
+          class="campus-nickname campus-user text-truncate small fw-semibold text-ink-strong px-2"
           data-testid="campus-nickname"
         >
           {{ auth.me?.nickname ?? "연구원" }}
         </span>
+        <!-- disabled 대신 aria-disabled: 실패했을 때 키보드 포커스가 버튼에 남는다. -->
+        <button
+          v-if="auth.initialized && auth.isAuthenticated"
+          type="button"
+          class="btn btn-sm campus-logout-btn px-2"
+          :aria-disabled="loggingOut ? 'true' : undefined"
+          data-testid="campus-logout"
+          @click="onLogout"
+        >
+          로그아웃
+        </button>
       </nav>
     </header>
 
@@ -364,6 +388,42 @@ onBeforeUnmount(() => {
   z-index: 20;
 }
 
+/* 좁은 화면에서 줄이 바뀌지 않게 닉네임부터 말줄임한다. 로그아웃 버튼은 줄이지 않는다. */
+.campus-brand,
+.campus-nav {
+  min-width: 0;
+}
+
+.campus-brand {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+.campus-user {
+  min-width: 0;
+  max-width: 14rem;
+}
+
+.campus-logout-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--color-ink-muted);
+}
+
+.campus-logout-btn:hover {
+  color: var(--color-ink-strong);
+}
+
+.campus-logout-btn:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
+}
+
+.campus-logout-btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: progress;
+}
+
 .campus-brand-dot {
   width: 0.6rem;
   height: 0.6rem;
@@ -456,6 +516,7 @@ onBeforeUnmount(() => {
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
+  width: max-content;
   max-width: calc(100vw - 2rem);
 }
 

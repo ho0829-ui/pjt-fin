@@ -140,7 +140,13 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
       }
     });
 
+    // 서버는 refresh 토큰을 요청마다 교체한다. 응답이 오기 전에 새로고침해 요청이 끊기면 새 쿠키를
+    // 받지 못하고, 다음에 옛 토큰을 보내 재사용으로 판정돼 모든 세션이 끊긴다. keepalive fetch는
+    // 페이지를 떠나도 끝까지 가므로 브라우저가 새 쿠키를 저장한다(XHR에는 이 옵션이 없다).
+    const injectedAdapter = client.defaults.adapter;
     const postPromise = client.post<ApiEnvelope<AuthSession>>(REFRESH_PATH, undefined, {
+      adapter: typeof injectedAdapter === "function" ? injectedAdapter : "fetch",
+      fetchOptions: { keepalive: true },
       _skipAuthRefresh: true,
       timeout: refreshTimeoutMs,
       signal: controller.signal,
