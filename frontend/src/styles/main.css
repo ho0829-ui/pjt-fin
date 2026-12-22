@@ -48,6 +48,12 @@ pre,
   outline-offset: 2px;
 }
 
+/* Bootstrap의 .btn:focus-visible이 외곽선을 지우므로 같은 우선순위로 되살린다 */
+.btn:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
+}
+
 .btn,
 .touch-target,
 a.nav-link {

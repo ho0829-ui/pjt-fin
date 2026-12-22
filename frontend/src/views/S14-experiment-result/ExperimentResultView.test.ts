@@ -225,6 +225,32 @@ describe("S14 ExperimentResultView", () => {
     expect(wrapper.find("[data-testid='go-campus-btn']").attributes("href")).toBe("/campus");
   });
 
+  it("url_journey 지표를 넘겨받으면 총 시간·요청별 시간 카드를 보이고, 새로고침해 넘겨받은 값이 없으면 카드를 숨긴다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ slug: "url-journey", building_slug: "network", type_key: "url_journey" }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getMyAttempts).mockResolvedValue({ attempts: [], nextCursor: null });
+
+    const { wrapper } = await mountS14("/experiments/url-journey/result", {
+      authenticated: true,
+      handoff: {
+        experimentSlug: "url-journey",
+        attempts: [],
+        metrics: { total_ms: 1200, request_1_ms: 700, request_2_ms: 500, retransmissions: 9 },
+      },
+    });
+    await flushPromises();
+    expect(
+      wrapper.findAll("[data-testid='s14-metrics'] .metric-box").map((el) => el.text()),
+    ).toEqual(["총 시간1,200ms", "요청 1 · HTML700ms", "요청 2 · 리소스500ms"]);
+
+    const reloaded = await mountS14("/experiments/url-journey/result", { authenticated: true });
+    await flushPromises();
+    expect(reloaded.wrapper.find("[data-testid='s14-metrics']").exists()).toBe(false);
+    expect(reloaded.wrapper.find("[data-testid='s14-empty-result']").exists()).toBe(true);
+  });
+
   it("오개념 id와 맞는 문장이 실험 정보에 없으면 오개념 줄을 숨기고 id를 노출하지 않는다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({ misconceptions: [{ id: "rr-always-fast", text: "RR은 항상 빠르다" }] }),

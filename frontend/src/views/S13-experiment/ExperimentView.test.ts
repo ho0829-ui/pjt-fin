@@ -1517,6 +1517,66 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(wrapper.find("[data-testid='result-metrics']").text()).toBe(firstMetricsText);
   });
 
+  it("url_journey도 ④에 시뮬레이터와 같은 값의 지표 카드를 보이고, 재진입·S14 전달에서도 그대로다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        slug: "url-journey",
+        building_slug: "network",
+        building_name: "네트워크 연구동",
+        type_key: "url_journey",
+        title: "URL을 치면 일어나는 일",
+        config: { rtt_ms: 50 },
+      }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      experiment_id: 1,
+      experiment_slug: "url-journey",
+      status: "not_started",
+      best_score: null,
+      attempts: 0,
+      last_state: null,
+      last_visited_at: null,
+      updated_at: null,
+    });
+
+    const { wrapper } = await mountS13("/experiments/url-journey", { authenticated: true });
+    await flushPromises();
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='url-tls-1.2']").trigger("click");
+    await wrapper.find("[data-testid='url-keep-alive']").setValue(true);
+    await wrapper.find("[data-testid='url-finish-btn']").trigger("click");
+    const engine = SIMULATORS.url_journey.run({ rtt_ms: 50, tls_version: "1.2", keep_alive: true });
+    expect(wrapper.find("[data-testid='url-total']").text()).toBe(`${engine.total_ms}ms`);
+
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    const cards = () =>
+      wrapper.findAll("[data-testid='result-metrics'] .metric-box").map((el) => el.text());
+    const expected = [
+      `총 시간${engine.total_ms}ms`,
+      `요청 1 · HTML${engine.requests[0]!.ms}ms`,
+      `요청 2 · 리소스${engine.requests[1]!.ms}ms`,
+    ];
+    expect(cards()).toEqual(expected);
+    expect(useExperimentHandoffStore().result?.metrics).toEqual({
+      total_ms: engine.total_ms,
+      request_1_ms: engine.requests[0]!.ms,
+      request_2_ms: engine.requests[1]!.ms,
+      retransmissions: 0,
+    });
+    // 서버로 보내는 진행 저장에는 지표를 넣지 않는다
+    const lastSave = vi.mocked(experimentsApi.putExperimentProgress).mock.calls.at(-1)![1];
+    expect(Object.keys(lastSave).sort()).toEqual(["last_state", "status"]);
+    expect(lastSave.last_state).not.toHaveProperty("metrics");
+
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await flushPromises();
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(cards()).toEqual(expected);
+  });
+
   it("panel 실험에서 ③ step 3까지 이동 후 ②→③으로 돌아오면 step 3이 유지된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({

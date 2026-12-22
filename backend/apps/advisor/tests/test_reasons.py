@@ -86,6 +86,21 @@ CPU_BASE = {
     "context_switch": 0,
     "processes": [{"id": "P1", "arrival": 0, "burst": 14}],
 }
+DB_INDEX_BASE = {
+    "rows": 100_000,
+    "index": "none",
+    "query": "point",
+    "selectivity": 0.01,
+    "fanout": 100,
+    "rows_per_page": 100,
+}
+HASH_TABLE_BASE = {
+    "capacity": 8,
+    "hash": "mod",
+    "collision": "chaining",
+    "max_load_factor": 0.75,
+    "keys": [12, 7, 33, 21, 5],
+}
 CHECK_TAIL = " 시뮬레이터를 돌려 결과 수치가 처음 예상한 것과 같은지 확인해 봐요."
 
 
@@ -100,6 +115,17 @@ CHECK_TAIL = " 시뮬레이터를 돌려 결과 수치가 처음 예상한 것�
             CPU_BASE,
             {"algorithm": "RR", "quantum": 1, "context_switch": 1},
             "알고리즘 RR, 타임 퀀텀 1, 문맥 교환 비용 1 설정으로",
+        ),
+        (
+            DB_INDEX_BASE,
+            {"rows": 1_000_000, "selectivity": 0.05, "fanout": 4},
+            "행 수 1000000, 선택도 0.05, 노드당 키 수 4 설정으로",
+        ),
+        (DB_INDEX_BASE, {"rows_per_page": 10}, "페이지당 행 수 10 설정으로"),
+        (
+            HASH_TABLE_BASE,
+            {"capacity": 16, "max_load_factor": 1},
+            "사물함 수 16, 최대 적재율 1 설정으로",
         ),
     ],
 )
@@ -122,6 +148,34 @@ def test_changed_list_setting_is_mentioned_briefly() -> None:
     )
     only_list = build_lab_guidance({**CPU_BASE, "processes": processes}, CPU_BASE)
     assert only_list == f"과제 실험은 프로세스 구성을 바꿔서 열려요.{CHECK_TAIL}"
+
+
+def test_changed_hash_table_keys_use_screen_name_and_matching_particle() -> None:
+    only_keys = build_lab_guidance({**HASH_TABLE_BASE, "keys": [1, 9]}, HASH_TABLE_BASE)
+    assert only_keys == f"과제 실험은 넣을 키를 바꿔서 열려요.{CHECK_TAIL}"
+    with_capacity = build_lab_guidance(
+        {**HASH_TABLE_BASE, "capacity": 4, "keys": [1, 9]}, HASH_TABLE_BASE
+    )
+    assert with_capacity == (
+        f"과제 실험은 사물함 수 4 설정으로 열리고, 넣을 키도 바뀌어요.{CHECK_TAIL}"
+    )
+
+
+def test_db_index_and_hash_table_names_match_simulator_screens() -> None:
+    names = {
+        "index": "인덱스",
+        "query": "조회 방식",
+        "rows": "행 수",
+        "selectivity": "선택도",
+        "fanout": "노드당 키 수",
+        "rows_per_page": "페이지당 행 수",
+        "hash": "해시 함수",
+        "collision": "충돌 처리",
+        "capacity": "사물함 수",
+        "max_load_factor": "최대 적재율",
+    }
+    assert {key: SETTING_LABELS[key] for key in names} == names
+    assert LIST_SETTING_LABELS["keys"] == "넣을 키"
 
 
 def test_unknown_setting_key_is_never_shown_raw() -> None:

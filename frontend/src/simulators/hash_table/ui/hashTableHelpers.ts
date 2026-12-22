@@ -8,19 +8,10 @@ import {
   validateConfig,
 } from "../engine";
 
+export { COLLISION_LABELS, HASH_LABELS } from "./hashTableLabels";
+
 export const MAX_KEYS = 64;
 export const RANDOM_KEY_COUNT = 10;
-
-export const HASH_LABELS: Record<HashTableConfig["hash"], string> = {
-  mod: "나머지 (mod)",
-  multiplicative: "곱셈 (multiplicative)",
-  bad: "항상 0번 (bad)",
-};
-
-export const COLLISION_LABELS: Record<HashTableConfig["collision"], string> = {
-  chaining: "체이닝",
-  linear_probing: "선형 탐사",
-};
 
 /** 입력 글자 → 키. 정수 모양이면 숫자, 아니면 문자열 (엔진에서 12와 "12"는 다른 키) */
 export function parseKey(raw: string): HashKey {
