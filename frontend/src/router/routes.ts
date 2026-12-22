@@ -90,7 +90,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "ta",
             name: "T2",
-            component: placeholderView,
+            component: () => import("@/views/T2-ta/TaChatView.vue"),
             meta: { screenIds: ["T2"], title: "조교 채팅", owner: "A", layout: "terminal" },
           },
           {

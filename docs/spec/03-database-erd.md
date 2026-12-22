@@ -5,8 +5,9 @@
 > 모든 테이블에 `created_at`, `updated_at`(timestamptz, UTC)이 있지만 그림에서는 생략했다.
 > **PK 원칙(D53)**: 복합 PK는 쓰지 않으며, 예외 3건(`ta_conversations.id` uuid, `interest_profiles.user_id` OneToOne PK, `experiment_types.key` 문자열 자연 키 PK)을 제외한 모든 테이블은 `bigint id PK` 대리 키 + `UniqueConstraint`를 둔다.
 > 제출용 README에는 `django-extensions graph_models`로 생성한 ERD 이미지도 함께 넣는다.
+> **모델 대조 (2026-12-22)**: 이 그림은 `backend/apps/*/models.py`와 맞췄다. `post_tags`(라운지 개념·실험 태그)는 **2단계 보류**라 아직 모델·마이그레이션이 없다(D63, 점선 관계로 표시). 실제 구현된 테이블은 34개다.
 
-## 1. 전체 관계 (핵심 테이블 35개)
+## 1. 전체 관계 (핵심 테이블 35개 — 구현 34 + 2단계 보류 `post_tags` 1)
 ```mermaid
 erDiagram
     users ||--o{ accounts_socialaccount : "Google (D58)"
@@ -31,11 +32,13 @@ erDiagram
     users |o--o{ recommendation_logs : ""
     experiments ||--o{ recommendation_logs : ""
     experiments |o--o{ rag_chunks : ""
+    concepts |o--o{ rag_chunks : "개념 summary 청크"
     experiments ||--o{ ta_semcache : ""
     users ||--o{ ta_conversations : ""
     experiments |o--o{ ta_conversations : ""
     ta_conversations ||--o{ ta_messages : ""
     users ||--o{ ta_messages : ""
+    experiments |o--o{ ta_messages : ""
     users ||--o{ agent_runs : ""
     users ||--o{ advisor_assignments : ""
     experiments ||--o{ advisor_assignments : ""
@@ -43,7 +46,7 @@ erDiagram
     users ||--o{ review_schedules : ""
     concepts ||--o{ review_schedules : ""
     gb_events ||--o{ gb_questions : ""
-    questions ||--o{ gb_questions : ""
+    questions |o..o{ gb_questions : "논리 참조 (FK 아님, D59)"
     gb_events ||--o{ gb_participants : ""
     users |o--o{ gb_participants : ""
     gb_participants ||--o{ gb_answers : ""
@@ -51,15 +54,15 @@ erDiagram
     posts ||--o{ comments : ""
     users ||--o{ comments : ""
     comments |o--o{ comments : ""
-    comments |o--o| posts : "채택 답변"
+    comments |o--o{ posts : "채택 답변 accepted_comment_id"
     posts ||--o{ post_likes : ""
     users ||--o{ post_likes : ""
-    posts ||--o{ post_tags : ""
-    concepts |o--o{ post_tags : ""
-    experiments |o--o{ post_tags : ""
+    posts ||..o{ post_tags : "2단계 보류"
+    concepts |o..o{ post_tags : "2단계 보류"
+    experiments |o..o{ post_tags : "2단계 보류"
     users ||--o{ conference_submissions : ""
     experiment_types ||--o{ conference_submissions : ""
-    posts |o--o| conference_submissions : ""
+    posts |o--o{ conference_submissions : "채택 시 토론 글"
     conference_submissions ||--o{ submission_likes : ""
     users ||--o{ submission_likes : ""
 ```
@@ -155,6 +158,7 @@ erDiagram
         bigint concept_id FK
         varchar source_url
         varchar license "예: CC BY-SA 4.0"
+        varchar language "ko | en"
         timestamptz fetched_at
     }
     videos {
@@ -256,11 +260,13 @@ erDiagram
 ```mermaid
 erDiagram
     experiments |o--o{ rag_chunks : "NULL = 개념 summary 청크"
+    concepts |o--o{ rag_chunks : "NULL = 실험 청크"
     experiments ||--o{ ta_semcache : ""
     users ||--o{ ta_conversations : ""
     experiments |o--o{ ta_conversations : "NULL = 단말기 질문"
     ta_conversations ||--o{ ta_messages : ""
     users ||--o{ ta_messages : ""
+    experiments |o--o{ ta_messages : ""
     users ||--o{ agent_runs : ""
     users ||--o{ advisor_assignments : "과제"
     experiments ||--o{ advisor_assignments : ""
@@ -271,6 +277,7 @@ erDiagram
     rag_chunks {
         bigint id PK
         bigint experiment_id FK "NULL = 도서관 개념 청크"
+        bigint concept_id FK "NULL = 실험 청크 (collected 개념)"
         varchar heading
         text content "GIN gin_trgm_ops"
         vector embedding "1536차원, HNSW cosine"
@@ -314,7 +321,8 @@ erDiagram
         bigint user_id FK
         varchar trigger "attempt | golden_bell | schedule"
         jsonb steps "도구 호출 순서와 결과 요약"
-        varchar status
+        varchar status "completed | skipped | failed"
+        varchar reason "건너뜀·실패 사유"
         int tokens
     }
     advisor_assignments {
@@ -345,7 +353,7 @@ erDiagram
 ```mermaid
 erDiagram
     gb_events ||--o{ gb_questions : "문제 순서"
-    questions ||--o{ gb_questions : ""
+    questions |o..o{ gb_questions : "논리 참조 (FK 아님, D59)"
     gb_events ||--o{ gb_participants : "참가"
     users |o--o{ gb_participants : "NULL = 게스트"
     gb_participants ||--o{ gb_answers : "답안"
@@ -353,15 +361,15 @@ erDiagram
     posts ||--o{ comments : ""
     users ||--o{ comments : ""
     comments |o--o{ comments : "대댓글 parent_id"
-    comments |o--o| posts : "채택 답변"
+    comments |o--o{ posts : "채택 답변 accepted_comment_id"
     posts ||--o{ post_likes : ""
     users ||--o{ post_likes : ""
-    posts ||--o{ post_tags : ""
-    concepts |o--o{ post_tags : ""
-    experiments |o--o{ post_tags : ""
+    posts ||..o{ post_tags : "2단계 보류"
+    concepts |o..o{ post_tags : "2단계 보류"
+    experiments |o..o{ post_tags : "2단계 보류"
     users ||--o{ conference_submissions : "제출"
     experiment_types ||--o{ conference_submissions : "설정 형식"
-    posts |o--o| conference_submissions : "채택 시 토론 글"
+    posts |o--o{ conference_submissions : "채택 시 토론 글 (FK, UNIQUE 아님)"
     conference_submissions ||--o{ submission_likes : ""
     users ||--o{ submission_likes : ""
     users ||--o{ follows : "follower_id"
@@ -436,7 +444,7 @@ erDiagram
         bigint user_id FK
     }
     post_tags {
-        bigint id PK
+        bigint id PK "2단계 보류 — 모델 없음 (D63)"
         bigint post_id FK
         bigint concept_id FK "NULL"
         bigint experiment_id FK "NULL"
@@ -471,4 +479,5 @@ erDiagram
 | `\|\|--o{` | 1 : 0..N (FK 필수) |
 | `\|o--o{` | 0..1 : 0..N (FK가 NULL일 수 있음) |
 | `\|o--o\|` | 0..1 : 0..1 |
+| 점선 `..` | FK 제약이 없는 관계: 논리 참조(`gb_questions.question_id`) 또는 2단계 보류(`post_tags`) |
 | `PK, FK` | OneToOne 기본키이면서 FK (`interest_profiles.user_id`) |

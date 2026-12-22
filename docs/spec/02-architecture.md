@@ -51,7 +51,7 @@ cs-campus/
 │   ├── planning/            # v2 명세 초안 등 기획 문서
 │   ├── openapi/             # v1 계약 참고본 + 실험 타입 JSON Schema (schemas/experiment-types/)
 │   ├── design/              # 시안·레퍼런스·프롬프트
-│   ├── worklog/             # 사람별 작업 일지 (jaeho/, giyoung/)
+│   ├── worklog/             # 사람별 작업 일지 (jaeho/, kiyoung/)
 │   ├── perf/                # 부하 테스트 결과
 │   ├── ownership.md
 │   └── handoff-checklist.md
