@@ -12,9 +12,10 @@ import { validateEmail } from "@/views/_auth/policy";
 
 /**
  * - `resend`: 토큰 없이 들어옴(T3·S14 등의 "이메일 인증하기" 링크). 경고 없이 재발송 폼만 보여 준다.
+ * - `verified`: 토큰 없이 들어왔는데 이미 인증된 계정(인증 성공 뒤 새로고침 등). 다시 받을 메일이 없다.
  * - `failed`: 링크의 토큰이 만료·사용됨·잘못됨.
  */
-type VerifyStatus = "loading" | "success" | "failed" | "resend";
+type VerifyStatus = "loading" | "success" | "failed" | "resend" | "verified";
 
 const route = useRoute();
 const router = useRouter();
@@ -95,7 +96,7 @@ onMounted(async () => {
       resendEmail.value = auth.me.email;
     }
     if (!hasTokenParam) {
-      status.value = "resend";
+      status.value = auth.me?.email_verified ? "verified" : "resend";
       return;
     }
     status.value = "failed";
@@ -136,6 +137,17 @@ onMounted(async () => {
         이메일 인증이 끝났어요. 이제 AI 조교와 지도교수 기능을 모두 사용할 수 있어요.
       </div>
       <RouterLink to="/campus" class="btn btn-light w-100">캠퍼스로</RouterLink>
+    </div>
+
+    <div
+      v-else-if="status === 'verified'"
+      class="d-flex flex-column gap-3"
+      data-testid="verify-already"
+    >
+      <div role="status" class="alert alert-success small mb-0">이미 인증된 계정이에요.</div>
+      <RouterLink to="/campus" class="btn btn-light w-100" data-testid="verify-already-campus">
+        캠퍼스로
+      </RouterLink>
     </div>
 
     <div

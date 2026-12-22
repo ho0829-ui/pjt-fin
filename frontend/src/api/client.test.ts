@@ -5,7 +5,7 @@ import {
   type AxiosAdapter,
   type AxiosResponse,
 } from "axios";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
@@ -707,5 +707,101 @@ describe("API client", () => {
       code: "AUTH_REQUIRED",
     });
     expect(refreshCalls).toBe(0);
+  });
+});
+
+describe("refreshSession transport", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // 어댑터를 주입하지 않고 실제 axios 전송 경로를 태운다.
+  function setup(fetchImpl: (request: Request) => Promise<Response>, refreshTimeoutMs?: number) {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => fetchImpl(input as Request));
+    vi.stubGlobal("fetch", fetchMock);
+    const setSession = vi.fn();
+    const clear = vi.fn();
+    const bundle = createApiClient({
+      baseURL: "http://localhost/api/v1",
+      refreshTimeoutMs,
+      auth: { getAccessToken: () => null, setSession, clear },
+    });
+    return { ...bundle, fetchMock, setSession, clear };
+  }
+
+  function errorResponse(status: number, code: string, headers: Record<string, string> = {}) {
+    return new Response(JSON.stringify({ error: { code, message: code, details: {} } }), {
+      status,
+      headers: { "Content-Type": "application/json", ...headers },
+    });
+  }
+
+  it("sends refresh as a keepalive fetch with cookies so a reload cannot drop the rotated cookie", async () => {
+    const { refreshSession, fetchMock, setSession, clear } = setup(async () =>
+      Response.json({ data: makeSession("fresh-token"), meta: {} }),
+    );
+
+    const [first, second] = await Promise.all([refreshSession(), refreshSession()]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const request = fetchMock.mock.calls[0]?.[0] as Request;
+    expect(request.url).toBe("http://localhost/api/v1/auth/token/refresh");
+    expect(request.method).toBe("POST");
+    expect(request.keepalive).toBe(true);
+    expect(request.credentials).toBe("include");
+    expect(first).toEqual(makeSession("fresh-token"));
+    expect(second).toBe(first);
+    expect(setSession).toHaveBeenCalledTimes(1);
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, "AUTH_REQUIRED", {}, undefined],
+    [403, "FORBIDDEN", {}, undefined],
+    [429, "RATE_LIMITED", { "Retry-After": "7" }, 7],
+  ])("normalizes a %i refresh response and clears the session", async (...args) => {
+    const [status, code, headers, retryAfter] = args;
+    const { refreshSession, setSession, clear } = setup(async () =>
+      errorResponse(status, code, headers as Record<string, string>),
+    );
+
+    const err: unknown = await refreshSession().catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status, code });
+    expect((err as ApiError).retryAfter).toBe(retryAfter);
+    expect(setSession).not.toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a failed fetch to NETWORK_ERROR and allows the next refresh", async () => {
+    let calls = 0;
+    const { refreshSession, clear } = setup(async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return Response.json({ data: makeSession("second-try"), meta: {} });
+    });
+
+    await expect(refreshSession()).rejects.toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    expect(clear).toHaveBeenCalledTimes(1);
+    await expect(refreshSession()).resolves.toMatchObject({ access_token: "second-try" });
+  });
+
+  it("aborts the fetch and rejects with NETWORK_ERROR when the server never answers", async () => {
+    let aborted = false;
+    const { refreshSession, clear } = setup(
+      (request) =>
+        new Promise((_resolve, reject) => {
+          request.signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(new DOMException("aborted", "AbortError"));
+          });
+        }),
+      25,
+    );
+
+    await expect(refreshSession()).rejects.toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+    await vi.waitFor(() => expect(aborted).toBe(true));
+    expect(clear).toHaveBeenCalledTimes(1);
   });
 });

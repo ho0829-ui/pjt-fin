@@ -117,7 +117,10 @@ class TokenRefreshView(APIView):
                     headers={"WWW-Authenticate": "Bearer"},
                 )
             )
-            clear_refresh_cookie(response)
+            # A request sent without the cookie has nothing to clear. Its late 401 could otherwise
+            # wipe the cookie of a login that completed in the meantime (keepalive refresh).
+            if REFRESH_COOKIE in request.COOKIES:
+                clear_refresh_cookie(response)
             return response
         return _session_response(issued)
 

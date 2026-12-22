@@ -106,46 +106,28 @@ onBeforeUnmount(() => {
 
         <div class="d-flex flex-wrap gap-2 mt-2" data-testid="s01-actions">
           <!--
-            세션 복구가 끝나기 전에는 두 버튼 모두 같은 크기의 숨은 자리만 둔다.
-            "캠퍼스 둘러보기" → "캠퍼스로 가기"로 문구가 바뀌며 깜빡이지 않게 한다.
+            캠퍼스 링크는 로그인 여부와 상관없이 같으므로 세션 복구를 기다리지 않고 같은 문구로 둔다.
+            로그인 버튼만 복구가 끝날 때까지 같은 크기의 숨은 자리로 둔다(떴다 사라지지 않게).
           -->
-          <template v-if="!auth.initialized">
-            <span
-              class="btn btn-lg s01-cta touch-btn invisible"
-              aria-hidden="true"
-              data-testid="s01-cta-placeholder"
-            >
-              캠퍼스 둘러보기
-            </span>
-            <span
-              class="btn btn-lg btn-outline-light touch-btn invisible"
-              aria-hidden="true"
-              data-testid="s01-auth-placeholder"
-            >
-              로그인
-            </span>
-          </template>
-          <template v-else-if="auth.isAuthenticated">
-            <RouterLink
-              to="/campus"
-              class="btn btn-lg s01-cta touch-btn"
-              data-testid="s01-go-campus"
-            >
-              캠퍼스로 가기
-            </RouterLink>
-          </template>
-          <template v-else>
-            <RouterLink to="/campus" class="btn btn-lg s01-cta touch-btn" data-testid="s01-explore">
-              캠퍼스 둘러보기
-            </RouterLink>
-            <RouterLink
-              to="/login"
-              class="btn btn-lg btn-outline-light touch-btn s01-login"
-              data-testid="s01-login"
-            >
-              로그인
-            </RouterLink>
-          </template>
+          <RouterLink to="/campus" class="btn btn-lg s01-cta touch-btn" data-testid="s01-go-campus">
+            캠퍼스로 가기
+          </RouterLink>
+          <span
+            v-if="!auth.initialized"
+            class="btn btn-lg btn-outline-light touch-btn invisible"
+            aria-hidden="true"
+            data-testid="s01-auth-placeholder"
+          >
+            로그인
+          </span>
+          <RouterLink
+            v-else-if="!auth.isAuthenticated"
+            to="/login"
+            class="btn btn-lg btn-outline-light touch-btn s01-login"
+            data-testid="s01-login"
+          >
+            로그인
+          </RouterLink>
         </div>
       </div>
     </section>

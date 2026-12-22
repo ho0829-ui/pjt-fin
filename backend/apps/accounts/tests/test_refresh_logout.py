@@ -222,17 +222,48 @@ def test_refresh_and_logout_strict_origin_variations_and_no_referer_fallback_l1(
 def test_refresh_failure_and_logout_clear_cookie_include_secure_flag_l13(
     api_client: APIClient,
 ) -> None:
-    empty = api_client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=_allowed_origin())
-    assert empty.status_code == 401
-    assert empty.cookies[REFRESH_COOKIE].value == ""
-    assert empty.cookies[REFRESH_COOKIE]["max-age"] == 0
-    assert empty.cookies[REFRESH_COOKIE]["secure"] is True
+    api_client.cookies[REFRESH_COOKIE] = "malformed-token"
+    failed = api_client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=_allowed_origin())
+    assert failed.status_code == 401
+    assert failed.cookies[REFRESH_COOKIE].value == ""
+    assert failed.cookies[REFRESH_COOKIE]["max-age"] == 0
+    assert failed.cookies[REFRESH_COOKIE]["secure"] is True
 
     out = api_client.post("/api/v1/auth/logout", HTTP_ORIGIN=_allowed_origin())
     assert out.status_code == 204
     assert out.cookies[REFRESH_COOKIE].value == ""
     assert out.cookies[REFRESH_COOKIE]["max-age"] == 0
     assert out.cookies[REFRESH_COOKIE]["secure"] is True
+
+
+@pytest.mark.django_db
+def test_refresh_without_cookie_returns_401_without_set_cookie(api_client: APIClient) -> None:
+    """A late 401 for a cookie-less request must not wipe a cookie set by a newer login."""
+    res = api_client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=_allowed_origin())
+
+    assert res.status_code == 401
+    assert res.json()["error"]["code"] == "AUTH_REQUIRED"
+    assert res["WWW-Authenticate"] == "Bearer"
+    assert not res.cookies
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "presented",
+    ["", "malformed-token", "0123456789abcdef.unknown_or_expired_session"],
+    ids=["empty", "malformed", "unknown-session"],
+)
+def test_refresh_with_invalid_cookie_returns_401_and_clears_it(
+    api_client: APIClient, presented: str
+) -> None:
+    api_client.cookies[REFRESH_COOKIE] = presented
+
+    res = api_client.post("/api/v1/auth/token/refresh", HTTP_ORIGIN=_allowed_origin())
+
+    assert res.status_code == 401
+    assert res.json()["error"]["code"] == "AUTH_REQUIRED"
+    assert res.cookies[REFRESH_COOKIE].value == ""
+    assert res.cookies[REFRESH_COOKIE]["max-age"] == 0
 
 
 @pytest.mark.django_db

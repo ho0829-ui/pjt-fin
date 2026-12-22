@@ -65,7 +65,7 @@
 > - **토큰·세션(D58)**:
 >   - **Access JWT**: `djangorestframework-simplejwt`(HS256, `JWT_SECRET`, 기본 15분 `JWT_ACCESS_TTL_MIN`). `AuthSession` 본문에는 refresh를 포함하지 않는다.
 >   - **Refresh 세션**: 불투명 토큰 `{sid}.{secret}`. 서버는 secret의 SHA-256만 Redis `auth:refresh:{sid}`(Hash)에, 사용자 활성 목록은 `auth:sessions:{user_id}`(Set, 14일 슬라이딩)에 저장한다. Lua로 원자 회전하며 **10초 동시 refresh 유예** 안 재사용은 새 access만 발급, 유예 밖 재사용은 탈취로 보고 해당 사용자의 모든 세션을 폐기한 뒤 `401 AUTH_REQUIRED`를 반환한다.
->   - **쿠키·Origin**: HttpOnly 쿠키 `refresh_token`(`Path=/api/v1/auth`, `SameSite=Lax`, prod만 `Secure`). `POST /auth/token/refresh`·`/auth/logout`은 `Origin` 헤더를 `DOMAIN` + `CORS_ALLOWED_ORIGINS`와 비교하며 없거나 목록 밖이면 `403 FORBIDDEN`. `POST /auth/login`·`/auth/signup`·`/auth/google` 및 `GET /auth/google/start`는 `Origin`이 있으면 허용 목록을 검사하며 목록 밖이면 `403 FORBIDDEN`. refresh 실패 응답에는 쿠키 삭제 `Set-Cookie`를 포함한다.
+>   - **쿠키·Origin**: HttpOnly 쿠키 `refresh_token`(`Path=/api/v1/auth`, `SameSite=Lax`, prod만 `Secure`). `POST /auth/token/refresh`·`/auth/logout`은 `Origin` 헤더를 `DOMAIN` + `CORS_ALLOWED_ORIGINS`와 비교하며 없거나 목록 밖이면 `403 FORBIDDEN`. `POST /auth/login`·`/auth/signup`·`/auth/google` 및 `GET /auth/google/start`는 `Origin`이 있으면 허용 목록을 검사하며 목록 밖이면 `403 FORBIDDEN`. refresh 실패 응답에는 요청에 쿠키가 있었을 때만 쿠키 삭제 `Set-Cookie`를 포함한다(쿠키 없이 보낸 요청의 늦은 401이 그사이 로그인한 새 쿠키를 지우지 않게).
 >   - **메일 토큰·발송**: 이메일 인증(`EmailVerificationTokenGenerator`, 24시간, 1회용)과 비밀번호 재설정(Django 기본 생성기, 1시간)은 `{uidb64}.{token}` 서명 토큰을 `?token=` 링크(`{DOMAIN}/auth/verify-email?token=`, `{DOMAIN}/auth/password?token=`)로 보내며, Celery 작업 `accounts.send_email`·`accounts.dispatch_auth_email`(resend·reset)을 `transaction.on_commit`으로 발행한다(D56).
 > - **F-AUTH 필수 유지 보안 규칙**: 쿠키 refresh에 `Origin` 검사, 로그인 이메일별 5회 실패 시 15분 `423 ACCOUNT_LOCKED`, IP·이메일 요청 수 제한(`03-database.md` `rl:*`), 계정 존재 여부를 드러내지 않는 `202` 응답, 비밀번호 재설정 시 기존 refresh 세션 전부 폐기·잠금 해제.
 > - **입력·응답·프록시 규칙(v1 계승)**:
@@ -78,7 +78,7 @@
 | POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → `201 AuthSession` + `refresh_token` 쿠키 + 인증 메일. 이메일 중복 `409 EMAIL_TAKEN`, 닉네임 중복 `409 NICKNAME_TAKEN`. IP당 1분 20회 | 공개 |
 | POST | `/auth/login` | 이메일·비밀번호 로그인 → `200 AuthSession` + `refresh_token` 쿠키. 미인증 계정도 로그인 가능. 이메일별 5회 실패 시 15분 `423 ACCOUNT_LOCKED`. IP당 1분 30회 | 공개 |
 | POST | `/auth/logout` | 세션/refresh 폐기·쿠키 삭제 → `204` (`Origin` 검사, 멱등). Redis 등 의존성 장애 시 `503`(쿠키 유지, 재시도 가능) | 쿠키 |
-| POST | `/auth/token/refresh` | Access 토큰 갱신·Refresh 회전 → `200 AuthSession` (`Origin` 검사, 10초 유예, 유예 밖 재사용 전 세션 폐기, 실패 시 쿠키 삭제) | 쿠키 |
+| POST | `/auth/token/refresh` | Access 토큰 갱신·Refresh 회전 → `200 AuthSession` (`Origin` 검사, 10초 유예, 유예 밖 재사용 전 세션 폐기, 쿠키를 보냈는데 실패하면 쿠키 삭제) | 쿠키 |
 | POST | `/auth/verify-email` | 이메일 인증 완료 (`{token}` 1회용) → `200 {user}` | 공개 |
 | POST | `/auth/verify-email/resend` | 인증 메일 재발송 → 항상 `202` (계정 존재 여부 무관). IP당 1분 5회 + 주소당 1분 1회 | 공개 |
 | POST | `/auth/password/reset` | 비밀번호 재설정 메일 요청 → 항상 `202` (계정 존재 여부 무관). IP당 1분 5회 + 주소당 1분 1회 | 공개 |
