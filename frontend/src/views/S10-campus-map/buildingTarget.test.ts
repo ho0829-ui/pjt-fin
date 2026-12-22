@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
 
-import { buildingTarget, STARTING_NOTICE } from "./buildingTarget";
+import {
+  buildingTarget,
+  FACILITY_SITE_NOT_READY_NOTICE,
+  LAB_NOT_READY_NOTICE,
+  SITE_NOT_READY_NOTICE,
+  STARTING_NOTICE,
+} from "./buildingTarget";
 import { GOLDEN_BELL_STARTING_GRACE_MS } from "./goldenBellBanner";
 
 function makeBuilding(overrides: Partial<CampusMapBuilding>): CampusMapBuilding {
@@ -209,5 +215,94 @@ describe("buildingTarget", () => {
       type: "notice",
       message: "준비 중인 시설이에요.",
     });
+  });
+});
+
+describe("buildingTarget — 대상 화면이 자리표시일 때", () => {
+  const nowMs = Date.parse("2026-12-20T09:00:00Z");
+  const placeholders =
+    (...paths: string[]) =>
+    (to: string) =>
+      paths.includes(to);
+
+  it("공사·예정 부지(S25)가 자리표시면 공사 중 안내", () => {
+    const site = makeBuilding({ slug: "arch", status: "planned" });
+    expect(buildingTarget(site, [], nowMs, placeholders("/campus/sites/arch"))).toEqual({
+      type: "notice",
+      message: SITE_NOT_READY_NOTICE,
+    });
+    expect(SITE_NOT_READY_NOTICE).toBe("공사 중인 연구동이에요. 곧 문을 열어요.");
+    // 공사 중인 시설 부지는 시설 문구
+    const facilitySite = makeBuilding({
+      slug: "interview-hall",
+      kind: "facility",
+      status: "construction",
+      module_key: "interview_hall",
+    });
+    expect(
+      buildingTarget(facilitySite, [], nowMs, placeholders("/campus/sites/interview-hall")),
+    ).toEqual({ type: "notice", message: FACILITY_SITE_NOT_READY_NOTICE });
+    expect(FACILITY_SITE_NOT_READY_NOTICE).toBe("공사 중인 시설이에요. 곧 문을 열어요.");
+    // 준비되면 다시 링크
+    expect(buildingTarget(site, [], nowMs, placeholders())).toEqual({
+      type: "link",
+      to: "/campus/sites/arch",
+    });
+  });
+
+  it.each([
+    ["control_room", "/control-room"],
+    ["my_lab", "/my-lab"],
+    ["library", "/library"],
+    ["lounge", "/lounge"],
+    ["conference", "/conference"],
+  ])("지원 시설 %s → %s가 자리표시면 준비 중 안내", (moduleKey, path) => {
+    const facility = makeBuilding({ slug: moduleKey, kind: "facility", module_key: moduleKey });
+    expect(buildingTarget(facility, [], nowMs, placeholders(path))).toEqual({
+      type: "notice",
+      message: "준비 중인 시설이에요.",
+    });
+    expect(buildingTarget(facility, [], nowMs, placeholders("/other"))).toEqual({
+      type: "link",
+      to: path,
+    });
+  });
+
+  it("골든벨 진행 중 회차(G1)가 자리표시면 골든벨 준비 중 안내", () => {
+    const hall = makeBuilding({ slug: "hall", kind: "facility", module_key: "golden_bell" });
+    const live = makeEvent({ id: 9, status: "live", scheduled_at: "2026-12-20T08:55:00Z" });
+    expect(buildingTarget(hall, [live], nowMs, placeholders("/golden-bell/9"))).toEqual({
+      type: "notice",
+      message: "골든벨 화면은 준비 중이에요.",
+    });
+    expect(buildingTarget(hall, [live], nowMs, placeholders())).toEqual({
+      type: "link",
+      to: "/golden-bell/9",
+    });
+  });
+
+  it("운영 연구동(S12)도 자리표시면 안내로 바뀐다. 판정 함수를 주지 않으면 모두 준비됨", () => {
+    const lab = makeBuilding({ slug: "db", kind: "lab" });
+    expect(buildingTarget(lab, [], nowMs, placeholders("/labs/db"))).toEqual({
+      type: "notice",
+      message: LAB_NOT_READY_NOTICE,
+    });
+    expect(buildingTarget(lab, [], nowMs)).toEqual({ type: "link", to: "/labs/db" });
+  });
+
+  it("안내 결과(곧 시작·미지원 시설)는 판정 함수를 부르지 않고 그대로다", () => {
+    const calls: string[] = [];
+    const spy = (to: string) => {
+      calls.push(to);
+      return true;
+    };
+    const hall = makeBuilding({ slug: "hall", kind: "facility", module_key: "golden_bell" });
+    expect(buildingTarget(hall, [], nowMs, spy).type).toBe("notice");
+    const unknown = makeBuilding({ slug: "x", kind: "facility", module_key: "unknown" });
+    expect(buildingTarget(unknown, [], nowMs, spy)).toEqual({
+      type: "notice",
+      message: "준비 중인 시설이에요.",
+    });
+    expect(calls).toEqual([]);
   });
 });

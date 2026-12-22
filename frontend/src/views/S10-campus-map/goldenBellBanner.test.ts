@@ -1,8 +1,13 @@
+import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import type { GbEvent } from "@/api/goldenBell";
+import { placeholderView } from "@/router/routes";
 
 import {
+  GOLDEN_BELL_SCREEN_NOT_READY,
+  type GoldenBellBannerModel,
   formatKstScheduleLabel,
   formatKstTime,
   GOLDEN_BELL_STARTING_GRACE_MS,
@@ -10,6 +15,7 @@ import {
   goldenBellBannerKey,
   pickGoldenBellBanner,
 } from "./goldenBellBanner";
+import GoldenBellBanner from "./GoldenBellBanner.vue";
 
 function makeEvent(overrides: Partial<GbEvent>): GbEvent {
   return {
@@ -228,5 +234,61 @@ describe("formatKstTime", () => {
   it("formats KST midnight as 00:00 without 24:00", () => {
     // 15:00 UTC == 00:00 KST next day
     expect(formatKstTime("2026-12-20T15:00:00Z")).toBe("00:00");
+  });
+});
+
+describe("GoldenBellBanner — 입장 화면(G1) 준비 여부", () => {
+  const nowMs = Date.parse("2026-12-20T09:00:00Z");
+
+  async function mountBanner(g1Ready: boolean, banner: GoldenBellBannerModel) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<div />" } },
+        {
+          path: "/golden-bell/:eventId",
+          name: "G1-G6",
+          component: g1Ready ? { template: "<div />" } : placeholderView,
+        },
+      ],
+    });
+    await router.push("/");
+    await router.isReady();
+    return mount(GoldenBellBanner, { props: { banner }, global: { plugins: [router] } });
+  }
+
+  const liveBanner = pickGoldenBellBanner(
+    [makeEvent({ id: 8, status: "live", scheduled_at: iso(nowMs - 60_000) })],
+    nowMs,
+  )!;
+
+  it("준비됐으면 입장하기 링크를 보인다", async () => {
+    const wrapper = await mountBanner(true, liveBanner);
+    expect(wrapper.get("[data-testid='golden-bell-enter']").attributes("href")).toBe(
+      "/golden-bell/8",
+    );
+    expect(wrapper.find("[data-testid='golden-bell-not-ready']").exists()).toBe(false);
+  });
+
+  it("자리표시면 입장 링크 대신 안내만 보이고 닫기는 그대로 동작한다", async () => {
+    const wrapper = await mountBanner(false, liveBanner);
+    expect(wrapper.find("[data-testid='golden-bell-enter']").exists()).toBe(false);
+    expect(wrapper.find("a").exists()).toBe(false);
+    expect(wrapper.get("[data-testid='golden-bell-not-ready']").text()).toBe(
+      GOLDEN_BELL_SCREEN_NOT_READY,
+    );
+    expect(wrapper.text()).toContain("골든벨 진행 중");
+    await wrapper.get("[data-testid='golden-bell-banner-close']").trigger("click");
+    expect(wrapper.emitted("dismiss")).toHaveLength(1);
+  });
+
+  it("예정 배너는 G1 준비 여부와 상관없이 안내 문구 없이 그대로다", async () => {
+    const scheduled = pickGoldenBellBanner(
+      [makeEvent({ id: 9, status: "scheduled", scheduled_at: iso(nowMs + 60 * 60 * 1000) })],
+      nowMs,
+    )!;
+    const wrapper = await mountBanner(false, scheduled);
+    expect(wrapper.attributes("data-kind")).toBe("scheduled");
+    expect(wrapper.find("[data-testid='golden-bell-not-ready']").exists()).toBe(false);
   });
 });

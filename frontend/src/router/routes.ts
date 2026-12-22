@@ -12,7 +12,7 @@ declare module "vue-router" {
   }
 }
 
-const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
+export const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
 const loginView = () => import("@/views/S02-login/LoginView.vue");
 const signupView = () => import("@/views/S03-signup/SignupView.vue");
 const verifyEmailView = () => import("@/views/S04-verify-email/VerifyEmailView.vue");

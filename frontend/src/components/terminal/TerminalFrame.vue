@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
+
+import { isPlaceholderTarget } from "@/router/readiness";
 
 const router = useRouter();
 const route = useRoute();
@@ -18,6 +20,14 @@ const bottomTabs = [
   { id: "T5", label: "내 연구실", to: "/campus/terminal/my-lab" },
   { id: "T6", label: "설정", to: "/campus/terminal/settings" },
 ] as const;
+
+/** 아직 자리표시인 화면은 링크 대신 비활성 "준비 중" 항목으로 그린다. */
+const quickLinkItems = computed(() =>
+  quickLinks.map((link) => ({ ...link, ready: !isPlaceholderTarget(router, link.to) })),
+);
+const bottomTabItems = computed(() =>
+  bottomTabs.map((tab) => ({ ...tab, ready: !isPlaceholderTarget(router, tab.to) })),
+);
 
 function closeTerminal(): void {
   void router.push("/campus");
@@ -63,15 +73,29 @@ onBeforeUnmount(() => {
         <span class="fw-semibold small text-ink-strong">연구원 단말기</span>
       </div>
       <div class="d-flex align-items-center gap-1">
-        <RouterLink
-          v-for="link in quickLinks"
-          :key="link.id"
-          :to="link.to"
-          class="btn btn-sm btn-outline-secondary terminal-quick-link"
-          :class="{ active: route.path === link.to }"
-        >
-          {{ link.label }}
-        </RouterLink>
+        <template v-for="link in quickLinkItems" :key="link.id">
+          <RouterLink
+            v-if="link.ready"
+            :to="link.to"
+            class="btn btn-sm btn-outline-secondary terminal-quick-link"
+            :class="{ active: route.path === link.to }"
+            :data-testid="`terminal-link-${link.id}`"
+          >
+            {{ link.label }}
+          </RouterLink>
+          <span
+            v-else
+            role="link"
+            aria-disabled="true"
+            class="btn btn-sm btn-outline-secondary terminal-quick-link terminal-item--disabled"
+            :aria-label="`${link.label} (준비 중)`"
+            :data-testid="`terminal-link-${link.id}`"
+            data-ready="false"
+          >
+            {{ link.label }}
+            <span class="terminal-soon" aria-hidden="true">준비 중</span>
+          </span>
+        </template>
         <button
           type="button"
           class="btn btn-sm btn-outline-secondary"
@@ -93,15 +117,30 @@ onBeforeUnmount(() => {
       aria-label="단말기 하단 탐색"
       data-testid="terminal-tabs"
     >
-      <RouterLink
-        v-for="tab in bottomTabs"
-        :key="tab.id"
-        :to="tab.to"
-        class="terminal-tab touch-target text-decoration-none small"
-        :class="{ 'terminal-tab-active': route.path === tab.to }"
-      >
-        {{ tab.label }}
-      </RouterLink>
+      <template v-for="tab in bottomTabItems" :key="tab.id">
+        <RouterLink
+          v-if="tab.ready"
+          :to="tab.to"
+          class="terminal-tab touch-target text-decoration-none small"
+          :class="{ 'terminal-tab-active': route.path === tab.to }"
+          :data-testid="`terminal-tab-${tab.id}`"
+        >
+          {{ tab.label }}
+        </RouterLink>
+        <span
+          v-else
+          role="link"
+          aria-disabled="true"
+          class="terminal-tab touch-target small terminal-item--disabled d-flex flex-column align-items-center justify-content-center"
+          :class="{ 'terminal-tab-active': route.path === tab.to }"
+          :aria-label="`${tab.label} (준비 중)`"
+          :data-testid="`terminal-tab-${tab.id}`"
+          data-ready="false"
+        >
+          <span aria-hidden="true">{{ tab.label }}</span>
+          <span class="terminal-soon" aria-hidden="true">준비 중</span>
+        </span>
+      </template>
     </nav>
   </aside>
 </template>
@@ -138,6 +177,24 @@ onBeforeUnmount(() => {
   color: var(--color-ink-muted);
   padding: 0.5rem 0.25rem;
   text-align: center;
+}
+
+.terminal-item--disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  user-select: none;
+}
+
+.terminal-soon {
+  display: block;
+  font-size: 0.65rem;
+  line-height: 1.1;
+  color: var(--color-ink-subtle);
+}
+
+.terminal-quick-link .terminal-soon {
+  display: inline;
+  margin-left: 0.25rem;
 }
 
 .terminal-tab-active {

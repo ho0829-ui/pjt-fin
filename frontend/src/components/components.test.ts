@@ -1,10 +1,11 @@
 import { mount } from "@vue/test-utils";
 import { beforeAll, describe, expect, it } from "vitest";
-import { createMemoryHistory } from "vue-router";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { ApiError, type ErrorCode } from "@/api/errors";
 import { AiAccessNotice, AiBudgetExceeded, AiModeBadge, aiStateFromCode } from "@/components/ai";
 import Panel from "@/components/Panel.vue";
+import ScreenPlaceholder from "@/components/ScreenPlaceholder.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { createCampusRouter } from "@/router";
 
@@ -175,5 +176,95 @@ describe("shared AI components & aiState mapping", () => {
     });
     expect(wrapper.classes()).toContain("panel");
     expect(wrapper.attributes("style")).toContain("var(--color-building-os)");
+  });
+});
+
+describe("ScreenPlaceholder — 준비 중 안내", () => {
+  async function mountPlaceholder(
+    path: string,
+    options: { showDevInfo?: boolean; from?: string } = {},
+  ) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/campus", name: "S10", component: { template: "<div />" } },
+        {
+          path: "/library",
+          name: "S21",
+          component: ScreenPlaceholder,
+          meta: { screenIds: ["S21"], title: "도서관", owner: "A", layout: "default" },
+        },
+        {
+          path: "/campus/terminal/metro",
+          name: "T4",
+          component: ScreenPlaceholder,
+          meta: { screenIds: ["T4"], title: "학습 노선도", owner: "B", layout: "terminal" },
+        },
+      ],
+    });
+    if (options.from) {
+      // 메모리 히스토리는 `back`을 채우지 않으므로 웹 히스토리처럼 state로 넘긴다(E02 테스트와 같은 방식).
+      await router.push(options.from);
+      await router.push({ path, state: { back: options.from } });
+    } else {
+      await router.push(path);
+    }
+    await router.isReady();
+    const props = options.showDevInfo === undefined ? {} : { showDevInfo: options.showDevInfo };
+    const wrapper = mount(ScreenPlaceholder, { props, global: { plugins: [router] } });
+    return { wrapper, router };
+  }
+
+  it("제목·안내 문구·캠퍼스로 가기를 보이고 testid를 유지한다", async () => {
+    const { wrapper } = await mountPlaceholder("/library", { showDevInfo: false });
+    expect(wrapper.attributes("data-testid")).toBe("screen-placeholder");
+    expect(wrapper.get("h1").text()).toBe("도서관");
+    expect(wrapper.get("[data-testid='screen-placeholder-message']").text()).toBe(
+      "아직 준비 중인 기능이에요.",
+    );
+    expect(wrapper.get("[data-testid='screen-placeholder-campus']").attributes("href")).toBe(
+      "/campus",
+    );
+  });
+
+  it("개발용 정보(화면 ID·담당·경로)는 showDevInfo일 때만 보인다", async () => {
+    const hidden = await mountPlaceholder("/library", { showDevInfo: false });
+    expect(hidden.wrapper.find("[data-testid='screen-placeholder-dev']").exists()).toBe(false);
+    expect(hidden.wrapper.text()).not.toContain("S21");
+    expect(hidden.wrapper.text()).not.toContain("담당");
+
+    const shown = await mountPlaceholder("/library", { showDevInfo: true });
+    const dev = shown.wrapper.get("[data-testid='screen-placeholder-dev']");
+    expect(dev.text()).toContain("S21");
+    expect(dev.text()).toContain("담당 A");
+    expect(dev.text()).toContain("/library");
+
+    // 기본값은 import.meta.env.DEV
+    const byDefault = await mountPlaceholder("/library");
+    expect(byDefault.wrapper.find("[data-testid='screen-placeholder-dev']").exists()).toBe(
+      import.meta.env.DEV,
+    );
+  });
+
+  it("앱 안 이전 화면이 없으면 '이전 화면'을 숨기고, 있으면 보이며 누르면 돌아간다", async () => {
+    const direct = await mountPlaceholder("/library", { showDevInfo: false });
+    expect(direct.wrapper.find("[data-testid='screen-placeholder-back']").exists()).toBe(false);
+
+    const { wrapper, router } = await mountPlaceholder("/library", {
+      showDevInfo: false,
+      from: "/campus",
+    });
+    const back = wrapper.get("[data-testid='screen-placeholder-back']");
+    expect(back.text()).toBe("이전 화면");
+    await back.trigger("click");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(router.currentRoute.value.path).toBe("/campus");
+  });
+
+  it("단말기 레이아웃 안에서는 container 여백 없이 좁은 폭에 맞춘다", async () => {
+    const { wrapper } = await mountPlaceholder("/campus/terminal/metro", { showDevInfo: false });
+    expect(wrapper.classes()).toContain("screen-placeholder--terminal");
+    expect(wrapper.classes()).not.toContain("container");
+    expect(wrapper.get("h1").text()).toBe("학습 노선도");
   });
 });

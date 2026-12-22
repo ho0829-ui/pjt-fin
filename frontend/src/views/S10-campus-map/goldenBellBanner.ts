@@ -6,6 +6,8 @@ export const GOLDEN_BELL_UPCOMING_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** 시작 시각이 지났는데 아직 `scheduled`인 회차를 "곧 시작"으로 보는 시간 */
 export const GOLDEN_BELL_STARTING_GRACE_MS = 2 * 60 * 60 * 1000;
 export const GOLDEN_BELL_POLL_INTERVAL_MS = 60_000;
+/** 진행 중 회차의 입장 화면(G1)이 아직 준비되지 않았을 때 배너에 보일 안내 */
+export const GOLDEN_BELL_SCREEN_NOT_READY = "골든벨 화면은 준비 중이에요.";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;

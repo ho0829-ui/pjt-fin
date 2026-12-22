@@ -9,13 +9,19 @@ import {
 import { createPinia } from "pinia";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
-import { createMemoryHistory } from "vue-router";
+import {
+  createMemoryHistory,
+  type RouteComponent,
+  type RouteRecordRaw,
+  type Router,
+} from "vue-router";
 
 import type { CampusMapBuilding } from "@/api/campus";
 import { apiClient } from "@/api/client";
 import type { GbEvent } from "@/api/goldenBell";
 import App from "@/App.vue";
 import { createCampusRouter } from "@/router";
+import { placeholderView } from "@/router/routes";
 import { useAuthStore } from "@/stores/auth";
 
 beforeAll(() => {
@@ -138,8 +144,62 @@ function setDocumentHidden(hidden: boolean): void {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
-async function mountMap({ authInitialized = true }: { authInitialized?: boolean } = {}) {
+const READY_STUB = { template: "<div data-testid='ready-stub' />" };
+
+/**
+ * 지정한 이름의 라우트 컴포넌트를 바꾼다(같은 이름으로 addRoute하면 교체된다).
+ * 자리표시 여부에 따라 링크가 바뀌므로, 링크·안내를 확인하는 테스트는 main의 현재 상태에 기대지 않고
+ * 대상 화면을 "준비됨"(READY_STUB) 또는 "자리표시"(placeholderView)로 정해 두고 확인한다.
+ */
+function replaceRouteComponents(
+  router: Router,
+  names: readonly string[],
+  component: RouteComponent | (() => Promise<unknown>),
+): void {
+  for (const name of names) {
+    const record = router.getRoutes().find((r) => r.name === name);
+    if (!record) throw new Error(`route ${name} not found`);
+    const replaced = { path: record.path, name, meta: record.meta, component } as RouteRecordRaw;
+    // 단말기 화면(T1~T7)은 `terminal` 자식 라우트라 부모 아래로 다시 넣는다.
+    if (record.path.startsWith("/campus/terminal/")) {
+      router.addRoute("terminal", replaced);
+    } else {
+      router.addRoute(replaced);
+    }
+  }
+}
+
+/**
+ * 지도의 핀·목록·배너·단말기 버튼이 가리키는 화면. 링크 규칙을 확인하는 기존 테스트는
+ * 이 화면들이 "준비됨"이라고 두고 본다(main에서 아직 자리표시여도 같은 기대가 유지된다).
+ * 자리표시일 때의 막다른 길 처리는 아래 "자리표시 화면으로 가는 막다른 길" 묶음에서 따로 확인한다.
+ */
+const LINK_TARGET_ROUTES = [
+  "S12",
+  "S20",
+  "S21",
+  "S22",
+  "S23",
+  "S24",
+  "S25",
+  "G1-G6",
+  "T1",
+] as const;
+
+async function mountMap({
+  authInitialized = true,
+  readyRoutes = LINK_TARGET_ROUTES,
+  placeholderRoutes = [],
+}: {
+  authInitialized?: boolean;
+  /** 실제 화면이 있는 것으로 바꿀 라우트 이름(기본: LINK_TARGET_ROUTES) */
+  readyRoutes?: readonly string[];
+  /** 자리표시로 되돌릴 라우트 이름 */
+  placeholderRoutes?: readonly string[];
+} = {}) {
   const router = createCampusRouter(createMemoryHistory());
+  replaceRouteComponents(router, readyRoutes, READY_STUB);
+  replaceRouteComponents(router, placeholderRoutes, placeholderView);
   await router.push("/campus");
   await router.isReady();
   const pinia = createPinia();
@@ -894,6 +954,218 @@ describe("CampusMapView (S10)", () => {
           .findAll("[data-testid='mobile-building-item']")
           .map((item) => item.find("a").attributes("href")),
       ).toEqual(["/labs/db", "/labs/network", "/labs/os"]);
+
+      wrapper.unmount();
+    });
+  });
+
+  describe("자리표시 화면으로 가는 막다른 길", () => {
+    function mapAdapter(events: GbEvent[] = []) {
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings: SAMPLE_BUILDINGS })
+          : okResponse(config, { events });
+    }
+
+    function signIn(auth: ReturnType<typeof useAuthStore>): void {
+      auth.setSession({
+        access_token: "placeholder",
+        token_type: "Bearer",
+        expires_in: 900,
+        user: {
+          id: 1,
+          email: "deadend@example.com",
+          nickname: "막다른길",
+          role: "user",
+          email_verified: true,
+          auth_provider: "local",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      });
+    }
+
+    it("단말기 버튼은 준비된 첫 단말기 화면(홈 → 조교 → 과제)으로, 모두 자리표시면 홈으로 연다", async () => {
+      const TERMINAL = ["T1", "T2", "T3"];
+      const cases: Array<{ ready: string[]; expected: string }> = [
+        { ready: [], expected: "/campus/terminal/home" },
+        { ready: ["T3"], expected: "/campus/terminal/assignments" },
+        { ready: ["T2", "T3"], expected: "/campus/terminal/ta" },
+        { ready: ["T1", "T2"], expected: "/campus/terminal/home" },
+      ];
+      for (const { ready, expected } of cases) {
+        mapAdapter();
+        const { wrapper } = await mountMap({
+          readyRoutes: ready,
+          placeholderRoutes: TERMINAL.filter((name) => !ready.includes(name)),
+        });
+        await flushPromises();
+        expect(
+          wrapper.get("[data-testid='open-terminal-btn']").attributes("href"),
+          ready.join(",") || "none",
+        ).toBe(expected);
+        wrapper.unmount();
+      }
+    });
+
+    it("내 연구실(S20)이 자리표시면 닉네임은 링크가 아닌 글자로, 준비되면 링크로 보인다", async () => {
+      mapAdapter();
+      const { wrapper, auth } = await mountMap({ placeholderRoutes: ["S20"] });
+      signIn(auth);
+      await flushPromises();
+      expect(wrapper.find("[data-testid='campus-mylab-link']").exists()).toBe(false);
+      const nickname = wrapper.get("[data-testid='campus-nickname']");
+      expect(nickname.element.tagName).toBe("SPAN");
+      expect(nickname.text()).toBe("막다른길");
+      wrapper.unmount();
+
+      mapAdapter();
+      const ready = await mountMap({ readyRoutes: ["S20"] });
+      signIn(ready.auth);
+      await flushPromises();
+      expect(ready.wrapper.get("[data-testid='campus-mylab-link']").attributes("href")).toBe(
+        "/my-lab",
+      );
+      expect(ready.wrapper.find("[data-testid='campus-nickname']").exists()).toBe(false);
+      ready.wrapper.unmount();
+    });
+
+    it("진행 중 골든벨의 입장 화면(G1)이 자리표시면 배너에 입장 버튼 대신 안내만 보인다", async () => {
+      const live = makeGbEvent({
+        id: 31,
+        status: "live",
+        title: "막다른 길 골든벨",
+        scheduled_at: new Date(Date.now() - 60_000).toISOString(),
+      });
+      mapAdapter([live]);
+      const { wrapper } = await mountMap({ placeholderRoutes: ["G1-G6"] });
+      await flushPromises();
+
+      const banner = wrapper.get("[data-testid='golden-bell-banner']");
+      expect(banner.attributes("data-kind")).toBe("live");
+      expect(banner.text()).toContain("골든벨 진행 중 · 막다른 길 골든벨");
+      expect(wrapper.find("[data-testid='golden-bell-enter']").exists()).toBe(false);
+      expect(wrapper.get("[data-testid='golden-bell-not-ready']").text()).toBe(
+        "골든벨 화면은 준비 중이에요.",
+      );
+      // 닫기는 그대로 동작
+      await wrapper.get("[data-testid='golden-bell-banner-close']").trigger("click");
+      expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("자리표시로 가는 핀·모바일 목록 항목은 링크 대신 안내를 띄우고 이동하지 않는다", async () => {
+      const live = makeGbEvent({
+        id: 44,
+        status: "live",
+        scheduled_at: new Date(Date.now() - 60_000).toISOString(),
+      });
+      const buildings: CampusMapBuilding[] = [
+        ...SAMPLE_BUILDINGS,
+        {
+          id: 9,
+          slug: "library",
+          kind: "facility",
+          name: "도서관",
+          status: "open",
+          map_slot: "facility-4",
+          theme: null,
+          module_key: "library",
+          color: "#D8BC8E",
+          sort_order: 9,
+        },
+      ];
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings })
+          : okResponse(config, { events: [live] });
+
+      const { wrapper, router } = await mountMap({
+        placeholderRoutes: ["S25", "S21", "G1-G6"],
+      });
+      await flushPromises();
+      const pin = (slug: string) =>
+        wrapper.get(`[data-testid='building-pin'][data-slug='${slug}']`);
+
+      // 운영 연구동은 그대로 S12 링크
+      expect(pin("os").get("a").attributes("href")).toBe("/labs/os");
+
+      const cases: Array<[string, string]> = [
+        ["arch", "공사 중인 연구동이에요. 곧 문을 열어요."],
+        // 모의 면접장은 시설(kind: facility)이라 시설 문구
+        ["interview-hall", "공사 중인 시설이에요. 곧 문을 열어요."],
+        ["library", "준비 중인 시설이에요."],
+        ["hall", "골든벨 화면은 준비 중이에요."],
+      ];
+      for (const [slug, message] of cases) {
+        expect(pin(slug).find("a").exists(), slug).toBe(false);
+        await pin(slug).get("button").trigger("click");
+        await flushPromises();
+        expect(wrapper.get("[data-testid='campus-notice']").text(), slug).toContain(message);
+        expect(router.currentRoute.value.path).toBe("/campus");
+      }
+
+      // 모바일 목록도 같은 규칙
+      const rows = wrapper
+        .get("[data-testid='mobile-building-list']")
+        .findAll("[data-testid='mobile-building-item']");
+      const row = (name: string) => rows.find((r) => r.text().includes(name))!;
+      expect(row("운영체제 연구동").get("a").attributes("href")).toBe("/labs/os");
+      expect(row("컴퓨터구조 연구동").find("a").exists()).toBe(false);
+      await row("컴퓨터구조 연구동").get("button").trigger("click");
+      expect(wrapper.get("[data-testid='campus-notice']").text()).toContain(
+        "공사 중인 연구동이에요",
+      );
+      expect(row("도서관").find("a").exists()).toBe(false);
+      expect(router.currentRoute.value.path).toBe("/campus");
+
+      wrapper.unmount();
+    });
+
+    it("자리표시 화면(도서관·내 연구실)에 한 번 들렀다 돌아와도 핀은 안내, 닉네임은 글자다", async () => {
+      const buildings: CampusMapBuilding[] = [
+        ...SAMPLE_BUILDINGS,
+        {
+          id: 9,
+          slug: "library",
+          kind: "facility",
+          name: "도서관",
+          status: "open",
+          map_slot: "facility-4",
+          theme: null,
+          module_key: "library",
+          color: "#D8BC8E",
+          sort_order: 9,
+        },
+      ];
+      apiClient.defaults.adapter = async (config) =>
+        config.url?.includes("/campus/map")
+          ? okResponse(config, { buildings })
+          : okResponse(config, { events: [] });
+
+      const { wrapper, router, auth } = await mountMap({ placeholderRoutes: ["S21", "S20"] });
+      signIn(auth);
+      await flushPromises();
+      const libraryPin = () => wrapper.get("[data-testid='building-pin'][data-slug='library']");
+      expect(libraryPin().find("a").exists()).toBe(false);
+
+      // 주소창 직접 입력처럼 자리표시 화면에 들어갔다가 캠퍼스로 돌아온다(지연 로드가 일어남)
+      await router.push("/library");
+      await flushPromises();
+      expect(wrapper.find("[data-testid='screen-placeholder']").exists()).toBe(true);
+      await router.push("/my-lab");
+      await flushPromises();
+      await router.push("/campus");
+      await flushPromises();
+
+      expect(libraryPin().find("a").exists()).toBe(false);
+      await libraryPin().get("button").trigger("click");
+      await flushPromises();
+      expect(wrapper.get("[data-testid='campus-notice']").text()).toContain(
+        "준비 중인 시설이에요.",
+      );
+      expect(router.currentRoute.value.path).toBe("/campus");
+      expect(wrapper.find("[data-testid='campus-mylab-link']").exists()).toBe(false);
+      expect(wrapper.get("[data-testid='campus-nickname']").text()).toBe("막다른길");
 
       wrapper.unmount();
     });
