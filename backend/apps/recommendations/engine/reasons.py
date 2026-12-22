@@ -120,8 +120,12 @@ def build_reason(
             return "처음 시작하기 좋은 입문 실험이에요"
         matched_prereq = next((p for p in exp.prerequisites if p.id in mastered_concept_ids), None)
         if matched_prereq is not None:
-            rep_name = exp.concepts[0].name if exp.concepts else exp.title
-            return f"{with_josa(matched_prereq.name, '을', '를')} 끝냈으니 다음은 {rep_name}"
+            # 실험이 선수 개념을 다시 다루기도 하므로 아직 끝내지 않은 개념을 "다음"으로 쓴다
+            next_concept = next((c for c in exp.concepts if c.id not in mastered_concept_ids), None)
+            if next_concept is None and exp.concepts:
+                return f"{with_josa(exp.concepts[0].name, '을', '를')} 더 깊게 살펴봐요"
+            next_name = next_concept.name if next_concept is not None else exp.title
+            return f"{with_josa(matched_prereq.name, '을', '를')} 끝냈으니 다음은 {next_name}"
         return "다음 단계로 도전해 보기 좋은 실험이에요"
 
     if best_signal == "follow":

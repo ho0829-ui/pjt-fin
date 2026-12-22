@@ -88,6 +88,59 @@ def test_personalized_reason_prereq_with_prerequisites() -> None:
     assert reason == "프로세스를 끝냈으니 다음은 CPU 스케줄링"
 
 
+def test_personalized_reason_prereq_names_first_unmastered_concept() -> None:
+    """끝낸 선수 개념이 실험의 첫 개념이어도 "다음은" 뒤에는 아직 안 끝낸 개념을 쓴다."""
+    proc = ConceptRef(id=1, slug="process", name="프로세스")
+    switch = ConceptRef(id=2, slug="context-switch", name="문맥 교환")
+    sched = ConceptRef(id=3, slug="cpu-scheduling", name="CPU 스케줄링")
+    exp = _cand(1, concepts=(proc, switch, sched), prerequisites=(proc, switch))
+    mastered = {1, 2}
+    scored = score_personalized(
+        [exp],
+        mastered_concept_ids=mastered,
+        weak_concept_ids=set(),
+        cf_max_scores={},
+    )[0]
+
+    reason = build_reason(scored, mastered_concept_ids=mastered, weak_concept_ids=set())
+    assert reason == "프로세스를 끝냈으니 다음은 CPU 스케줄링"
+
+
+@pytest.mark.parametrize(
+    ("prereq", "concepts", "expected"),
+    [
+        # 끝낸 선수 개념 = 실험의 유일한 개념
+        (
+            ConceptRef(id=1, slug="dns", name="DNS 이름 해석"),
+            (ConceptRef(id=1, slug="dns", name="DNS 이름 해석"),),
+            "DNS 이름 해석을 더 깊게 살펴봐요",
+        ),
+        # 선수 개념은 다르지만 실험의 개념을 모두 끝냄
+        (
+            ConceptRef(id=9, slug="process", name="프로세스"),
+            (
+                ConceptRef(id=1, slug="page", name="페이지 교체 알고리즘"),
+                ConceptRef(id=2, slug="hash-table", name="해시 테이블"),
+            ),
+            "페이지 교체 알고리즘을 더 깊게 살펴봐요",
+        ),
+    ],
+)
+def test_personalized_reason_prereq_all_concepts_mastered(
+    prereq: ConceptRef, concepts: tuple[ConceptRef, ...], expected: str
+) -> None:
+    exp = _cand(1, concepts=concepts, prerequisites=(prereq,))
+    mastered = {prereq.id, *(c.id for c in concepts)}
+    scored = score_personalized(
+        [exp],
+        mastered_concept_ids=mastered,
+        weak_concept_ids=set(),
+        cf_max_scores={},
+    )[0]
+
+    assert build_reason(scored, mastered_concept_ids=mastered, weak_concept_ids=set()) == expected
+
+
 def test_personalized_reason_prereq_without_prerequisites() -> None:
     c1 = ConceptRef(id=1, slug="intro", name="입문")
     exp = _cand(1, difficulty=1, concepts=(c1,), prerequisites=())
