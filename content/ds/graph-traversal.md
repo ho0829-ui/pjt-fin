@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [graph-abstract-data-type, breadth-first-search, depth-first-search]
-status: draft
+status: published
 sort_order: 6
 config:
   steps:

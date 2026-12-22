@@ -6,7 +6,7 @@ type: hash_table
 flagship: true
 difficulty: 2
 concepts: [hash-table, hash-function, hash-collision, load-factor]
-status: draft
+status: published
 sort_order: 1
 config:
   capacity: 8
