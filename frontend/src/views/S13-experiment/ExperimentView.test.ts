@@ -251,7 +251,14 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
   });
 
   it("②에서 힌트 1→2→3(has_next=false 시 숨김)과 답을 기억만 하고, ④에서 context·hint_level·elapsed_ms로 제출한다", async () => {
-    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        misconceptions: [
+          { id: "sjf-always-optimal", text: "SJF는 항상 평균 대기 시간이 가장 짧다" },
+          { id: "rr-always-fast", text: "RR은 어떤 작업 조합에서도 빠르다" },
+        ],
+      }),
+    );
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
       {
         id: 101,
@@ -359,9 +366,44 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     });
     expect(wrapper.find("[data-testid='attempt-verdict-101']").text()).toBe("정답");
     expect(wrapper.find("[data-testid='attempt-verdict-102']").text()).toBe("오답");
-    expect(wrapper.find("[data-testid='attempt-misconception-102']").text()).toContain(
-      "rr-always-fast",
+    expect(wrapper.find("[data-testid='attempt-misconception-102']").text()).toBe(
+      "확인해 볼 오개념: RR은 어떤 작업 조합에서도 빠르다",
     );
+    expect(wrapper.text()).not.toContain("rr-always-fast");
+  });
+
+  it("④ 오개념 id와 맞는 문장이 실험 정보에 없으면 오개념 줄을 숨기고 id를 노출하지 않는다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        misconceptions: [{ id: "rr-always-fast", text: "RR은 어떤 작업 조합에서도 빠르다" }],
+      }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 111, key: "q1", kind: "predict", body: "질문 1", choices: ["A", "B"] },
+    ]);
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockResolvedValue({
+      attempt_id: null,
+      saved: false,
+      question_id: 111,
+      is_correct: false,
+      answer: "B",
+      explanation: "오답 해설",
+      misconception: "small-quantum-always-better",
+      created_at: "2026-12-19T00:00:00Z",
+    });
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("[data-testid='attempt-verdict-111']").text()).toBe("오답");
+    expect(wrapper.find("[data-testid='attempt-explanation-111']").text()).toBe("오답 해설");
+    expect(wrapper.find("[data-testid='attempt-misconception-111']").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("small-quantum-always-better");
   });
 
   it("④ 제출 실패 시 문제별 재시도 버튼이 동작하고, 429 RATE_LIMITED면 Retry-After 초를 안내한다", async () => {

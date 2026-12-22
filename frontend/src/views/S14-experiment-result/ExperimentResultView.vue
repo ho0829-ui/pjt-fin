@@ -77,6 +77,11 @@ const rootStyle = computed(() => ({
   "--exp-accent": buildingColorVar(accentSlug.value),
 }));
 
+/** 채점 응답의 오개념은 내부 id라서 실험 정보의 문장으로 바꾼다. 맞는 항목이 없으면 null. */
+function misconceptionText(id: string | null): string | null {
+  return experiment.value?.misconceptions.find((item) => item.id === id)?.text ?? null;
+}
+
 const resultCards = computed<NormalizedResultCard[]>(() => {
   if (resultSource.value === "handoff") {
     return handoffAttempts.value.map((item) => {
@@ -88,7 +93,7 @@ const resultCards = computed<NormalizedResultCard[]>(() => {
         answerLabel: "정답",
         answerText: formatAttemptAnswer(item.answer, q),
         explanation: item.explanation || null,
-        misconception: item.misconception,
+        misconception: misconceptionText(item.misconception),
       };
     });
   }

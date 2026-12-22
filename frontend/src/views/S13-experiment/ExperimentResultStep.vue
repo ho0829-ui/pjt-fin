@@ -3,6 +3,7 @@ import { computed, onMounted } from "vue";
 import { RouterLink } from "vue-router";
 
 import type { ApiError } from "@/api/errors";
+import type { ExperimentMisconceptionPublic } from "@/api/experiments";
 
 import {
   formatAnswerLabel,
@@ -19,6 +20,7 @@ const props = withDefaults(
     answers: Record<number, SavedQuizAnswer>;
     attemptStates: Record<number, AttemptState>;
     metrics: SimulatorMetricsSummary | null;
+    misconceptions: ExperimentMisconceptionPublic[];
     assignmentId?: number | null;
   }>(),
   {
@@ -46,6 +48,12 @@ const resultLink = computed(() => {
   }
   return path;
 });
+
+/** 채점 응답의 오개념은 내부 id라서 실험 정보의 문장으로 바꾼다. 맞는 항목이 없으면 null. */
+function misconceptionText(questionId: number): string | null {
+  const id = props.attemptStates[questionId]?.result?.misconception;
+  return props.misconceptions.find((item) => item.id === id)?.text ?? null;
+}
 
 function formatError(err?: ApiError): string {
   if (!err) return "";
@@ -139,11 +147,11 @@ onMounted(() => {
             {{ attemptStates[q.id]?.result?.explanation }}
           </p>
           <p
-            v-if="attemptStates[q.id]?.result?.misconception"
+            v-if="misconceptionText(q.id)"
             class="small misconception-note p-2 mb-0"
             :data-testid="`attempt-misconception-${q.id}`"
           >
-            확인해 볼 오개념: {{ attemptStates[q.id]?.result?.misconception }}
+            확인해 볼 오개념: {{ misconceptionText(q.id) }}
           </p>
         </template>
 
