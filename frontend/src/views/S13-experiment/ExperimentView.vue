@@ -945,6 +945,7 @@ defineExpose({
           <div v-if="isDesktop" class="assistant-col" data-testid="desktop-assistant-slot">
             <AssistantPanel
               :experiment-slug="experiment.slug"
+              :experiment-title="experiment.title"
               :simulator-state="assistantSimulatorState"
               :current-question-id="currentQuestionId"
             />
@@ -986,6 +987,7 @@ defineExpose({
             </div>
             <AssistantPanel
               :experiment-slug="experiment.slug"
+              :experiment-title="experiment.title"
               :simulator-state="assistantSimulatorState"
               :current-question-id="currentQuestionId"
             />

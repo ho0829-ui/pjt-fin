@@ -13,6 +13,8 @@ import TaChat from "./TaChat.vue";
  */
 const props = defineProps<{
   experimentSlug: string;
+  /** 화면에 보여 줄 실험 이름. slug는 조교 API로만 보낸다. */
+  experimentTitle: string;
   simulatorState: SimulatorState | null;
   currentQuestionId: number | null;
 }>();
@@ -48,14 +50,14 @@ const stateSummary = computed(() =>
         지금 보고 있는 화면: <span class="font-mono">{{ stateSummary }}</span>
       </span>
       <span v-else class="text-ink-subtle" data-testid="assistant-state-empty">
-        지금 보고 있는 화면: 실험 {{ experimentSlug }}
+        지금 보고 있는 화면: {{ experimentTitle }}
       </span>
       <span
         v-if="currentQuestionId !== null"
         class="text-ink-subtle"
         data-testid="assistant-question-id"
       >
-        보고 있는 예측 문제: 문항 {{ currentQuestionId }}
+        보고 있는 문항: 예측 문제
       </span>
     </div>
   </aside>
