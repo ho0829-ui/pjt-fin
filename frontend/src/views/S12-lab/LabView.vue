@@ -597,6 +597,8 @@ onBeforeUnmount(() => {
   .lab-stage {
     display: grid;
     flex: 1 1 0;
+    /* 줄 높이를 묶어 두지 않으면 창을 줄여도 캔버스가 줄지 않는다. */
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr) 23rem;
     gap: 0;
     min-height: 0;
@@ -616,6 +618,8 @@ onBeforeUnmount(() => {
   }
 
   .lab-stage__list {
+    /* 목록 속 낭독용 숨은 글자가 페이지 높이를 늘리지 않게 한다. */
+    position: relative;
     padding: 1.25rem 1rem;
     overflow-y: auto;
     scrollbar-width: thin;

@@ -157,7 +157,8 @@ onMounted(async () => {
       onDowngrade: (next) => {
         quality.value = next;
       },
-      onSuggest2D: showPoster,
+      // 가장 낮은 품질에서도 느리면 그대로 계속 그린다. 그림으로 바꾸면 새로고침해야 돌아온다.
+      onSuggest2D: () => {},
     });
     quality.value = detected.quality;
   } catch {
