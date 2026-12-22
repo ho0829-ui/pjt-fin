@@ -5,7 +5,7 @@
 | 폴더 | 사람 |
 |---|---|
 | `jaeho/` | 최재호 (A) |
-| `giyoung/` | 최기영 (B) |
+| `kiyoung/` | 최기영 (B) |
 
 ## 규칙
 - 파일: `<폴더>/YYYY-MM-DD.md` (KST 날짜). 형식은 `_template.md`
