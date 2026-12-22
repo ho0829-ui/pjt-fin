@@ -1,5 +1,7 @@
 import type * as THREE from "three";
 
+import type { RoomStage } from "./roomStageData";
+
 export type LabThemeKey = "engine_room" | "harbor_post_office" | "archive_stacks" | "locker_room";
 
 export type QualityTier = "high" | "medium" | "low" | "2d";
@@ -58,6 +60,8 @@ export interface LabSceneOptions {
   /** 정하면 이 물체들만 누를 수 있고 onSelect·onHover가 실험 slug 대신 spot id를 알린다. */
   spots?: LabSceneSpot[];
   onSpotsMove?: (positions: LabSceneSpotPosition[]) => void;
+  /** 정하면 방의 물건이 이 순서대로 들어온다. stage개까지 들어와 있는 방으로 시작한다. */
+  roomStages?: { stages: readonly RoomStage[]; stage: number };
   prefersReducedMotion?: boolean;
   /** Blender 방 모델을 불러오는 함수. 없으면 처음부터 기본 도형 연구실을 그린다. */
   loadModel?: (renderer: THREE.WebGLRenderer) => Promise<THREE.Group | null>;
@@ -72,6 +76,8 @@ export interface LabSceneHandle {
   setBenches(benches: LabBenchInput[]): void;
   setHighlight(slug: string | null): void;
   setSpots(spots: LabSceneSpot[]): void;
+  /** 방 모델이 아직 없으면 기억해 두었다가 받은 뒤에 들여온다. */
+  setRoomStage(stage: number): void;
   setQuality(quality: ActiveQualityTier): void;
   getStats(): LabSceneStats;
   dispose(): void;

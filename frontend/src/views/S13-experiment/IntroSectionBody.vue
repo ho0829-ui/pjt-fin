@@ -12,6 +12,8 @@ import { emphasizeTerms, layoutSection, type IntroSection } from "./introSection
 const props = defineProps<{
   section: IntroSection;
   conceptNames: string[];
+  /** 넓은 화면이라 접지 않고 두 줄로 펼친다 */
+  wide?: boolean;
 }>();
 
 /** 처음에 펼쳐 두는 문장 수. 글로 화면을 채우지 않게 하고, 따라 할 순서는 모두 보여 준다. */
@@ -28,7 +30,9 @@ const ordered = computed(() => layout.value.kind === "points" && layout.value.or
 
 const expanded = ref(false);
 const visiblePoints = computed(() =>
-  ordered.value || expanded.value ? points.value : points.value.slice(0, VISIBLE_POINTS),
+  ordered.value || expanded.value || props.wide
+    ? points.value
+    : points.value.slice(0, VISIBLE_POINTS),
 );
 const hiddenCount = computed(() => points.value.length - visiblePoints.value.length);
 
@@ -53,7 +57,7 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="root" class="intro-body">
+  <div ref="root" class="intro-body" :class="{ 'intro-body--wide': wide }">
     <template v-if="layout.kind === 'myths'">
       <p class="small text-ink-muted">카드를 눌러 사실을 확인해 보세요.</p>
       <details
@@ -161,6 +165,25 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
+}
+
+.intro-body--wide {
+  gap: 1.5rem;
+  font-size: 1.125rem;
+}
+
+.intro-body--wide .intro-lead :deep(.markdown-view) {
+  font-size: 1.5rem;
+}
+
+.intro-body--wide .intro-points {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.intro-body--wide .intro-point {
+  padding: 1.25rem;
 }
 
 .intro-point,

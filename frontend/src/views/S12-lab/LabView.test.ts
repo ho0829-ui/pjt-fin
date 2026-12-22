@@ -63,6 +63,7 @@ const mockSceneHandle: LabSceneHandle = {
   setBenches: vi.fn(),
   setHighlight: vi.fn(),
   setSpots: vi.fn(),
+  setRoomStage: vi.fn(),
   setQuality: vi.fn(),
   getStats: vi.fn(() => ({ calls: 12, geometries: 8, textures: 0, fps: 60 })),
   dispose: vi.fn(),

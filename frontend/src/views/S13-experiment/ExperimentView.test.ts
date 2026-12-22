@@ -13,6 +13,7 @@ import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
 
 import { resolveStartState } from "./configPriority";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
+import ExperimentScene from "./ExperimentScene.vue";
 import ExperimentView from "./ExperimentView.vue";
 
 vi.mock("@/api/advisor", async (importOriginal) => {
@@ -194,6 +195,65 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     await wrapper.find("[data-testid='scene-action-start']").trigger("click");
     await flushPromises();
     expect(wrapper.find("[data-testid='step-operate']").exists()).toBe(true);
+  });
+
+  it("손잡이를 누르면 글 칸이 전체 화면이 되고, 다시 누르면 돌아온다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ content: "## 개념 소개\n첫째다. 둘째다. 셋째다. 넷째다." }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const handle = wrapper.find("[data-testid='panel-handle']");
+    const stage = () => wrapper.find(".experiment-stage").classes();
+    expect(handle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(2);
+
+    await handle.trigger("click");
+    expect(handle.attributes("aria-expanded")).toBe("true");
+    expect(stage()).toContain("experiment-stage--wide");
+    // 넓은 화면에서는 접지 않고, 가려진 장면은 누를 수 없다
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(3);
+    expect(wrapper.find("[data-testid='s13-scene']").attributes("inert")).toBeDefined();
+
+    await handle.trigger("click");
+    expect(stage()).not.toContain("experiment-stage--wide");
+    expect(wrapper.find("[data-testid='s13-scene']").attributes("inert")).toBeUndefined();
+
+    // 조작 단계는 원래 화면을 다 쓰므로 손잡이가 없다
+    await handle.trigger("click");
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='panel-handle']").exists()).toBe(false);
+    expect(stage()).not.toContain("experiment-stage--wide");
+  });
+
+  it("설명을 읽고 단계를 나아가면 연구실이 채워지고, 전에 끝낸 실험은 완성된 채로 연다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ content: "## 개념 소개\n하나.\n\n## 결과 해석\n둘." }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const stage = () => wrapper.findComponent(ExperimentScene).props("roomStage");
+    expect(stage()).toBe(0);
+    await wrapper.find("[data-testid='intro-next-section']").trigger("click");
+    const afterReading = stage();
+    expect(afterReading).toBeGreaterThan(0);
+    // 앞 장으로 돌아가도 줄지 않는다
+    await wrapper.find("[data-testid='intro-section-0']").trigger("click");
+    expect(stage()).toBe(afterReading);
+    wrapper.unmount();
+
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      status: "completed",
+      last_state: null,
+    } as experimentsApi.ExperimentProgress);
+    const done = await mountS13(undefined, { authenticated: true });
+    await flushPromises();
+    const scene = done.wrapper.findComponent(ExperimentScene);
+    expect(scene.props("roomStage")).toBe(8);
+    expect(scene.props("shownStage")).toBe(8);
   });
 
   it("넓은 화면에서는 버튼으로 조교를 열고 닫는다", async () => {

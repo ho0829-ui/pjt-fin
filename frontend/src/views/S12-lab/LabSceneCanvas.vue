@@ -9,6 +9,7 @@ import type {
   LabBenchInput,
   LabModelState,
   LabSceneHandle,
+  LabSceneOptions,
   LabSceneSpot,
   LabSceneSpotPosition,
   LabSceneStats,
@@ -23,6 +24,10 @@ const props = defineProps<{
   focusSlug?: string | null;
   /** 정하면 이 물체들만 누를 수 있고 select·hover가 spot id를 알린다 */
   spots?: LabSceneSpot[];
+  /** 정하면 방의 물건이 이 순서대로 들어온다. stage는 처음에 이미 들어와 있는 수다. */
+  roomStages?: LabSceneOptions["roomStages"];
+  /** 지금 들어와 있어야 하는 수 */
+  roomStage?: number;
   quality: ActiveQualityTier;
   loadSceneModule?: () => Promise<typeof import("@/three/createLabScene")>;
 }>();
@@ -39,6 +44,7 @@ const emit = defineEmits<{
   select: [slug: string];
   hover: [slug: string | null];
   spotsMove: [positions: LabSceneSpotPosition[]];
+  modelState: [state: LabModelState];
   contextLost: [];
   frame: [nowMs: number, stats: LabSceneStats];
   initError: [];
@@ -83,11 +89,13 @@ onMounted(async () => {
       highlightedSlug: props.highlightedSlug,
       focusSlug: props.focusSlug,
       spots: props.spots,
+      roomStages: props.roomStages,
       onSpotsMove: (positions) => emit("spotsMove", positions),
       prefersReducedMotion: prefersReducedMotion(),
       loadModel: hasLabModel(theme) ? (renderer) => loadLabModel(theme, renderer) : undefined,
       onModelState: (state) => {
         modelState.value = state;
+        emit("modelState", state);
       },
       onSelect: (slug) => emit("select", slug),
       onHover: (slug) => emit("hover", slug),
@@ -97,6 +105,7 @@ onMounted(async () => {
         emit("frame", nowMs, stats);
       },
     });
+    if (props.roomStage !== undefined) sceneHandle.setRoomStage(props.roomStage);
   } catch {
     if (!unmounted) {
       emit("initError");
@@ -122,6 +131,13 @@ watch(
   () => props.spots,
   (next) => {
     if (next) sceneHandle?.setSpots(next);
+  },
+);
+
+watch(
+  () => props.roomStage,
+  (next) => {
+    if (next !== undefined) sceneHandle?.setRoomStage(next);
   },
 );
 

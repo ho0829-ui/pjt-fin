@@ -16,6 +16,7 @@ import {
   type CameraRig,
 } from "./layout";
 import { LOW_QUALITY_FPS_CAP } from "./quality";
+import { createRoomStages, type RoomStages } from "./roomStages";
 import { buildThemeSkin } from "./themes";
 import { readCssTokenColor } from "./tokens";
 import type {
@@ -109,6 +110,8 @@ export function createLabScene(
   let disposed = false;
   let modelLoading = Boolean(options.loadModel);
   let modelSlots: Map<string, ModelSlot> | null = null;
+  let roomStages: RoomStages | null = null;
+  let wantedStage = options.roomStages?.stage ?? 0;
 
   const width = canvas.clientWidth || canvas.width || 960;
   const height = canvas.clientHeight || canvas.height || 540;
@@ -816,6 +819,7 @@ export function createLabScene(
       updateCameraFov();
     }
     applyCameraTransform();
+    roomStages?.update(now);
 
     renderer.render(scene, camera);
     reportSpots();
@@ -898,6 +902,16 @@ export function createLabScene(
 
     rebuildBenches(latestBenches);
     const focused = options.focusSlug ? assignedSlots.get(options.focusSlug) : undefined;
+    if (options.roomStages) {
+      roomStages = createRoomStages(model, options.roomStages.stages, {
+        renderer,
+        keepObject: focused?.object ?? null,
+        reducedMotion,
+      });
+      roomStages.jumpTo(options.roomStages.stage);
+      // 방을 잠깐 보여 준 뒤에 새 물건을 들여온다.
+      roomStages.setStage(wantedStage, performance.now() + 600);
+    }
     if (focused) {
       focusPoint.copy(focused.center);
       hasFocus = true;
@@ -944,6 +958,11 @@ export function createLabScene(
       hoveredSlug = null;
       applySpots();
       updateHighlightRing();
+    },
+    setRoomStage(stage: number): void {
+      if (disposed) return;
+      wantedStage = stage;
+      roomStages?.setStage(stage, performance.now());
     },
     setQuality(nextQuality: ActiveQualityTier): void {
       if (disposed) return;

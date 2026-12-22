@@ -24,10 +24,12 @@ import SimulatorHost from "@/simulators/SimulatorHost.vue";
 import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
 import { useAuthStore } from "@/stores/auth";
 import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
+import { ROOM_STAGE_COUNT, roomStageFor } from "@/three/roomStageData";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
 
 import AssignmentBanner from "./AssignmentBanner.vue";
 import { extractValidLastState, resolveStartState } from "./configPriority";
+import { learningProgress } from "./learningProgress";
 import ExperimentIntroStep from "./ExperimentIntroStep.vue";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
 import ExperimentResultStep from "./ExperimentResultStep.vue";
@@ -575,6 +577,32 @@ const sceneStartLabel = computed(() => {
   return questions.value.length > 0 ? "예측 퀴즈 풀기 →" : "실험 시작하기 →";
 });
 
+// --- 진도에 따라 채워지는 연구실 ---
+const introRatio = ref(0);
+/** 장면에 이미 보여 준 단계. 조작 단계에 다녀와도 그 뒤에 들어온 물건만 새로 보여 준다. */
+const shownRoomStage = ref(0);
+const roomStage = computed(() =>
+  roomStageFor(
+    learningProgress({
+      introRatio: introRatio.value,
+      questionCount: questions.value.length,
+      answeredCount: answeredQuestions.value.length,
+      maxStep: maxReachedStep.value,
+      completedBefore: initialProgress.value?.status === "completed",
+    }),
+  ),
+);
+// 새 실험을 열면 빈 방에서 시작하고, 전에 끝낸 실험은 처음부터 완성된 방을 보여 준다.
+watch(initialProgress, (progress) => {
+  introRatio.value = 0;
+  shownRoomStage.value = progress?.status === "completed" ? ROOM_STAGE_COUNT : 0;
+});
+
+// --- 전체 화면 학습 ---
+/** 손잡이를 눌러 오른쪽 칸을 화면 끝까지 늘렸는지. 조작 단계는 원래 화면을 다 쓴다. */
+const panelWide = ref(false);
+const isPanelWide = computed(() => isDesktop.value && panelWide.value && !operating.value);
+
 function openAssistantFromScene(): void {
   assistantDrawerOpen.value = true;
 }
@@ -854,10 +882,15 @@ defineExpose({
         :class="{
           'experiment-stage--operate': operating,
           'experiment-stage--intro': currentStep === 1,
+          'experiment-stage--wide': isPanelWide,
         }"
       >
         <ExperimentScene
           v-if="isDesktop ? !operating : currentStep === 1"
+          v-model:shown-stage="shownRoomStage"
+          :room-stage="roomStage"
+          :covered="isPanelWide"
+          :inert="isPanelWide || undefined"
           :experiment="experiment"
           :live="isDesktop"
           :start-label="sceneStartLabel"
@@ -866,7 +899,26 @@ defineExpose({
           @concept="introRef?.showConcept($event)"
         />
 
-        <div class="experiment-panel" :class="{ 'experiment-panel--steps': !operating }">
+        <button
+          v-if="isDesktop && !operating"
+          type="button"
+          class="panel-handle"
+          :aria-expanded="isPanelWide"
+          aria-controls="s13-panel"
+          :aria-label="isPanelWide ? '원래 크기로 줄이기' : '전체 화면으로 학습하기'"
+          :title="isPanelWide ? '원래 크기로 줄이기' : '전체 화면으로 학습하기'"
+          data-testid="panel-handle"
+          @click="panelWide = !panelWide"
+        >
+          <span class="panel-handle__grip" aria-hidden="true"></span>
+          <span class="panel-handle__arrow" aria-hidden="true"></span>
+        </button>
+
+        <div
+          id="s13-panel"
+          class="experiment-panel"
+          :class="{ 'experiment-panel--steps': !operating }"
+        >
           <div
             v-if="saveError"
             role="status"
@@ -914,6 +966,8 @@ defineExpose({
             ref="introRef"
             :experiment="experiment"
             :has-questions="questions.length > 0"
+            :wide="isPanelWide"
+            @read="introRatio = Math.max(introRatio, $event)"
             @next="goToStep(2)"
             @skip-to-operate="goToStep(3)"
           />
@@ -1112,10 +1166,96 @@ defineExpose({
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /*
+   * 글 칸은 장면 위로 겹쳐 늘어난다. 장면의 크기는 그대로라 늘어나는 동안 3D를 다시 맞추지 않는다.
+   */
+  .experiment-stage > :first-child {
+    grid-area: 1 / 1;
+  }
+
   .experiment-panel--steps {
+    z-index: 12;
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: end;
+    width: var(--panel-width);
     padding: 1.5rem 2rem;
     overflow-y: auto;
     border-left: 1px solid var(--color-line);
+    transition: width 320ms ease;
+  }
+
+  .experiment-stage--wide .experiment-panel--steps {
+    width: 100%;
+    border-left: 0;
+  }
+
+  /* 글이 한 줄에 너무 길어지지 않게 가운데로 모은다. */
+  .experiment-stage--wide .experiment-panel--steps > * {
+    width: 100%;
+    max-width: 64rem;
+    margin-inline: auto;
+  }
+
+  .panel-handle {
+    position: absolute;
+    top: 50%;
+    right: var(--panel-width);
+    z-index: 13;
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 6rem;
+    padding: 0;
+    color: var(--color-ink-strong);
+    background-color: var(--color-card);
+    border: 1px solid var(--color-line);
+    border-right: 0;
+    border-radius: 1rem 0 0 1rem;
+    transform: translateY(-50%);
+    transition:
+      right 320ms ease,
+      background-color 120ms ease;
+  }
+
+  .panel-handle:hover {
+    background-color: color-mix(in srgb, var(--exp-accent) 25%, var(--color-card));
+  }
+
+  .panel-handle__grip {
+    width: 0.25rem;
+    height: 2.25rem;
+    background-color: var(--exp-accent);
+    border-radius: 999px;
+  }
+
+  .panel-handle__arrow {
+    width: 0.55rem;
+    height: 0.55rem;
+    border: solid currentcolor;
+    border-width: 0 0 2px 2px;
+    transform: translateX(0.1rem) rotate(45deg);
+  }
+
+  /* 다 늘어나면 왼쪽 끝에 붙어, 다시 누르면 오른쪽으로 돌아간다. */
+  .experiment-stage--wide .panel-handle {
+    right: calc(100% - 2.25rem);
+    border-right: 1px solid var(--color-line);
+    border-left: 0;
+    border-radius: 0 1rem 1rem 0;
+  }
+
+  .experiment-stage--wide .panel-handle__arrow {
+    order: -1;
+    transform: translateX(-0.1rem) rotate(-135deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .experiment-panel--steps,
+    .panel-handle {
+      transition: none;
+    }
   }
 
   .experiment-stage--operate .experiment-panel {
@@ -1152,6 +1292,10 @@ defineExpose({
     z-index: 14;
     width: 24rem;
     max-width: calc(100% - 2rem);
+  }
+
+  .experiment-stage--wide .assistant-drawer {
+    right: 1rem;
   }
 
   /* 조작 단계에서는 간트 차트·결과 표를 가리지 않게 오른쪽 설정 칸 위에 놓는다. */

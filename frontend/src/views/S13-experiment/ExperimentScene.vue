@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { getBuilding } from "@/api/buildings";
 import type { ExperimentDetail } from "@/api/experiments";
 import { useThemeStore } from "@/stores/theme";
+import { hasLabModel } from "@/three/assets";
+import { assignModelNodes } from "@/three/layout";
 import { createFpsMonitor, detectDeviceQuality, type FpsMonitor } from "@/three/quality";
+import { ROOM_STAGE_COUNT, ROOM_STAGES } from "@/three/roomStageData";
 import type {
   ActiveQualityTier,
   LabBenchInput,
@@ -26,7 +29,14 @@ const props = defineProps<{
   live: boolean;
   /** 실험대를 누르면 할 일. 없으면(설명 단계가 아니면) 실험대와 개념 이름표를 누를 수 없다. */
   startLabel?: string | null;
+  /** 학습 진도에 맞는 방의 단계. 물건이 이만큼 들어와 있다. */
+  roomStage: number;
+  /** 전체 화면으로 학습하는 동안에는 장면이 가려져 있다. */
+  covered?: boolean;
 }>();
+
+/** 화면에 보여 준 단계. 장면이 사라졌다 다시 떠도 그 뒤에 들어온 것만 새로 보여 준다. */
+const shownStage = defineModel<number>("shownStage", { required: true });
 
 const emit = defineEmits<{
   start: [];
@@ -73,6 +83,37 @@ const looseActions = computed(() =>
   props.live ? actions.value.filter(({ position }) => position === null) : [],
 );
 
+// --- 진도에 따라 채워지는 방 ---
+const stages = computed(() => (hasLabModel(theme.value) ? ROOM_STAGES[theme.value] : null));
+const modelReady = ref(false);
+const initialStages = computed(() =>
+  stages.value ? { stages: stages.value, stage: shownStage.value } : undefined,
+);
+const ownNode = computed(
+  () =>
+    assignModelNodes(benches.value).find(({ bench }) => bench.slug === props.experiment.slug)?.node,
+);
+const arrival = ref("");
+let arrivalTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch([modelReady, () => props.roomStage, () => props.covered], ([isReady, stage, covered]) => {
+  // 가려져 있는 동안 들어온 것은 다시 보일 때 알린다.
+  if (!isReady || covered || !stages.value || stage === shownStage.value) return;
+  const names = stages.value
+    .slice(shownStage.value, stage)
+    // 이 실험을 맡은 물체는 처음부터 있었으므로 새로 들어왔다고 하지 않는다.
+    .filter(({ regions, nodes = [] }) => regions || nodes.some((node) => node !== ownNode.value))
+    .map(({ label }) => label);
+  shownStage.value = stage;
+  if (names.length === 0) return;
+  arrival.value =
+    stage >= ROOM_STAGE_COUNT
+      ? "연구실을 완성했어요!"
+      : `새로 들어왔어요: ${[...new Set(names)].join(", ")}`;
+  if (arrivalTimer) clearTimeout(arrivalTimer);
+  arrivalTimer = setTimeout(() => (arrival.value = ""), 4000);
+});
+
 function run(id: string): void {
   if (id === "start") emit("start");
   else if (id === "ask") emit("ask");
@@ -84,6 +125,7 @@ function showPoster(): void {
   quality.value = null;
   monitor = null;
   positions.value = [];
+  modelReady.value = false;
 }
 
 function handleVisibilityChange(): void {
@@ -124,6 +166,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   unmounted = true;
+  if (arrivalTimer) clearTimeout(arrivalTimer);
   document.removeEventListener("visibilitychange", handleVisibilityChange);
 });
 </script>
@@ -140,14 +183,32 @@ onBeforeUnmount(() => {
       :highlighted-slug="hovered"
       :focus-slug="experiment.slug"
       :spots="spots"
+      :room-stages="initialStages"
+      :room-stage="covered ? shownStage : roomStage"
       :quality="quality"
       @select="run"
       @hover="hovered = $event"
       @spots-move="positions = $event"
+      @model-state="modelReady = $event === 'ready'"
       @frame="(now: number) => monitor?.recordFrame(now)"
       @context-lost="showPoster"
       @init-error="showPoster"
     />
+    <div v-if="modelReady && stages" class="room-progress" data-testid="room-progress">
+      <span class="room-progress__label">
+        연구실 완성도 <strong>{{ roomStage }} / {{ ROOM_STAGE_COUNT }}</strong>
+      </span>
+      <span class="room-progress__track" aria-hidden="true">
+        <span
+          v-for="step in ROOM_STAGE_COUNT"
+          :key="step"
+          class="room-progress__step"
+          :class="{ 'is-filled': step <= roomStage }"
+        ></span>
+      </span>
+      <span class="room-progress__arrival" role="status">{{ arrival }}</span>
+    </div>
+
     <button
       v-for="action in placedActions"
       :key="action.id"
@@ -231,6 +292,57 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.room-progress {
+  position: absolute;
+  top: 1rem;
+  left: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 13rem;
+  padding: 0.75rem 1rem;
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  background-color: var(--color-card);
+  border-radius: 1rem;
+  pointer-events: none;
+}
+
+.room-progress__label {
+  display: flex;
+  justify-content: space-between;
+}
+
+.room-progress__label strong {
+  color: var(--color-ink-strong);
+}
+
+.room-progress__track {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.room-progress__step {
+  flex: 1 1 0;
+  height: 0.375rem;
+  background-color: var(--color-line);
+  border-radius: 999px;
+  transition: background-color 400ms ease;
+}
+
+.room-progress__step.is-filled {
+  background-color: var(--exp-accent);
+}
+
+.room-progress__arrival {
+  color: var(--color-ink-strong);
+  font-weight: 700;
+}
+
+.room-progress__arrival:empty {
+  display: none;
 }
 
 /* 누를 수 있는 물체 위에 뜨는 이름표. 가장자리에서 잘리지 않게 안쪽으로 민다. */
