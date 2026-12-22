@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -111,7 +113,9 @@ def test_collect_videos_skips_existing_and_stores_metadata_only(
 
     def handler(request: httpx.Request) -> httpx.Response:
         qs = parse_qs(request.url.query.decode("utf-8"))
-        assert qs["key"] == [fake_key]
+        assert request.headers["X-Goog-Api-Key"] == fake_key
+        assert fake_key not in str(request.url)
+        assert "key" not in qs
         assert qs["part"] == ["snippet"]
         assert qs["type"] == ["video"]
         assert qs["relevanceLanguage"] == ["ko"]
@@ -208,19 +212,33 @@ def test_collect_videos_stops_at_90_calls_quota_limit(
     assert len(saved) == 90
 
 
+def _raise_connect_error(request: httpx.Request) -> httpx.Response:
+    # Worst case: the raw error text quotes both the URL and the headers.
+    raise httpx.ConnectError(f"failed connecting to {request.url} {request.headers}")
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        pytest.param(_raise_connect_error, "ConnectError", id="transport-error"),
+        pytest.param(lambda _: httpx.Response(403, text="quota"), "HTTP 403", id="http-403"),
+        pytest.param(lambda _: httpx.Response(200, text="<html>"), "invalid JSON", id="not-json"),
+    ],
+)
 def test_collect_videos_error_never_leaks_api_key(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    handler: Callable[[httpx.Request], httpx.Response],
+    expected: str,
 ) -> None:
     fake_key = secrets.token_urlsafe(24)
     monkeypatch.setenv("YOUTUBE_API_KEY", fake_key)
+    caplog.set_level(logging.DEBUG, logger="httpx")  # apps.assistant raises it to WARNING
 
     out_dir = tmp_path / "fixtures"
     content_dir = tmp_path / "content"
     _write_content_concepts(content_dir, 1)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError(f"failed connecting to {request.url}")
 
     _patch_youtube_transport(monkeypatch, handler)
 
@@ -231,7 +249,59 @@ def test_collect_videos_error_never_leaks_api_key(
             content_dir=str(content_dir),
         )
 
-    assert fake_key not in str(exc_info.value)
+    assert expected in str(exc_info.value)
+    assert fake_key not in "".join(traceback.format_exception(exc_info.value))
+    assert fake_key not in caplog.text
+
+
+def test_collect_videos_non_ascii_api_key_fails_without_leaking(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_key = f"{secrets.token_urlsafe(24)}키"
+    monkeypatch.setenv("YOUTUBE_API_KEY", fake_key)
+    content_dir = tmp_path / "content"
+    _write_content_concepts(content_dir, 1)
+    _patch_youtube_transport(monkeypatch, lambda _: httpx.Response(200, json={"items": []}))
+
+    with pytest.raises(CommandError) as exc_info:
+        call_command(
+            "collect_videos",
+            out=str(tmp_path / "fixtures"),
+            content_dir=str(content_dir),
+        )
+
+    assert "UnicodeEncodeError" in str(exc_info.value)
+    assert fake_key not in "".join(traceback.format_exception(exc_info.value))
+
+
+def test_collect_videos_logs_and_output_never_contain_api_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake_key = secrets.token_urlsafe(24)
+    monkeypatch.setenv("YOUTUBE_API_KEY", fake_key)
+    caplog.set_level(logging.DEBUG, logger="httpx")  # apps.assistant raises it to WARNING
+
+    content_dir = tmp_path / "content"
+    _write_content_concepts(content_dir, 1)
+    _patch_youtube_transport(monkeypatch, lambda _: httpx.Response(200, json={"items": []}))
+
+    call_command(
+        "collect_videos",
+        dry_run=True,
+        out=str(tmp_path / "fixtures"),
+        content_dir=str(content_dir),
+    )
+
+    # httpx does log the request URL, so the check below is not vacuous.
+    assert youtube.YOUTUBE_SEARCH_URL in caplog.text
+    assert fake_key not in caplog.text
+    captured = capsys.readouterr()
+    assert "calls=1" in captured.out
+    assert fake_key not in captured.out + captured.err
 
 
 def test_collect_videos_limit_prioritizes_most_linked_collected_concepts(

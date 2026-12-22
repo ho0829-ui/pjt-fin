@@ -61,7 +61,10 @@ class Command(BaseCommand):
         parser.add_argument(
             "--dry-run",
             action="store_true",
-            help="Run searches and report stats without writing videos.json.",
+            help=(
+                "Report stats without writing videos.json. Searches are still sent, "
+                "so this uses the daily quota like a normal run (100 units per search)."
+            ),
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
