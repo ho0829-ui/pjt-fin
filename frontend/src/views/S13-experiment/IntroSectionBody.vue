@@ -71,7 +71,7 @@ defineExpose({
       >
         <summary class="intro-myth__claim">
           <span class="intro-myth__tag">오해</span>
-          <span>{{ myth.claim }}</span>
+          <MarkdownView :source="myth.claim" />
         </summary>
         <div class="intro-myth__fact">
           <span class="intro-myth__tag intro-myth__tag--fact">사실</span>
@@ -264,6 +264,7 @@ defineExpose({
   transform: rotate(-135deg);
 }
 
+.intro-myth__claim :deep(.markdown-view),
 .intro-myth__fact :deep(.markdown-view) {
   color: var(--color-ink-strong);
   font-weight: 600;

@@ -741,7 +741,7 @@ defineExpose({
               :aria-current="st.status === 'active' ? 'step' : undefined"
               :data-testid="`url-station-${st.stage}`"
             >
-              <span class="small text-ink-subtle d-block">{{ STAGE_STATIONS[st.stage] }}</span>
+              <span class="small text-ink d-block">{{ STAGE_STATIONS[st.stage] }}</span>
               <strong class="d-block text-ink-strong">{{ STAGE_LABELS[st.stage] }}</strong>
               <span class="station-status small" :data-testid="`url-station-status-${st.stage}`">
                 <template v-if="st.status === 'skipped'">생략</template>

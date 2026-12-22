@@ -109,7 +109,7 @@ function ctaLabel(slug: string): string {
 
 @media (min-width: 992px) {
   .lab-2d-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
