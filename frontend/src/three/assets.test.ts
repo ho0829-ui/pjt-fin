@@ -44,6 +44,7 @@ import {
   loadLabModel,
 } from "./assets";
 import { isModelNode, MODEL_BENCH_NODES, MODEL_FLAGSHIP_NODE } from "./layout";
+import { ROOM_STAGES } from "./roomStageData";
 import type { LabThemeKey } from "./types";
 
 describe("three/assets glb 교체 자리", () => {
@@ -97,6 +98,25 @@ describe("three/assets glb 교체 자리", () => {
       const matches = json.nodes.filter((node) => isModelNode(node.name, role));
       expect(matches, role).toHaveLength(1);
     }
+  });
+
+  it.each(themes)("%s 모델에 단계별 물건과 그림자 그림이 있다", (theme) => {
+    const { url, shadowsUrl } = LAB_ASSETS[theme];
+    const glb = readFileSync(resolve("public", `.${url}`));
+    const { nodes } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))) as {
+      nodes: { name: string }[];
+    };
+    ROOM_STAGES[theme].forEach(({ props, nodes: named = [] }, stage) => {
+      const pieces = nodes.filter(({ name }) => name.startsWith(`STAGE${stage + 1}_`));
+      expect(pieces.length > 0, `${stage + 1}단계 물건`).toBe(Boolean(props));
+      for (const role of named) {
+        expect(
+          nodes.some(({ name }) => isModelNode(name, role)),
+          role,
+        ).toBe(true);
+      }
+    });
+    expect(existsSync(resolve("public", `.${shadowsUrl}`))).toBe(true);
   });
 
   it("알 수 없는 테마나 빈 테마에는 모델이 없다", () => {
