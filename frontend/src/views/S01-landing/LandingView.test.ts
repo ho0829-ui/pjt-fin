@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
+import type { AuthSession } from "@/api/client";
 import { ApiError } from "@/api/errors";
 import * as goldenBellApi from "@/api/goldenBell";
 import { useAuthStore } from "@/stores/auth";
@@ -30,25 +31,27 @@ function makeEvent(overrides: Partial<goldenBellApi.GbEvent> = {}): goldenBellAp
   };
 }
 
+const verifiedSession: AuthSession = {
+  access_token: "test-token",
+  token_type: "Bearer",
+  expires_in: 900,
+  user: {
+    id: 1,
+    email: "s01@example.com",
+    nickname: "첫화면",
+    role: "user",
+    email_verified: true,
+    auth_provider: "local",
+    created_at: "2026-12-19T00:00:00Z",
+  },
+};
+
 async function mountS01(authState: "anonymous" | "authenticated" | "restoring" = "anonymous") {
   const pinia = createPinia();
   setActivePinia(pinia);
   const auth = useAuthStore();
   if (authState === "authenticated") {
-    auth.setSession({
-      access_token: "test-token",
-      token_type: "Bearer",
-      expires_in: 900,
-      user: {
-        id: 1,
-        email: "s01@example.com",
-        nickname: "첫화면",
-        role: "user",
-        email_verified: true,
-        auth_provider: "local",
-        created_at: "2026-12-19T00:00:00Z",
-      },
-    });
+    auth.setSession(verifiedSession);
   } else if (authState === "anonymous") {
     auth.initialized = true;
   }
@@ -93,11 +96,11 @@ describe("S01 첫 화면 — 히어로", () => {
     );
   });
 
-  it("비로그인이면 캠퍼스 둘러보기와 로그인 두 버튼", async () => {
+  it("비로그인이면 캠퍼스로 가기와 로그인 두 버튼", async () => {
     const { wrapper } = await mountS01("anonymous");
-    expect(wrapper.get("[data-testid='s01-explore']").attributes("href")).toBe("/campus");
+    expect(wrapper.get("[data-testid='s01-actions']").findAll("a")).toHaveLength(2);
+    expect(wrapper.get("[data-testid='s01-go-campus']").attributes("href")).toBe("/campus");
     expect(wrapper.get("[data-testid='s01-login']").attributes("href")).toBe("/login");
-    expect(wrapper.find("[data-testid='s01-go-campus']").exists()).toBe(false);
   });
 
   it("로그인 상태면 캠퍼스로 가기 하나만 보인다", async () => {
@@ -107,31 +110,42 @@ describe("S01 첫 화면 — 히어로", () => {
     expect(wrapper.get("[data-testid='s01-go-campus']").text()).toBe("캠퍼스로 가기");
     expect(wrapper.get("[data-testid='s01-go-campus']").attributes("href")).toBe("/campus");
     expect(wrapper.find("[data-testid='s01-login']").exists()).toBe(false);
-    expect(wrapper.find("[data-testid='s01-explore']").exists()).toBe(false);
   });
 
-  it("세션 복구 중에는 두 버튼 모두 같은 크기의 숨은 자리만 둔다(문구가 바뀌며 깜빡이지 않게)", async () => {
+  it("세션 복구 중에도 캠퍼스 버튼은 바로 보이고, 로그인은 같은 크기의 숨은 자리만 둔다", async () => {
     const { wrapper } = await mountS01("restoring");
+    const campus = wrapper.get("[data-testid='s01-go-campus']");
+    expect(campus.attributes("href")).toBe("/campus");
+    expect(campus.classes()).not.toContain("invisible");
+    expect(campus.attributes("aria-hidden")).toBeUndefined();
+
     expect(wrapper.find("[data-testid='s01-login']").exists()).toBe(false);
-    expect(wrapper.find("[data-testid='s01-explore']").exists()).toBe(false);
-    expect(wrapper.find("[data-testid='s01-go-campus']").exists()).toBe(false);
-    for (const id of ["s01-cta-placeholder", "s01-auth-placeholder"]) {
-      const el = wrapper.get(`[data-testid='${id}']`);
-      expect(el.attributes("aria-hidden")).toBe("true");
-      expect(el.classes()).toContain("invisible");
-    }
-    expect(wrapper.get("[data-testid='s01-actions']").findAll("a")).toHaveLength(0);
+    const placeholder = wrapper.get("[data-testid='s01-auth-placeholder']");
+    expect(placeholder.attributes("aria-hidden")).toBe("true");
+    expect(placeholder.classes()).toContain("invisible");
+    expect(wrapper.get("[data-testid='s01-actions']").findAll("a")).toHaveLength(1);
   });
 
-  it("세션 복구가 끝나면 숨은 자리가 실제 버튼으로 바뀐다", async () => {
-    const { wrapper } = await mountS01("restoring");
-    const auth = useAuthStore();
-    auth.initialized = true;
-    await flushPromises();
-    expect(wrapper.find("[data-testid='s01-cta-placeholder']").exists()).toBe(false);
-    expect(wrapper.get("[data-testid='s01-explore']").text()).toBe("캠퍼스 둘러보기");
-    expect(wrapper.get("[data-testid='s01-login']").attributes("href")).toBe("/login");
-  });
+  it.each(["anonymous", "authenticated"] as const)(
+    "세션 복구가 끝나도(%s) 캠퍼스 버튼은 같은 요소·같은 문구로 남는다",
+    async (result) => {
+      const { wrapper } = await mountS01("restoring");
+      const before = wrapper.get("[data-testid='s01-go-campus']");
+      const elementBefore = before.element;
+      expect(before.text()).toBe("캠퍼스로 가기");
+
+      const auth = useAuthStore();
+      if (result === "authenticated") auth.setSession(verifiedSession);
+      else auth.initialized = true;
+      await flushPromises();
+
+      const after = wrapper.get("[data-testid='s01-go-campus']");
+      expect(after.element).toBe(elementBefore);
+      expect(after.text()).toBe("캠퍼스로 가기");
+      expect(wrapper.find("[data-testid='s01-auth-placeholder']").exists()).toBe(false);
+      expect(wrapper.find("[data-testid='s01-login']").exists()).toBe(result === "anonymous");
+    },
+  );
 });
 
 describe("S01 핵심 기능 카드", () => {
@@ -175,7 +189,7 @@ describe("S01 골든벨 배너", () => {
     expect(eventsMock).toHaveBeenCalledTimes(1);
     expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
     expect(wrapper.get("h1").text()).toBe("CS 실험 캠퍼스");
-    expect(wrapper.find("[data-testid='s01-explore']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='s01-go-campus']").exists()).toBe(true);
     expect(wrapper.find("[data-testid='s01-features']").exists()).toBe(true);
   });
 
