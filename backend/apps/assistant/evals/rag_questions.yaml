@@ -287,6 +287,7 @@ questions:
     answers:
       - { experiment: db-index, heading: "결과 해석" }
       - { experiment: db-index, heading: "자주 하는 오해" }
+      - { experiment: query-plan-and-tuning, heading: "실행 계획 읽기" }
     points:
       - "찾는 행이 많고 표 곳곳에 흩어져 있을 때다"
       - "행마다 데이터 페이지를 무작위로 읽는 비용이 쌓인다"
@@ -346,7 +347,6 @@ questions:
     question: "회원 한 명의 글을 최신순으로 20개 가져올 때 복합 인덱스의 열은 어떤 순서로 두어야 하나요?"
     answers:
       - { experiment: query-plan-and-tuning, heading: "복합 인덱스의 열 순서" }
-      - { experiment: query-plan-and-tuning, heading: "자주 하는 오해" }
     points:
       - "등호 조건인 user_id를 앞에, 정렬에 쓰는 created_at을 뒤에 둔다"
       - "회원의 구간을 찾은 뒤 정렬된 순서대로 20개만 읽고 멈춘다"
@@ -492,6 +492,7 @@ questions:
     experiment: heap-and-priority-queue
     question: "힙 배열을 찍어 봤는데 순서가 뒤죽박죽이에요. 잘못 만든 건가요?"
     answers:
+      - { experiment: heap-and-priority-queue, heading: "개념 소개" }
       - { experiment: heap-and-priority-queue, heading: "자주 하는 오해" }
     points:
       - "잘못이 아니다"
