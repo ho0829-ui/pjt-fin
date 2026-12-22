@@ -86,15 +86,30 @@ const sanitizedHtml = computed(() => {
 .ta-markdown :deep(h1),
 .ta-markdown :deep(h2),
 .ta-markdown :deep(h3),
-.ta-markdown :deep(h4) {
+.ta-markdown :deep(h4),
+.ta-markdown :deep(h5),
+.ta-markdown :deep(h6) {
   color: var(--color-ink-strong);
+  font-size: 1.05em;
+  font-weight: 700;
+  line-height: 1.5;
   margin-top: 1.25rem;
   margin-bottom: 0.5rem;
 }
 
+/* 답변 글은 말풍선 안의 짧은 글이라 제목도 본문보다 조금만 크게 한다(Bootstrap 기본값은 최대 2.5rem). */
+.ta-markdown :deep(h1) {
+  font-size: 1.2em;
+}
+
+.ta-markdown :deep(h2) {
+  font-size: 1.125em;
+}
+
 .ta-markdown :deep(h1:first-child),
 .ta-markdown :deep(h2:first-child),
-.ta-markdown :deep(h3:first-child) {
+.ta-markdown :deep(h3:first-child),
+.ta-markdown :deep(h4:first-child) {
   margin-top: 0;
 }
 

@@ -45,6 +45,7 @@ import {
   type SubmittedAttemptRecord,
 } from "./quizTypes";
 import ResumeBanner from "./ResumeBanner.vue";
+import { readSavedQuiz, withoutSavedQuiz, withSavedQuiz } from "./savedQuiz";
 
 const PROGRESS_SAVE_DEBOUNCE_MS = 3000;
 const DESKTOP_BREAKPOINT_QUERY = "(min-width: 992px)";
@@ -70,6 +71,8 @@ const assignmentBannerMode = ref<"none" | "loaded" | "unauthenticated" | "error"
 /** 배너에 답하지 않았을 때 기본은 "처음부터"(false). "이어서 하기" 선택 시에만 true로 전환한다. */
 const useResumedState = ref(false);
 const resumePromptDismissed = ref(false);
+/** "처음부터"를 고르면 저장돼 있던 시뮬레이터 상태를 답과 함께 다시 저장하지 않는다. */
+const savedStateDiscarded = ref(false);
 const simulatorResetCounter = ref(0);
 
 const currentStep = ref<ExperimentStep>(1);
@@ -104,6 +107,7 @@ const lastFailedSavePayload = ref<ExperimentProgressUpdate | null>(null);
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveState: SimulatorState | null = null;
 let pendingSaveFromHost = false;
+let pendingAnswerSave = false;
 let desktopMediaQuery: MediaQueryList | null = null;
 let loadSeq = 0;
 
@@ -233,7 +237,8 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
       return;
     }
     currentProgressStatus.value = updated.status;
-    if (payload.last_state !== undefined && payload.last_state !== null) {
+    // 답만 저장했을 때(아직 조작 전)는 예전 시뮬레이터 상태가 그대로 남아 있어 이어서 할 수 있다.
+    if (payload.last_state && latestSimulatorState.value !== null) {
       resumePromptDismissed.value = true;
     }
     saveError.value = null;
@@ -245,6 +250,37 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
     saveError.value = normalizeApiError(err);
     lastFailedSavePayload.value = payload;
   }
+}
+
+/** 상태를 저장하면서, 채점 전이면 예측 답도 함께 싣는다. 과제 풀이의 답은 싣지 않는다. */
+function saveInProgress(state: SimulatorState | Record<string, unknown>): void {
+  pendingAnswerSave = false;
+  const lastState: Record<string, unknown> = { ...state };
+  const attempts = initialProgress.value?.attempts;
+  const canSaveQuiz = attempts !== undefined && assignment.value === null && !quizLocked.value;
+  void sendProgressSave({
+    status: "in_progress",
+    last_state: canSaveQuiz
+      ? withSavedQuiz(lastState, questions.value, quizAnswers.value, attempts)
+      : lastState,
+  });
+}
+
+/** 답을 고르면 조작을 시작하기 전이어도 같은 3초 뒤에 저장한다. */
+function scheduleAnswerSave(): void {
+  if (!authStore.isAuthenticated || !experiment.value) return;
+  if (assignment.value !== null || quizLocked.value) return;
+  pendingAnswerSave = true;
+  clearDebounceTimer();
+  debounceTimer = setTimeout(flushPendingStateSave, PROGRESS_SAVE_DEBOUNCE_MS);
+}
+
+/** 답만 저장할 때 함께 둘 조작 상태. 아직 조작하지 않았으면 전에 저장된 상태를 지우지 않는다. */
+function stateBesideAnswers(): SimulatorState | Record<string, unknown> | null {
+  if (!experiment.value) return null;
+  if (latestSimulatorState.value) return latestSimulatorState.value;
+  const saved = savedStateDiscarded.value ? null : validSavedLastState.value;
+  return saved ? withoutSavedQuiz(saved) : { type: experiment.value.type_key };
 }
 
 function scheduleStateSave(state: SimulatorState): void {
@@ -259,9 +295,7 @@ function scheduleStateSave(state: SimulatorState): void {
     const toSave = pendingSaveState;
     pendingSaveState = null;
     debounceTimer = null;
-    if (toSave) {
-      void sendProgressSave({ status: "in_progress", last_state: toSave });
-    }
+    if (toSave) saveInProgress(toSave);
   }, PROGRESS_SAVE_DEBOUNCE_MS);
 }
 
@@ -280,25 +314,27 @@ function handleSimulatorActivity(): void {
     pendingSaveState = null;
     if (toSave) {
       latestSimulatorState.value = toSave;
-      void sendProgressSave({ status: "in_progress", last_state: toSave });
+      saveInProgress(toSave);
     }
   }, PROGRESS_SAVE_DEBOUNCE_MS);
 }
 
 function flushPendingStateSave(): void {
-  if (!pendingSaveState && !pendingSaveFromHost) {
+  if (!pendingSaveState && !pendingSaveFromHost && !pendingAnswerSave) {
     clearDebounceTimer();
     return;
   }
   const toSave = pendingSaveFromHost
     ? (simulatorHostRef.value?.getSimulatorState() ?? pendingSaveState)
     : pendingSaveState;
-  pendingSaveState = null;
-  pendingSaveFromHost = false;
-  clearDebounceTimer();
+  const answersPending = pendingAnswerSave;
+  discardPendingSave();
   if (toSave) {
     latestSimulatorState.value = toSave;
-    void sendProgressSave({ status: "in_progress", last_state: toSave });
+    saveInProgress(toSave);
+  } else if (answersPending) {
+    const beside = stateBesideAnswers();
+    if (beside) saveInProgress(beside);
   }
 }
 
@@ -452,9 +488,7 @@ async function submitPendingAttempts(): Promise<void> {
 }
 
 function handleResultCompleted(attempts: SubmittedAttemptRecord[]): void {
-  clearDebounceTimer();
-  pendingSaveState = null;
-  pendingSaveFromHost = false;
+  discardPendingSave();
 
   if (experiment.value) {
     handoffStore.setResult({
@@ -503,21 +537,51 @@ function handleAskAboutExperiment(): void {
   });
 }
 
+function discardPendingSave(): void {
+  clearDebounceTimer();
+  pendingSaveState = null;
+  pendingSaveFromHost = false;
+  pendingAnswerSave = false;
+}
+
+/**
+ * 저장된 답과 조작 상태를 되살린다. 답이 다 있으면 ③으로, 하나라도 없으면(답 없이 저장된 예전 값,
+ * 바뀐 문항, 이미 채점한 답) ② 퀴즈로 보내 다시 고르게 한다.
+ */
 function handleResumeContinue(): void {
+  const pickedBefore = answeredQuestions.value.length > 0;
+  if (!quizLocked.value) {
+    quizAnswers.value = {
+      ...readSavedQuiz(
+        validSavedLastState.value,
+        questions.value,
+        initialProgress.value?.attempts ?? 0,
+      ),
+      ...quizAnswers.value,
+    };
+  }
+  const allAnswered = answeredQuestions.value.length === questions.value.length;
+  // 배너를 누르기 전에 만진 조작 상태는 버리고 저장된 상태로 연다.
+  discardPendingSave();
+  goToStep(allAnswered ? 3 : 2);
   useResumedState.value = true;
+  savedStateDiscarded.value = false;
   resumePromptDismissed.value = true;
   reentryState.value = null;
   latestSimulatorState.value = null;
   simulatorResetCounter.value += 1;
-  goToStep(3);
+  if (pickedBefore) scheduleAnswerSave();
 }
 
 function handleResumeRestart(): void {
   useResumedState.value = false;
+  savedStateDiscarded.value = true;
   resumePromptDismissed.value = true;
+  discardPendingSave();
   reentryState.value = null;
   latestSimulatorState.value = null;
   simulatorResetCounter.value += 1;
+  if (answeredQuestions.value.length > 0) scheduleAnswerSave();
 }
 
 function captureOperateStateOnLeave(): void {
@@ -562,6 +626,7 @@ function handleAnswerUpdate(questionId: number, value: SavedQuizAnswer): void {
     ...quizAnswers.value,
     [questionId]: value,
   };
+  scheduleAnswerSave();
 }
 
 function handleVisibilityChange(): void {
@@ -669,9 +734,7 @@ async function loadExperiment(): Promise<void> {
   const mySeq = ++loadSeq;
   const targetSlug = slug.value;
 
-  clearDebounceTimer();
-  pendingSaveState = null;
-  pendingSaveFromHost = false;
+  discardPendingSave();
 
   loading.value = true;
   loadError.value = null;
@@ -684,6 +747,7 @@ async function loadExperiment(): Promise<void> {
   assignmentBannerMode.value = "none";
   useResumedState.value = false;
   resumePromptDismissed.value = false;
+  savedStateDiscarded.value = false;
   quizAnswers.value = {};
   hintStates.value = {};
   attemptStates.value = {};

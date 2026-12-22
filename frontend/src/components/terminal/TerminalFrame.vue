@@ -158,7 +158,9 @@ onBeforeUnmount(() => {
           <span class="phone__island" />
           <svg class="phone__signals" viewBox="0 0 70 14">
             <path d="M0 9h3v4H0ZM5 6.500h3V13H5ZM10 3.500h3V13h-3ZM15 1h3v12h-3Z" />
+            <!-- 바깥 곡선이 그림 칸을 넘지 않게 막대와 같은 높이로 줄인다. -->
             <path
+              transform="translate(6.5 2.6) scale(0.8)"
               d="M32.500 13 29.700 10.200a4 4 0 0 1 5.600 0ZM27.300 7.800a7.400 7.400 0 0 1 10.400 0l1.700-1.700a9.800 9.800 0 0 0-13.800 0ZM23.200 3.700a13.200 13.200 0 0 1 18.600 0L43 2.300a15 15 0 0 0-21 0Z"
             />
             <path

@@ -130,8 +130,10 @@ describe("노선 배치", () => {
 });
 
 describe("T4 학습 노선도", () => {
-  it("실험 있는 개념부터 보이고, 전체를 누르면 수집한 개념도 보인다", async () => {
+  it("핵심 개념부터 보이고, 전체를 누르면 수집한 개념도 보인다", async () => {
     const { wrapper } = await mountMetro();
+    // 공개된 실험이 없는 핵심 개념도 세므로 "실험 있는"이라고 부르지 않는다
+    expect(wrapper.get("[data-testid='t4-core']").text()).toMatch(/^핵심 개념 \d+$/);
     expect(wrapper.find("[data-testid='t4-station-rr']").exists()).toBe(true);
     expect(wrapper.find("[data-testid='t4-station-linux']").exists()).toBe(false);
     await wrapper.get("[data-testid='t4-all']").trigger("click");
