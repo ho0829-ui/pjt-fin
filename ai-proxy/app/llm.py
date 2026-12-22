@@ -46,6 +46,14 @@ MOCK_OK_CHUNK_DELAY_SEC: float = 0.01
 MOCK_SLOW_FIRST_CHUNK_DELAY_SEC: float = 3.0
 MOCK_SLOW_CHUNK_DELAY_SEC: float = 0.3
 MOCK_CHUNK_SIZE: int = 6
+# Used when the caller sends no ``mock_reply``. Fixed text: the messages hold the assembled prompt
+# (nonce fences, materials), which must never be echoed back to the learner.
+MOCK_DEFAULT_REPLY: str = (
+    "[목업 응답] 지금은 목업 모드라 실제 AI 답변 대신 안내 문장을 보여 드려요. "
+    "실험 화면의 결과와 조건을 차근차근 비교해 보세요."
+)
+# ``stream_error``: number of token chunks sent before the stream fails mid-answer.
+MOCK_STREAM_ERROR_AFTER_CHUNKS: int = 3
 
 PingMethod = Literal["mock", "models", "chat"]
 _T = TypeVar("_T")
@@ -198,26 +206,6 @@ def deterministic_unit_vector(text: str, dim: int = DEFAULT_EMBED_DIM) -> list[f
     return [x / norm for x in raw]
 
 
-def build_mock_reply(messages: Sequence[Mapping[str, Any]]) -> str:
-    """Build a deterministic short response derived from the last user message."""
-    last_user = ""
-    for msg in reversed(messages):
-        if msg.get("role") == "user" and isinstance(msg.get("content"), str):
-            last_user = msg["content"]
-            break
-    if not last_user and messages:
-        raw = messages[-1].get("content")
-        last_user = raw if isinstance(raw, str) else ""
-
-    normalized = " ".join(last_user.split()).strip()
-    if not normalized:
-        return "[목업 응답] 질문을 입력해 주시면 실험 개념을 안내해 드릴게요."
-
-    preview = normalized[:40] + ("…" if len(normalized) > 40 else "")
-    digest = hashlib.blake2b(normalized.encode("utf-8"), digest_size=3).hexdigest()
-    return f"[목업 응답 #{digest}] '{preview}'에 대한 핵심 개념을 확인해 보세요."
-
-
 def _split_chunks(text: str, chunk_size: int = MOCK_CHUNK_SIZE) -> list[str]:
     if not text:
         return []
@@ -288,7 +276,7 @@ class MockLLMClient:
         if self._scenario == "slow":
             await self._sleep(self._slow_first_chunk_delay_sec)
 
-        text = mock_reply if mock_reply is not None else build_mock_reply(messages)
+        text = mock_reply if mock_reply is not None else MOCK_DEFAULT_REPLY
         return ChatResult(
             content=text,
             tool_calls=[],
@@ -308,11 +296,16 @@ class MockLLMClient:
         del max_tokens, temperature
         self._raise_for_scenario()
 
-        text = mock_reply if mock_reply is not None else build_mock_reply(messages)
+        text = mock_reply if mock_reply is not None else MOCK_DEFAULT_REPLY
         pieces = _split_chunks(text)
 
         if self._scenario == "slow":
             await self._sleep(self._slow_first_chunk_delay_sec)
+
+        if self._scenario == "stream_error":
+            # Embedding/search and the first tokens succeed, then the stream breaks (the
+            # "answer cut off" path). With no tokens at all this fails before the first chunk.
+            pieces = pieces[:MOCK_STREAM_ERROR_AFTER_CHUNKS]
 
         for idx, piece in enumerate(pieces):
             if idx > 0:
@@ -324,6 +317,12 @@ class MockLLMClient:
                 if delay > 0:
                     await self._sleep(delay)
             yield StreamChunk(text=piece, done=False)
+
+        if self._scenario == "stream_error":
+            raise AIUnavailableError(
+                "AI 답변이 도중에 끊겼어요. 잠시 후 다시 시도해 주세요.",
+                reason="upstream_error",
+            )
 
         yield StreamChunk(
             text="",

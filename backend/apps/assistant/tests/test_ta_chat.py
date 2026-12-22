@@ -1111,3 +1111,41 @@ async def test_ta_chat_asgi_disconnect_closes_upstream_immediately_m1(
     assert roles == [MessageRole.USER]
     assert await sync_to_async(guards.used_today, thread_sensitive=True)(user.id) == 1
     assert "result=disconnected" in caplog.text
+
+
+def _system_prompt(hint_level: int) -> str:
+    messages = chat.build_ta_messages(
+        question="왜 RR이 더 빨라요?",
+        hint_level=hint_level,
+        hits=[],
+        history=[],
+        experiment=None,
+        effective_simulator_state=None,
+        nonce="n",
+    )
+    return messages[0]["content"]
+
+
+def test_ta_hint_level_1_prompt_asks_for_questions_only() -> None:
+    prompt = _system_prompt(1)
+    for rule in (
+        "되묻는 질문 1~2개만",
+        "모든 문장은 물음표로 끝나야",
+        "이유·원리·정답·결론",
+        "이유나 정답을 직접 물어도",
+        "자료나 이전 대화에 답이 있어도",
+    ):
+        assert rule in prompt
+
+
+def test_ta_hint_level_2_and_3_prompts_are_unchanged() -> None:
+    assert (
+        "2단계(개념 힌트): 정답을 직접 말하지 말고, 관련된 핵심 CS 개념과 실험에서 "
+        "관찰할 포인트를 안내해 주세요.\n"
+    ) in _system_prompt(2)
+    assert (
+        "3단계(정답과 설명): 명확한 정답과 이유를 단계별로 설명하고, "
+        "참고한 실험 절 제목을 함께 안내해 주세요.\n"
+    ) in _system_prompt(3)
+    for level in (2, 3):
+        assert "물음표" not in _system_prompt(level)
