@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 3
 concepts: [isolation-level, two-phase-locking, multiversion-concurrency-control]
-status: draft
+status: published
 sort_order: 3
 config:
   steps:

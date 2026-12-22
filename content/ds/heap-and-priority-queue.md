@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [priority-queue, heap-data-structure, heapsort]
-status: draft
+status: published
 sort_order: 5
 config:
   steps:
