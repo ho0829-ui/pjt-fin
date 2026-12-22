@@ -149,6 +149,36 @@ async function loadGoldenBell(): Promise<void> {
   }
 }
 
+// --- 추천 카드 넘기기 ---
+const recsRef = ref<HTMLElement | null>(null);
+const recIndex = ref(0);
+watch(recommendations, () => (recIndex.value = 0));
+
+function recCards(): HTMLElement[] {
+  return [...(recsRef.value?.children ?? [])] as HTMLElement[];
+}
+
+/** 밀어서 넘겨도 점이 따라오게, 지금 위치에서 가장 가까운 카드를 고른다. */
+function syncRecIndex(): void {
+  const cards = recCards();
+  const start = cards[0]?.offsetLeft ?? 0;
+  const left = recsRef.value?.scrollLeft ?? 0;
+  const distances = cards.map((card) => Math.abs(card.offsetLeft - start - left));
+  recIndex.value = Math.max(0, distances.indexOf(Math.min(...distances)));
+}
+
+/** 끝에서 더 넘기면 반대쪽 끝으로 돈다. */
+function showRec(index: number): void {
+  const cards = recCards();
+  const card = cards[(index + cards.length) % cards.length];
+  if (!card) return;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  recsRef.value?.scrollTo({
+    left: card.offsetLeft - cards[0]!.offsetLeft,
+    behavior: reduced ? "auto" : "smooth",
+  });
+}
+
 function recordClick(item: RecommendationItem): void {
   void recordRecommendationClick(item.log_id).catch(() => {
     // 클릭 기록 실패가 실험 이동을 막지 않는다.
@@ -195,40 +225,75 @@ onBeforeUnmount(() => {
       </span>
     </div>
 
-    <div class="t1-recs" data-testid="t1-recommendations">
-      <div v-if="recState === 'loading'" class="t1-widget t1-rec" role="status">
-        <span class="t1-widget__title">오늘의 추천</span>
-        <span class="t1-widget__note">추천을 불러오는 중…</span>
-      </div>
-      <div v-else-if="recState === 'error'" class="t1-widget t1-rec" data-testid="t1-rec-error">
-        <span class="t1-widget__title">오늘의 추천</span>
-        <span class="t1-widget__note">추천을 불러오지 못했어요.</span>
-        <button type="button" class="t1-retry" @click="loadRecommendations">다시 시도</button>
-      </div>
-      <RouterLink
-        v-else-if="recommendations.length === 0"
-        to="/campus/terminal/onboarding"
-        class="t1-widget t1-rec"
-        data-testid="t1-rec-empty"
+    <div class="t1-recs-wrap">
+      <div
+        ref="recsRef"
+        class="t1-recs"
+        data-testid="t1-recommendations"
+        @scroll.passive="syncRecIndex"
       >
-        <span class="t1-widget__title">오늘의 추천</span>
-        <span class="t1-rec__name">관심사를 알려 주세요</span>
-        <span class="t1-widget__note">세 가지만 답하면 맞는 실험을 골라 드려요.</span>
-      </RouterLink>
-      <template v-else>
+        <div v-if="recState === 'loading'" class="t1-widget t1-rec" role="status">
+          <span class="t1-widget__title">오늘의 추천</span>
+          <span class="t1-widget__note">추천을 불러오는 중…</span>
+        </div>
+        <div v-else-if="recState === 'error'" class="t1-widget t1-rec" data-testid="t1-rec-error">
+          <span class="t1-widget__title">오늘의 추천</span>
+          <span class="t1-widget__note">추천을 불러오지 못했어요.</span>
+          <button type="button" class="t1-retry" @click="loadRecommendations">다시 시도</button>
+        </div>
         <RouterLink
-          v-for="item in recommendations"
-          :key="item.log_id"
-          :to="`/experiments/${encodeURIComponent(item.experiment.slug)}`"
-          class="t1-widget t1-rec t1-rec--filled"
-          :style="{ '--rec-color': accent(item.experiment.building_slug) }"
-          :data-testid="`t1-rec-${item.experiment.slug}`"
-          @click="recordClick(item)"
+          v-else-if="recommendations.length === 0"
+          to="/campus/terminal/onboarding"
+          class="t1-widget t1-rec"
+          data-testid="t1-rec-empty"
         >
           <span class="t1-widget__title">오늘의 추천</span>
-          <span class="t1-rec__name">{{ item.experiment.title }}</span>
-          <span class="t1-widget__note">{{ item.reason }}</span>
+          <span class="t1-rec__name">관심사를 알려 주세요</span>
+          <span class="t1-widget__note">세 가지만 답하면 맞는 실험을 골라 드려요.</span>
         </RouterLink>
+        <template v-else>
+          <RouterLink
+            v-for="item in recommendations"
+            :key="item.log_id"
+            :to="`/experiments/${encodeURIComponent(item.experiment.slug)}`"
+            class="t1-widget t1-rec t1-rec--filled"
+            :style="{ '--rec-color': accent(item.experiment.building_slug) }"
+            :data-testid="`t1-rec-${item.experiment.slug}`"
+            @click="recordClick(item)"
+          >
+            <span class="t1-widget__title">오늘의 추천</span>
+            <span class="t1-rec__name">{{ item.experiment.title }}</span>
+            <span class="t1-widget__note">{{ item.reason }}</span>
+          </RouterLink>
+        </template>
+      </div>
+      <template v-if="recState === 'ready' && recommendations.length > 1">
+        <button
+          type="button"
+          class="t1-recs__arrow t1-recs__arrow--prev"
+          aria-label="이전 추천"
+          data-testid="t1-rec-prev"
+          @click="showRec(recIndex - 1)"
+        />
+        <button
+          type="button"
+          class="t1-recs__arrow t1-recs__arrow--next"
+          aria-label="다음 추천"
+          data-testid="t1-rec-next"
+          @click="showRec(recIndex + 1)"
+        />
+        <div class="t1-recs__dots" role="group" aria-label="추천 고르기">
+          <button
+            v-for="(item, index) in recommendations"
+            :key="item.log_id"
+            type="button"
+            class="t1-recs__dot"
+            :aria-label="`추천 ${index + 1} / ${recommendations.length}: ${item.experiment.title}`"
+            :aria-current="index === recIndex ? 'true' : undefined"
+            data-testid="t1-rec-dot"
+            @click="showRec(index)"
+          />
+        </div>
       </template>
     </div>
 
@@ -308,10 +373,14 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 2;
 }
 
-/* 오늘의 추천: 옆으로 넘기는 카드 */
+/* 오늘의 추천: 한 장씩 옆으로 넘기는 카드. 옆 카드가 잘린 채 보이지 않게 양옆 여백보다 넓게 띄운다. */
+.t1-recs-wrap {
+  position: relative;
+}
+
 .t1-recs {
   display: flex;
-  gap: 0.6rem;
+  gap: 1.5rem;
   margin-inline: -1.25rem;
   padding-inline: 1.25rem;
   overflow-x: auto;
@@ -326,8 +395,96 @@ onBeforeUnmount(() => {
   scroll-snap-align: start;
 }
 
-.t1-rec:not(:only-child) {
-  flex-basis: 92%;
+/* 마우스를 쓰는 화면에서만 가리키면 나온다. 손가락으로는 밀어서 넘긴다. 카드 글자를 가리지 않게 바깥으로 뺀다. */
+.t1-recs__arrow {
+  position: absolute;
+  top: 4.125rem;
+  display: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--ios-label);
+  background-color: var(--ios-card);
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px color-mix(in srgb, black 30%, transparent);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease;
+}
+
+.t1-recs__arrow--prev {
+  left: -1.15rem;
+}
+
+.t1-recs__arrow--next {
+  right: -1.15rem;
+}
+
+.t1-recs__arrow::before {
+  width: 0.55rem;
+  height: 0.55rem;
+  border: solid currentcolor;
+  border-width: 2px 2px 0 0;
+  transform: translateX(-0.1rem) rotate(45deg);
+  content: "";
+}
+
+.t1-recs__arrow--prev::before {
+  transform: translateX(0.1rem) rotate(-135deg);
+}
+
+@media (hover: hover) {
+  .t1-recs__arrow {
+    display: grid;
+  }
+
+  .t1-recs-wrap:hover .t1-recs__arrow,
+  .t1-recs__arrow:focus-visible {
+    opacity: 1;
+  }
+}
+
+.t1-recs__dots {
+  display: flex;
+  justify-content: center;
+  margin-bottom: -0.75rem;
+}
+
+/* 점은 작게 보이지만 누르는 자리는 넓게 둔다. */
+.t1-recs__dot {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.t1-recs__dot::before {
+  width: 0.5rem;
+  height: 0.5rem;
+  background-color: var(--ios-home-label);
+  border-radius: 999px;
+  opacity: 0.35;
+  transition:
+    width 160ms ease,
+    opacity 160ms ease;
+  content: "";
+}
+
+.t1-recs__dot[aria-current="true"]::before {
+  width: 1.125rem;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t1-recs__arrow,
+  .t1-recs__dot::before {
+    transition: none;
+  }
 }
 
 .t1-rec--filled {
