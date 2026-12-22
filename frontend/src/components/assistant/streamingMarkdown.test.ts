@@ -59,21 +59,37 @@ describe("TaMarkdown — 스트리밍", () => {
     "끝이에요.",
   ].join("\n");
 
-  it("한 글자씩 늘려도 기호가 글자로 보이거나 문단이 제목으로 바뀌지 않고, 커서는 늘 하나다", async () => {
+  /** 한 글자씩 늘려 그리며, 코드 밖에 기호가 보이거나 제목·가로줄이 생긴 순간을 모은다. */
+  async function collectFlashes(source: string): Promise<string[]> {
     const flashes: string[] = [];
     const wrapper = mount(TaMarkdown, { props: { source: "", streaming: true } });
-    for (let i = 1; i <= answer.length; i += 1) {
-      await wrapper.setProps({ source: answer.slice(0, i) });
+    for (let i = 1; i <= source.length; i += 1) {
+      await wrapper.setProps({ source: source.slice(0, i) });
       const view = wrapper.find("[data-testid='markdown-view']");
       expect(view.findAll(".ta-caret")).toHaveLength(1);
       const copy = view.element.cloneNode(true) as HTMLElement;
       copy.querySelectorAll("code").forEach((code) => code.remove());
       if (/[*`]/.test(copy.textContent ?? "") || copy.querySelector("h1, h2, hr")) {
-        flashes.push(answer.slice(Math.max(0, i - 12), i));
+        flashes.push(source.slice(Math.max(0, i - 12), i));
       }
     }
-    expect(flashes).toEqual([]);
+    return flashes;
+  }
+
+  it("한 글자씩 늘려도 기호가 글자로 보이거나 문단이 제목으로 바뀌지 않고, 커서는 늘 하나다", async () => {
+    expect(await collectFlashes(answer)).toEqual([]);
   });
+
+  it.each([
+    ["빈 줄", "```js\nconst a = 1;\n\nconst b = 2;\n```\n이 코드는 **값(value)**을 `b`에 넣어요."],
+    ["# 주석", "```python\n# 대기 시간\nwait = 3\n```\n이 코드는 **값(value)**을 더해요."],
+    ["- 로 시작하는 줄", "```yaml\n- name: P1\n- name: P2\n```\n이 목록은 **순서(order)**예요."],
+  ])(
+    "코드 안에 %s이 있고 닫힌 바로 다음 줄에 설명이 와도 백틱이 보이지 않는다",
+    async (_name, source) => {
+      expect(await collectFlashes(source)).toEqual([]);
+    },
+  );
 
   it.each([
     ["문단", "앞 문단\n\n마지막 **굵게**", "P"],

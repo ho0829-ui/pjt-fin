@@ -15,20 +15,31 @@ const FENCE_LINE = /^ {0,3}(?:[-*+>] +|\d+[.)] +)?\s*(`{3,}|~{3,})(.*)$/;
 /** 이스케이프 | 연속한 백틱 | 연속한 별표 */
 const TOKEN = /\\[\s\S]|`+|\*+/g;
 
-function isInsideFence(source: string): boolean {
+/** 끝이 코드 블록 안인지, 그리고 마지막으로 닫힌 코드 블록의 다음 줄이 시작하는 위치 */
+function scanFences(source: string): { inside: boolean; closedEnd: number } {
   let fence: string | null = null;
+  let closedEnd = 0;
+  let offset = 0;
   for (const line of source.split("\n")) {
+    offset += line.length + 1;
     const [, marker, rest] = FENCE_LINE.exec(line) ?? [];
     if (!marker) continue;
-    if (fence === null) fence = marker;
-    else if (marker[0] === fence[0] && marker.length >= fence.length && !rest?.trim()) fence = null;
+    if (fence === null) {
+      fence = marker;
+    } else if (marker[0] === fence[0] && marker.length >= fence.length && !rest?.trim()) {
+      fence = null;
+      closedEnd = Math.min(offset, source.length);
+    }
   }
-  return fence !== null;
+  return { inside: fence !== null, closedEnd };
 }
 
-function lastBlockStart(source: string): number {
-  let start = 0;
-  for (const match of source.matchAll(BLOCK_START)) start = match.index + match[0].length;
+/** `from` 뒤에서 마지막 블록이 시작하는 위치 */
+function lastBlockStart(source: string, from: number): number {
+  let start = from;
+  for (const match of source.matchAll(BLOCK_START)) {
+    start = Math.max(start, match.index + match[0].length);
+  }
   return start;
 }
 
@@ -63,9 +74,11 @@ interface Mark {
 
 export function settleStreamingMarkdown(source: string): string {
   const settled = source.replace(UNDECIDED_LAST_LINE, "$1");
-  if (isInsideFence(settled)) return settled;
+  const { inside, closedEnd } = scanFences(settled);
+  if (inside) return settled;
 
-  const start = lastBlockStart(settled);
+  // 닫힌 코드 블록 안의 빈 줄·`#`·`-`를 블록의 시작으로 보지 않게, 그 뒤부터만 본다.
+  const start = lastBlockStart(settled, closedEnd);
   const head = settled.slice(0, start);
   let block = settled.slice(start).trimEnd();
 
