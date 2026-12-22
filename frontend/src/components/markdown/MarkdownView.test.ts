@@ -28,6 +28,20 @@ describe("MarkdownView", () => {
     expect(container.element.innerHTML).not.toContain("<img");
   });
 
+  it("괄호로 끝난 굵은 글씨 뒤에 조사가 붙어도 별표가 남지 않는다", () => {
+    const wrapper = mount(MarkdownView, {
+      props: {
+        source: "실행되면 **프로세스(Process)**가 된다. **`PCB`(블록)**를 만든다. 2 ** 3 ** 4",
+      },
+    });
+    expect(wrapper.findAll("strong").map((el) => el.text())).toEqual([
+      "프로세스(Process)",
+      "PCB(블록)",
+    ]);
+    expect(wrapper.find("strong code").text()).toBe("PCB");
+    expect(wrapper.text()).toContain("2 ** 3 ** 4");
+  });
+
   it("외부 링크에 target=_blank 와 rel=noopener noreferrer를 붙인다", () => {
     const source = "참고: [Wikipedia](https://en.wikipedia.org/wiki/CPU) 및 [내부](/labs/os)";
     const wrapper = mount(MarkdownView, { props: { source } });

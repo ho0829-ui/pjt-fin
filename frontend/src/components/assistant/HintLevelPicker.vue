@@ -64,7 +64,7 @@ async function cancelConfirm(): Promise<void> {
         ref="levelBtnRefs"
         type="button"
         class="btn hint-level-btn"
-        :class="modelValue === option.level ? 'btn-light' : 'btn-outline-secondary'"
+        :class="modelValue === option.level ? 'btn-light' : 'btn-outline-light'"
         :aria-pressed="modelValue === option.level"
         :title="option.description"
         :disabled="disabled"
@@ -98,7 +98,7 @@ async function cancelConfirm(): Promise<void> {
         </button>
         <button
           type="button"
-          class="btn btn-sm btn-outline-secondary"
+          class="btn btn-sm btn-outline-light"
           data-testid="hint-level-confirm-no"
           @click="cancelConfirm"
         >
@@ -116,8 +116,7 @@ async function cancelConfirm(): Promise<void> {
 }
 
 .hint-confirm {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--fill);
+  border-radius: 1rem;
 }
 </style>

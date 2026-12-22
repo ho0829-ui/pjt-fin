@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { assertBakedTextures } from "./assets";
+import { disposeObject3D } from "./dispose";
 import {
   assignModelNodes,
   cameraRigForBenchCount,
@@ -9,10 +11,12 @@ import {
   MODEL_BENCH_NODES,
   MODEL_CAMERA,
   MODEL_FLAGSHIP_NODE,
+  MODEL_FOCUS,
   modelCameraFov,
   type CameraRig,
 } from "./layout";
 import { LOW_QUALITY_FPS_CAP } from "./quality";
+import { createRoomStages, type RoomStages } from "./roomStages";
 import { buildThemeSkin } from "./themes";
 import { readCssTokenColor } from "./tokens";
 import type {
@@ -21,6 +25,8 @@ import type {
   LabBenchInput,
   LabSceneHandle,
   LabSceneOptions,
+  LabSceneSpot,
+  LabSceneSpotPosition,
   LabSceneStats,
 } from "./types";
 
@@ -75,36 +81,6 @@ function resolveDpr(quality: ActiveQualityTier): number {
   return 1;
 }
 
-function disposeObject3D(root: THREE.Object3D): void {
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) {
-      geometries.add(mesh.geometry);
-    }
-    if (mesh.material) {
-      if (Array.isArray(mesh.material)) {
-        for (const mat of mesh.material) materials.add(mat);
-      } else {
-        materials.add(mesh.material);
-      }
-    }
-  });
-
-  const textures = new Set<THREE.Texture>();
-  for (const mat of materials) {
-    for (const value of Object.values(mat)) {
-      if (value instanceof THREE.Texture) textures.add(value);
-    }
-  }
-
-  for (const geo of geometries) geo.dispose();
-  for (const tex of textures) tex.dispose();
-  for (const mat of materials) mat.dispose();
-}
-
 export function createLabScene(
   canvas: HTMLCanvasElement,
   options: LabSceneOptions,
@@ -134,6 +110,8 @@ export function createLabScene(
   let disposed = false;
   let modelLoading = Boolean(options.loadModel);
   let modelSlots: Map<string, ModelSlot> | null = null;
+  let roomStages: RoomStages | null = null;
+  let wantedStage = options.roomStages?.stage ?? 0;
 
   const width = canvas.clientWidth || canvas.width || 960;
   const height = canvas.clientHeight || canvas.height || 540;
@@ -245,8 +223,19 @@ export function createLabScene(
   selectionRing.visible = false;
   scene.add(selectionRing);
 
+  // 0이면 방 전체, 1이면 focusSlug 실험대로 다가간 구도
+  let focusAmount = 0;
+  const focusPoint = new THREE.Vector3();
+  let hasFocus = false;
+
+  function modelFov(): number {
+    return (
+      modelCameraFov(camera.aspect) * THREE.MathUtils.lerp(1, MODEL_FOCUS.fovScale, focusAmount)
+    );
+  }
+
   function updateCameraFov(): void {
-    const fov = modelSlots ? modelCameraFov(camera.aspect) : cameraRig.fov;
+    const fov = modelSlots ? modelFov() : cameraRig.fov;
     if (fov === camera.fov) return;
     camera.fov = fov;
     camera.updateProjectionMatrix();
@@ -258,11 +247,62 @@ export function createLabScene(
   let raycastTargets: THREE.Object3D[] = [];
   let highlightedSlug: string | null = options.highlightedSlug ?? null;
   let hoveredSlug: string | null = null;
+  let spots: LabSceneSpot[] | undefined = options.spots;
+  let assignedSlots = new Map<string, ModelSlot>();
+  /** 누를 수 있는 물체의 이름표 자리와 바닥 강조 링 */
+  let spotAnchors: {
+    id: string;
+    top: THREE.Vector3;
+    floor: { x: number; z: number };
+    scale: number;
+  }[] = [];
+
+  /** 누를 수 있는 물체만 남긴다. 방 모델이 없으면 실험대만 누를 수 있다. */
+  function applySpots(): void {
+    spotAnchors = [];
+    if (!spots) return;
+    if (modelSlots) {
+      for (const slot of modelSlots.values()) delete slot.object.userData.benchSlug;
+      raycastTargets = [];
+    }
+    for (const spot of spots) {
+      const slot = spot.node ? modelSlots?.get(spot.node) : assignedSlots.get(spot.benchSlug ?? "");
+      if (slot) {
+        slot.object.userData.benchSlug = spot.id;
+        raycastTargets.push(slot.object);
+        spotAnchors.push({
+          id: spot.id,
+          top: new THREE.Vector3(slot.center.x, slot.top + 0.25, slot.center.z),
+          floor: slot.floor,
+          scale: slot.radius / RING_INNER_RADIUS,
+        });
+        continue;
+      }
+      const placement = activePlacements[activeBenches.findIndex((b) => b.slug === spot.benchSlug)];
+      if (!modelSlots && placement) {
+        spotAnchors.push({
+          id: spot.id,
+          top: new THREE.Vector3(placement.x, 1.6 * placement.scale, placement.z),
+          floor: placement,
+          scale: placement.scale,
+        });
+      }
+    }
+  }
 
   function updateHighlightRing(): void {
     const targetSlug = highlightedSlug ?? hoveredSlug;
     if (!targetSlug) {
       selectionRing.visible = false;
+      return;
+    }
+    if (spots) {
+      const anchor = spotAnchors.find(({ id }) => id === targetSlug);
+      selectionRing.visible = Boolean(anchor);
+      if (!anchor) return;
+      selectionRing.position.set(anchor.floor.x, 0.03, anchor.floor.z);
+      selectionRing.scale.setScalar(anchor.scale * 1.08);
+      selectionRingMat.emissiveIntensity = 1.15;
       return;
     }
     const idx = activeBenches.findIndex((b) => b.slug === targetSlug);
@@ -327,8 +367,10 @@ export function createLabScene(
       slot.object.userData.benchSlug = bench.slug;
       raycastTargets.push(slot.object);
     }
+    assignedSlots = new Map((assigned ?? []).map(({ bench, slot }) => [bench.slug, slot]));
 
     if (clamped.length === 0) {
+      applySpots();
       updateHighlightRing();
       return;
     }
@@ -559,6 +601,7 @@ export function createLabScene(
       notStartedMatrices,
     );
 
+    applySpots();
     updateHighlightRing();
   }
 
@@ -581,7 +624,12 @@ export function createLabScene(
         MODEL_CAMERA.height,
         Math.cos(yaw) * MODEL_CAMERA.radius,
       );
-      camera.lookAt(0, MODEL_CAMERA.lookAtY, 0);
+      const pull = MODEL_FOCUS.pull * focusAmount;
+      camera.lookAt(
+        focusPoint.x * pull,
+        THREE.MathUtils.lerp(MODEL_CAMERA.lookAtY, focusPoint.y, pull),
+        focusPoint.z * pull,
+      );
       return;
     }
     camera.position.set(
@@ -612,7 +660,8 @@ export function createLabScene(
       return (obj?.userData.benchSlug as string | undefined) ?? null;
     }
     const slugs = first.object.userData.instanceSlugs as string[] | undefined;
-    return slugs?.[first.instanceId] ?? null;
+    const slug = slugs?.[first.instanceId] ?? null;
+    return spots ? (spots.find((spot) => spot.benchSlug === slug)?.id ?? null) : slug;
   }
 
   function handlePointerDown(ev: PointerEvent): void {
@@ -651,8 +700,10 @@ export function createLabScene(
     if (movedDistance < CLICK_DRAG_THRESHOLD_PX) {
       const hitSlug = pickBenchSlug(ev.clientX, ev.clientY);
       if (hitSlug) {
-        highlightedSlug = hitSlug;
-        updateHighlightRing();
+        if (!spots) {
+          highlightedSlug = hitSlug;
+          updateHighlightRing();
+        }
         options.onSelect?.(hitSlug);
       }
     }
@@ -678,7 +729,7 @@ export function createLabScene(
     const nextH = canvas.clientHeight || 540;
     if (nextW <= 0 || nextH <= 0) return;
     camera.aspect = nextW / nextH;
-    if (modelSlots) camera.fov = modelCameraFov(camera.aspect);
+    if (modelSlots) camera.fov = modelFov();
     camera.updateProjectionMatrix();
     renderer.setSize(nextW, nextH, false);
   }
@@ -714,6 +765,29 @@ export function createLabScene(
     };
   }
 
+  const spotPoint = new THREE.Vector3();
+  let lastSpots = "";
+
+  /** 이름표가 물체를 따라가게 화면 좌표를 알린다. 1px도 안 움직였으면 알리지 않는다. */
+  function reportSpots(): void {
+    if (!spots || !options.onSpotsMove) return;
+    camera.updateMatrixWorld();
+    const positions: LabSceneSpotPosition[] = [];
+    for (const { id, top } of spotAnchors) {
+      spotPoint.copy(top).project(camera);
+      if (Math.abs(spotPoint.x) > 1 || Math.abs(spotPoint.y) > 1) continue;
+      positions.push({
+        id,
+        x: Math.round(((spotPoint.x + 1) / 2) * canvas.clientWidth),
+        y: Math.round(((1 - spotPoint.y) / 2) * canvas.clientHeight),
+      });
+    }
+    const key = positions.map(({ id, x, y }) => `${id}:${x},${y}`).join("|");
+    if (key === lastSpots) return;
+    lastSpots = key;
+    options.onSpotsMove(positions);
+  }
+
   function tick(now: number): void {
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
@@ -739,9 +813,16 @@ export function createLabScene(
     } else {
       currentYaw += (targetYaw - currentYaw) * 0.12;
     }
+    if (hasFocus && focusAmount < 1) {
+      focusAmount =
+        reducedMotion || focusAmount > 0.999 ? 1 : focusAmount + (1 - focusAmount) * 0.045;
+      updateCameraFov();
+    }
     applyCameraTransform();
+    roomStages?.update(now);
 
     renderer.render(scene, camera);
+    reportSpots();
 
     fpsFrames += 1;
     const elapsed = now - fpsWindowStart;
@@ -758,9 +839,14 @@ export function createLabScene(
   function applyRoomModel(model: THREE.Group): void {
     const findNode = (role: string) =>
       model.children.find((child) => isModelNode(child.name, role));
-    if (!findNode(MODEL_FLAGSHIP_NODE)) {
+    try {
+      if (!findNode(MODEL_FLAGSHIP_NODE)) {
+        throw new Error(`방 모델에 ${MODEL_FLAGSHIP_NODE} 노드가 없습니다.`);
+      }
+      assertBakedTextures(model);
+    } catch (err) {
       disposeObject3D(model);
-      throw new Error(`방 모델에 ${MODEL_FLAGSHIP_NODE} 노드가 없습니다.`);
+      throw err;
     }
 
     // 조명이 텍스처에 구워져 있으므로 톤 매핑과 안개를 다시 입히지 않는다.
@@ -773,6 +859,11 @@ export function createLabScene(
       }
     });
     scene.fog = null;
+    // 모델 둘레는 화면 바탕과 같은 색으로 이어지게 한다.
+    const light = document.documentElement.dataset.bsTheme === "light";
+    scene.background = light
+      ? readCssTokenColor("--color-base", "light", "light")
+      : readCssTokenColor("--color-base");
 
     // 남은 조명은 진행 표시와 강조 링만 비춘다. 테마 색 조명 대신 구워 둔 방과 어울리는 중립색을 쓴다.
     hemiLight.color.copy(inkStrongColor);
@@ -810,6 +901,21 @@ export function createLabScene(
     }
 
     rebuildBenches(latestBenches);
+    const focused = options.focusSlug ? assignedSlots.get(options.focusSlug) : undefined;
+    if (options.roomStages) {
+      roomStages = createRoomStages(model, options.roomStages.stages, {
+        renderer,
+        keepObject: focused?.object ?? null,
+        reducedMotion,
+      });
+      roomStages.jumpTo(options.roomStages.stage);
+      // 방을 잠깐 보여 준 뒤에 새 물건을 들여온다.
+      roomStages.setStage(wantedStage, performance.now() + 600);
+    }
+    if (focused) {
+      focusPoint.copy(focused.center);
+      hasFocus = true;
+    }
     applyCameraTransform();
   }
 
@@ -845,6 +951,18 @@ export function createLabScene(
       if (disposed) return;
       highlightedSlug = nextSlug;
       updateHighlightRing();
+    },
+    setSpots(nextSpots: LabSceneSpot[]): void {
+      if (disposed) return;
+      spots = nextSpots;
+      hoveredSlug = null;
+      applySpots();
+      updateHighlightRing();
+    },
+    setRoomStage(stage: number): void {
+      if (disposed) return;
+      wantedStage = stage;
+      roomStages?.setStage(stage, performance.now());
     },
     setQuality(nextQuality: ActiveQualityTier): void {
       if (disposed) return;

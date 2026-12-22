@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
   <div ref="rootRef" class="t3-view d-flex flex-column gap-3" data-testid="view-t3">
     <!-- 단말기는 S10(h1) 위에 열리는 대화 상자라 화면 제목은 h2부터 쓴다. -->
     <header class="d-flex flex-column gap-1">
-      <h2 class="h5 mb-0 text-ink-strong">지도교수 과제함</h2>
+      <h2 class="ios-title">지도교수 과제함</h2>
       <p class="small text-ink-muted mb-0">
         틀린 퀴즈의 오개념을 시뮬레이터로 다시 재현해 보는 과제예요.
       </p>
@@ -316,15 +316,14 @@ onBeforeUnmount(() => {
 
       <TodayReviewsPanel />
 
-      <div class="t3-tabs d-grid" role="tablist" aria-label="과제 상태" data-testid="t3-tabs">
+      <div class="ios-segments" role="tablist" aria-label="과제 상태" data-testid="t3-tabs">
         <button
           v-for="(tab, index) in ASSIGNMENT_TABS"
           :id="`t3-tab-${tab.status}`"
           :key="tab.status"
           type="button"
           role="tab"
-          class="t3-tab touch-btn justify-content-center small"
-          :class="{ 't3-tab--active': activeStatus === tab.status }"
+          class="t3-tab"
           :aria-selected="activeStatus === tab.status ? 'true' : 'false'"
           aria-controls="t3-tabpanel"
           :tabindex="activeStatus === tab.status ? 0 : -1"
@@ -411,30 +410,7 @@ onBeforeUnmount(() => {
 .t3-notice,
 .t3-box {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.t3-tabs {
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.25rem;
-  padding: 0.25rem;
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.t3-tab {
-  border: 0;
-  border-radius: calc(var(--panel-radius-sm) - 4px);
-  background: transparent;
-  color: var(--color-ink-muted);
-}
-
-.t3-tab--active {
-  background-color: var(--color-device);
-  color: var(--color-ink-strong);
-  font-weight: 700;
+  border-radius: var(--ios-radius);
 }
 
 .t3-tab:focus-visible {

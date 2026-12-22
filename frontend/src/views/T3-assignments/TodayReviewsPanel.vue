@@ -48,11 +48,7 @@ onBeforeUnmount(() => {
   <section class="t3-reviews p-3" aria-labelledby="t3-reviews-title" data-testid="t3-reviews">
     <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
       <h3 id="t3-reviews-title" class="h6 mb-0 text-ink-strong">오늘 복습할 개념</h3>
-      <span
-        v-if="!loading && !failed"
-        class="badge t3-reviews__count font-mono"
-        data-testid="t3-reviews-total"
-      >
+      <span v-if="!loading && !failed" class="tag" data-testid="t3-reviews-total">
         {{ total }}개
       </span>
     </div>
@@ -117,23 +113,21 @@ onBeforeUnmount(() => {
 <style scoped>
 .t3-reviews {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.t3-reviews__count {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  color: var(--color-ink-strong);
+  border-radius: var(--ios-radius);
 }
 
 .t3-reviews__overdue {
-  color: var(--color-building-hall);
+  color: color-mix(
+    in srgb,
+    var(--color-building-hall) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
   font-weight: 600;
 }
 
 .t3-reviews__link {
-  color: var(--color-ink-strong);
+  color: var(--ios-tint);
+  text-decoration: none;
   min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;

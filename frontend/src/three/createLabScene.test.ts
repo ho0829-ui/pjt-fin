@@ -421,6 +421,14 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       return { model, material, texture };
     }
 
+    /** 텍스처 디코더를 못 받으면 구운 재질의 `map`만 빈 채로 온다 */
+    function makeUntexturedModel() {
+      const { model, material } = makeModel();
+      material.name = "Bake_props";
+      material.map = null;
+      return model;
+    }
+
     function makeCanvas() {
       const canvas = document.createElement("canvas");
       Object.defineProperty(canvas, "clientWidth", { value: 960 });
@@ -497,6 +505,7 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       ["불러오기 실패", () => Promise.reject(new Error("404"))],
       ["콘솔 노드 없음", () => Promise.resolve(makeModel("Other").model)],
       ["모델 없음", () => Promise.resolve(null)],
+      ["텍스처 없음", () => Promise.resolve(makeUntexturedModel())],
     ])("%s이면 기본 도형 연구실로 그린다", async (_name, loadModel) => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       const states: string[] = [];
@@ -512,6 +521,72 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       const renderer = rendererInstances[0]!;
       expect(pedestals(renderer.lastScene as THREE.Scene)[0]!.count).toBe(6);
       expect((renderer.lastCamera as THREE.PerspectiveCamera).fov).toBe(44);
+      handle.dispose();
+    });
+
+    it("spots를 정하면 그 물체만 누를 수 있고, 이름표 자리를 화면 좌표로 알린다", async () => {
+      const { model } = makeModel();
+      const robot = model.children.find((child) => child.name.endsWith("Researcher2"))!;
+      robot.name = "INT_OS_AiNpc";
+      const onSelect = vi.fn();
+      const onSpotsMove = vi.fn();
+      const states: string[] = [];
+      const canvas = makeCanvas();
+      const handle = createLabScene(canvas, {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(3),
+        prefersReducedMotion: true,
+        loadModel: () => Promise.resolve(model),
+        onModelState: (s) => states.push(s),
+        spots: [
+          { id: "start", benchSlug: "exp-1" },
+          { id: "ask", node: "AiNpc" },
+        ],
+        onSelect,
+        onSpotsMove,
+      });
+      await vi.waitFor(() => expect(states).toEqual(["loading", "ready"]));
+      rafCallback?.(1000);
+      const ids = () => onSpotsMove.mock.lastCall![0].map(({ id }: { id: string }) => id);
+      expect(ids()).toEqual(["start", "ask"]);
+      // 움직이지 않으면 다시 알리지 않는다
+      rafCallback?.(2000);
+      expect(onSpotsMove).toHaveBeenCalledTimes(1);
+
+      const camera = rendererInstances[0]!.lastCamera as THREE.PerspectiveCamera;
+      camera.updateMatrixWorld();
+      click(canvas, new THREE.Vector3(-0.8, 1, -0.1), camera);
+      expect(onSelect).toHaveBeenLastCalledWith("start");
+      click(canvas, new THREE.Vector3(2.4, 1, 4), camera);
+      expect(onSelect).toHaveBeenLastCalledWith("ask");
+      // 다른 실험을 맡은 연구원은 눌리지 않는다
+      onSelect.mockClear();
+      click(canvas, new THREE.Vector3(-1, 1, 4), camera);
+      expect(onSelect).not.toHaveBeenCalled();
+
+      handle.setSpots([{ id: "ask", node: "AiNpc" }]);
+      rafCallback?.(3000);
+      expect(ids()).toEqual(["ask"]);
+      click(canvas, new THREE.Vector3(-0.8, 1, -0.1), camera);
+      expect(onSelect).not.toHaveBeenCalled();
+      handle.dispose();
+    });
+
+    it("원래 텍스처가 없는 단색 재질은 정상 모델로 본다", async () => {
+      const { model } = makeModel();
+      const flat = new THREE.MeshBasicMaterial();
+      flat.name = "FlatColor";
+      model.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), flat));
+      const states: string[] = [];
+      const handle = createLabScene(makeCanvas(), {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(2),
+        loadModel: () => Promise.resolve(model),
+        onModelState: (s) => states.push(s),
+      });
+      await vi.waitFor(() => expect(states).toEqual(["loading", "ready"]));
       handle.dispose();
     });
 

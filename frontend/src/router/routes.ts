@@ -84,7 +84,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "home",
             name: "T1",
-            component: placeholderView,
+            component: () => import("@/views/T1-home/TerminalHomeView.vue"),
             meta: { screenIds: ["T1"], title: "단말기 홈", owner: "B", layout: "terminal" },
           },
           {
@@ -102,19 +102,19 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "metro",
             name: "T4",
-            component: placeholderView,
+            component: () => import("@/views/T4-metro/MetroView.vue"),
             meta: { screenIds: ["T4"], title: "학습 노선도", owner: "B", layout: "terminal" },
           },
           {
             path: "my-lab",
             name: "T5",
-            component: placeholderView,
+            component: () => import("@/views/T5-my-lab/MyLabSummaryView.vue"),
             meta: { screenIds: ["T5"], title: "내 연구실 요약", owner: "B", layout: "terminal" },
           },
           {
             path: "settings",
             name: "T6",
-            component: placeholderView,
+            component: () => import("@/views/T6-settings/SettingsView.vue"),
             meta: { screenIds: ["T6"], title: "설정", owner: "B", layout: "terminal" },
           },
           {

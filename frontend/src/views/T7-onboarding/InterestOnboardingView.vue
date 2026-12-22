@@ -237,12 +237,7 @@ onBeforeUnmount(() => {
       </div>
       <p class="small text-ink-subtle mb-0">이미 답했다면 새로 답한 내용으로 바뀌어요.</p>
 
-      <h2
-        ref="headingRef"
-        class="h6 mb-0 text-ink-strong step-title"
-        tabindex="-1"
-        data-testid="t7-step-title"
-      >
+      <h2 ref="headingRef" class="ios-title step-title" tabindex="-1" data-testid="t7-step-title">
         {{ STEP_TITLES[step] }}
       </h2>
 
@@ -342,16 +337,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.primary-btn {
-  color: var(--color-base);
-  background-color: var(--color-live);
-  border: 1px solid var(--color-live);
-}
-
-.primary-btn:disabled {
-  opacity: 0.45;
-}
-
 .later-link {
   color: var(--color-ink-muted);
 }
@@ -367,16 +352,14 @@ onBeforeUnmount(() => {
 
 .lab-card {
   min-height: var(--touch-min);
-  border: 1px solid var(--color-line);
-  border-left: 4px solid var(--lab-color);
-  border-radius: var(--panel-radius-sm);
+  border: 2px solid transparent;
+  border-radius: var(--ios-radius);
   background-color: var(--color-card);
   cursor: pointer;
 }
 
 .lab-card.is-selected {
   border-color: var(--lab-color);
-  box-shadow: inset 0 0 0 1px var(--lab-color);
 }
 
 .lab-card:focus-within {
@@ -385,10 +368,14 @@ onBeforeUnmount(() => {
 }
 
 .selected-mark {
-  color: var(--lab-color);
+  color: color-mix(in srgb, var(--lab-color) var(--accent-text-mix), var(--color-ink-strong));
 }
 
 .field-error {
-  color: var(--color-building-lounge);
+  color: color-mix(
+    in srgb,
+    var(--color-building-lounge) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
 }
 </style>

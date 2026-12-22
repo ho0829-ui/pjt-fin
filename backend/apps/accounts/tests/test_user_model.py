@@ -75,8 +75,12 @@ def test_email_case_insensitive_uniqueness_login_and_index_plan() -> None:
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL enable_seqscan = off")
-        qs = User.objects.alias(_lower_email=Lower("email")).filter(
-            _lower_email="mixed.case@example.com"
+        # Drop the default `-id` ordering, as the real `.get()` lookup does. With it, the planner
+        # may walk the primary key instead once autovacuum has recorded a near-empty table.
+        qs = (
+            User.objects.alias(_lower_email=Lower("email"))
+            .filter(_lower_email="mixed.case@example.com")
+            .order_by()
         )
         plan = qs.explain()
     assert "accounts_user_email_ci_uniq" in plan

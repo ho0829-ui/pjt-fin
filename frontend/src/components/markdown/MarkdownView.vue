@@ -33,6 +33,18 @@ const sanitizedHtml = computed(() => renderSafeMarkdown(props.source || ""));
   margin-bottom: 0.5rem;
 }
 
+.markdown-view :deep(h1),
+.markdown-view :deep(h2) {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.markdown-view :deep(h3),
+.markdown-view :deep(h4) {
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
 .markdown-view :deep(h1:first-child),
 .markdown-view :deep(h2:first-child),
 .markdown-view :deep(h3:first-child) {
@@ -40,22 +52,25 @@ const sanitizedHtml = computed(() => renderSafeMarkdown(props.source || ""));
 }
 
 .markdown-view :deep(a) {
-  color: var(--exp-accent, var(--color-building-os));
+  color: color-mix(
+    in srgb,
+    var(--exp-accent, var(--color-building-os)) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
   text-decoration: underline;
 }
 
 .markdown-view :deep(code) {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: 4px;
+  color: var(--color-ink-strong);
+  background-color: var(--fill);
+  border-radius: 0.375rem;
   padding: 0.1rem 0.35rem;
   font-size: 0.9em;
 }
 
 .markdown-view :deep(pre) {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--fill);
+  border-radius: 1rem;
   padding: 0.85rem 1rem;
   overflow-x: auto;
 }

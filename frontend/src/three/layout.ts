@@ -175,6 +175,14 @@ export const MODEL_CAMERA = {
 
 const DEG = Math.PI / 180;
 
+/** 실험대로 다가간 화면의 구도. 방 전체 시점에서 화각만 좁히고 물체 쪽을 본다. */
+export const MODEL_FOCUS = {
+  /** 방 전체 화각 대비 비율. 작은 물체도 주변이 함께 보이게 한다. */
+  fovScale: 0.62,
+  /** 시선을 방 가운데에서 물체 쪽으로 옮기는 정도 */
+  pull: 0.7,
+} as const;
+
 /** 모델 방에서 가로 화각을 유지하는 세로 FOV. 좁은 화면에서도 방의 양 끝이 잘리지 않는다. */
 export function modelCameraFov(aspect: number): number {
   const effective = Math.min(Math.max(aspect, 0.1), MODEL_CAMERA.referenceAspect);

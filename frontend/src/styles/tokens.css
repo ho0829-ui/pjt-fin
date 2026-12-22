@@ -1,4 +1,5 @@
-:root {
+:root,
+[data-bs-theme="dark"] {
   /* 연구동 대표 색 (open) */
   --color-building-os: #f28c38;
   --color-building-network: #3b8beb;
@@ -29,17 +30,71 @@
   --color-ink-subtle: #8b96a3;
   --color-live: #4ade80;
 
+  /* 건물·상태 색으로 채운 버튼 위의 글자. 테마와 상관없이 어둡다. */
+  --color-on-accent: #0c1016;
+  /* 건물·상태 색을 글자에 쓸 때 원색의 비율. 나머지는 --color-ink-strong */
+  --accent-text-mix: 100%;
+
+  /* 캠퍼스 지도의 자동차·사람·신호등. 3D에서만 쓴다. */
+  --paint-white: #f3f4f2;
+  --paint-silver: #b9c0c7;
+  --paint-gray: #7a828c;
+  --paint-black: #2a2e35;
+  --paint-navy: #2f4a7c;
+  --paint-sky: #6fb1dc;
+  --paint-mint: #7fcdb8;
+  --paint-green: #3f7a5a;
+  --paint-yellow: #f2c53d;
+  --paint-orange: #ee8a3a;
+  --paint-red: #d3463f;
+  --paint-burgundy: #7d2f3c;
+  --paint-beige: #cdb896;
+  --paint-bus-blue: #2f6fc4;
+  --paint-bus-green: #3f9a57;
+  --paint-glass: #27323d;
+  --paint-tire: #23262b;
+  --skin-1: #f3cfb0;
+  --skin-2: #dba982;
+  --skin-3: #8d5b3f;
+  --light-head: #ffe9bd;
+  --light-tail: #ff3b30;
+  --light-red: #ff4136;
+  --light-yellow: #ffc21a;
+  --light-green: #2fe07a;
+  --light-night: #8089a6;
+
   /* 반투명 패널 */
   --panel-bg: rgba(12, 16, 22, 0.85);
   --panel-border: rgba(255, 255, 255, 0.12);
   --panel-radius: 12px;
-  --panel-radius-sm: 10px;
+  --panel-radius-sm: 14px;
 
   /* 글꼴 */
   --font-heading: "Space Grotesk", "Noto Sans KR", system-ui, sans-serif;
   --font-body: "Noto Sans KR", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono:
+    "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, Menlo, "Noto Sans KR",
+    "Malgun Gothic", monospace;
 
   /* 접근성 터치 영역 */
   --touch-min: 44px;
+}
+
+/* 밝은 테마(캠퍼스의 낮). 건물 대표 색은 흰 바탕에 묻히는 내 연구실만 진하게 하고 나머지는 같다. */
+[data-bs-theme="light"] {
+  --color-base: #f3f5f8;
+  --color-device: #ffffff;
+  --color-device-frame: #cbd3dd;
+  --color-card: #ffffff;
+  --color-line: #cfd7e1;
+  --color-ink-strong: #131a24;
+  --color-ink: #2f3a48;
+  --color-ink-muted: #4c5866;
+  --color-ink-subtle: #5d6978;
+  --color-live: #1fa355;
+  --accent-text-mix: 45%;
+  --color-building-my-lab: #7f93ab;
+
+  --panel-bg: rgba(255, 255, 255, 0.92);
+  --panel-border: rgba(19, 26, 36, 0.16);
 }

@@ -80,7 +80,7 @@ const budgetLink = computed(() => ({
       <span class="ta-bubble-meta">조교{{ hintLabel ? ` · ${hintLabel}` : "" }}</span>
       <span
         v-if="message.cacheHit"
-        class="badge rounded-pill border border-line text-ink-subtle fw-normal"
+        class="tag"
         title="같은 질문에 대한 저장된 답을 다시 보여 줘요"
         data-testid="ta-cache-hit"
       >
@@ -179,7 +179,7 @@ const budgetLink = computed(() => ({
 
 <style scoped>
 .ta-bubble {
-  border-radius: var(--panel-radius-sm);
+  border-radius: 1.125rem;
   padding: 0.6rem 0.8rem;
   max-width: 100%;
   word-break: keep-all;
@@ -188,13 +188,13 @@ const budgetLink = computed(() => ({
 
 .ta-bubble-user {
   max-width: 88%;
-  background-color: color-mix(in srgb, var(--color-ink-strong) 10%, var(--color-card));
-  border: 1px solid var(--color-line);
+  background-color: color-mix(in srgb, var(--exp-accent, var(--accent)) 26%, var(--color-card));
+  border-bottom-right-radius: 0.375rem;
 }
 
 .ta-bubble-assistant {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
+  background-color: var(--fill);
+  border-bottom-left-radius: 0.375rem;
 }
 
 .ta-bubble-meta {
@@ -213,9 +213,8 @@ const budgetLink = computed(() => ({
 }
 
 .ta-error {
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-  background-color: var(--color-device);
+  border-radius: 1rem;
+  background-color: var(--fill);
 }
 
 /* 건물 색(--exp-accent)은 자료구조 보라에서 4.30:1이라 밝은 글자 + 밑줄로 둔다. */

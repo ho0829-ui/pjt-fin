@@ -205,7 +205,7 @@ describe("routing & terminal frame behavior", () => {
         };
       }
       return {
-        data: { data: { events: [] }, meta: {} },
+        data: { data: { events: [], concepts: [] }, meta: {} },
         status: 200,
         statusText: "OK",
         headers: {},
@@ -242,14 +242,14 @@ describe("routing & terminal frame behavior", () => {
       expect(document.activeElement).toBe(frame.element);
       expect(wrapper.find("[data-testid='campus-map']").exists()).toBe(true);
       expect(wrapper.find("[data-testid='building-pin']").exists()).toBe(true);
-      expect(wrapper.text()).toContain("T1");
+      expect(wrapper.find("[data-testid='view-t1']").exists()).toBe(true);
       expect(wrapper.text()).toContain("단말기 홈");
 
       // Tab switch keeps the same S10 shell node
       await router.push("/campus/terminal/metro");
       await flushPromises();
       expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
-      expect(wrapper.text()).toContain("T4");
+      expect(wrapper.find("[data-testid='view-t4']").exists()).toBe(true);
 
       // IME composing ESC must not close terminal
       const imeEsc = new KeyboardEvent("keydown", { key: "Escape", isComposing: true });

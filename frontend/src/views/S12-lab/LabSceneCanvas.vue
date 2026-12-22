@@ -9,6 +9,9 @@ import type {
   LabBenchInput,
   LabModelState,
   LabSceneHandle,
+  LabSceneOptions,
+  LabSceneSpot,
+  LabSceneSpotPosition,
   LabSceneStats,
 } from "@/three/types";
 
@@ -17,6 +20,14 @@ const props = defineProps<{
   theme?: string | null;
   benches: LabBenchInput[];
   highlightedSlug: string | null;
+  /** 처음에 다가갈 실험대 */
+  focusSlug?: string | null;
+  /** 정하면 이 물체들만 누를 수 있고 select·hover가 spot id를 알린다 */
+  spots?: LabSceneSpot[];
+  /** 정하면 방의 물건이 이 순서대로 들어온다. stage는 처음에 이미 들어와 있는 수다. */
+  roomStages?: LabSceneOptions["roomStages"];
+  /** 지금 들어와 있어야 하는 수 */
+  roomStage?: number;
   quality: ActiveQualityTier;
   loadSceneModule?: () => Promise<typeof import("@/three/createLabScene")>;
 }>();
@@ -32,6 +43,8 @@ const canvasAriaLabel = computed(() => {
 const emit = defineEmits<{
   select: [slug: string];
   hover: [slug: string | null];
+  spotsMove: [positions: LabSceneSpotPosition[]];
+  modelState: [state: LabModelState];
   contextLost: [];
   frame: [nowMs: number, stats: LabSceneStats];
   initError: [];
@@ -74,10 +87,15 @@ onMounted(async () => {
       quality: props.quality,
       benches: props.benches,
       highlightedSlug: props.highlightedSlug,
+      focusSlug: props.focusSlug,
+      spots: props.spots,
+      roomStages: props.roomStages,
+      onSpotsMove: (positions) => emit("spotsMove", positions),
       prefersReducedMotion: prefersReducedMotion(),
       loadModel: hasLabModel(theme) ? (renderer) => loadLabModel(theme, renderer) : undefined,
       onModelState: (state) => {
         modelState.value = state;
+        emit("modelState", state);
       },
       onSelect: (slug) => emit("select", slug),
       onHover: (slug) => emit("hover", slug),
@@ -87,6 +105,7 @@ onMounted(async () => {
         emit("frame", nowMs, stats);
       },
     });
+    if (props.roomStage !== undefined) sceneHandle.setRoomStage(props.roomStage);
   } catch {
     if (!unmounted) {
       emit("initError");
@@ -105,6 +124,20 @@ watch(
   () => props.highlightedSlug,
   (next) => {
     sceneHandle?.setHighlight(next);
+  },
+);
+
+watch(
+  () => props.spots,
+  (next) => {
+    if (next) sceneHandle?.setSpots(next);
+  },
+);
+
+watch(
+  () => props.roomStage,
+  (next) => {
+    if (next !== undefined) sceneHandle?.setRoomStage(next);
   },
 );
 
@@ -145,11 +178,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .lab-canvas-wrap {
   width: 100%;
-  height: clamp(360px, 56vh, 560px);
+  height: clamp(260px, 75vw, 560px);
   background-color: var(--color-device);
-  border: 1px solid
-    color-mix(in srgb, var(--lab-accent, var(--color-building-os)) 40%, var(--color-line));
-  border-radius: var(--panel-radius);
+  border-radius: 1.5rem;
   overflow: hidden;
 }
 

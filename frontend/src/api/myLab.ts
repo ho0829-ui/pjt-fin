@@ -90,3 +90,12 @@ export function getMyFollowPage(
     cursorParams(query),
   );
 }
+
+export type MyProgressItem = components["schemas"]["MyProgressItem"];
+
+/** `GET /me/progress` — 실험별 진행 상태와 그 실험이 다루는 개념 */
+export async function getMyProgress(): Promise<MyProgressItem[]> {
+  const res =
+    await apiClient.get<ApiEnvelope<components["schemas"]["MyProgressResponse"]>>("/me/progress");
+  return unwrap(res).data.progress;
+}

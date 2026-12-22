@@ -1,0 +1,280 @@
+/* 연구원 단말기(스마트폰) 안에서만 쓰는 iOS 스타일. 토큰을 다시 정해 안쪽 화면이 저절로 따라오게 한다. */
+.ios-screen {
+  --ios-bg: #000000;
+  --ios-card: #1c1c1e;
+  --ios-fill: #2c2c2e;
+  --ios-segment: #636366;
+  --ios-separator: rgba(84, 84, 88, 0.65);
+  --ios-label: #ffffff;
+  --ios-label-2: #aeaeb2;
+  --ios-tint: #4da3ff;
+  --ios-tint-fill: #0a6cd6;
+  --ios-gray: #636366;
+  --ios-red: #ff453a;
+  --ios-green-top: #5bf675;
+  --ios-green-bottom: #0cbd2a;
+  --ios-on-tint: #ffffff;
+  --ios-island: #000000;
+  --ios-material: rgba(30, 32, 38, 0.72);
+  --ios-dock: rgba(60, 64, 74, 0.45);
+  /* 배경 그림 위의 앱 이름 */
+  --ios-home-label: #ffffff;
+  --ios-home-label-shadow: 0 1px 3px black;
+  --ios-wallpaper:
+    radial-gradient(90% 55% at 100% 8%, #2f5fb8, transparent 70%),
+    radial-gradient(80% 50% at 0% 38%, #5a3f9e, transparent 72%),
+    radial-gradient(90% 45% at 90% 70%, #17707a, transparent 70%),
+    radial-gradient(100% 45% at 20% 105%, #a35a24, transparent 72%), #0e1424;
+  --ios-radius: 14px;
+  --ios-font:
+    -apple-system, blinkmacsystemfont, "SF Pro Text", "Apple SD Gothic Neo", "Pretendard",
+    "Noto Sans KR", system-ui, sans-serif;
+
+  --color-base: var(--ios-bg);
+  --color-device: var(--ios-fill);
+  --color-card: var(--ios-card);
+  --color-line: var(--ios-separator);
+  --color-ink-strong: var(--ios-label);
+  --color-ink: var(--ios-label);
+  --color-ink-muted: var(--ios-label-2);
+  --color-ink-subtle: var(--ios-label-2);
+  --panel-bg: var(--ios-card);
+  --panel-border: transparent;
+  --panel-radius: var(--ios-radius);
+  --panel-radius-sm: 12px;
+  --font-heading: var(--ios-font);
+  --font-body: var(--ios-font);
+
+  color: var(--ios-label);
+  font-family: var(--ios-font);
+  letter-spacing: -0.01em;
+}
+
+[data-bs-theme="light"] .ios-screen {
+  --ios-bg: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-fill: #e5e5ea;
+  --ios-segment: #ffffff;
+  --ios-separator: rgba(60, 60, 67, 0.2);
+  --ios-label: #000000;
+  --ios-label-2: #5f5f66;
+  --ios-tint: #0064d1;
+  --ios-tint-fill: #0068da;
+  --ios-gray: #7c7c82;
+  --ios-red: #e5281e;
+  --ios-material: rgba(255, 255, 255, 0.8);
+  --ios-dock: rgba(255, 255, 255, 0.42);
+  --ios-home-label: #000000;
+  --ios-home-label-shadow: none;
+  --ios-wallpaper:
+    radial-gradient(90% 55% at 100% 5%, #4f9df0, transparent 70%),
+    radial-gradient(80% 50% at 0% 35%, #9a7be0, transparent 72%),
+    radial-gradient(90% 45% at 95% 68%, #2fa9b0, transparent 70%),
+    radial-gradient(100% 48% at 15% 105%, #ee9a55, transparent 74%), #6d8fc4;
+}
+
+/* 화면 제목: iOS의 큰 제목 */
+.ios-screen .ios-title {
+  margin: 0;
+  color: var(--ios-label);
+  font-size: 1.875rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.ios-screen .panel {
+  backdrop-filter: none;
+}
+
+/* 버튼: 채운 파랑, 회색 채움, 글자만 있는 파랑 */
+.ios-screen .btn {
+  --bs-btn-border-radius: 999px;
+  --bs-btn-sm-border-radius: 999px;
+  --bs-btn-border-color: transparent;
+  --bs-btn-font-weight: 600;
+}
+
+.ios-screen .btn-light,
+.ios-screen .btn.primary-btn {
+  --bs-btn-disabled-color: var(--ios-label-2);
+  --bs-btn-disabled-bg: var(--ios-fill);
+  --bs-btn-disabled-border-color: transparent;
+
+  color: var(--ios-on-tint);
+  background-color: var(--ios-tint-fill);
+  border-color: transparent;
+}
+
+.ios-screen .btn-light:disabled,
+.ios-screen .btn.primary-btn:disabled {
+  color: var(--ios-label-2);
+  background-color: var(--ios-fill);
+  opacity: 1;
+}
+
+.ios-screen .btn-outline-light,
+.ios-screen .btn-outline-secondary {
+  --bs-btn-color: var(--ios-tint);
+  --bs-btn-bg: var(--ios-fill);
+  --bs-btn-border-color: transparent;
+  --bs-btn-hover-color: var(--ios-tint);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--ios-tint) 18%, var(--ios-fill));
+  --bs-btn-hover-border-color: transparent;
+  --bs-btn-active-color: var(--ios-tint);
+  --bs-btn-active-bg: color-mix(in srgb, var(--ios-tint) 26%, var(--ios-fill));
+  --bs-btn-active-border-color: transparent;
+  --bs-btn-disabled-color: var(--ios-label-2);
+  --bs-btn-disabled-bg: var(--ios-fill);
+  --bs-btn-disabled-border-color: transparent;
+}
+
+.ios-screen .btn-link {
+  --bs-btn-color: var(--ios-tint);
+
+  color: var(--ios-tint);
+  text-decoration: none;
+}
+
+.ios-screen :focus-visible {
+  outline-color: var(--ios-tint);
+}
+
+/* 나란한 선택지(세그먼트) */
+.ios-screen .ios-segments {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 2px;
+  padding: 2px;
+  background-color: var(--ios-fill);
+  border-radius: 11px;
+}
+
+.ios-screen .ios-segments > button {
+  min-height: var(--touch-min);
+  padding: 0 0.25rem;
+  color: var(--ios-label);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  background: none;
+  border: 0;
+  border-radius: 9px;
+}
+
+.ios-screen .ios-segments > button[aria-pressed="true"],
+.ios-screen .ios-segments > button[aria-selected="true"] {
+  font-weight: 700;
+  background-color: var(--ios-segment);
+}
+
+/* 휴대폰 겉면 */
+:root {
+  --phone-body: linear-gradient(135deg, #8d9096, #3a3c41 22%, #55585e 50%, #2b2d31 78%, #7b7e84);
+  --phone-rim: #050506;
+  --phone-key: #4a4d53;
+  --phone-shadow: 0 40px 80px rgba(0, 0, 0, 0.45), 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+/* 조교 힌트 단계는 공용 버튼 묶음이라 단말기 안에서만 세그먼트 모양으로 바꾼다. */
+.ios-screen .btn-group {
+  gap: 2px;
+  padding: 2px;
+  background-color: var(--ios-fill);
+  border-radius: 11px;
+}
+
+.ios-screen .btn-group > .btn {
+  margin: 0;
+  color: var(--ios-label);
+  font-weight: 500;
+  background: none;
+  border: 0;
+  border-radius: 9px !important;
+}
+
+.ios-screen .btn-group > .btn[aria-pressed="true"] {
+  font-weight: 700;
+  background-color: var(--ios-segment);
+}
+
+.ios-screen .form-check-input:checked {
+  background-color: var(--ios-tint-fill);
+  border-color: var(--ios-tint-fill);
+}
+
+/* 설정 앱처럼 묶은 목록 */
+.ios-screen .ios-heading {
+  margin: 0 0 0.4rem;
+  padding: 0 1rem;
+  color: var(--ios-label-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ios-screen .ios-note {
+  margin: 0.4rem 0 0;
+  padding: 0 1rem;
+  color: var(--ios-label-2);
+  font-size: 0.8125rem;
+}
+
+.ios-screen .ios-group {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  background-color: var(--ios-card);
+  border-radius: var(--ios-radius);
+}
+
+.ios-screen .ios-group > li + li,
+.ios-screen .ios-group > .ios-row + .ios-row {
+  border-top: 1px solid var(--ios-separator);
+}
+
+.ios-screen .ios-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.6rem 1rem;
+  color: var(--ios-label);
+  font-size: 1rem;
+  text-align: left;
+  text-decoration: none;
+  background: none;
+  border: 0;
+}
+
+.ios-screen .ios-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.ios-screen .ios-row__value {
+  margin-left: auto;
+  color: var(--ios-label-2);
+  font-size: 0.9375rem;
+}
+
+.ios-screen a.ios-row::after,
+.ios-screen .ios-row--more::after {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.15rem;
+  border: solid var(--ios-label-2);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+  content: "";
+}
+
+.ios-screen a.ios-row:not(:has(.ios-row__value))::after {
+  margin-left: auto;
+}
+
+/* 줄 하나짜리 묶음 */
+.ios-screen .ios-group.ios-row {
+  background-color: var(--ios-card);
+}

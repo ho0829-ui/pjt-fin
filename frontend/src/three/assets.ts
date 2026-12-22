@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 
 import type { LabThemeKey } from "./types";
 
@@ -28,6 +29,37 @@ export function hasLabModel(theme: string | null | undefined): theme is LabTheme
   return Boolean(theme && Object.hasOwn(LAB_ASSETS, theme) && LAB_ASSETS[theme as LabThemeKey].url);
 }
 
+async function createKtx2Loader(renderer?: THREE.WebGLRenderer): Promise<KTX2Loader> {
+  const { KTX2Loader } = await import("three/examples/jsm/loaders/KTX2Loader.js");
+  const loader = new KTX2Loader();
+  loader.setTranscoderPath(KTX2_TRANSCODER_PATH);
+  if (renderer) loader.detectSupport(renderer);
+  return loader;
+}
+
+/** Draco + KTX2로 압축한 glb를 불러온다. */
+async function loadModel(url: string, renderer?: THREE.WebGLRenderer): Promise<THREE.Group> {
+  const [{ GLTFLoader }, { DRACOLoader }, ktx2Loader] = await Promise.all([
+    import("three/examples/jsm/loaders/GLTFLoader.js"),
+    import("three/examples/jsm/loaders/DRACOLoader.js"),
+    createKtx2Loader(renderer),
+  ]);
+
+  const loader = new GLTFLoader();
+  const dracoLoader = new DRACOLoader();
+  dracoLoader.setDecoderPath(DRACO_DECODER_PATH);
+  loader.setDRACOLoader(dracoLoader);
+  loader.setKTX2Loader(ktx2Loader);
+
+  try {
+    const gltf = await loader.loadAsync(url);
+    return gltf.scene;
+  } finally {
+    dracoLoader.dispose();
+    ktx2Loader.dispose();
+  }
+}
+
 /**
  * 연구동 테마에 연결된 glTF 모델이 있으면 Draco + KTX2 로더로 불러온다.
  * url이 비어 있으면 어떤 로더도 호출하지 않고 null을 반환하여 기본 도형 스킨을 유지한다.
@@ -36,34 +68,52 @@ export async function loadLabModel(
   theme: LabThemeKey,
   renderer?: THREE.WebGLRenderer,
 ): Promise<THREE.Group | null> {
-  const entry = LAB_ASSETS[theme];
-  if (!entry?.url) {
-    return null;
-  }
+  const url = LAB_ASSETS[theme]?.url;
+  return url ? loadModel(url, renderer) : null;
+}
 
-  const [{ GLTFLoader }, { DRACOLoader }, { KTX2Loader }] = await Promise.all([
-    import("three/examples/jsm/loaders/GLTFLoader.js"),
-    import("three/examples/jsm/loaders/DRACOLoader.js"),
-    import("three/examples/jsm/loaders/KTX2Loader.js"),
-  ]);
+export const CAMPUS_MODEL_URL = "/models/campus-v1.glb";
+/** 캠퍼스 모델의 재질 이름 `Bake_<아틀라스>`에 쓰이는 아틀라스 */
+export const CAMPUS_ATLASES = ["ground", "trees", "hubs", "labs", "city", "movers"] as const;
 
-  const loader = new GLTFLoader();
-  const dracoLoader = new DRACOLoader();
-  dracoLoader.setDecoderPath(DRACO_DECODER_PATH);
-  loader.setDRACOLoader(dracoLoader);
+/**
+ * 텍스처를 구워 둔 재질(`Bake_*`)인데 텍스처가 비어 있으면 오류를 낸다.
+ * 텍스처 디코더만 못 받으면 GLTFLoader가 `map` 없이 성공으로 끝나 화면이 하얗게 보이기 때문이다.
+ * 연구동 모델의 `Flat*` 재질은 원래 텍스처가 없으므로 이름으로 구분한다.
+ */
+export function assertBakedTextures(model: THREE.Object3D): void {
+  model.traverse((object) => {
+    const { material } = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    for (const mat of Array.isArray(material) ? material : [material]) {
+      if (mat?.name.startsWith("Bake_") && !mat.map) {
+        throw new Error(`${mat.name} 재질의 텍스처를 불러오지 못했습니다.`);
+      }
+    }
+  });
+}
 
-  const ktx2Loader = new KTX2Loader();
-  ktx2Loader.setTranscoderPath(KTX2_TRANSCODER_PATH);
-  if (renderer) {
-    ktx2Loader.detectSupport(renderer);
-  }
-  loader.setKTX2Loader(ktx2Loader);
+export function campusNightTextureUrl(atlas: string): string {
+  return `/models/campus-v1-${atlas}-night.ktx2`;
+}
 
+export function loadCampusModel(renderer: THREE.WebGLRenderer): Promise<THREE.Group> {
+  return loadModel(CAMPUS_MODEL_URL, renderer);
+}
+
+/** 재질 이름(`Bake_<아틀라스>`)별 밤 텍스처를 불러온다. */
+export async function loadCampusNightTextures(
+  renderer: THREE.WebGLRenderer,
+): Promise<Map<string, THREE.Texture>> {
+  const loader = await createKtx2Loader(renderer);
   try {
-    const gltf = await loader.loadAsync(entry.url);
-    return gltf.scene;
+    const entries = await Promise.all(
+      CAMPUS_ATLASES.map(
+        async (atlas) =>
+          [`Bake_${atlas}`, await loader.loadAsync(campusNightTextureUrl(atlas))] as const,
+      ),
+    );
+    return new Map(entries);
   } finally {
-    dracoLoader.dispose();
-    ktx2Loader.dispose();
+    loader.dispose();
   }
 }

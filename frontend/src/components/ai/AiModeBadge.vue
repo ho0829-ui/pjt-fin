@@ -9,7 +9,7 @@ defineProps<Props>();
 <template>
   <span
     v-if="aiMode === 'mock'"
-    class="badge rounded-pill border border-line text-ink-muted font-mono fw-normal"
+    class="tag"
     title="GMS 연결 전이라 실제 모델 대신 정해진 답을 보여줘요"
     data-testid="ai-mode-badge"
   >

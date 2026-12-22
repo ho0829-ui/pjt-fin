@@ -34,20 +34,20 @@ describe("MAP_SLOTS", () => {
     }
   });
 
-  it("pins all 12 slot coordinates (same as v1 mapSlots.ts)", () => {
+  it("pins all 12 slot coordinates (campus-day-v1.webp)", () => {
     expect(MAP_SLOTS).toStrictEqual({
-      "lab-1": { x: 26.5, y: 21 },
-      "lab-2": { x: 66.8, y: 21 },
-      "lab-3": { x: 20.7, y: 69 },
-      "lab-4": { x: 70.7, y: 69 },
-      "lab-5": { x: 89, y: 24 },
-      "facility-1": { x: 47, y: 28 },
-      "facility-2": { x: 44.5, y: 75 },
-      "facility-3": { x: 37, y: 45 },
-      "facility-4": { x: 20.3, y: 46 },
-      "facility-5": { x: 56, y: 46 },
-      "facility-6": { x: 73, y: 46 },
-      "facility-7": { x: 92, y: 62 },
+      "lab-1": { x: 31.5, y: 34 },
+      "lab-2": { x: 68.5, y: 33.5 },
+      "lab-3": { x: 22.5, y: 83 },
+      "lab-4": { x: 73.8, y: 83 },
+      "lab-5": { x: 87, y: 24 },
+      "facility-1": { x: 50, y: 51 },
+      "facility-2": { x: 50, y: 78 },
+      "facility-3": { x: 38.3, y: 58 },
+      "facility-4": { x: 22.5, y: 54.5 },
+      "facility-5": { x: 61, y: 58 },
+      "facility-6": { x: 73.6, y: 47 },
+      "facility-7": { x: 91, y: 56 },
     });
   });
 

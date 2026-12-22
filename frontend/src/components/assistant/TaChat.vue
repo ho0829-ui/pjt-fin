@@ -191,7 +191,7 @@ defineExpose({ chat });
       <button
         v-if="access === 'ok'"
         type="button"
-        class="btn btn-sm btn-outline-secondary"
+        class="btn btn-sm btn-outline-light"
         :disabled="messages.length === 0 && activeConversationId === null && !requestError"
         data-testid="ta-new-conversation"
         @click="startNewConversation"
@@ -282,22 +282,30 @@ defineExpose({ chat });
 
       <HintLevelPicker v-model="hintLevel" :disabled="sending" />
 
-      <form class="d-flex flex-column gap-1" data-testid="ta-form" @submit.prevent="onSubmit">
+      <form
+        :class="variant === 'page' ? 'ta-composer' : 'd-flex flex-column gap-1'"
+        data-testid="ta-form"
+        @submit.prevent="onSubmit"
+      >
         <label :for="inputId" class="visually-hidden">조교에게 질문</label>
         <textarea
           :id="inputId"
           ref="inputRef"
           v-model="draft"
           class="form-control ta-input"
-          rows="2"
-          placeholder="질문을 입력하세요 (Enter 보내기, Shift+Enter 줄바꿈)"
+          :rows="variant === 'page' ? 1 : 2"
+          :placeholder="
+            variant === 'page'
+              ? '질문을 입력하세요'
+              : '질문을 입력하세요 (Enter 보내기, Shift+Enter 줄바꿈)'
+          "
           :aria-invalid="draftTooLong ? 'true' : 'false'"
           :aria-describedby="counterId"
           :disabled="historyLoading"
           data-testid="ta-input"
           @keydown="onKeydown"
         />
-        <div class="d-flex align-items-center justify-content-between gap-2">
+        <div class="ta-composer-bar d-flex align-items-center justify-content-between gap-2">
           <span
             :id="counterId"
             class="small font-mono"
@@ -319,11 +327,16 @@ defineExpose({ chat });
             </button>
             <button
               type="submit"
-              class="btn btn-sm btn-light"
+              class="btn btn-sm btn-light ta-send"
               :disabled="!canSend"
               data-testid="ta-send"
             >
-              {{ sending ? "답변 중…" : "보내기" }}
+              <svg v-if="variant === 'page'" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5M5.500 11.500 12 5l6.500 6.500" />
+              </svg>
+              <span :class="{ 'visually-hidden': variant === 'page' }">
+                {{ sending ? "답변 중…" : "보내기" }}
+              </span>
             </button>
           </div>
         </div>
@@ -353,17 +366,15 @@ defineExpose({ chat });
 
 .ta-request-error,
 .ta-notice {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--fill);
+  border-radius: 1rem;
 }
 
 .ta-input {
   resize: vertical;
   min-height: 3.25rem;
   max-height: 10rem;
-  background-color: var(--color-device);
-  border-color: var(--color-line);
+  background-color: var(--fill);
   color: var(--color-ink-strong);
 }
 
@@ -373,5 +384,83 @@ defineExpose({ chat });
 
 .ta-chat-page {
   flex: 1 1 auto;
+}
+
+/* 단말기(T2): iOS 메시지 앱의 말풍선과 입력 칸 */
+.ta-chat-page .ta-empty {
+  margin: auto;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.ta-chat-page :deep(.ta-bubble) {
+  max-width: 85%;
+  padding: 0.55rem 0.85rem;
+  border: 0;
+  border-radius: 1.2rem;
+}
+
+.ta-chat-page :deep(.ta-bubble-assistant) {
+  align-self: flex-start !important;
+  background-color: var(--ios-fill);
+  border-bottom-left-radius: 0.35rem;
+}
+
+.ta-chat-page :deep(.ta-bubble-user) {
+  background-color: var(--ios-tint-fill);
+  border-bottom-right-radius: 0.35rem;
+}
+
+.ta-chat-page :deep(.ta-bubble-user .ta-plain),
+.ta-chat-page :deep(.ta-bubble-user .ta-bubble-meta) {
+  color: var(--ios-on-tint);
+}
+
+.ta-composer {
+  position: relative;
+}
+
+.ta-composer .ta-input {
+  min-height: 2.75rem;
+  max-height: 7rem;
+  padding: 0.6rem 3.25rem 0.6rem 1rem;
+  resize: none;
+  background-color: var(--color-card);
+  border-color: var(--color-line);
+  border-radius: 1.4rem;
+  field-sizing: content;
+}
+
+.ta-composer-bar {
+  min-height: 1.4rem;
+  padding-left: 1rem;
+}
+
+/* 누르는 칸은 44px이고 보이는 동그라미만 작다. */
+.ta-composer .ta-send {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0;
+  background: none;
+}
+
+.ta-send svg {
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0.35rem;
+  color: var(--ios-on-tint);
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  background-color: var(--ios-tint-fill);
+  border-radius: 50%;
+}
+
+.ta-send:disabled svg {
+  color: var(--ios-label-2);
+  background-color: var(--ios-fill);
 }
 </style>

@@ -62,6 +62,8 @@ vi.mock("@/three/quality", async (importOriginal) => {
 const mockSceneHandle: LabSceneHandle = {
   setBenches: vi.fn(),
   setHighlight: vi.fn(),
+  setSpots: vi.fn(),
+  setRoomStage: vi.fn(),
   setQuality: vi.fn(),
   getStats: vi.fn(() => ({ calls: 12, geometries: 8, textures: 0, fps: 60 })),
   dispose: vi.fn(),
@@ -224,9 +226,14 @@ describe("S12 LabView", () => {
 
     const { wrapper: loadingWrap } = await mountLab("/labs/os");
     expect(loadingWrap.find("[data-testid='s12-loading']").exists()).toBe(true);
+    // 화면이 뜨지 않아도 나가는 버튼은 있다
+    expect(loadingWrap.get("[data-testid='home-button']").attributes("href")).toBe("/campus");
     resolveDetail(makeBuilding());
     await flushPromises();
     expect(loadingWrap.find("[data-testid='s12-building-name']").text()).toBe("운영체제 연구동");
+    // 연구동 안의 홈 버튼은 바로 나가지 않고 확인 창으로 묻는다
+    expect(loadingWrap.get("[data-testid='home-button']").element.tagName).toBe("BUTTON");
+    expect(loadingWrap.get("[data-testid='home-dialog']").text()).toContain("홈으로 돌아갈까요?");
     expect(document.title).toBe("운영체제 연구동 · 연구실");
 
     vi.mocked(buildingsApi.getBuilding).mockRejectedValueOnce(

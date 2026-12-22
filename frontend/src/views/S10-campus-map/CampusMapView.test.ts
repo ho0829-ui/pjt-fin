@@ -264,8 +264,8 @@ describe("CampusMapView (S10)", () => {
     // Position matches mapSlots.ts and color uses CSS variable token (not HEX)
     const osPin = pins[0]!;
     const osStyle = osPin.attributes("style") ?? "";
-    expect(osStyle).toContain("left: 26.5%");
-    expect(osStyle).toContain("top: 21%");
+    expect(osStyle).toContain("left: 31.5%");
+    expect(osStyle).toContain("top: 34%");
     expect(osStyle).toContain("--pin-accent: var(--color-building-os)");
     expect(osStyle.toLowerCase()).not.toContain("#f28c38");
     expect(osPin.find("a").attributes("href")).toBe("/labs/os");
@@ -472,6 +472,9 @@ describe("CampusMapView (S10)", () => {
           config,
         };
       }
+      if (config.url?.includes("/buildings/")) {
+        return okResponse(config, { experiments: [] });
+      }
       gbCalls += 1;
       if (mode === "error") {
         throw makeHttpError(config, 503, "SERVICE_UNAVAILABLE", "일시 오류", "tr_gb");
@@ -550,7 +553,7 @@ describe("CampusMapView (S10)", () => {
     }
   });
 
-  it("opens terminal at /campus/terminal/home via FAB while keeping map mounted, and renders mobile building list", async () => {
+  it("opens terminal at /campus/terminal/home via FAB while keeping map mounted, and renders building directory", async () => {
     apiClient.defaults.adapter = async (config) => ({
       data: {
         data: config.url?.includes("/campus/map")
@@ -567,18 +570,17 @@ describe("CampusMapView (S10)", () => {
     const { wrapper, router } = await mountMap();
     await flushPromises();
 
-    // Mobile building list (d-md-none) renders all 5 buildings in sort_order with same target rules
-    const mobileList = wrapper.find("[data-testid='mobile-building-list']");
-    expect(mobileList.exists()).toBe(true);
-    expect(mobileList.classes()).toContain("d-md-none");
-    const mobileItems = mobileList.findAll("[data-testid='mobile-building-item']");
-    expect(mobileItems).toHaveLength(5);
-    expect(mobileItems[0]!.find("a").attributes("href")).toBe("/labs/os");
-    expect(mobileItems[2]!.find("a").attributes("href")).toBe("/campus/sites/arch");
-    expect(mobileItems[4]!.find("a").attributes("href")).toBe("/campus/sites/interview-hall");
+    // Building directory renders all 5 buildings (labs first, then facilities) with same target rules
+    const directory = wrapper.find("[data-testid='building-directory']");
+    expect(directory.exists()).toBe(true);
+    const directoryItems = directory.findAll("[data-testid='building-item']");
+    expect(directoryItems).toHaveLength(5);
+    expect(directoryItems[0]!.find("a").attributes("href")).toBe("/labs/os");
+    expect(directoryItems[2]!.find("a").attributes("href")).toBe("/campus/sites/arch");
+    expect(directoryItems[4]!.find("a").attributes("href")).toBe("/campus/sites/interview-hall");
 
-    // Clicking hall row in mobile list emits the same notice toast
-    await mobileItems[3]!.find("button").trigger("click");
+    // Clicking hall row in the directory emits the same notice toast
+    await directoryItems[3]!.find("button").trigger("click");
     expect(wrapper.find("[data-testid='campus-notice']").text()).toContain(
       "지금 열린 골든벨이 없어요",
     );
@@ -653,6 +655,9 @@ describe("CampusMapView (S10)", () => {
     apiClient.defaults.adapter = (config) => {
       if (config.url?.includes("/campus/map")) {
         return Promise.resolve(okResponse(config, { buildings: SAMPLE_BUILDINGS }));
+      }
+      if (config.url?.includes("/buildings/")) {
+        return Promise.resolve(okResponse(config, { experiments: [] }));
       }
       gbCalls += 1;
       if (gbCalls === 1) {
@@ -806,6 +811,9 @@ describe("CampusMapView (S10)", () => {
         if (config.url?.includes("/campus/map")) {
           return okResponse(config, { buildings: SAMPLE_BUILDINGS });
         }
+        if (config.url?.includes("/buildings/")) {
+          return okResponse(config, { experiments: [] });
+        }
         gbCalls += 1;
         return okResponse(config, { events: [] });
       };
@@ -893,7 +901,7 @@ describe("CampusMapView (S10)", () => {
           mapCalls += 1;
           return okResponse(config, { buildings: SAMPLE_BUILDINGS });
         }
-        return okResponse(config, { events: [] });
+        return okResponse(config, { events: [], concepts: [] });
       };
 
       const { wrapper, router } = await mountMap();
@@ -951,7 +959,7 @@ describe("CampusMapView (S10)", () => {
       ).toEqual(["db", "network", "os"]);
       expect(
         wrapper
-          .findAll("[data-testid='mobile-building-item']")
+          .findAll("[data-testid='building-item']")
           .map((item) => item.find("a").attributes("href")),
       ).toEqual(["/labs/db", "/labs/network", "/labs/os"]);
 
@@ -1106,8 +1114,8 @@ describe("CampusMapView (S10)", () => {
 
       // 모바일 목록도 같은 규칙
       const rows = wrapper
-        .get("[data-testid='mobile-building-list']")
-        .findAll("[data-testid='mobile-building-item']");
+        .get("[data-testid='building-directory']")
+        .findAll("[data-testid='building-item']");
       const row = (name: string) => rows.find((r) => r.text().includes(name))!;
       expect(row("운영체제 연구동").get("a").attributes("href")).toBe("/labs/os");
       expect(row("컴퓨터구조 연구동").find("a").exists()).toBe(false);

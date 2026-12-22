@@ -1,0 +1,449 @@
+/*
+ * 화면 공용 모양. 연구동 실험 목록·연구원 단말기와 같은 결로 맞춘다.
+ * 테두리 대신 면과 색으로 나누고, 강조색은 화면 뼈대(.page-shell)의 --accent가 정한다.
+ */
+:root {
+  --accent: var(--color-building-hall);
+  /* 카드 위에 얹는 옅은 면. 바탕이 무엇이든 한 단계 어둡게(밤에는 밝게) 보인다. */
+  --fill: color-mix(in srgb, var(--color-ink-strong) 6%, transparent);
+  --fill-strong: color-mix(in srgb, var(--color-ink-strong) 11%, transparent);
+  --card-shadow:
+    0 1px 2px color-mix(in srgb, black 5%, transparent),
+    0 10px 28px color-mix(in srgb, black 6%, transparent);
+}
+
+.accent-lounge {
+  --accent: var(--color-building-lounge);
+}
+
+.accent-conference {
+  --accent: var(--color-building-conference);
+}
+
+.accent-my-lab {
+  --accent: var(--color-building-my-lab);
+}
+
+/* 색 타일: 실험 그림·아이콘·글자를 담는다. */
+.tile {
+  --tile-size: 3rem;
+
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--tile-size);
+  height: var(--tile-size);
+  overflow: hidden;
+  color: var(--color-on-accent);
+  font-weight: 800;
+  background: linear-gradient(
+    color-mix(in srgb, var(--tile, var(--accent)) 72%, white),
+    var(--tile, var(--accent))
+  );
+  border-radius: calc(var(--tile-size) * 0.26);
+}
+
+.tile > svg {
+  width: 68%;
+  height: auto;
+}
+
+.tile--lg {
+  --tile-size: 4rem;
+}
+
+.tile--round {
+  border-radius: 50%;
+}
+
+/* 색 바탕 배너. 위에 그림, 아래에 글을 둔다. */
+.color-banner {
+  color: var(--color-on-accent);
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--tile, var(--accent)) 70%, white),
+    var(--tile, var(--accent)) 75%
+  );
+}
+
+/* 고르는 버튼 묶음 (탭·필터·정렬) */
+.segment {
+  display: inline-flex;
+  gap: 0.125rem;
+  max-width: 100%;
+  padding: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background-color: var(--fill);
+  border-radius: 1.125rem;
+}
+
+.segment > * {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  margin: 0;
+  padding: 0 1rem;
+  color: var(--color-ink-muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  border-radius: 0.875rem;
+}
+
+.segment > *:hover {
+  color: var(--color-ink-strong);
+}
+
+.segment > .is-active {
+  color: var(--color-on-accent);
+  font-weight: 700;
+  background-color: var(--accent);
+}
+
+/* 탭 아래에 또 두는 필터 */
+.segment--sub > .is-active {
+  color: var(--color-ink-strong);
+  background-color: color-mix(in srgb, var(--color-ink-strong) 12%, var(--color-card));
+}
+
+.segment > *:focus-visible,
+.segment > *:focus-within {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: -2px;
+}
+
+/* 한 장으로 이어지는 목록. 줄 사이에는 글이 시작하는 자리부터 가는 선만 둔다. */
+.feed {
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  list-style: none;
+  background-color: var(--color-card);
+  border-radius: 1.25rem;
+  box-shadow: var(--card-shadow);
+}
+
+.panel .feed {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.feed__row {
+  position: relative;
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  min-height: 4.5rem;
+  padding: 0.875rem 1.25rem;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.panel .feed__row {
+  margin-inline: -0.75rem;
+  padding-inline: 0.75rem;
+  border-radius: 1rem;
+}
+
+.feed > li + li .feed__row::before,
+.feed > .feed__row + .feed__row::before {
+  position: absolute;
+  top: 0;
+  right: 1.25rem;
+  left: 5.25rem;
+  height: 1px;
+  content: "";
+  background-color: var(--color-line);
+  opacity: 0.6;
+}
+
+.panel .feed > li + li .feed__row::before,
+.panel .feed > .feed__row + .feed__row::before {
+  right: 0.75rem;
+  left: 4.75rem;
+}
+
+a.feed__row:hover,
+.feed__row:has(.stretched-link:hover) {
+  background-color: var(--fill);
+}
+
+a.feed__row:focus-visible {
+  outline-offset: -2px;
+}
+
+.feed__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.feed__title {
+  margin: 0;
+  color: var(--color-ink-strong);
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.feed__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 0.75rem;
+  align-items: center;
+  color: var(--color-ink-muted);
+  font-size: 0.8125rem;
+}
+
+/* stretched-link 위로 올려 따로 누를 수 있게 한다. */
+.above-link {
+  position: relative;
+  z-index: 2;
+}
+
+.feed__chevron {
+  flex-shrink: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.25rem;
+  border: solid var(--color-ink-subtle);
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+}
+
+/* 짧은 상태 표시 */
+.tag {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 0.25rem;
+  align-items: center;
+  padding: 0.2rem 0.625rem;
+  color: color-mix(
+    in srgb,
+    var(--tag, var(--color-ink-muted)) min(var(--accent-text-mix), 60%),
+    var(--color-ink-strong)
+  );
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.5;
+  background-color: color-mix(in srgb, var(--tag, var(--color-ink-muted)) 18%, transparent);
+  border-radius: 999px;
+}
+
+.tag--good {
+  --tag: var(--color-live);
+}
+
+.tag--bad {
+  --tag: var(--color-building-lounge);
+}
+
+.tag--wait {
+  --tag: var(--color-building-hall);
+}
+
+/* 카드 안의 옅은 칸 */
+.soft-box {
+  background-color: var(--fill);
+  border-radius: 1rem;
+}
+
+.tint-box {
+  color: var(--color-ink-strong);
+  background-color: color-mix(in srgb, var(--exp-accent, var(--accent)) 16%, var(--color-card));
+  border-radius: 1.25rem;
+}
+
+.section-title {
+  margin: 0;
+  color: var(--color-ink-strong);
+  font-family: var(--font-body);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.count {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* 그림이 있는 카드 (실험·제출물) */
+.pic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pic-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  color: var(--color-ink);
+  text-align: left;
+  text-decoration: none;
+  background-color: var(--color-card);
+  border: 0;
+  border-radius: 1.25rem;
+  box-shadow: var(--card-shadow);
+  transition: transform 0.15s ease;
+}
+
+.pic-card:hover {
+  transform: translateY(-3px);
+}
+
+.pic-card__banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  height: 7rem;
+  padding: 0.875rem 0.875rem 0 1.125rem;
+}
+
+.pic-card__banner > svg {
+  flex-shrink: 0;
+  width: 5.5rem;
+}
+
+.pic-card__label {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.pic-card__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 1rem 1.125rem 1.125rem;
+}
+
+/* 캠퍼스를 배경으로 한 장만 두는 화면 (로그인·오류·준비 중) */
+.stage {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+  padding: 2rem 1rem;
+}
+
+.stage__card {
+  position: relative;
+  width: 100%;
+  max-width: 27rem;
+  overflow: hidden;
+  background-color: var(--color-card);
+  border-radius: 1.75rem;
+  box-shadow: 0 24px 64px color-mix(in srgb, black 28%, transparent);
+}
+
+.stage__picture {
+  height: 12rem;
+}
+
+.stage__body {
+  padding: 1.75rem;
+}
+
+.stage__title {
+  margin: 0 0 0.375rem;
+  color: var(--color-ink-strong);
+  font-family: var(--font-body);
+  font-size: 1.625rem;
+  font-weight: 800;
+  line-height: 1.35;
+  word-break: keep-all;
+}
+
+.stage__lead {
+  color: var(--color-ink-muted);
+  text-wrap: balance;
+  word-break: keep-all;
+}
+
+@media (max-width: 575.98px) {
+  .feed__row {
+    gap: 0.875rem;
+    padding-inline: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pic-card {
+    transition: none;
+  }
+
+  .pic-card:hover {
+    transform: none;
+  }
+}
+
+/* 비어 있음·오류 안내 */
+.state-message {
+  --tile: var(--exp-accent, var(--accent));
+
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  align-items: center;
+  padding: 2rem 1rem;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.state-message--error {
+  --tile: var(--color-building-lounge);
+}
+
+.state-message__title {
+  font-size: 1.125rem;
+}
+
+/* 숫자 하나를 크게 보이는 칸 */
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem;
+}
+
+.metric {
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 1.25rem;
+}
+
+.metric__label {
+  color: var(--color-ink-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.metric__value {
+  color: var(--color-ink-strong);
+  font-size: 1.875rem;
+  font-weight: 800;
+  line-height: 1.3;
+}

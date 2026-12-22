@@ -81,3 +81,15 @@ export async function googleExchange(code: string, state: string): Promise<Googl
     created: res.status === 201,
   };
 }
+
+export type Me = components["schemas"]["Me"];
+
+export async function updateNickname(nickname: string): Promise<Me> {
+  const res = await apiClient.patch<ApiEnvelope<Me>>("/me", { nickname });
+  return unwrap(res).data;
+}
+
+/** 탈퇴(소프트 삭제). 되돌릴 수 없고 닉네임은 다시 쓸 수 없다. */
+export async function deleteAccount(): Promise<void> {
+  await apiClient.delete("/me");
+}
