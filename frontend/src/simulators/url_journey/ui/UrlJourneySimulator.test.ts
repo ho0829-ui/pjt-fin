@@ -215,20 +215,23 @@ describe("UrlJourneySimulator — 설명 문구", () => {
     }
   });
 
-  it("TCP 단계에서만 마지막 ACK가 실리는 메시지를 설명하고, 그 이름은 엔진의 다음 메시지와 같다", async () => {
+  it("마지막 ACK가 실리는 메시지를 모든 단계에서 똑같이 설명하고, 그 이름은 엔진의 다음 메시지와 같다", async () => {
     for (const https of [true, false]) {
       const wrapper = mount(UrlJourneySimulator, { props: { initialConfig: { https } } });
-      expect(wrapper.find(sel("url-tcp-ack-note")).exists()).toBe(false); // DNS 단계
-
-      await wrapper.find(sel("url-seg-1-tcp")).trigger("click");
-      const { packets } = SIMULATORS.url_journey.run({ https });
+      const { packets, timeline } = SIMULATORS.url_journey.run({ https });
       const next = packets[packets.findIndex((p) => p.label === "SYN-ACK") + 1]!;
-      const note = wrapper.find(sel("url-tcp-ack-note")).text();
-      expect(note).toContain("마지막 ACK");
-      expect(note).toContain(`(${next.label})`);
+      const note = () => wrapper.find(sel("url-tcp-ack-note")).text();
+      const first = note();
+      expect(first).toContain("마지막 ACK");
+      expect(first).toContain(`(${next.label})`);
 
-      await wrapper.find(sel("url-step-btn")).trigger("click");
-      expect(wrapper.find(sel("url-tcp-ack-note")).exists()).toBe(false);
+      // 단계에 따라 나타났다 사라지면 타임라인이 밀린다 → 메시지 칸 밖에 늘 둔다
+      expect(wrapper.find(sel("url-packets")).find(sel("url-tcp-ack-note")).exists()).toBe(false);
+      for (let i = 0; i < timeline.length; i++) {
+        await wrapper.find(sel("url-step-btn")).trigger("click");
+        expect(note()).toBe(first);
+      }
+      expect(wrapper.find(sel("url-packets")).text()).toContain("두 요청이 모두 끝났어요");
     }
   });
 });

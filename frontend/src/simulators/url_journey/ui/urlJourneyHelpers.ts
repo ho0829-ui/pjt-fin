@@ -196,7 +196,7 @@ export function displayUrl(config: UrlJourneyConfig): string {
 /** TCP 단계에 메시지가 2개만 보이는 이유 (엔진 규칙 2: 마지막 ACK는 다음 메시지에 실음) */
 export function tcpAckNote(config: UrlJourneyConfig): string {
   const next = config.https ? "ClientHello" : "GET";
-  return `3-way의 마지막 ACK는 브라우저가 답을 기다리지 않고 보내서 시간이 더 들지 않아요. 여기서는 바로 다음 메시지(${next})에 함께 실어 보내요.`;
+  return `TCP 3-way의 마지막 ACK는 브라우저가 답을 기다리지 않고 보내서 시간이 더 들지 않아요. 여기서는 바로 다음 메시지(${next})에 함께 실어 보내요.`;
 }
 
 export interface CompareVariant {

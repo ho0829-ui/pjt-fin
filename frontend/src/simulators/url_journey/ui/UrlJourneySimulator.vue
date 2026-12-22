@@ -777,13 +777,6 @@ defineExpose({
           >
             앞선 메시지 {{ currentState.packets_omitted }}개는 줄였어요
           </p>
-          <p
-            v-if="currentSpan?.stage === 'tcp'"
-            class="small text-ink-muted mt-1 mb-0"
-            data-testid="url-tcp-ack-note"
-          >
-            {{ tcpAckNote(formConfig) }}
-          </p>
         </div>
       </div>
 
@@ -879,6 +872,10 @@ defineExpose({
         </label>
         <p class="small text-ink-subtle mb-0">
           ✕ = 손실된 메시지, ↻ = 재전송 횟수. 손실되면 RTO(2×RTT)를 기다린 뒤 다시 보내요.
+        </p>
+        <!-- 단계에 따라 나타나면 재생 중 타임라인이 밀리므로 늘 보여 준다 -->
+        <p class="small text-ink-subtle mb-0" data-testid="url-tcp-ack-note">
+          {{ tcpAckNote(formConfig) }}
         </p>
       </div>
 
@@ -1194,7 +1191,15 @@ defineExpose({
   background-color: var(--color-device);
   border: 1px solid var(--color-line);
   border-radius: var(--panel-radius-sm);
-  min-height: 4.5rem;
+  /* 메시지 2개 높이를 미리 잡아 재생 중 아래 타임라인이 밀리지 않게 한다 */
+  min-height: 5.75rem;
+}
+
+@media (max-width: 575.98px) {
+  /* 좁은 화면에서는 메시지가 두 줄로 접힌다 */
+  .packet-log {
+    min-height: 9.5rem;
+  }
 }
 
 .tag {
