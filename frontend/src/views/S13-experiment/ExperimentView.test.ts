@@ -202,19 +202,19 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(wrapper.find("[data-testid='step-intro']").exists()).toBe(true);
   });
 
-  it("지원하지 않는 시뮬레이터 타입(db_index)이면 ③에서 준비 중 안내를 표시한다", async () => {
+  it("지원하지 않는 시뮬레이터 타입(cache_toggle)이면 ③에서 준비 중 안내를 표시한다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({
-        slug: "db-index-lab",
-        building_slug: "db",
-        building_name: "데이터베이스 연구동",
-        type_key: "db_index",
-        title: "인덱스 실험실",
+        slug: "cache-toggle",
+        building_slug: "control-room",
+        building_name: "관제실",
+        type_key: "cache_toggle",
+        title: "캐시 끄기",
       }),
     );
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
 
-    const { wrapper } = await mountS13("/experiments/db-index-lab");
+    const { wrapper } = await mountS13("/experiments/cache-toggle");
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
@@ -222,6 +222,27 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
       "이 시뮬레이터는 준비 중이에요",
     );
   });
+
+  it.each([
+    ["db_index", "db-index-simulator", "metric-pages_read"],
+    ["hash_table", "hash-table-simulator", "metric-collisions"],
+  ])(
+    "%s 실험은 ③에서 시뮬레이터를, ④에서 결과 지표를 보여 준다",
+    async (typeKey, simId, metricId) => {
+      vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+        makeExperiment({ slug: "structure-lab", type_key: typeKey, config: {} }),
+      );
+      vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+
+      const { wrapper } = await mountS13("/experiments/structure-lab");
+      await flushPromises();
+
+      await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+      expect(wrapper.find(`[data-testid='${simId}']`).exists()).toBe(true);
+      await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+      expect(wrapper.find(`[data-testid='${metricId}']`).exists()).toBe(true);
+    },
+  );
 
   it("출처 URL이 http/https가 아니면(javascript: 등) 링크가 아닌 텍스트로만 표시한다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
