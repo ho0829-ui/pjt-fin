@@ -211,6 +211,20 @@ describe("useAuthStore — 로그아웃", () => {
     expect(store.isAuthenticated).toBe(false);
   });
 
+  it("응답 없는 서버를 끝없이 기다리지 않게 로그아웃 요청에 10초 제한을 건다", async () => {
+    let timeout: number | undefined;
+    apiClient.defaults.adapter = async (config) => {
+      timeout = config.timeout;
+      return reply(config, 204);
+    };
+    const store = useAuthStore();
+    store.setSession(sampleSession);
+
+    await store.logout();
+
+    expect(timeout).toBe(10_000);
+  });
+
   it("진행 중인 refresh가 끝난 뒤에 로그아웃을 보내고, 그 응답이 세션을 되살리지 않는다", async () => {
     const calls: string[] = [];
     const refresh = deferred<void>();

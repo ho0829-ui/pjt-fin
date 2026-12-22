@@ -120,6 +120,8 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
       return inFlightRefresh;
     }
 
+    // 기다리는 사이 새로 로그인하면 토큰이 바뀐다. 그때 실패는 앞 세션의 것이므로 새 세션을 지우지 않는다.
+    const tokenAtStart = authBridge.getAccessToken();
     const controller = new AbortController();
     let timedOut = false;
     let timerId: ReturnType<typeof setTimeout> | undefined;
@@ -168,7 +170,7 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
             })
           : normalizeApiError(err);
 
-        if (apiError.code !== "CANCELED") {
+        if (apiError.code !== "CANCELED" && authBridge.getAccessToken() === tokenAtStart) {
           authBridge.clear();
         }
         throw apiError;
@@ -252,7 +254,7 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
           if (normalizedRefresh.code === "CANCELED") {
             throw normalizedRefresh;
           }
-          authBridge.clear();
+          // 세션은 refreshSession이 이미 정리했다.
           throw apiError;
         }
         nextAccessToken = session.access_token;
