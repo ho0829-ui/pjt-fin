@@ -11,6 +11,7 @@ from apps.advisor import agent
 from apps.advisor.reasons import (
     LIST_SETTING_LABELS,
     SETTING_LABELS,
+    SETTING_VALUE_LABELS,
     build_lab_guidance,
     build_misconception_reason,
 )
@@ -109,7 +110,7 @@ CHECK_TAIL = " 시뮬레이터를 돌려 결과 수치가 처음 예상한 것�
     [
         (URL_JOURNEY_BASE, {"tls_version": "1.2", "keep_alive": False}, "TLS 버전 1.2 설정으로"),
         (URL_JOURNEY_BASE, {"dns_cached": True}, "DNS 캐시 켬 설정으로"),
-        (URL_JOURNEY_BASE, {"packet_loss": 0.2, "seed": 1}, "패킷 손실률 0.2 설정으로"),
+        (URL_JOURNEY_BASE, {"packet_loss": 0.2, "seed": 1}, "패킷 손실률 20% 설정으로"),
         (CPU_BASE, {"algorithm": "SJF"}, "알고리즘 SJF 설정으로"),
         (
             CPU_BASE,
@@ -119,12 +120,28 @@ CHECK_TAIL = " 시뮬레이터를 돌려 결과 수치가 처음 예상한 것�
         (
             DB_INDEX_BASE,
             {"rows": 1_000_000, "selectivity": 0.05, "fanout": 4},
-            "행 수 1000000, 선택도 0.05, 노드당 키 수 4 설정으로",
+            "행 수 1,000,000, 선택도 0.05, 노드당 키 수 4 설정으로",
         ),
+        (
+            URL_JOURNEY_BASE,
+            {"rtt_ms": 100, "https": False},
+            "HTTPS 끔, 왕복 지연 RTT 100ms 설정으로",
+        ),
+        (
+            DB_INDEX_BASE,
+            {"index": "btree", "query": "range", "rows": 1_000_000},
+            "인덱스 B+트리, 조회 방식 범위 조회, 행 수 1,000,000 설정으로",
+        ),
+        (
+            HASH_TABLE_BASE,
+            {"hash": "multiplicative", "collision": "linear_probing"},
+            "해시 함수 곱셈 (multiplicative), 충돌 처리 선형 탐사 설정으로",
+        ),
+        (HASH_TABLE_BASE, {"hash": "bad"}, "해시 함수 항상 0번 (bad) 설정으로"),
         (DB_INDEX_BASE, {"rows_per_page": 10}, "페이지당 행 수 10 설정으로"),
         (
             HASH_TABLE_BASE,
-            {"capacity": 16, "max_load_factor": 1},
+            {"capacity": 16, "max_load_factor": 1.0},
             "사물함 수 16, 최대 적재율 1 설정으로",
         ),
     ],
@@ -176,6 +193,34 @@ def test_db_index_and_hash_table_names_match_simulator_screens() -> None:
     }
     assert {key: SETTING_LABELS[key] for key in names} == names
     assert LIST_SETTING_LABELS["keys"] == "넣을 키"
+
+
+def test_value_label_that_repeats_setting_name_is_not_doubled() -> None:
+    base = {**DB_INDEX_BASE, "index": "btree", "query": "range"}
+    guidance = build_lab_guidance({**base, "index": "none", "query": "point"}, base)
+    assert guidance == (
+        f"과제 실험은 인덱스 없음, 조회 방식 한 건 조회 설정으로 열려요.{CHECK_TAIL}"
+    )
+
+
+def test_value_without_label_is_shown_as_is() -> None:
+    guidance = build_lab_guidance({**HASH_TABLE_BASE, "hash": "sha1"}, HASH_TABLE_BASE)
+    assert guidance.startswith("과제 실험은 해시 함수 sha1 설정으로")
+    # The same text under another setting is not translated.
+    assert "주소 none" in build_lab_guidance({"url": "none"})
+
+
+def test_every_schema_choice_has_a_screen_label() -> None:
+    shown_as_is = {"algorithm", "tls_version"}
+    schema_dir = settings.BASE_DIR.parent / "docs/openapi/schemas/experiment-types"
+    checked = set()
+    for type_key in ("cpu_scheduler", "url_journey", "db_index", "hash_table"):
+        schema = json.loads((schema_dir / f"{type_key}.json").read_text(encoding="utf-8"))
+        for key, prop in schema["properties"].items():
+            if "enum" in prop and key not in shown_as_is:
+                assert set(prop["enum"]) == set(SETTING_VALUE_LABELS[key]), f"{type_key}.{key}"
+                checked.add(key)
+    assert checked == set(SETTING_VALUE_LABELS)
 
 
 def test_unknown_setting_key_is_never_shown_raw() -> None:
