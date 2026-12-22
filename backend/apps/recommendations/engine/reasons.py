@@ -99,7 +99,7 @@ def build_reason(
 
     if best_val <= 0:
         if not exp.prerequisites or exp.difficulty == 1:
-            return "처음 시작하기 좋은 입문 실험이에요"
+            return "기초를 다지기 좋은 입문 실험이에요"
         return "다음 단계로 도전해 보기 좋은 실험이에요"
 
     if best_signal == "post" and post_concept_ids:
@@ -117,7 +117,7 @@ def build_reason(
 
     if best_signal == "prereq":
         if not exp.prerequisites:
-            return "처음 시작하기 좋은 입문 실험이에요"
+            return "기초를 다지기 좋은 입문 실험이에요"
         matched_prereq = next((p for p in exp.prerequisites if p.id in mastered_concept_ids), None)
         if matched_prereq is not None:
             # 실험이 선수 개념을 다시 다루기도 하므로 아직 끝내지 않은 개념을 "다음"으로 쓴다

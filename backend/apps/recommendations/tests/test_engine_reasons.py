@@ -89,11 +89,12 @@ def test_personalized_reason_prereq_with_prerequisites() -> None:
 
 
 def test_personalized_reason_prereq_names_first_unmastered_concept() -> None:
-    """끝낸 선수 개념이 실험의 첫 개념이어도 "다음은" 뒤에는 아직 안 끝낸 개념을 쓴다."""
+    """끝낸 선수 개념이 실험의 첫 개념이어도 "다음은" 뒤에는 아직 안 끝낸 첫 개념을 쓴다."""
     proc = ConceptRef(id=1, slug="process", name="프로세스")
     switch = ConceptRef(id=2, slug="context-switch", name="문맥 교환")
     sched = ConceptRef(id=3, slug="cpu-scheduling", name="CPU 스케줄링")
-    exp = _cand(1, concepts=(proc, switch, sched), prerequisites=(proc, switch))
+    rr = ConceptRef(id=4, slug="round-robin", name="라운드 로빈")
+    exp = _cand(1, concepts=(proc, switch, sched, rr), prerequisites=(proc, switch))
     mastered = {1, 2}
     scored = score_personalized(
         [exp],
@@ -152,7 +153,24 @@ def test_personalized_reason_prereq_without_prerequisites() -> None:
     )[0]
 
     reason = build_reason(scored, mastered_concept_ids=set(), weak_concept_ids=set())
-    assert reason == "처음 시작하기 좋은 입문 실험이에요"
+    assert reason == "기초를 다지기 좋은 입문 실험이에요"
+
+
+def test_personalized_reason_no_signal_beginner_experiment() -> None:
+    """기록이 있는 사람에게는 맞는 신호가 없는 난이도 1 실험도 "처음"이라고 하지 않는다."""
+    c1 = ConceptRef(id=1, slug="layer", name="네트워크 계층 모델")
+    p1 = ConceptRef(id=2, slug="p1", name="선행")
+    exp = _cand(1, difficulty=1, concepts=(c1,), prerequisites=(p1,))
+    scored = score_personalized(
+        [exp],
+        mastered_concept_ids={9},
+        weak_concept_ids=set(),
+        cf_max_scores={},
+    )[0]
+    assert max(scored.contributions.values()) == 0
+
+    reason = build_reason(scored, mastered_concept_ids={9}, weak_concept_ids=set())
+    assert reason == "기초를 다지기 좋은 입문 실험이에요"
 
 
 def test_personalized_reason_misconception() -> None:
