@@ -109,17 +109,16 @@ const sanitizedHtml = computed(() => {
 }
 
 .ta-markdown :deep(code) {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: 4px;
+  color: var(--color-ink-strong);
+  background-color: var(--fill);
+  border-radius: 0.375rem;
   padding: 0.1rem 0.35rem;
   font-size: 0.9em;
 }
 
 .ta-markdown :deep(pre) {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--fill);
+  border-radius: 1rem;
   padding: 0.85rem 1rem;
   overflow-x: auto;
 }

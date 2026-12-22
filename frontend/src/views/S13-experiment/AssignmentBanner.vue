@@ -12,7 +12,7 @@ defineProps<{
 
 <template>
   <aside
-    class="assignment-banner p-3 mb-3 d-flex flex-column gap-1"
+    class="tint-box p-3 mb-3 d-flex flex-column gap-1"
     role="region"
     aria-label="지도교수 과제"
     data-testid="assignment-banner"
@@ -55,17 +55,11 @@ defineProps<{
 </template>
 
 <style scoped>
-.assignment-banner {
-  background-color: color-mix(
-    in srgb,
-    var(--exp-accent, var(--color-building-os)) 14%,
-    transparent
-  );
-  border: 1px solid color-mix(in srgb, var(--exp-accent, var(--color-building-os)) 50%, transparent);
-  border-radius: var(--panel-radius-sm);
-}
-
 .assignment-label {
-  color: var(--exp-accent, var(--color-building-os));
+  color: color-mix(
+    in srgb,
+    var(--exp-accent, var(--color-building-os)) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
 }
 </style>

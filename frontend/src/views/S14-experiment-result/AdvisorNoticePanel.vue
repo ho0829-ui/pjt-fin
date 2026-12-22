@@ -20,7 +20,7 @@ const mode = computed<"none" | "advisor_done" | "verified_wrong" | "unverified_w
 <template>
   <section
     v-if="mode !== 'none'"
-    class="advisor-notice p-3 p-md-4"
+    class="tint-box p-4"
     aria-label="지도교수 안내"
     data-testid="advisor-notice"
   >
@@ -30,7 +30,7 @@ const mode = computed<"none" | "advisor_done" | "verified_wrong" | "unverified_w
       data-testid="advisor-notice-assignment"
     >
       <div class="d-flex flex-column gap-1">
-        <h2 class="h6 mb-0 text-ink-strong">지도교수 과제 안내</h2>
+        <h2 class="feed__title">지도교수 과제 안내</h2>
         <p class="small text-ink mb-0">과제를 마쳤어요 — 과제함에서 완료 처리하세요.</p>
       </div>
       <RouterLink
@@ -48,7 +48,7 @@ const mode = computed<"none" | "advisor_done" | "verified_wrong" | "unverified_w
       data-testid="advisor-notice-verified"
     >
       <div class="d-flex flex-column gap-1">
-        <h2 class="h6 mb-0 text-ink-strong">지도교수 복습 안내</h2>
+        <h2 class="feed__title">지도교수 복습 안내</h2>
         <p class="small text-ink mb-0">
           지도교수가 이 오답을 보고 복습 과제를 준비해요. 단말기 과제함에서 확인하세요.
         </p>
@@ -68,7 +68,7 @@ const mode = computed<"none" | "advisor_done" | "verified_wrong" | "unverified_w
       data-testid="advisor-notice-unverified"
     >
       <div class="d-flex flex-column gap-1">
-        <h2 class="h6 mb-0 text-ink-strong">이메일 인증이 필요해요</h2>
+        <h2 class="feed__title">이메일 인증이 필요해요</h2>
         <p class="small text-ink mb-0">
           이메일 인증을 마치면 지도교수가 오답을 보고 복습 과제를 준비해 줘요.
         </p>
@@ -85,17 +85,6 @@ const mode = computed<"none" | "advisor_done" | "verified_wrong" | "unverified_w
 </template>
 
 <style scoped>
-.advisor-notice {
-  background-color: color-mix(
-    in srgb,
-    var(--exp-accent, var(--color-building-os)) 10%,
-    var(--color-card)
-  );
-  border: 1px solid
-    color-mix(in srgb, var(--exp-accent, var(--color-building-os)) 45%, var(--color-line));
-  border-radius: var(--panel-radius-sm);
-}
-
 .advisor-cta {
   min-height: 44px;
   display: inline-flex;
@@ -105,7 +94,7 @@ const mode = computed<"none" | "advisor_done" | "verified_wrong" | "unverified_w
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 </style>

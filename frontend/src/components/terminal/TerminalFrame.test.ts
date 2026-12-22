@@ -125,6 +125,39 @@ describe("TerminalFrame — 준비 안 된 메뉴", () => {
     expect(wrapper.get("[data-testid='terminal-tab-T1']").element.tagName).toBe("A");
     wrapper.unmount();
   });
+
+  it("앱을 열면 홈 화면은 뒤에서 멈추고(inert), 아래쪽 막대로 홈에 돌아온다", async () => {
+    const { wrapper, router } = await mountFrame(["T1", "T2"], "/campus/terminal/ta");
+    const home = () => wrapper.get("[data-testid='terminal-tabs']").element.parentElement!;
+    expect(home().hasAttribute("inert")).toBe(true);
+
+    await wrapper.get("[data-testid='terminal-tab-T1']").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/campus/terminal/home");
+    expect(home().hasAttribute("inert")).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+describe("TerminalFrame — 바깥을 눌러 닫기", () => {
+  it("지도 빈 곳을 누르면 닫히고, 단말기 안이나 바깥 버튼을 누르면 그대로 있다", async () => {
+    const { wrapper, router } = await mountFrame(["T1"]);
+    const outside = document.createElement("div");
+    outside.innerHTML = "<button type='button'>밤 풍경</button><p>지도</p>";
+    document.body.append(outside);
+
+    await wrapper.get("[data-testid='terminal-tabs']").trigger("click");
+    outside.querySelector("button")!.click();
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/campus/terminal/home");
+
+    outside.querySelector("p")!.click();
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/campus");
+
+    outside.remove();
+    wrapper.unmount();
+  });
 });
 
 describe("TerminalFrame — 내 연구실 탭", () => {

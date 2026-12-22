@@ -74,7 +74,7 @@ defineEmits<{ toggle: []; step: []; finish: []; reset: [] }>();
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 </style>

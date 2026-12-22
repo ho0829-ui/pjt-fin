@@ -74,42 +74,37 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="d-flex flex-column gap-4" data-testid="step-result">
-    <div v-if="metrics" class="metrics-summary p-3" data-testid="result-metrics">
-      <h2 class="h6 text-ink-muted mb-3">실험 결과 지표</h2>
-      <div class="row g-3">
-        <div v-if="metrics.avg_wait !== undefined" class="col-12 col-sm-4">
-          <div class="metric-box p-3">
-            <span class="small text-ink-subtle d-block">평균 대기 시간</span>
-            <strong class="font-mono fs-4 text-ink-strong">{{
-              metrics.avg_wait.toFixed(2)
-            }}</strong>
-          </div>
+  <section class="step-flow" data-testid="step-result">
+    <div v-if="metrics" data-testid="result-metrics">
+      <h2 class="section-title mb-3">실험 결과 지표</h2>
+      <div class="metric-grid">
+        <div v-if="metrics.avg_wait !== undefined" class="metric soft-box">
+          <span class="metric__label">평균 대기 시간</span>
+          <strong class="metric__value">{{ metrics.avg_wait.toFixed(2) }}</strong>
         </div>
-        <div v-if="metrics.avg_turnaround !== undefined" class="col-12 col-sm-4">
-          <div class="metric-box p-3">
-            <span class="small text-ink-subtle d-block">평균 반환 시간</span>
-            <strong class="font-mono fs-4 text-ink-strong">
-              {{ metrics.avg_turnaround.toFixed(2) }}
-            </strong>
-          </div>
+        <div v-if="metrics.avg_turnaround !== undefined" class="metric soft-box">
+          <span class="metric__label">평균 반환 시간</span>
+          <strong class="metric__value">
+            {{ metrics.avg_turnaround.toFixed(2) }}
+          </strong>
         </div>
-        <div v-if="metrics.context_switches !== undefined" class="col-12 col-sm-4">
-          <div class="metric-box p-3">
-            <span class="small text-ink-subtle d-block">문맥 교환</span>
-            <strong class="font-mono fs-4 text-ink-strong">{{ metrics.context_switches }}회</strong>
-          </div>
+        <div v-if="metrics.context_switches !== undefined" class="metric soft-box">
+          <span class="metric__label">문맥 교환</span>
+          <strong class="metric__value">{{ metrics.context_switches }}회</strong>
         </div>
-        <div v-for="box in metricBoxes" :key="box.key" class="col-12 col-sm-4">
-          <div class="metric-box p-3" :data-testid="`metric-${box.key}`">
-            <span class="small text-ink-subtle d-block">{{ box.label }}</span>
-            <strong class="font-mono fs-4 text-ink-strong">{{ box.value }}</strong>
-          </div>
+        <div
+          v-for="box in metricBoxes"
+          :key="box.key"
+          class="metric soft-box"
+          :data-testid="`metric-${box.key}`"
+        >
+          <span class="metric__label">{{ box.label }}</span>
+          <strong class="metric__value">{{ box.value }}</strong>
         </div>
       </div>
     </div>
 
-    <div v-if="answeredQuestions.length === 0" class="result-card p-4" data-testid="result-no-quiz">
+    <div v-if="answeredQuestions.length === 0" class="soft-box p-3" data-testid="result-no-quiz">
       <p class="mb-0 text-ink">예측 퀴즈 없이 실험 조작을 마쳤어요.</p>
     </div>
 
@@ -117,21 +112,16 @@ onMounted(() => {
       <article
         v-for="q in answeredQuestions"
         :key="q.id"
-        class="result-card p-4 d-flex flex-column gap-2"
+        class="soft-box p-3 d-flex flex-column gap-2"
         :data-testid="`attempt-card-${q.id}`"
       >
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <h3 class="h6 text-ink-strong mb-0">{{ q.body }}</h3>
-          <span
-            v-if="attemptStates[q.id]?.status === 'submitting'"
-            class="badge bg-surface-device text-ink-muted"
-          >
-            채점 중…
-          </span>
+          <h3 class="feed__title">{{ q.body }}</h3>
+          <span v-if="attemptStates[q.id]?.status === 'submitting'" class="tag"> 채점 중… </span>
           <span
             v-else-if="attemptStates[q.id]?.status === 'succeeded'"
-            class="badge"
-            :class="attemptStates[q.id]?.result?.is_correct ? 'badge-correct' : 'badge-wrong'"
+            class="tag"
+            :class="attemptStates[q.id]?.result?.is_correct ? 'tag--good' : 'tag--bad'"
             :data-testid="`attempt-verdict-${q.id}`"
           >
             {{ attemptStates[q.id]?.result?.is_correct ? "정답" : "오답" }}
@@ -157,7 +147,7 @@ onMounted(() => {
           </p>
           <p
             v-if="misconceptionText(q.id)"
-            class="small misconception-note p-2 mb-0"
+            class="small tint-box p-3 mb-0"
             :data-testid="`attempt-misconception-${q.id}`"
           >
             확인해 볼 오개념: {{ misconceptionText(q.id) }}
@@ -183,7 +173,7 @@ onMounted(() => {
       </article>
     </div>
 
-    <div class="d-flex flex-wrap justify-content-end gap-2 pt-2">
+    <div class="step-footer justify-content-between">
       <slot name="actions" />
       <RouterLink :to="resultLink" class="btn accent-btn" data-testid="go-s14-btn">
         다음 실험 추천 보기 →
@@ -193,42 +183,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.metrics-summary,
-.result-card {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.metric-box {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.badge-correct {
-  background-color: color-mix(in srgb, var(--color-live) 22%, transparent);
-  border: 1px solid var(--color-live);
-  color: var(--color-ink-strong);
-}
-
-.badge-wrong {
-  background-color: color-mix(in srgb, var(--color-building-lounge) 22%, transparent);
-  border: 1px solid var(--color-building-lounge);
-  color: var(--color-ink-strong);
-}
-
-.misconception-note {
-  background-color: color-mix(in srgb, var(--color-building-os) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-building-os) 45%, transparent);
-  border-radius: var(--panel-radius-sm);
-  color: var(--color-ink-strong);
-}
-
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 </style>

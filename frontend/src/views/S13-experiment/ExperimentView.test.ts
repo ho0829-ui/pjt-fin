@@ -13,6 +13,7 @@ import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
 
 import { resolveStartState } from "./configPriority";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
+import ExperimentScene from "./ExperimentScene.vue";
 import ExperimentView from "./ExperimentView.vue";
 
 vi.mock("@/api/advisor", async (importOriginal) => {
@@ -144,6 +145,137 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(resolvedLogin.query.redirect).toBe("/experiments/cpu-scheduling?assignment=7");
   });
 
+  it("설명을 소제목마다 한 장씩 넘기고 출처는 마지막 장에 둔다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ content: "## 개념 소개\n첫 장\n\n## 결과 해석\n둘째 장" }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    const content = () => wrapper.find("[data-testid='experiment-content']").text();
+    expect(content()).toContain("첫 장");
+    expect(content()).not.toContain("둘째 장");
+    expect(wrapper.find("[data-testid='experiment-sources']").exists()).toBe(false);
+
+    await wrapper.find("[data-testid='intro-next-section']").trigger("click");
+    expect(content()).toContain("둘째 장");
+    expect(wrapper.find("[data-testid='experiment-sources']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='intro-next-section']").exists()).toBe(false);
+
+    await wrapper.find("[data-testid='intro-section-0']").trigger("click");
+    expect(content()).toContain("첫 장");
+  });
+
+  it("왼쪽 장면에서 다음 단계·조교·개념 설명으로 갈 수 있다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        content:
+          "## 개념 소개\n첫 문장이다. 둘째다. 셋째다. 넷째다.\n\n## 결과 해석\n시작이다. 가다. 나다. CPU 스케줄링은 순서를 정한다.",
+      }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    // 처음에는 핵심 문장과 두 문장만 보이고, 나머지는 눌러서 편다
+    expect(wrapper.find("[data-testid='intro-lead']").text()).toBe("첫 문장이다.");
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(2);
+    await wrapper.find("[data-testid='intro-more']").trigger("click");
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(3);
+
+    // 개념 이름표 → 그 개념을 설명하는 장을 열고 접힌 문장도 펼친다
+    await wrapper.find("[data-testid='concept-chip']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".is-focused").text()).toContain("CPU 스케줄링은 순서를 정한다.");
+
+    // 3D가 없는 환경에서는 같은 버튼이 장면 아래에 나온다
+    await wrapper.find("[data-testid='scene-action-ask']").trigger("click");
+    expect(wrapper.find("[data-testid='desktop-assistant-toggle']").text()).toBe("조교 닫기");
+    await wrapper.find("[data-testid='scene-action-start']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='step-operate']").exists()).toBe(true);
+  });
+
+  it("손잡이를 누르면 글 칸이 전체 화면이 되고, 다시 누르면 돌아온다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ content: "## 개념 소개\n첫째다. 둘째다. 셋째다. 넷째다." }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const handle = wrapper.find("[data-testid='panel-handle']");
+    const stage = () => wrapper.find(".experiment-stage").classes();
+    expect(handle.attributes("aria-expanded")).toBe("false");
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(2);
+
+    await handle.trigger("click");
+    expect(handle.attributes("aria-expanded")).toBe("true");
+    expect(stage()).toContain("experiment-stage--wide");
+    // 넓은 화면에서는 접지 않고, 가려진 장면은 누를 수 없다
+    expect(wrapper.findAll("[data-testid='intro-point']")).toHaveLength(3);
+    expect(wrapper.find("[data-testid='s13-scene']").attributes("inert")).toBeDefined();
+
+    await handle.trigger("click");
+    expect(stage()).not.toContain("experiment-stage--wide");
+    expect(wrapper.find("[data-testid='s13-scene']").attributes("inert")).toBeUndefined();
+
+    // 조작 단계는 원래 화면을 다 쓰므로 손잡이가 없다
+    await handle.trigger("click");
+    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='panel-handle']").exists()).toBe(false);
+    expect(stage()).not.toContain("experiment-stage--wide");
+  });
+
+  it("설명을 읽고 단계를 나아가면 연구실이 채워지고, 전에 끝낸 실험은 완성된 채로 연다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({ content: "## 개념 소개\n하나.\n\n## 결과 해석\n둘." }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const stage = () => wrapper.findComponent(ExperimentScene).props("roomStage");
+    expect(stage()).toBe(0);
+    await wrapper.find("[data-testid='intro-next-section']").trigger("click");
+    const afterReading = stage();
+    expect(afterReading).toBeGreaterThan(0);
+    // 앞 장으로 돌아가도 줄지 않는다
+    await wrapper.find("[data-testid='intro-section-0']").trigger("click");
+    expect(stage()).toBe(afterReading);
+    wrapper.unmount();
+
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      status: "completed",
+      last_state: null,
+    } as experimentsApi.ExperimentProgress);
+    const done = await mountS13(undefined, { authenticated: true });
+    await flushPromises();
+    const scene = done.wrapper.findComponent(ExperimentScene);
+    expect(scene.props("roomStage")).toBe(8);
+    expect(scene.props("shownStage")).toBe(8);
+  });
+
+  it("넓은 화면에서는 버튼으로 조교를 열고 닫는다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+
+    const toggle = wrapper.find("[data-testid='desktop-assistant-toggle']");
+    const drawer = wrapper.find("[data-testid='desktop-assistant-slot']");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(drawer.attributes("style")).toContain("display: none");
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(drawer.attributes("style") ?? "").not.toContain("display: none");
+
+    await drawer.get("[data-testid='assistant-close']").trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(drawer.attributes("style")).toContain("display: none");
+  });
+
   it("404 응답이면 없는 실험 안내와 캠퍼스로 돌아가기 링크를 보여 준다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockRejectedValue(
       new ApiError({ status: 404, code: "NOT_FOUND", message: "실험을 찾을 수 없어요." }),
@@ -169,6 +301,8 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     await flushPromises();
 
     expect(wrapper.find("[data-testid='s13-error']").exists()).toBe(true);
+    // 화면이 뜨지 않아도 나가는 버튼은 있다
+    expect(wrapper.get("[data-testid='home-button']").attributes("href")).toBe("/campus");
     await wrapper.find("[data-testid='error-retry']").trigger("click");
     await flushPromises();
 
@@ -1552,7 +1686,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     const cards = () =>
-      wrapper.findAll("[data-testid='result-metrics'] .metric-box").map((el) => el.text());
+      wrapper.findAll("[data-testid='result-metrics'] .metric").map((el) => el.text());
     const expected = [
       `총 시간${engine.total_ms}ms`,
       `요청 1 · HTML${engine.requests[0]!.ms}ms`,

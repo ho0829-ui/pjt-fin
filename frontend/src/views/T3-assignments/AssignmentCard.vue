@@ -66,7 +66,7 @@ function onComplete(): void {
         {{ item.experiment_title }}
       </h4>
       <span
-        class="badge t3-status flex-shrink-0"
+        class="tag t3-status flex-shrink-0"
         :class="`t3-status--${item.status}`"
         :data-testid="`t3-status-${item.id}`"
       >
@@ -138,56 +138,57 @@ function onComplete(): void {
 <style scoped>
 .t3-card {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-left: 3px solid var(--t3-accent, var(--color-building-os));
-  border-radius: var(--panel-radius-sm);
+  border-radius: var(--ios-radius);
 }
 
 .t3-card__title {
+  font-weight: 700;
   word-break: keep-all;
 }
 
 .t3-misconception {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--color-base);
+  border-radius: 10px;
 }
 
 .t3-status {
-  font-weight: 600;
-  border: 1px solid var(--color-line);
-  background-color: var(--color-device);
-  color: var(--color-ink-muted);
+  white-space: nowrap;
 }
 
 .t3-status--assigned {
-  border-color: var(--t3-accent, var(--color-building-os));
-  color: var(--color-ink-strong);
+  --tag: var(--t3-accent, var(--color-building-os));
 }
 
 .t3-status--done {
-  border-color: var(--color-live);
-  color: var(--color-ink-strong);
+  --tag: var(--color-live);
 }
 
 .t3-due--urgent {
-  color: var(--color-building-hall);
+  color: color-mix(
+    in srgb,
+    var(--color-building-hall) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
 }
 
 .t3-card__error {
-  color: var(--color-building-lounge);
+  color: color-mix(
+    in srgb,
+    var(--color-building-lounge) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
 }
 
 .t3-start {
   background-color: var(--t3-accent, var(--color-building-os));
   border-color: var(--t3-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 
 .t3-start:hover,
 .t3-start:focus-visible {
-  color: var(--color-base);
+  color: var(--color-on-accent);
   opacity: 0.9;
 }
 

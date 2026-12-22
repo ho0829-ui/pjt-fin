@@ -6,6 +6,7 @@ import type { CampusMapBuilding } from "@/api/campus";
 import type { GbEvent } from "@/api/goldenBell";
 import { placeholderCheckFor } from "@/router/readiness";
 
+import { buildingDescription } from "./buildingInfo";
 import {
   buildingStatusBadge,
   buildingStatusLabel,
@@ -18,14 +19,18 @@ interface Props {
   building: CampusMapBuilding;
   position: MapSlotPosition;
   events?: readonly GbEvent[];
+  /** 3D 건물이나 목록에서 같은 건물을 가리키는 중 */
+  highlighted?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   events: () => [],
+  highlighted: false,
 });
 
 const emit = defineEmits<{
   notice: [message: string];
+  hover: [slot: string | null];
 }>();
 
 const isPlaceholder = placeholderCheckFor(useRouter());
@@ -37,6 +42,8 @@ const badgeText = computed(() => buildingStatusBadge(props.building.status));
 const ariaLabel = computed(
   () => `${props.building.name}, ${buildingStatusLabel(props.building.status)}`,
 );
+
+const descriptionId = computed(() => `campus-pin-desc-${props.building.id}`);
 
 const wrapperStyle = computed(() => ({
   left: `${props.position.x}%`,
@@ -59,13 +66,22 @@ function handleNoticeClick(): void {
     :data-slug="building.slug"
     :data-status="building.status"
     data-testid="building-pin"
+    @pointerenter="emit('hover', building.map_slot)"
+    @pointerleave="emit('hover', null)"
+    @focusin="emit('hover', building.map_slot)"
+    @focusout="emit('hover', null)"
   >
     <RouterLink
       v-if="target.type === 'link'"
       :to="target.to"
       class="campus-pin touch-target text-decoration-none"
-      :class="isOpen ? 'campus-pin--open' : 'campus-pin--inactive'"
+      :class="[
+        isOpen ? 'campus-pin--open' : 'campus-pin--inactive',
+        { 'campus-pin--highlighted': highlighted },
+      ]"
       :aria-label="ariaLabel"
+      :aria-describedby="descriptionId"
+      :data-enter-slot="building.map_slot"
     >
       <span class="campus-pin__dot" aria-hidden="true" />
       <span class="campus-pin__text">
@@ -77,8 +93,12 @@ function handleNoticeClick(): void {
       v-else
       type="button"
       class="campus-pin touch-target"
-      :class="isOpen ? 'campus-pin--open' : 'campus-pin--inactive'"
+      :class="[
+        isOpen ? 'campus-pin--open' : 'campus-pin--inactive',
+        { 'campus-pin--highlighted': highlighted },
+      ]"
       :aria-label="ariaLabel"
+      :aria-describedby="descriptionId"
       @click="handleNoticeClick"
     >
       <span class="campus-pin__dot" aria-hidden="true" />
@@ -87,6 +107,7 @@ function handleNoticeClick(): void {
         <span v-if="badgeText" class="campus-pin__badge">{{ badgeText }}</span>
       </span>
     </button>
+    <span :id="descriptionId" class="visually-hidden">{{ buildingDescription(building) }}</span>
   </div>
 </template>
 
@@ -132,8 +153,10 @@ function handleNoticeClick(): void {
   opacity: 0.85;
 }
 
-.campus-pin:hover {
-  transform: scale(1.04);
+.campus-pin:hover,
+.campus-pin--highlighted {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pin-accent) 45%, transparent);
 }
 
 .campus-pin:focus-visible {
@@ -225,7 +248,8 @@ function handleNoticeClick(): void {
     transition: none;
   }
 
-  .campus-pin:hover {
+  .campus-pin:hover,
+  .campus-pin--highlighted {
     transform: none;
   }
 }

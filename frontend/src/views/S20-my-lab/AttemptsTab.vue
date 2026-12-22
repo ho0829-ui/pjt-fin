@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import { getMyAttemptsPage, type MyAttemptItem } from "@/api/myLab";
+import AppIcon from "@/components/AppIcon.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 
 import LoadMore from "./LoadMore.vue";
@@ -42,12 +43,11 @@ onMounted(() => void reload());
 
 <template>
   <div data-testid="s20-attempts">
-    <div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="풀이 결과 필터">
+    <div class="segment segment--sub mb-2" role="group" aria-label="풀이 결과 필터">
       <button
         v-for="f in FILTERS"
         :key="f.key"
         type="button"
-        class="btn btn-sm touch-btn chip"
         :class="filter === f.key ? 'is-active' : ''"
         :aria-pressed="filter === f.key"
         :data-testid="`s20-attempts-filter-${f.key}`"
@@ -76,22 +76,29 @@ onMounted(() => void reload());
       </template>
     </EmptyState>
     <template v-else>
-      <ul class="list-unstyled d-flex flex-column gap-2 mb-0">
-        <li v-for="a in items" :key="a.id" class="item" :data-testid="`s20-attempt-${a.id}`">
-          <div class="d-flex flex-wrap justify-content-between gap-2">
-            <RouterLink :to="`/experiments/${a.experiment_slug}`" class="text-ink-strong">
-              {{ a.experiment_title }}
-            </RouterLink>
-            <span class="small text-ink-muted">{{ formatKst(a.created_at) }}</span>
-          </div>
-          <p class="small text-ink mb-1 text-truncate">{{ a.question_body }}</p>
-          <div class="d-flex flex-wrap gap-2 small">
-            <span class="badge result" :class="a.is_correct ? 'is-correct' : 'is-wrong'">
-              {{ a.is_correct ? "맞음" : "틀림" }}
+      <ul class="feed">
+        <li v-for="a in items" :key="a.id" :data-testid="`s20-attempt-${a.id}`">
+          <div class="feed__row">
+            <span class="tile" :class="a.is_correct ? 'is-correct' : 'is-wrong'" aria-hidden="true">
+              <AppIcon :name="a.is_correct ? 'check' : 'cross'" />
             </span>
-            <span class="text-ink-muted">
-              {{ a.hint_level ? `힌트 ${a.hint_level}단계` : "힌트 없음" }}
-            </span>
+            <div class="feed__text">
+              <p class="feed__title">{{ a.question_body }}</p>
+              <div class="feed__meta">
+                <span class="tag" :class="a.is_correct ? 'tag--good' : 'tag--bad'">
+                  {{ a.is_correct ? "맞음" : "틀림" }}
+                </span>
+                <RouterLink
+                  :to="`/experiments/${a.experiment_slug}`"
+                  class="stretched-link text-ink fw-semibold text-decoration-none"
+                >
+                  {{ a.experiment_title }}
+                </RouterLink>
+                <span>{{ a.hint_level ? `힌트 ${a.hint_level}단계` : "힌트 없음" }}</span>
+                <span>{{ formatKst(a.created_at) }}</span>
+              </div>
+            </div>
+            <span class="feed__chevron" aria-hidden="true" />
           </div>
         </li>
       </ul>
@@ -107,33 +114,11 @@ onMounted(() => void reload());
 </template>
 
 <style scoped>
-.item {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--panel-radius-sm);
+.is-correct {
+  --tile: var(--color-live);
 }
 
-.chip {
-  color: var(--color-ink);
-  border: 1px solid var(--color-line);
-}
-
-.chip.is-active {
-  color: var(--color-ink-strong);
-  border-color: var(--color-building-my-lab);
-  box-shadow: inset 0 0 0 1px var(--color-building-my-lab);
-}
-
-.result {
-  border: 1px solid currentcolor;
-  background: transparent;
-}
-
-.result.is-correct {
-  color: var(--color-live);
-}
-
-.result.is-wrong {
-  color: var(--color-building-lounge);
+.is-wrong {
+  --tile: var(--color-building-lounge);
 }
 </style>

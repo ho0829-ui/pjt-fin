@@ -14,10 +14,16 @@ export type NeutralFallback = keyof typeof NEUTRAL_FALLBACK;
 export function readCssTokenColor(
   varName: string,
   fallback: NeutralFallback = "dark",
+  theme: "dark" | "light" = "dark",
 ): THREE.Color {
   const color = new THREE.Color();
   if (typeof window !== "undefined" && typeof document !== "undefined") {
-    const raw = window.getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+    // 3D 재질은 화면 테마와 상관없이 정해 둔 테마의 값을 쓴다(기본은 어두운 테마).
+    const probe = document.createElement("div");
+    probe.dataset.bsTheme = theme;
+    document.documentElement.append(probe);
+    const raw = window.getComputedStyle(probe).getPropertyValue(varName).trim();
+    probe.remove();
     if (raw) {
       try {
         color.setStyle(raw);

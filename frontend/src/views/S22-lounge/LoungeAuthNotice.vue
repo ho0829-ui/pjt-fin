@@ -32,7 +32,7 @@ const loginLink = computed(() => ({
 
 <template>
   <div
-    class="lounge-notice d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2"
+    class="tint-box d-flex flex-wrap align-items-center justify-content-between gap-2 px-4 py-2"
     role="status"
     :data-testid="reason === 'login' ? 'lounge-login-notice' : 'lounge-verify-notice'"
   >
@@ -40,25 +40,10 @@ const loginLink = computed(() => ({
     <RouterLink
       v-if="reason === 'login'"
       :to="loginLink"
-      class="btn btn-outline-light btn-sm touch-btn"
+      class="notice-link small"
       data-testid="lounge-login-link"
     >
       로그인
     </RouterLink>
   </div>
 </template>
-
-<style scoped>
-.lounge-notice {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-left: 3px solid var(--color-building-lounge);
-  border-radius: var(--panel-radius-sm);
-}
-
-.touch-btn {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-}
-</style>

@@ -2,7 +2,6 @@
 import { computed, ref, watch } from "vue";
 
 import { getConceptVideos } from "@/api/concepts";
-import Panel from "@/components/Panel.vue";
 
 export interface VideoConceptInput {
   slug: string;
@@ -117,25 +116,24 @@ watch(
 </script>
 
 <template>
-  <Panel
+  <section
     v-if="shouldShowSection"
-    as="section"
     class="video-section d-flex flex-column gap-3"
     :aria-label="title"
     data-testid="video-list"
   >
-    <h2 class="h5 mb-0 text-ink-strong">{{ title }}</h2>
+    <h2 class="section-title">{{ title }}</h2>
 
     <div
       v-if="hasError"
-      class="video-error-box p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+      class="panel p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
       role="alert"
       data-testid="video-error"
     >
       <span class="small text-ink-muted">관련 강의 영상을 불러오지 못했어요.</span>
       <button
         type="button"
-        class="btn btn-outline-light btn-sm video-retry-btn"
+        class="btn btn-outline-light btn-sm"
         data-testid="video-retry-btn"
         @click="loadVideos"
       >
@@ -143,14 +141,13 @@ watch(
       </button>
     </div>
 
-    <div v-else class="row g-3" data-testid="video-grid">
+    <div v-else class="pic-grid" data-testid="video-grid">
       <div
         v-for="video in videos"
         :key="video.youtube_id"
-        class="col-12 col-md-6 col-lg-4"
         :data-testid="`video-card-${video.youtube_id}`"
       >
-        <article class="video-card h-100 d-flex flex-column overflow-hidden">
+        <article class="pic-card">
           <div class="video-media ratio ratio-16x9">
             <iframe
               v-if="activeEmbedIds[video.youtube_id]"
@@ -187,11 +184,11 @@ watch(
             </button>
           </div>
 
-          <div class="p-3 d-flex flex-column gap-1 flex-grow-1">
+          <div class="pic-card__body">
             <span class="small text-ink-subtle" data-testid="video-concept">
               {{ video.conceptName }}
             </span>
-            <h3 class="h6 mb-0 text-ink-strong" data-testid="video-title">
+            <h3 class="feed__title" data-testid="video-title">
               {{ video.title }}
             </h3>
             <span class="small text-ink-muted mt-auto" data-testid="video-channel">
@@ -201,21 +198,10 @@ watch(
         </article>
       </div>
     </div>
-  </Panel>
+  </section>
 </template>
 
 <style scoped>
-.video-error-box,
-.video-card {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.video-retry-btn {
-  min-height: 44px;
-}
-
 .video-media {
   background-color: var(--color-device);
 }
@@ -250,7 +236,6 @@ watch(
   align-items: center;
   border-radius: 999px;
   background-color: color-mix(in srgb, var(--color-base) 82%, transparent);
-  border: 1px solid var(--color-ink-strong);
   color: var(--color-ink-strong);
   font-weight: 700;
   font-size: 0.9rem;

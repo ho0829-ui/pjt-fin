@@ -148,6 +148,42 @@ describe("DbIndexSimulator", () => {
     expect(wrapper.find(id("db-compare-summary")).text()).toContain("전체 스캔이 약 4배 빨라요");
   });
 
+  it.each([0.0024, 0.0025])(
+    "선택도 %s처럼 소요 시간 차이가 작으면 몇 배인지 대신 거의 같다고 알린다",
+    async (selectivity) => {
+      const initialConfig = { index: "btree", query: "range", selectivity } as const;
+      const times = (["btree", "none"] as const).map(
+        (index) => run({ ...initialConfig, index }).relative_time,
+      );
+      expect(Math.max(...times) / Math.min(...times)).toBeLessThan(1.1);
+
+      const wrapper = mount(DbIndexSimulator, { props: { initialConfig } });
+      await wrapper.find(id("db-finish-btn")).trigger("click");
+      expect(wrapper.find(id("db-compare-summary")).text()).toBe(
+        "두 방법의 소요 시간이 거의 같아요.",
+      );
+    },
+  );
+
+  it("장면이 바뀌어도 숫자 칸에 치던 글자를 지우지 않고, 입력을 마치면 반영한다", async () => {
+    const wrapper = mount(DbIndexSimulator, { props: { initialConfig: { index: "none" } } });
+    const input = wrapper.find<HTMLInputElement>(id("db-rows-input"));
+    input.element.value = "500";
+    await input.trigger("input");
+    await wrapper.find(id("db-step-btn")).trigger("click");
+    expect(input.element.value).toBe("500");
+
+    input.element.value = "50000";
+    await input.trigger("input");
+    await input.trigger("change");
+    expect(input.element.value).toBe("50000");
+    expect(wrapper.vm.getSimulatorState()!.config.rows).toBe(50_000);
+
+    // 슬라이더로 바꾼 값도 칸에 바로 보인다
+    await wrapper.find(id("db-rows-slider")).setValue("0");
+    expect(input.element.value).toBe("1000");
+  });
+
   it("시뮬레이터 상태를 내보내고 같은 장면으로 되살린다", async () => {
     const initialConfig = {
       rows: 1_000_000,

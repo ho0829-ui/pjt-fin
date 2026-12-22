@@ -16,6 +16,7 @@ import {
   type ExperimentProgressUpdate,
 } from "@/api/experiments";
 import AssistantPanel from "@/components/assistant/AssistantPanel.vue";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
@@ -23,13 +24,16 @@ import SimulatorHost from "@/simulators/SimulatorHost.vue";
 import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
 import { useAuthStore } from "@/stores/auth";
 import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
+import { ROOM_STAGE_COUNT, roomStageFor } from "@/three/roomStageData";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
 
 import AssignmentBanner from "./AssignmentBanner.vue";
 import { extractValidLastState, resolveStartState } from "./configPriority";
+import { learningProgress } from "./learningProgress";
 import ExperimentIntroStep from "./ExperimentIntroStep.vue";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
 import ExperimentResultStep from "./ExperimentResultStep.vue";
+import ExperimentScene from "./ExperimentScene.vue";
 import ExperimentStepBar, { type ExperimentStep } from "./ExperimentStepBar.vue";
 import {
   normalizeQuestionList,
@@ -87,6 +91,9 @@ const isDesktop = ref(
     : true,
 );
 const assistantSheetOpen = ref(false);
+/** 넓은 화면에서는 조교를 장면 위에 띄운다. */
+const assistantDrawerOpen = ref(false);
+const desktopAssistantBtnRef = ref<HTMLButtonElement | null>(null);
 const mobileAssistantBtnRef = ref<HTMLButtonElement | null>(null);
 const mobileSheetRef = ref<HTMLDivElement | null>(null);
 const showAnonAskNotice = ref(false);
@@ -563,10 +570,52 @@ function handleVisibilityChange(): void {
   }
 }
 
+/** 왼쪽 장면의 실험대에 붙는 이름표. 설명 단계에서만 다음 단계로 이어진다. */
+const introRef = ref<InstanceType<typeof ExperimentIntroStep> | null>(null);
+const sceneStartLabel = computed(() => {
+  if (currentStep.value !== 1) return null;
+  return questions.value.length > 0 ? "예측 퀴즈 풀기 →" : "실험 시작하기 →";
+});
+
+// --- 진도에 따라 채워지는 연구실 ---
+const introRatio = ref(0);
+/** 장면에 이미 보여 준 단계. 조작 단계에 다녀와도 그 뒤에 들어온 물건만 새로 보여 준다. */
+const shownRoomStage = ref(0);
+const roomStage = computed(() =>
+  roomStageFor(
+    learningProgress({
+      introRatio: introRatio.value,
+      questionCount: questions.value.length,
+      answeredCount: answeredQuestions.value.length,
+      maxStep: maxReachedStep.value,
+      completedBefore: initialProgress.value?.status === "completed",
+    }),
+  ),
+);
+// 새 실험을 열면 빈 방에서 시작하고, 전에 끝낸 실험은 처음부터 완성된 방을 보여 준다.
+watch(initialProgress, (progress) => {
+  introRatio.value = 0;
+  shownRoomStage.value = progress?.status === "completed" ? ROOM_STAGE_COUNT : 0;
+});
+
+// --- 전체 화면 학습 ---
+/** 손잡이를 눌러 오른쪽 칸을 화면 끝까지 늘렸는지. 조작 단계는 원래 화면을 다 쓴다. */
+const panelWide = ref(false);
+const isPanelWide = computed(() => isDesktop.value && panelWide.value && !operating.value);
+
+function openAssistantFromScene(): void {
+  assistantDrawerOpen.value = true;
+}
+
 async function openAssistantSheet(): Promise<void> {
   assistantSheetOpen.value = true;
   await nextTick();
   mobileSheetRef.value?.focus();
+}
+
+function closeAssistantDrawer(): void {
+  assistantDrawerOpen.value = false;
+  desktopAssistantBtnRef.value?.focus();
 }
 
 async function closeAssistantSheet(): Promise<void> {
@@ -736,6 +785,18 @@ watch(
   { immediate: true },
 );
 
+/** 시뮬레이터가 장면 자리를 차지하는 단계. 단계 카드 실험은 글이라서 장면을 그대로 둔다. */
+const operating = computed(
+  () =>
+    currentStep.value === 3 && experiment.value !== null && experiment.value.type_key !== "panel",
+);
+
+const leaveMessage = computed(() => {
+  if (!authStore.isAuthenticated) return "로그인하지 않아서 지금까지 한 내용은 저장되지 않아요.";
+  if (saveError.value) return "아직 저장하지 못한 내용이 있어요. 지금 나가면 사라질 수 있어요.";
+  return "진행 상황은 저장돼 있어서 나중에 이어서 할 수 있어요.";
+});
+
 defineExpose({
   scheduleStateSave,
   startState,
@@ -745,24 +806,50 @@ defineExpose({
 </script>
 
 <template>
-  <div class="experiment-page min-vh-100 py-4" :style="rootStyle" data-testid="view-s13">
-    <div class="container-xl">
-      <div
+  <div class="page-shell page-shell--fill" :style="rootStyle" data-testid="view-s13">
+    <PageBar
+      v-if="experiment && !loading && !notFound && !loadError"
+      :title="`${experiment.building_name} · ${experiment.title}`"
+      accent="var(--exp-accent)"
+      :back-to="`/labs/${experiment.building_slug}`"
+      back-label="연구실로"
+      back-testid="back-to-lab"
+      :home-message="leaveMessage"
+      wide-actions
+      data-testid="s13-header"
+    >
+      <p
         v-if="!authStore.isAuthenticated"
-        class="anon-banner d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3"
+        class="anon-note small text-ink-muted mb-0"
         role="status"
         data-testid="anon-notice"
       >
-        <span class="small text-ink">로그인하지 않으면 진행이 저장되지 않아요.</span>
-        <RouterLink
-          :to="loginLink"
-          class="btn btn-outline-light btn-sm"
-          data-testid="anon-login-link"
-        >
+        로그인하지 않으면 진행이 저장되지 않아요.
+        <RouterLink :to="loginLink" class="notice-link" data-testid="anon-login-link">
           로그인
         </RouterLink>
-      </div>
+      </p>
+      <ExperimentStepBar
+        :current-step="currentStep"
+        :max-reached-step="maxReachedStep"
+        @select="handleStepSelect"
+      />
+      <button
+        v-if="isDesktop"
+        ref="desktopAssistantBtnRef"
+        type="button"
+        class="btn btn-outline-light btn-sm"
+        :aria-expanded="assistantDrawerOpen"
+        aria-controls="s13-assistant"
+        data-testid="desktop-assistant-toggle"
+        @click="assistantDrawerOpen = !assistantDrawerOpen"
+      >
+        {{ assistantDrawerOpen ? "조교 닫기" : "조교에게 묻기" }}
+      </button>
+    </PageBar>
+    <PageBar v-else title="실험" title-as="p" />
 
+    <div v-if="!experiment || loading || notFound || loadError" class="page-body">
       <Panel v-if="loading" data-testid="s13-loading">
         <LoadingState label="실험을 불러오는 중…" variant="skeleton" />
       </Panel>
@@ -787,271 +874,451 @@ defineExpose({
       <Panel v-else-if="loadError" data-testid="s13-error">
         <ErrorState :error="loadError" title="실험을 불러오지 못했어요" @retry="loadExperiment" />
       </Panel>
+    </div>
 
-      <template v-else-if="experiment">
-        <header
-          class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3"
-          data-testid="s13-header"
+    <template v-else>
+      <div
+        class="experiment-stage"
+        :class="{
+          'experiment-stage--operate': operating,
+          'experiment-stage--intro': currentStep === 1,
+          'experiment-stage--wide': isPanelWide,
+        }"
+      >
+        <ExperimentScene
+          v-if="isDesktop ? !operating : currentStep === 1"
+          v-model:shown-stage="shownRoomStage"
+          :room-stage="roomStage"
+          :covered="isPanelWide"
+          :inert="isPanelWide || undefined"
+          :experiment="experiment"
+          :live="isDesktop"
+          :start-label="sceneStartLabel"
+          @start="goToStep(questions.length > 0 ? 2 : 3)"
+          @ask="openAssistantFromScene"
+          @concept="introRef?.showConcept($event)"
+        />
+
+        <button
+          v-if="isDesktop && !operating"
+          type="button"
+          class="panel-handle"
+          :aria-expanded="isPanelWide"
+          aria-controls="s13-panel"
+          :aria-label="isPanelWide ? '원래 크기로 줄이기' : '전체 화면으로 학습하기'"
+          :title="isPanelWide ? '원래 크기로 줄이기' : '전체 화면으로 학습하기'"
+          data-testid="panel-handle"
+          @click="panelWide = !panelWide"
         >
-          <div class="d-flex flex-wrap align-items-center gap-3">
-            <RouterLink
-              :to="`/labs/${experiment.building_slug}`"
+          <span class="panel-handle__grip" aria-hidden="true"></span>
+          <span class="panel-handle__arrow" aria-hidden="true"></span>
+        </button>
+
+        <div
+          id="s13-panel"
+          class="experiment-panel"
+          :class="{ 'experiment-panel--steps': !operating }"
+        >
+          <div
+            v-if="saveError"
+            role="status"
+            class="save-error-bar d-flex align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
+            data-testid="progress-save-error"
+          >
+            <span class="text-ink-muted">저장 실패 — 네트워크 상태를 확인해 주세요.</span>
+            <button
+              type="button"
               class="btn btn-outline-light btn-sm"
-              data-testid="back-to-lab"
+              data-testid="progress-save-retry"
+              @click="retryProgressSave"
             >
-              ← 연구실로
-            </RouterLink>
-            <div class="d-flex align-items-center gap-2">
-              <span class="building-dot" aria-hidden="true" />
-              <h1 class="h4 mb-0 text-ink-strong">
-                {{ experiment.building_name }} · {{ experiment.title }}
-              </h1>
-            </div>
+              다시 시도
+            </button>
           </div>
 
-          <ExperimentStepBar
-            :current-step="currentStep"
-            :max-reached-step="maxReachedStep"
-            @select="handleStepSelect"
+          <AssignmentBanner
+            v-if="assignmentBannerMode !== 'none'"
+            :mode="assignmentBannerMode"
+            :assignment="assignment"
+            :login-link="loginLink"
           />
-        </header>
 
-        <div class="experiment-layout">
-          <div class="experiment-main-col min-w-0">
-            <div
-              v-if="saveError"
-              role="status"
-              class="save-error-bar d-flex align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
-              data-testid="progress-save-error"
+          <ResumeBanner
+            v-if="showResumeBanner"
+            @resume="handleResumeContinue"
+            @restart="handleResumeRestart"
+          />
+
+          <div
+            v-if="showAnonAskNotice && !authStore.isAuthenticated"
+            role="status"
+            class="save-error-bar d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
+            data-testid="ask-login-notice"
+          >
+            <span class="text-ink"
+              >로그인하면 라운지에 이 실험 상태를 첨부해 질문할 수 있어요.</span
             >
-              <span class="text-ink-muted">저장 실패 — 네트워크 상태를 확인해 주세요.</span>
+            <RouterLink :to="loginLink" class="btn btn-outline-light btn-sm">로그인</RouterLink>
+          </div>
+
+          <ExperimentIntroStep
+            v-if="currentStep === 1"
+            ref="introRef"
+            :experiment="experiment"
+            :has-questions="questions.length > 0"
+            :wide="isPanelWide"
+            @read="introRatio = Math.max(introRatio, $event)"
+            @next="goToStep(2)"
+            @skip-to-operate="goToStep(3)"
+          />
+
+          <ExperimentQuizStep
+            v-else-if="currentStep === 2"
+            :questions="questions"
+            :answers="quizAnswers"
+            :hint-states="hintStates"
+            :locked="quizLocked"
+            :attempt-states="attemptStates"
+            @update:answer="handleAnswerUpdate"
+            @update:current-question-id="currentQuestionId = $event"
+            @request-hint="requestQuestionHint"
+            @next="goToStep(3)"
+            @skip="goToStep(3)"
+          />
+
+          <section v-else-if="currentStep === 3" class="step-operate" data-testid="step-operate">
+            <SimulatorHost
+              :key="simulatorResetCounter"
+              ref="simulatorHostRef"
+              :type-key="experiment.type_key"
+              :config="startState.config"
+              :initial-tick="startState.initialTick"
+              :initial-panel-step="startState.initialPanelStep"
+              :prediction-summary="firstPredictionSummary"
+              @state-change="scheduleStateSave"
+              @activity="handleSimulatorActivity"
+              @metrics-change="simulatorMetrics = $event"
+            />
+
+            <div class="step-operate__footer">
               <button
                 type="button"
-                class="btn btn-outline-light btn-sm"
-                data-testid="progress-save-retry"
-                @click="retryProgressSave"
+                class="btn btn-outline-light"
+                data-testid="ask-lounge-btn"
+                @click="handleAskAboutExperiment"
               >
-                다시 시도
+                이 실험 질문하기
+              </button>
+              <button
+                type="button"
+                class="btn accent-btn"
+                data-testid="operate-next-btn"
+                @click="goToStep(4)"
+              >
+                ④ 결과 확인하기 →
               </button>
             </div>
+          </section>
 
-            <AssignmentBanner
-              v-if="assignmentBannerMode !== 'none'"
-              :mode="assignmentBannerMode"
-              :assignment="assignment"
-              :login-link="loginLink"
-            />
-
-            <ResumeBanner
-              v-if="showResumeBanner"
-              @resume="handleResumeContinue"
-              @restart="handleResumeRestart"
-            />
-
-            <div
-              v-if="showAnonAskNotice && !authStore.isAuthenticated"
-              role="status"
-              class="save-error-bar d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 small"
-              data-testid="ask-login-notice"
-            >
-              <span class="text-ink"
-                >로그인하면 라운지에 이 실험 상태를 첨부해 질문할 수 있어요.</span
-              >
-              <RouterLink :to="loginLink" class="btn btn-outline-light btn-sm">로그인</RouterLink>
-            </div>
-
-            <Panel :accent="accentSlug" as="section" class="experiment-main-panel">
-              <ExperimentIntroStep
-                v-if="currentStep === 1"
-                :experiment="experiment"
-                :has-questions="questions.length > 0"
-                @next="goToStep(2)"
-                @skip-to-operate="goToStep(3)"
-              />
-
-              <ExperimentQuizStep
-                v-else-if="currentStep === 2"
-                :questions="questions"
-                :answers="quizAnswers"
-                :hint-states="hintStates"
-                :locked="quizLocked"
-                :attempt-states="attemptStates"
-                @update:answer="handleAnswerUpdate"
-                @update:current-question-id="currentQuestionId = $event"
-                @request-hint="requestQuestionHint"
-                @next="goToStep(3)"
-                @skip="goToStep(3)"
-              />
-
-              <section v-else-if="currentStep === 3" data-testid="step-operate">
-                <SimulatorHost
-                  :key="simulatorResetCounter"
-                  ref="simulatorHostRef"
-                  :type-key="experiment.type_key"
-                  :config="startState.config"
-                  :initial-tick="startState.initialTick"
-                  :initial-panel-step="startState.initialPanelStep"
-                  :prediction-summary="firstPredictionSummary"
-                  @state-change="scheduleStateSave"
-                  @activity="handleSimulatorActivity"
-                  @metrics-change="simulatorMetrics = $event"
-                />
-
-                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-4">
-                  <button
-                    type="button"
-                    class="btn btn-outline-light"
-                    data-testid="ask-lounge-btn"
-                    @click="handleAskAboutExperiment"
-                  >
-                    이 실험 질문하기
-                  </button>
-                  <button
-                    type="button"
-                    class="btn accent-btn"
-                    data-testid="operate-next-btn"
-                    @click="goToStep(4)"
-                  >
-                    ④ 결과 확인하기 →
-                  </button>
-                </div>
-              </section>
-
-              <ExperimentResultStep
-                v-else
-                :experiment-slug="experiment.slug"
-                :questions="questions"
-                :answers="quizAnswers"
-                :attempt-states="attemptStates"
-                :metrics="simulatorMetrics"
-                :misconceptions="experiment.misconceptions"
-                :assignment-id="assignment?.id ?? null"
-                @submit-pending="submitPendingAttempts"
-                @retry="submitOneAttempt"
-              >
-                <template #actions>
-                  <button
-                    type="button"
-                    class="btn btn-outline-light"
-                    data-testid="ask-lounge-btn"
-                    @click="handleAskAboutExperiment"
-                  >
-                    이 실험 질문하기
-                  </button>
-                </template>
-              </ExperimentResultStep>
-            </Panel>
-          </div>
-
-          <div v-if="isDesktop" class="assistant-col" data-testid="desktop-assistant-slot">
-            <AssistantPanel
-              :experiment-slug="experiment.slug"
-              :experiment-title="experiment.title"
-              :simulator-state="assistantSimulatorState"
-              :current-question-id="currentQuestionId"
-            />
-          </div>
-        </div>
-
-        <div v-if="!isDesktop" class="mobile-assistant-bar">
-          <button
-            ref="mobileAssistantBtnRef"
-            type="button"
-            class="btn accent-btn w-100"
-            data-testid="mobile-assistant-open"
-            @click="openAssistantSheet"
+          <ExperimentResultStep
+            v-else
+            :experiment-slug="experiment.slug"
+            :questions="questions"
+            :answers="quizAnswers"
+            :attempt-states="attemptStates"
+            :metrics="simulatorMetrics"
+            :misconceptions="experiment.misconceptions"
+            :assignment-id="assignment?.id ?? null"
+            @submit-pending="submitPendingAttempts"
+            @retry="submitOneAttempt"
           >
-            조교에게 묻기
-          </button>
+            <template #actions>
+              <button
+                type="button"
+                class="btn btn-outline-light"
+                data-testid="ask-lounge-btn"
+                @click="handleAskAboutExperiment"
+              >
+                이 실험 질문하기
+              </button>
+            </template>
+          </ExperimentResultStep>
         </div>
 
         <div
-          v-if="!isDesktop && assistantSheetOpen"
-          ref="mobileSheetRef"
-          tabindex="-1"
-          class="assistant-sheet-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="조교 패널 시트"
-          data-testid="mobile-assistant-sheet"
+          v-if="isDesktop"
+          v-show="assistantDrawerOpen"
+          id="s13-assistant"
+          class="assistant-drawer"
+          data-testid="desktop-assistant-slot"
         >
-          <div class="assistant-sheet-content p-3 d-flex flex-column gap-2">
-            <div class="d-flex justify-content-end">
-              <button
-                type="button"
-                class="btn btn-outline-light btn-sm"
-                data-testid="mobile-assistant-close"
-                @click="closeAssistantSheet"
-              >
-                닫기
-              </button>
-            </div>
-            <AssistantPanel
-              :experiment-slug="experiment.slug"
-              :experiment-title="experiment.title"
-              :simulator-state="assistantSimulatorState"
-              :current-question-id="currentQuestionId"
-            />
-          </div>
+          <AssistantPanel
+            :experiment-slug="experiment.slug"
+            :experiment-title="experiment.title"
+            :simulator-state="assistantSimulatorState"
+            :current-question-id="currentQuestionId"
+            closable
+            @close="closeAssistantDrawer"
+          />
         </div>
-      </template>
-    </div>
+      </div>
+
+      <div v-if="!isDesktop" class="mobile-assistant-bar">
+        <button
+          ref="mobileAssistantBtnRef"
+          type="button"
+          class="btn accent-btn w-100"
+          data-testid="mobile-assistant-open"
+          @click="openAssistantSheet"
+        >
+          조교에게 묻기
+        </button>
+      </div>
+
+      <div
+        v-if="!isDesktop && assistantSheetOpen"
+        ref="mobileSheetRef"
+        tabindex="-1"
+        class="assistant-sheet-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="조교 패널 시트"
+        data-testid="mobile-assistant-sheet"
+      >
+        <div class="assistant-sheet-content p-3 d-flex flex-column gap-2">
+          <div class="d-flex justify-content-end">
+            <button
+              type="button"
+              class="btn btn-outline-light btn-sm"
+              data-testid="mobile-assistant-close"
+              @click="closeAssistantSheet"
+            >
+              닫기
+            </button>
+          </div>
+          <AssistantPanel
+            :experiment-slug="experiment.slug"
+            :experiment-title="experiment.title"
+            :simulator-state="assistantSimulatorState"
+            :current-question-id="currentQuestionId"
+          />
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
-.experiment-page {
-  background:
-    radial-gradient(
-      circle at 18% 8%,
-      color-mix(in srgb, var(--exp-accent, var(--color-building-os)) 18%, transparent),
-      transparent 52%
-    ),
-    var(--color-base);
+.experiment-stage {
+  --sim-side-width: 26rem;
+  --panel-width: clamp(27rem, 36vw, 46rem);
+
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
 }
 
-.experiment-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
-  align-items: start;
+.experiment-panel {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.25rem 1rem;
+  background-color: var(--color-card);
+}
+
+.anon-note {
+  margin-right: 0.5rem;
+}
+
+.step-operate {
+  display: flex;
+  flex-direction: column;
+}
+
+.step-operate__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 1.25rem;
 }
 
 @media (min-width: 992px) {
-  .experiment-layout {
-    grid-template-columns: minmax(0, 1fr) 22.5rem;
+  /* 캠퍼스 지도처럼 장면이 화면을 채우고 글은 오른쪽 칸에서 읽는다. */
+  .experiment-stage {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) var(--panel-width);
+    min-height: 0;
   }
 
-  .assistant-col {
-    position: sticky;
-    top: 1.5rem;
+  /* 설명은 짧게 나눠 보여 주므로 장면을 더 넓게 쓴다. */
+  .experiment-stage--intro {
+    --panel-width: clamp(25rem, 31vw, 36rem);
+  }
+
+  .experiment-stage--operate {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /*
+   * 글 칸은 장면 위로 겹쳐 늘어난다. 장면의 크기는 그대로라 늘어나는 동안 3D를 다시 맞추지 않는다.
+   */
+  .experiment-stage > :first-child {
+    grid-area: 1 / 1;
+  }
+
+  .experiment-panel--steps {
+    z-index: 12;
+    grid-area: 1 / 1 / 2 / -1;
+    justify-self: end;
+    width: var(--panel-width);
+    padding: 1.5rem 2rem;
+    overflow-y: auto;
+    border-left: 1px solid var(--color-line);
+    transition: width 320ms ease;
+  }
+
+  .experiment-stage--wide .experiment-panel--steps {
+    width: 100%;
+    border-left: 0;
+  }
+
+  /* 글이 한 줄에 너무 길어지지 않게 가운데로 모은다. */
+  .experiment-stage--wide .experiment-panel--steps > * {
+    width: 100%;
+    max-width: 64rem;
+    margin-inline: auto;
+  }
+
+  .panel-handle {
+    position: absolute;
+    top: 50%;
+    right: var(--panel-width);
+    z-index: 13;
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 6rem;
+    padding: 0;
+    color: var(--color-ink-strong);
+    background-color: var(--color-card);
+    border: 1px solid var(--color-line);
+    border-right: 0;
+    border-radius: 1rem 0 0 1rem;
+    transform: translateY(-50%);
+    transition:
+      right 320ms ease,
+      background-color 120ms ease;
+  }
+
+  .panel-handle:hover {
+    background-color: color-mix(in srgb, var(--exp-accent) 25%, var(--color-card));
+  }
+
+  .panel-handle__grip {
+    width: 0.25rem;
+    height: 2.25rem;
+    background-color: var(--exp-accent);
+    border-radius: 999px;
+  }
+
+  .panel-handle__arrow {
+    width: 0.55rem;
+    height: 0.55rem;
+    border: solid currentcolor;
+    border-width: 0 0 2px 2px;
+    transform: translateX(0.1rem) rotate(45deg);
+  }
+
+  /* 다 늘어나면 왼쪽 끝에 붙어, 다시 누르면 오른쪽으로 돌아간다. */
+  .experiment-stage--wide .panel-handle {
+    right: calc(100% - 2.25rem);
+    border-right: 1px solid var(--color-line);
+    border-left: 0;
+    border-radius: 0 1rem 1rem 0;
+  }
+
+  .experiment-stage--wide .panel-handle__arrow {
+    order: -1;
+    transform: translateX(-0.1rem) rotate(-135deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .experiment-panel--steps,
+    .panel-handle {
+      transition: none;
+    }
+  }
+
+  .experiment-stage--operate .experiment-panel {
+    min-height: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .experiment-stage--operate .step-operate {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .experiment-stage--operate .step-operate > :first-child {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .experiment-stage--operate .step-operate__footer {
+    padding: 0.625rem 1.5rem;
+    background-color: var(--color-card);
+    border-top: 1px solid var(--color-line);
+  }
+
+  .experiment-panel--steps .step-operate {
+    flex: 1 0 auto;
+    justify-content: space-between;
+  }
+
+  .assistant-drawer {
+    position: absolute;
+    top: 1rem;
+    right: calc(var(--panel-width) + 1rem);
+    z-index: 14;
+    width: 24rem;
+    max-width: calc(100% - 2rem);
+  }
+
+  .experiment-stage--wide .assistant-drawer {
+    right: 1rem;
+  }
+
+  /* 조작 단계에서는 간트 차트·결과 표를 가리지 않게 오른쪽 설정 칸 위에 놓는다. */
+  .experiment-stage--operate .assistant-drawer {
+    right: 1rem;
   }
 }
 
-.anon-banner,
 .save-error-bar {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.building-dot {
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 50%;
-  background-color: var(--exp-accent, var(--color-building-os));
-  flex-shrink: 0;
+  border-radius: 1rem;
 }
 
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 
 .mobile-assistant-bar {
-  margin-top: 1rem;
+  padding: 0 1rem 1.25rem;
+  background-color: var(--color-card);
 }
 
 .assistant-sheet-backdrop {
@@ -1066,8 +1333,7 @@ defineExpose({
 
 .assistant-sheet-content {
   background-color: var(--color-device);
-  border-top: 1px solid var(--color-line);
-  border-radius: var(--panel-radius) var(--panel-radius) 0 0;
+  border-radius: 1.5rem 1.5rem 0 0;
   max-height: 75vh;
   overflow-y: auto;
 }

@@ -408,7 +408,7 @@ defineExpose({
 
 <template>
   <div
-    class="url-simulator d-flex flex-column gap-4"
+    class="url-simulator sim"
     :class="{ 'reduced-motion': prefersReducedMotion }"
     :data-reduced-motion="prefersReducedMotion ? 'true' : 'false'"
     data-testid="url-journey-simulator"
@@ -418,571 +418,591 @@ defineExpose({
     </p>
 
     <!-- 설정 폼 -->
-    <form class="config-box p-3 d-flex flex-column gap-3" data-testid="url-config" @submit.prevent>
-      <div class="d-flex flex-column gap-1">
-        <label for="url-input" class="small text-ink-muted mb-0">주소 (표시용, 200자 이하)</label>
-        <input
-          id="url-input"
-          type="text"
-          :value="formConfig.url"
-          class="form-control font-mono field-input"
-          :class="{ 'is-invalid': errors.url }"
-          :aria-invalid="errors.url ? 'true' : 'false'"
-          :aria-describedby="errors.url ? 'url-input-error' : undefined"
-          data-testid="url-input"
-          @input="updateUrl(($event.target as HTMLInputElement).value)"
-        />
-        <p
-          v-if="errors.url"
-          id="url-input-error"
-          class="field-error small mb-0"
-          data-testid="url-error-url"
-        >
-          {{ errors.url }}
-        </p>
-      </div>
-
-      <div class="toggle-grid">
-        <label class="toggle-item form-check form-switch mb-0">
-          <input
-            type="checkbox"
-            role="switch"
-            class="form-check-input"
-            :checked="formConfig.dns_cached"
-            data-testid="url-dns-cached"
-            @change="updateField('dns_cached', readChecked($event))"
-          />
-          <span class="form-check-label">
-            DNS 캐시
-            <span class="small text-ink-subtle d-block">켜면 첫 요청의 DNS 조회를 건너뛰어요</span>
-          </span>
-        </label>
-        <label class="toggle-item form-check form-switch mb-0">
-          <input
-            type="checkbox"
-            role="switch"
-            class="form-check-input"
-            :checked="formConfig.https"
-            data-testid="url-https"
-            @change="updateField('https', readChecked($event))"
-          />
-          <span class="form-check-label">
-            HTTPS
-            <span class="small text-ink-subtle d-block">끄면 TLS 단계가 없어요</span>
-          </span>
-        </label>
-        <label class="toggle-item form-check form-switch mb-0">
-          <input
-            type="checkbox"
-            role="switch"
-            class="form-check-input"
-            :checked="formConfig.keep_alive"
-            data-testid="url-keep-alive"
-            @change="updateField('keep_alive', readChecked($event))"
-          />
-          <span class="form-check-label">
-            Keep-Alive
-            <span class="small text-ink-subtle d-block">두 번째 요청에서 연결을 재사용해요</span>
-          </span>
-        </label>
-      </div>
-
-      <div class="field-grid">
+    <div class="sim-side">
+      <form
+        class="config-box p-3 d-flex flex-column gap-3"
+        data-testid="url-config"
+        @submit.prevent
+      >
         <div class="d-flex flex-column gap-1">
-          <span id="tls-label" class="small text-ink-muted">TLS 버전</span>
-          <div
-            class="seg-group d-inline-flex gap-1 p-1"
-            role="group"
-            aria-labelledby="tls-label"
-            data-testid="url-tls-group"
-          >
-            <button
-              v-for="ver in ['1.3', '1.2'] as const"
-              :key="ver"
-              type="button"
-              class="btn btn-sm seg-btn"
-              :class="{ 'seg-btn-active': formConfig.tls_version === ver }"
-              :aria-pressed="formConfig.tls_version === ver"
-              :disabled="!formConfig.https"
-              :data-testid="`url-tls-${ver}`"
-              @click="updateField('tls_version', ver)"
-            >
-              TLS {{ ver }}&nbsp;<span class="small"
-                >({{ ver === "1.3" ? "1 RTT" : "2 RTT" }})</span
-              >
-            </button>
-          </div>
-          <span v-if="!formConfig.https" class="small text-ink-subtle"
-            >HTTPS를 켜면 고를 수 있어요</span
-          >
-        </div>
-
-        <div class="d-flex flex-column gap-1">
-          <label for="url-rtt" class="small text-ink-muted mb-0">왕복 지연 RTT (10~500ms)</label>
-          <div class="d-flex align-items-center gap-2">
-            <input
-              type="range"
-              min="10"
-              max="500"
-              step="10"
-              :value="Number.isFinite(formConfig.rtt_ms) ? formConfig.rtt_ms : 50"
-              class="form-range accent-range"
-              aria-label="RTT 슬라이더"
-              @input="slideNumber('rtt_ms', $event)"
-            />
-            <input
-              id="url-rtt"
-              type="number"
-              min="10"
-              max="500"
-              step="1"
-              :value="numberText('rtt_ms')"
-              class="form-control font-mono num-input"
-              :class="{ 'is-invalid': errors.rtt_ms }"
-              :aria-invalid="errors.rtt_ms ? 'true' : 'false'"
-              :aria-describedby="errors.rtt_ms ? 'url-rtt-error' : undefined"
-              data-testid="url-rtt"
-              @input="typeNumber('rtt_ms', $event)"
-              @change="clearDraft('rtt_ms')"
-            />
-          </div>
+          <label for="url-input" class="small text-ink-muted mb-0">주소 (표시용, 200자 이하)</label>
+          <input
+            id="url-input"
+            type="text"
+            :value="formConfig.url"
+            class="form-control font-mono field-input"
+            :class="{ 'is-invalid': errors.url }"
+            :aria-invalid="errors.url ? 'true' : 'false'"
+            :aria-describedby="errors.url ? 'url-input-error' : undefined"
+            data-testid="url-input"
+            @input="updateUrl(($event.target as HTMLInputElement).value)"
+          />
           <p
-            v-if="errors.rtt_ms"
-            id="url-rtt-error"
+            v-if="errors.url"
+            id="url-input-error"
             class="field-error small mb-0"
-            data-testid="url-error-rtt_ms"
+            data-testid="url-error-url"
           >
-            {{ errors.rtt_ms }}
+            {{ errors.url }}
           </p>
         </div>
 
-        <div class="d-flex flex-column gap-1">
-          <label for="url-loss" class="small text-ink-muted mb-0">
-            패킷 손실률 (0~0.5)
-            <span v-if="Number.isFinite(formConfig.packet_loss)" class="font-mono">
-              · {{ Math.round(formConfig.packet_loss * 100) }}%
+        <div class="toggle-grid">
+          <label class="toggle-item form-check form-switch mb-0">
+            <input
+              type="checkbox"
+              role="switch"
+              class="form-check-input"
+              :checked="formConfig.dns_cached"
+              data-testid="url-dns-cached"
+              @change="updateField('dns_cached', readChecked($event))"
+            />
+            <span class="form-check-label">
+              DNS 캐시
+              <span class="small text-ink-subtle d-block"
+                >켜면 첫 요청의 DNS 조회를 건너뛰어요</span
+              >
             </span>
           </label>
-          <div class="d-flex align-items-center gap-2">
+          <label class="toggle-item form-check form-switch mb-0">
             <input
-              type="range"
-              min="0"
-              max="0.5"
-              step="0.05"
-              :value="Number.isFinite(formConfig.packet_loss) ? formConfig.packet_loss : 0"
-              class="form-range accent-range"
-              aria-label="패킷 손실률 슬라이더"
-              @input="slideNumber('packet_loss', $event)"
+              type="checkbox"
+              role="switch"
+              class="form-check-input"
+              :checked="formConfig.https"
+              data-testid="url-https"
+              @change="updateField('https', readChecked($event))"
             />
+            <span class="form-check-label">
+              HTTPS
+              <span class="small text-ink-subtle d-block">끄면 TLS 단계가 없어요</span>
+            </span>
+          </label>
+          <label class="toggle-item form-check form-switch mb-0">
             <input
-              id="url-loss"
-              type="number"
-              min="0"
-              max="0.5"
-              step="0.05"
-              :value="numberText('packet_loss')"
-              class="form-control font-mono num-input"
-              :class="{ 'is-invalid': errors.packet_loss }"
-              :aria-invalid="errors.packet_loss ? 'true' : 'false'"
-              :aria-describedby="errors.packet_loss ? 'url-loss-error' : undefined"
-              data-testid="url-loss"
-              @input="typeNumber('packet_loss', $event)"
-              @change="clearDraft('packet_loss')"
+              type="checkbox"
+              role="switch"
+              class="form-check-input"
+              :checked="formConfig.keep_alive"
+              data-testid="url-keep-alive"
+              @change="updateField('keep_alive', readChecked($event))"
             />
+            <span class="form-check-label">
+              Keep-Alive
+              <span class="small text-ink-subtle d-block">두 번째 요청에서 연결을 재사용해요</span>
+            </span>
+          </label>
+        </div>
+
+        <div class="field-grid">
+          <div class="d-flex flex-column gap-1">
+            <span id="tls-label" class="small text-ink-muted">TLS 버전</span>
+            <div
+              class="seg-group d-inline-flex gap-1 p-1"
+              role="group"
+              aria-labelledby="tls-label"
+              data-testid="url-tls-group"
+            >
+              <button
+                v-for="ver in ['1.3', '1.2'] as const"
+                :key="ver"
+                type="button"
+                class="btn btn-sm seg-btn"
+                :class="{ 'seg-btn-active': formConfig.tls_version === ver }"
+                :aria-pressed="formConfig.tls_version === ver"
+                :disabled="!formConfig.https"
+                :data-testid="`url-tls-${ver}`"
+                @click="updateField('tls_version', ver)"
+              >
+                TLS {{ ver }}&nbsp;<span class="small"
+                  >({{ ver === "1.3" ? "1 RTT" : "2 RTT" }})</span
+                >
+              </button>
+            </div>
+            <span v-if="!formConfig.https" class="small text-ink-subtle"
+              >HTTPS를 켜면 고를 수 있어요</span
+            >
           </div>
-          <p
-            v-if="errors.packet_loss"
-            id="url-loss-error"
-            class="field-error small mb-0"
-            data-testid="url-error-packet_loss"
-          >
-            {{ errors.packet_loss }}
-          </p>
+
+          <div class="d-flex flex-column gap-1">
+            <label for="url-rtt" class="small text-ink-muted mb-0">왕복 지연 RTT (10~500ms)</label>
+            <div class="d-flex align-items-center gap-2">
+              <input
+                type="range"
+                min="10"
+                max="500"
+                step="10"
+                :value="Number.isFinite(formConfig.rtt_ms) ? formConfig.rtt_ms : 50"
+                class="form-range accent-range"
+                aria-label="RTT 슬라이더"
+                @input="slideNumber('rtt_ms', $event)"
+              />
+              <input
+                id="url-rtt"
+                type="number"
+                min="10"
+                max="500"
+                step="1"
+                :value="numberText('rtt_ms')"
+                class="form-control font-mono num-input"
+                :class="{ 'is-invalid': errors.rtt_ms }"
+                :aria-invalid="errors.rtt_ms ? 'true' : 'false'"
+                :aria-describedby="errors.rtt_ms ? 'url-rtt-error' : undefined"
+                data-testid="url-rtt"
+                @input="typeNumber('rtt_ms', $event)"
+                @change="clearDraft('rtt_ms')"
+              />
+            </div>
+            <p
+              v-if="errors.rtt_ms"
+              id="url-rtt-error"
+              class="field-error small mb-0"
+              data-testid="url-error-rtt_ms"
+            >
+              {{ errors.rtt_ms }}
+            </p>
+          </div>
+
+          <div class="d-flex flex-column gap-1">
+            <label for="url-loss" class="small text-ink-muted mb-0">
+              패킷 손실률 (0~0.5)
+              <span v-if="Number.isFinite(formConfig.packet_loss)" class="font-mono">
+                · {{ Math.round(formConfig.packet_loss * 100) }}%
+              </span>
+            </label>
+            <div class="d-flex align-items-center gap-2">
+              <input
+                type="range"
+                min="0"
+                max="0.5"
+                step="0.05"
+                :value="Number.isFinite(formConfig.packet_loss) ? formConfig.packet_loss : 0"
+                class="form-range accent-range"
+                aria-label="패킷 손실률 슬라이더"
+                @input="slideNumber('packet_loss', $event)"
+              />
+              <input
+                id="url-loss"
+                type="number"
+                min="0"
+                max="0.5"
+                step="0.05"
+                :value="numberText('packet_loss')"
+                class="form-control font-mono num-input"
+                :class="{ 'is-invalid': errors.packet_loss }"
+                :aria-invalid="errors.packet_loss ? 'true' : 'false'"
+                :aria-describedby="errors.packet_loss ? 'url-loss-error' : undefined"
+                data-testid="url-loss"
+                @input="typeNumber('packet_loss', $event)"
+                @change="clearDraft('packet_loss')"
+              />
+            </div>
+            <p
+              v-if="errors.packet_loss"
+              id="url-loss-error"
+              class="field-error small mb-0"
+              data-testid="url-error-packet_loss"
+            >
+              {{ errors.packet_loss }}
+            </p>
+          </div>
+
+          <div class="d-flex flex-column gap-1">
+            <label for="url-seed" class="small text-ink-muted mb-0"
+              >손실 시드 (같은 시드 = 같은 손실)</label
+            >
+            <input
+              id="url-seed"
+              type="number"
+              step="1"
+              :value="numberText('seed')"
+              class="form-control font-mono num-input"
+              :class="{ 'is-invalid': errors.seed }"
+              :aria-invalid="errors.seed ? 'true' : 'false'"
+              :aria-describedby="errors.seed ? 'url-seed-error' : undefined"
+              data-testid="url-seed"
+              @input="typeNumber('seed', $event)"
+              @change="clearDraft('seed')"
+            />
+            <p
+              v-if="errors.seed"
+              id="url-seed-error"
+              class="field-error small mb-0"
+              data-testid="url-error-seed"
+            >
+              {{ errors.seed }}
+            </p>
+          </div>
         </div>
+      </form>
+    </div>
 
-        <div class="d-flex flex-column gap-1">
-          <label for="url-seed" class="small text-ink-muted mb-0"
-            >손실 시드 (같은 시드 = 같은 손실)</label
-          >
-          <input
-            id="url-seed"
-            type="number"
-            step="1"
-            :value="numberText('seed')"
-            class="form-control font-mono num-input"
-            :class="{ 'is-invalid': errors.seed }"
-            :aria-invalid="errors.seed ? 'true' : 'false'"
-            :aria-describedby="errors.seed ? 'url-seed-error' : undefined"
-            data-testid="url-seed"
-            @input="typeNumber('seed', $event)"
-            @change="clearDraft('seed')"
-          />
-          <p
-            v-if="errors.seed"
-            id="url-seed-error"
-            class="field-error small mb-0"
-            data-testid="url-error-seed"
-          >
-            {{ errors.seed }}
-          </p>
-        </div>
-      </div>
-    </form>
-
-    <p
-      v-if="validationError"
-      role="alert"
-      class="config-error p-2 px-3 small mb-0"
-      data-testid="url-config-error"
-    >
-      설정을 고치면 결과가 다시 그려져요. ({{ validationError }})
-    </p>
-
-    <!-- 재생 제어 -->
-    <div class="d-flex flex-wrap align-items-center gap-2" data-testid="url-controls">
-      <button
-        type="button"
-        class="btn accent-btn"
-        :disabled="validationError !== null"
-        data-testid="url-play-btn"
-        @click="togglePlay"
+    <div class="sim-main">
+      <p
+        v-if="validationError"
+        role="alert"
+        class="config-error p-2 px-3 small mb-0"
+        data-testid="url-config-error"
       >
-        {{ playing ? "일시정지" : "▶ 재생" }}
-      </button>
+        설정을 고치면 결과가 다시 그려져요. ({{ validationError }})
+      </p>
 
-      <div class="btn-group" role="group" aria-label="재생 속도">
+      <!-- 재생 제어 -->
+      <div class="d-flex flex-wrap align-items-center gap-2" data-testid="url-controls">
         <button
-          v-for="(spd, idx) in SPEED_OPTIONS"
-          :key="spd.label"
           type="button"
-          class="btn btn-outline-light btn-sm"
-          :class="{ active: speedIndex === idx }"
-          :aria-pressed="speedIndex === idx"
-          :data-testid="`url-speed-btn-${spd.label}`"
-          @click="selectSpeed(idx)"
+          class="btn accent-btn"
+          :disabled="validationError !== null"
+          data-testid="url-play-btn"
+          @click="togglePlay"
         >
-          {{ spd.label }}
+          {{ playing ? "일시정지" : "▶ 재생" }}
+        </button>
+
+        <div class="btn-group" role="group" aria-label="재생 속도">
+          <button
+            v-for="(spd, idx) in SPEED_OPTIONS"
+            :key="spd.label"
+            type="button"
+            class="btn btn-outline-light btn-sm"
+            :class="{ active: speedIndex === idx }"
+            :aria-pressed="speedIndex === idx"
+            :data-testid="`url-speed-btn-${spd.label}`"
+            @click="selectSpeed(idx)"
+          >
+            {{ spd.label }}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="btn btn-outline-light"
+          :disabled="validationError !== null || isFinished"
+          data-testid="url-step-btn"
+          @click="stepForward"
+        >
+          다음 단계
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline-light"
+          :disabled="validationError !== null || isFinished"
+          data-testid="url-finish-btn"
+          @click="runToEnd"
+        >
+          끝까지
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline-light"
+          :disabled="validationError !== null"
+          data-testid="url-reset-btn"
+          @click="resetPlayback"
+        >
+          처음으로
         </button>
       </div>
 
-      <button
-        type="button"
-        class="btn btn-outline-light"
-        :disabled="validationError !== null || isFinished"
-        data-testid="url-step-btn"
-        @click="stepForward"
-      >
-        다음 단계
-      </button>
-      <button
-        type="button"
-        class="btn btn-outline-light"
-        :disabled="validationError !== null || isFinished"
-        data-testid="url-finish-btn"
-        @click="runToEnd"
-      >
-        끝까지
-      </button>
-      <button
-        type="button"
-        class="btn btn-outline-light"
-        :disabled="validationError !== null"
-        data-testid="url-reset-btn"
-        @click="resetPlayback"
-      >
-        처음으로
-      </button>
-    </div>
-
-    <template v-if="simulationResult && stationView">
-      <!-- 장면: 지금 요청이 지나는 정거장 + 주고받는 메시지 -->
-      <div class="scene-box p-3 p-md-4 d-flex flex-column gap-3" data-testid="url-scene">
-        <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
-          <div>
-            <span class="small text-ink-subtle d-block">현재 시각</span>
-            <strong class="font-mono fs-4 text-ink-strong" data-testid="url-time">
-              t = {{ currentT }}ms
-            </strong>
-            <span class="font-mono small text-ink-muted"> / {{ formatMs(totalMs) }}</span>
-          </div>
-          <div class="text-end">
-            <strong class="text-ink-strong d-block" data-testid="url-current-request">
-              {{ REQUEST_LABELS[stationView.request] }}
-            </strong>
-            <span class="font-mono small text-ink-muted text-break" data-testid="url-scene-url">{{
-              displayUrl(formConfig)
-            }}</span>
-          </div>
-        </div>
-
-        <ol
-          class="station-row list-unstyled mb-0"
-          aria-label="단계 진행"
-          data-testid="url-stations"
+      <template v-if="simulationResult && stationView">
+        <!-- 장면: 지금 요청이 지나는 정거장 + 주고받는 메시지 -->
+        <div
+          class="scene-box sim-scene p-3 p-md-4 d-flex flex-column gap-3"
+          data-testid="url-scene"
         >
-          <li
-            v-for="st in stationView.stations"
-            :key="st.stage"
-            class="station p-2 p-md-3"
-            :class="`station-${st.status}`"
-            :style="{ '--stage-color': stageColorVar(st.stage) }"
-            :aria-current="st.status === 'active' ? 'step' : undefined"
-            :data-testid="`url-station-${st.stage}`"
-          >
-            <span class="small text-ink-subtle d-block">{{ STAGE_STATIONS[st.stage] }}</span>
-            <strong class="d-block text-ink-strong">{{ STAGE_LABELS[st.stage] }}</strong>
-            <span class="station-status small" :data-testid="`url-station-status-${st.stage}`">
-              <template v-if="st.status === 'skipped'">생략</template>
-              <template v-else-if="st.status === 'active'">진행 중</template>
-              <template v-else-if="st.status === 'done'">완료</template>
-              <template v-else>대기</template>
-              <template v-if="st.ms !== null"> · {{ formatMs(st.ms) }}</template>
-              <template v-if="st.retransmissions > 0"> · 재전송 {{ st.retransmissions }}</template>
-            </span>
-          </li>
-        </ol>
-
-        <div class="packet-log p-2" data-testid="url-packets">
-          <div class="small text-ink-muted mb-1">
-            {{
-              currentSpan
-                ? `지금 주고받는 메시지 (${STAGE_LABELS[currentSpan.stage]})`
-                : "두 요청이 모두 끝났어요"
-            }}
+          <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+            <div>
+              <span class="small text-ink-subtle d-block">현재 시각</span>
+              <strong class="font-mono fs-4 text-ink-strong" data-testid="url-time">
+                t = {{ currentT }}ms
+              </strong>
+              <span class="font-mono small text-ink-muted"> / {{ formatMs(totalMs) }}</span>
+            </div>
+            <div class="text-end">
+              <strong class="text-ink-strong d-block" data-testid="url-current-request">
+                {{ REQUEST_LABELS[stationView.request] }}
+              </strong>
+              <span class="font-mono small text-ink-muted text-break" data-testid="url-scene-url">{{
+                displayUrl(formConfig)
+              }}</span>
+            </div>
           </div>
-          <ul
-            v-if="currentState && currentState.packets.length > 0"
-            class="list-unstyled mb-0 d-flex flex-column gap-1"
+
+          <ol
+            class="station-row list-unstyled mb-0"
+            aria-label="단계 진행"
+            data-testid="url-stations"
           >
             <li
-              v-for="(pkt, idx) in currentState.packets"
-              :key="`${pkt.label}-${pkt.sent_ms}-${idx}`"
-              class="packet-item d-flex flex-wrap align-items-center gap-2 small"
-              :class="{ 'packet-lost': pkt.lost }"
+              v-for="st in stationView.stations"
+              :key="st.stage"
+              class="station p-2 p-md-3"
+              :class="`station-${st.status}`"
+              :style="{ '--stage-color': stageColorVar(st.stage) }"
+              :aria-current="st.status === 'active' ? 'step' : undefined"
+              :data-testid="`url-station-${st.stage}`"
             >
-              <span class="font-mono text-ink-subtle">{{ pkt.sent_ms }}ms</span>
-              <span class="text-ink">
-                {{ ENDPOINT_LABELS[pkt.from] }} → {{ ENDPOINT_LABELS[pkt.to] }}
-              </span>
-              <strong class="font-mono text-ink-strong">{{ pkt.label }}</strong>
-              <span v-if="pkt.retransmit" class="tag tag-retransmit">재전송</span>
-              <span v-if="pkt.lost" class="tag tag-lost">✕ 손실</span>
-              <span v-else-if="pkt.arrive_ms !== null && pkt.arrive_ms > currentT" class="tag">
-                가는 중
+              <span class="small text-ink d-block">{{ STAGE_STATIONS[st.stage] }}</span>
+              <strong class="d-block text-ink-strong">{{ STAGE_LABELS[st.stage] }}</strong>
+              <span class="station-status small" :data-testid="`url-station-status-${st.stage}`">
+                <template v-if="st.status === 'skipped'">생략</template>
+                <template v-else-if="st.status === 'active'">진행 중</template>
+                <template v-else-if="st.status === 'done'">완료</template>
+                <template v-else>대기</template>
+                <template v-if="st.ms !== null"> · {{ formatMs(st.ms) }}</template>
+                <template v-if="st.retransmissions > 0">
+                  · 재전송 {{ st.retransmissions }}</template
+                >
               </span>
             </li>
-          </ul>
-          <p
-            v-if="currentState && currentState.packets_omitted > 0"
-            class="small text-ink-subtle mb-0"
-          >
-            앞선 메시지 {{ currentState.packets_omitted }}개는 줄였어요
+          </ol>
+
+          <div class="packet-log p-2" data-testid="url-packets">
+            <div class="small text-ink-muted mb-1">
+              {{
+                currentSpan
+                  ? `지금 주고받는 메시지 (${STAGE_LABELS[currentSpan.stage]})`
+                  : "두 요청이 모두 끝났어요"
+              }}
+            </div>
+            <ul
+              v-if="currentState && currentState.packets.length > 0"
+              class="list-unstyled mb-0 d-flex flex-column gap-1"
+            >
+              <li
+                v-for="(pkt, idx) in currentState.packets"
+                :key="`${pkt.label}-${pkt.sent_ms}-${idx}`"
+                class="packet-item d-flex flex-wrap align-items-center gap-2 small"
+                :class="{ 'packet-lost': pkt.lost }"
+              >
+                <span class="font-mono text-ink-subtle">{{ pkt.sent_ms }}ms</span>
+                <span class="text-ink">
+                  {{ ENDPOINT_LABELS[pkt.from] }} → {{ ENDPOINT_LABELS[pkt.to] }}
+                </span>
+                <strong class="font-mono text-ink-strong">{{ pkt.label }}</strong>
+                <span v-if="pkt.retransmit" class="tag tag-retransmit">재전송</span>
+                <span v-if="pkt.lost" class="tag tag-lost">✕ 손실</span>
+                <span v-else-if="pkt.arrive_ms !== null && pkt.arrive_ms > currentT" class="tag">
+                  가는 중
+                </span>
+              </li>
+            </ul>
+            <p
+              v-if="currentState && currentState.packets_omitted > 0"
+              class="small text-ink-subtle mb-0"
+            >
+              앞선 메시지 {{ currentState.packets_omitted }}개는 줄였어요
+            </p>
+          </div>
+        </div>
+
+        <!-- 타임라인 (요청 2줄, 공통 시간축) -->
+        <div class="d-flex flex-column gap-2" data-testid="url-timeline">
+          <span class="small text-ink-muted">타임라인 (막대를 누르면 그 단계로 이동)</span>
+          <div class="timeline-scroll" tabindex="0" aria-label="타임라인 (가로 스크롤)">
+            <div class="timeline">
+              <div
+                v-for="req in [1, 2] as const"
+                :key="req"
+                class="lane"
+                :data-testid="`url-lane-${req}`"
+              >
+                <div class="lane-label small">
+                  <strong class="text-ink-strong d-block">{{ REQUEST_LABELS[req] }}</strong>
+                  <span class="font-mono text-ink-subtle">
+                    {{ formatMs(simulationResult.requests[req - 1]?.ms ?? 0) }}
+                  </span>
+                </div>
+                <div class="lane-track">
+                  <button
+                    v-for="span in simulationResult.timeline.filter((s) => s.request === req)"
+                    :key="`${span.request}-${span.stage}`"
+                    type="button"
+                    class="seg"
+                    :class="[
+                      `seg-${spanStatus(span, currentT)}`,
+                      { 'seg-retransmit': span.retransmissions > 0 },
+                    ]"
+                    :style="{
+                      left: `${percentOf(span.start_ms, totalMs)}%`,
+                      width: `${percentOf(span.end_ms - span.start_ms, totalMs)}%`,
+                      '--stage-color': stageColorVar(span.stage),
+                    }"
+                    :title="`${STAGE_LABELS[span.stage]} ${span.start_ms}~${span.end_ms}ms`"
+                    :aria-label="`${REQUEST_LABELS[span.request]} ${STAGE_LABELS[span.stage]} ${formatMs(span.end_ms - span.start_ms)}${span.retransmissions > 0 ? `, 재전송 ${span.retransmissions}회` : ''}. 이 단계로 이동`"
+                    :data-testid="`url-seg-${span.request}-${span.stage}`"
+                    @click="jumpToSpan(span)"
+                  >
+                    <span class="seg-name">{{ STAGE_SHORT[span.stage] }}</span>
+                    <span class="seg-ms font-mono">
+                      {{ span.end_ms - span.start_ms
+                      }}<template v-if="span.retransmissions > 0">
+                        ↻{{ span.retransmissions }}</template
+                      >
+                    </span>
+                  </button>
+                  <span
+                    v-for="mark in lostMarks.filter((m) => m.request === req)"
+                    :key="mark.key"
+                    class="lost-mark font-mono"
+                    :style="{ left: `${mark.left}%` }"
+                    :title="mark.label"
+                    aria-hidden="true"
+                    >✕</span
+                  >
+                  <span
+                    class="playhead"
+                    :style="{ left: `${playheadPercent}%` }"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+              <div class="axis">
+                <span class="lane-label" aria-hidden="true" />
+                <div class="axis-track font-mono small text-ink-subtle">
+                  <span
+                    v-for="tick in timeTicks"
+                    :key="tick"
+                    class="axis-tick"
+                    :style="{ left: `${percentOf(tick, totalMs)}%` }"
+                    >{{ tick }}</span
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+          <label class="d-flex flex-column gap-1 mb-0">
+            <span class="small text-ink-muted">시간 이동 (0~{{ totalMs }}ms)</span>
+            <input
+              type="range"
+              min="0"
+              :max="totalMs"
+              step="1"
+              :value="currentT"
+              class="form-range accent-range time-range"
+              aria-label="시간 t (ms)"
+              :aria-valuetext="sliderValueText"
+              data-testid="url-time-slider"
+              @input="scrub"
+            />
+          </label>
+          <p class="small text-ink-subtle mb-0">
+            ✕ = 손실된 메시지, ↻ = 재전송 횟수. 손실되면 RTO(2×RTT)를 기다린 뒤 다시 보내요.
+          </p>
+          <!-- 단계에 따라 나타나면 재생 중 타임라인이 밀리므로 늘 보여 준다 -->
+          <p class="small text-ink-subtle mb-0" data-testid="url-tcp-ack-note">
+            {{ tcpAckNote(formConfig) }}
           </p>
         </div>
-      </div>
 
-      <!-- 타임라인 (요청 2줄, 공통 시간축) -->
-      <div class="d-flex flex-column gap-2" data-testid="url-timeline">
-        <span class="small text-ink-muted">타임라인 (막대를 누르면 그 단계로 이동)</span>
-        <div class="timeline-scroll" tabindex="0" aria-label="타임라인 (가로 스크롤)">
-          <div class="timeline">
-            <div
-              v-for="req in [1, 2] as const"
-              :key="req"
-              class="lane"
-              :data-testid="`url-lane-${req}`"
-            >
-              <div class="lane-label small">
-                <strong class="text-ink-strong d-block">{{ REQUEST_LABELS[req] }}</strong>
-                <span class="font-mono text-ink-subtle">
-                  {{ formatMs(simulationResult.requests[req - 1]?.ms ?? 0) }}
-                </span>
-              </div>
-              <div class="lane-track">
-                <button
-                  v-for="span in simulationResult.timeline.filter((s) => s.request === req)"
-                  :key="`${span.request}-${span.stage}`"
-                  type="button"
-                  class="seg"
-                  :class="[
-                    `seg-${spanStatus(span, currentT)}`,
-                    { 'seg-retransmit': span.retransmissions > 0 },
-                  ]"
-                  :style="{
-                    left: `${percentOf(span.start_ms, totalMs)}%`,
-                    width: `${percentOf(span.end_ms - span.start_ms, totalMs)}%`,
-                    '--stage-color': stageColorVar(span.stage),
-                  }"
-                  :title="`${STAGE_LABELS[span.stage]} ${span.start_ms}~${span.end_ms}ms`"
-                  :aria-label="`${REQUEST_LABELS[span.request]} ${STAGE_LABELS[span.stage]} ${formatMs(span.end_ms - span.start_ms)}${span.retransmissions > 0 ? `, 재전송 ${span.retransmissions}회` : ''}. 이 단계로 이동`"
-                  :data-testid="`url-seg-${span.request}-${span.stage}`"
-                  @click="jumpToSpan(span)"
-                >
-                  <span class="seg-name">{{ STAGE_SHORT[span.stage] }}</span>
-                  <span class="seg-ms font-mono">
-                    {{ span.end_ms - span.start_ms
-                    }}<template v-if="span.retransmissions > 0">
-                      ↻{{ span.retransmissions }}</template
-                    >
-                  </span>
-                </button>
-                <span
-                  v-for="mark in lostMarks.filter((m) => m.request === req)"
-                  :key="mark.key"
-                  class="lost-mark font-mono"
-                  :style="{ left: `${mark.left}%` }"
-                  :title="mark.label"
-                  aria-hidden="true"
-                  >✕</span
-                >
-                <span
-                  class="playhead"
-                  :style="{ left: `${playheadPercent}%` }"
-                  aria-hidden="true"
-                />
-              </div>
+        <!-- 요약 -->
+        <div class="row g-3">
+          <div class="col-6 col-md-3">
+            <div class="summary-card p-3 h-100">
+              <span class="small text-ink-muted d-block mb-1">{{ TOTAL_TIME_LABEL }}</span>
+              <strong class="font-mono fs-4 text-ink-strong" data-testid="url-total">
+                {{ formatMs(simulationResult.total_ms) }}
+              </strong>
             </div>
-            <div class="axis">
-              <span class="lane-label" aria-hidden="true" />
-              <div class="axis-track font-mono small text-ink-subtle">
-                <span
-                  v-for="tick in timeTicks"
-                  :key="tick"
-                  class="axis-tick"
-                  :style="{ left: `${percentOf(tick, totalMs)}%` }"
-                  >{{ tick }}</span
-                >
+          </div>
+          <div class="col-6 col-md-3">
+            <div class="summary-card p-3 h-100">
+              <span class="small text-ink-muted d-block mb-1">재전송</span>
+              <strong class="font-mono fs-4 text-ink-strong" data-testid="url-retransmissions">
+                {{ simulationResult.retransmissions }}회
+              </strong>
+            </div>
+          </div>
+          <div class="col-12 col-md-6">
+            <div class="summary-card p-3 h-100" data-testid="url-second-request">
+              <span class="small text-ink-muted d-block mb-1">첫 요청 vs 두 번째 요청</span>
+              <div class="small text-ink">
+                <div>
+                  요청 1 <span class="font-mono">{{ requestPath(simulationResult, 1) }}</span> ·
+                  <strong class="font-mono text-ink-strong">{{
+                    formatMs(simulationResult.requests[0]?.ms ?? 0)
+                  }}</strong>
+                </div>
+                <div>
+                  요청 2 <span class="font-mono">{{ requestPath(simulationResult, 2) }}</span> ·
+                  <strong class="font-mono text-ink-strong">{{
+                    formatMs(simulationResult.requests[1]?.ms ?? 0)
+                  }}</strong>
+                </div>
+                <div class="text-ink-subtle mt-1">{{ secondRequestReason(formConfig) }}</div>
               </div>
             </div>
           </div>
         </div>
-        <label class="d-flex flex-column gap-1 mb-0">
-          <span class="small text-ink-muted">시간 이동 (0~{{ totalMs }}ms)</span>
-          <input
-            type="range"
-            min="0"
-            :max="totalMs"
-            step="1"
-            :value="currentT"
-            class="form-range accent-range time-range"
-            aria-label="시간 t (ms)"
-            :aria-valuetext="sliderValueText"
-            data-testid="url-time-slider"
-            @input="scrub"
-          />
-        </label>
-        <p class="small text-ink-subtle mb-0">
-          ✕ = 손실된 메시지, ↻ = 재전송 횟수. 손실되면 RTO(2×RTT)를 기다린 뒤 다시 보내요.
-        </p>
-        <!-- 단계에 따라 나타나면 재생 중 타임라인이 밀리므로 늘 보여 준다 -->
-        <p class="small text-ink-subtle mb-0" data-testid="url-tcp-ack-note">
-          {{ tcpAckNote(formConfig) }}
-        </p>
-      </div>
 
-      <!-- 요약 -->
-      <div class="row g-3">
-        <div class="col-6 col-md-3">
-          <div class="summary-card p-3 h-100">
-            <span class="small text-ink-muted d-block mb-1">{{ TOTAL_TIME_LABEL }}</span>
-            <strong class="font-mono fs-4 text-ink-strong" data-testid="url-total">
-              {{ formatMs(simulationResult.total_ms) }}
-            </strong>
-          </div>
-        </div>
-        <div class="col-6 col-md-3">
-          <div class="summary-card p-3 h-100">
-            <span class="small text-ink-muted d-block mb-1">재전송</span>
-            <strong class="font-mono fs-4 text-ink-strong" data-testid="url-retransmissions">
-              {{ simulationResult.retransmissions }}회
-            </strong>
-          </div>
-        </div>
-        <div class="col-12 col-md-6">
-          <div class="summary-card p-3 h-100" data-testid="url-second-request">
-            <span class="small text-ink-muted d-block mb-1">첫 요청 vs 두 번째 요청</span>
-            <div class="small text-ink">
-              <div>
-                요청 1 <span class="font-mono">{{ requestPath(simulationResult, 1) }}</span> ·
-                <strong class="font-mono text-ink-strong">{{
-                  formatMs(simulationResult.requests[0]?.ms ?? 0)
-                }}</strong>
-              </div>
-              <div>
-                요청 2 <span class="font-mono">{{ requestPath(simulationResult, 2) }}</span> ·
-                <strong class="font-mono text-ink-strong">{{
-                  formatMs(simulationResult.requests[1]?.ms ?? 0)
-                }}</strong>
-              </div>
-              <div class="text-ink-subtle mt-1">{{ secondRequestReason(formConfig) }}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="table-responsive" data-testid="url-stage-table">
-        <table
-          class="table table-dark table-sm align-middle mb-0 small result-table"
-          aria-label="단계별 소요 시간"
-        >
-          <thead>
-            <tr>
-              <th scope="col">단계</th>
-              <th scope="col">요청 1</th>
-              <th scope="col">요청 2</th>
-              <th scope="col">합계</th>
-              <th scope="col">재전송</th>
-            </tr>
-          </thead>
-          <tbody class="font-mono">
-            <tr v-for="row in rows" :key="row.stage" :data-testid="`url-row-${row.stage}`">
-              <th scope="row" class="fw-normal">{{ STAGE_LABELS[row.stage] }}</th>
-              <td>{{ row.request1 === null ? "생략" : formatMs(row.request1) }}</td>
-              <td>{{ row.request2 === null ? "생략" : formatMs(row.request2) }}</td>
-              <td>{{ formatMs(row.total) }}</td>
-              <td>{{ row.retransmissions }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="row g-3">
-        <div v-if="predictionSummary" class="col-12 col-md-4">
-          <div class="summary-card p-3 h-100">
-            <span class="small text-ink-muted d-block mb-1">내 예측 (② 단계)</span>
-            <strong class="text-ink-strong">{{ predictionSummary }}</strong>
-          </div>
-        </div>
-        <div :class="predictionSummary ? 'col-12 col-md-8' : 'col-12'">
-          <div
-            class="summary-card p-3 h-100 d-flex flex-column gap-2"
-            data-testid="url-compare-box"
+        <div class="table-responsive" data-testid="url-stage-table">
+          <table
+            class="table table-dark table-sm align-middle mb-0 small result-table"
+            aria-label="단계별 소요 시간"
           >
-            <span class="small text-ink-muted">한 가지만 바꿔 보기</span>
-            <div class="d-flex flex-wrap gap-2">
-              <button
-                v-for="v in variants"
-                :key="v.key"
-                type="button"
-                class="btn btn-outline-light btn-sm"
-                :class="{ active: compareKey === v.key }"
-                :aria-pressed="compareKey === v.key"
-                :data-testid="`url-compare-btn-${v.key}`"
-                @click="toggleCompare(v.key)"
-              >
-                {{ v.label }}?
-              </button>
+            <thead>
+              <tr>
+                <th scope="col">단계</th>
+                <th scope="col">요청 1</th>
+                <th scope="col">요청 2</th>
+                <th scope="col">합계</th>
+                <th scope="col">재전송</th>
+              </tr>
+            </thead>
+            <tbody class="font-mono">
+              <tr v-for="row in rows" :key="row.stage" :data-testid="`url-row-${row.stage}`">
+                <th scope="row" class="fw-normal">{{ STAGE_LABELS[row.stage] }}</th>
+                <td>{{ row.request1 === null ? "생략" : formatMs(row.request1) }}</td>
+                <td>{{ row.request2 === null ? "생략" : formatMs(row.request2) }}</td>
+                <td>{{ formatMs(row.total) }}</td>
+                <td>{{ row.retransmissions }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="row g-3">
+          <div v-if="predictionSummary" class="col-12 col-md-4">
+            <div class="summary-card p-3 h-100">
+              <span class="small text-ink-muted d-block mb-1">내 예측 (② 단계)</span>
+              <strong class="text-ink-strong">{{ predictionSummary }}</strong>
             </div>
-            <div v-if="compareResult" class="small text-ink pt-1" data-testid="url-compare-result">
-              지금 <strong class="font-mono">{{ formatMs(simulationResult.total_ms) }}</strong> vs
-              {{ compareResult.variant.label }}
-              <strong class="font-mono">{{ formatMs(compareResult.result.total_ms) }}</strong>
-              ({{ compareDiff }}, 요청 2 {{ formatMs(compareResult.result.requests[1]?.ms ?? 0) }})
+          </div>
+          <div :class="predictionSummary ? 'col-12 col-md-8' : 'col-12'">
+            <div
+              class="summary-card p-3 h-100 d-flex flex-column gap-2"
+              data-testid="url-compare-box"
+            >
+              <span class="small text-ink-muted">한 가지만 바꿔 보기</span>
+              <div class="d-flex flex-wrap gap-2">
+                <button
+                  v-for="v in variants"
+                  :key="v.key"
+                  type="button"
+                  class="btn btn-outline-light btn-sm"
+                  :class="{ active: compareKey === v.key }"
+                  :aria-pressed="compareKey === v.key"
+                  :data-testid="`url-compare-btn-${v.key}`"
+                  @click="toggleCompare(v.key)"
+                >
+                  {{ v.label }}?
+                </button>
+              </div>
+              <div
+                v-if="compareResult"
+                class="small text-ink pt-1"
+                data-testid="url-compare-result"
+              >
+                지금 <strong class="font-mono">{{ formatMs(simulationResult.total_ms) }}</strong> vs
+                {{ compareResult.variant.label }}
+                <strong class="font-mono">{{ formatMs(compareResult.result.total_ms) }}</strong>
+                ({{ compareDiff }}, 요청 2
+                {{ formatMs(compareResult.result.requests[1]?.ms ?? 0) }})
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </template>
+      </template>
+    </div>
   </div>
 </template>
 
@@ -991,8 +1011,7 @@ defineExpose({
 .scene-box,
 .summary-card {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  border-radius: 1.125rem;
 }
 
 .field-input,
@@ -1030,9 +1049,8 @@ defineExpose({
   gap: 0.75rem;
   min-height: var(--touch-min);
   padding: 0.5rem 0.75rem 0.5rem 3rem;
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--fill);
+  border-radius: 1rem;
   cursor: pointer;
 }
 
@@ -1049,9 +1067,8 @@ defineExpose({
 }
 
 .seg-group {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--fill);
+  border-radius: 1.125rem;
   align-self: flex-start;
 }
 
@@ -1064,7 +1081,7 @@ defineExpose({
 
 .seg-btn-active {
   background-color: var(--exp-accent, var(--color-building-network));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 
@@ -1116,20 +1133,23 @@ defineExpose({
 }
 
 .field-error {
-  color: var(--color-building-lounge);
+  color: color-mix(
+    in srgb,
+    var(--color-building-lounge) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
 }
 
 .config-error {
   background-color: color-mix(in srgb, var(--color-building-lounge) 18%, transparent);
-  border: 1px solid var(--color-building-lounge);
-  border-radius: var(--panel-radius-sm);
+  border-radius: 1rem;
   color: var(--color-ink-strong);
 }
 
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-network));
   border-color: var(--exp-accent, var(--color-building-network));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 
@@ -1150,16 +1170,14 @@ defineExpose({
 }
 
 .station {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-left: 4px solid var(--stage-color);
-  border-radius: var(--panel-radius-sm);
+  background-color: color-mix(in srgb, var(--stage-color) 24%, var(--color-card));
+  border-radius: 1.125rem;
   transition: box-shadow 0.2s ease;
 }
 
 .station-active {
-  border-color: var(--stage-color);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--stage-color) 45%, transparent);
+  background-color: color-mix(in srgb, var(--stage-color) 48%, var(--color-card));
+  box-shadow: inset 0 0 0 2px var(--stage-color);
 }
 
 .station-active .station-status {
@@ -1173,8 +1191,7 @@ defineExpose({
 }
 
 .station-skipped {
-  border-style: dashed;
-  border-left-width: 1px;
+  background-color: var(--fill);
 }
 
 .station-skipped .station-status {
@@ -1183,8 +1200,7 @@ defineExpose({
 
 .packet-log {
   background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  border-radius: 1.125rem;
   /* 메시지 2개 높이를 미리 잡아 재생 중 아래 타임라인이 밀리지 않게 한다 */
   min-height: 5.75rem;
 }
@@ -1196,21 +1212,12 @@ defineExpose({
   }
 }
 
-.tag {
-  padding: 0 0.4rem;
-  border: 1px solid var(--color-line);
-  border-radius: 999px;
-  color: var(--color-ink);
-}
-
 .tag-retransmit {
-  border-color: var(--color-building-hall);
-  color: var(--color-ink-strong);
+  --tag: var(--color-building-hall);
 }
 
 .tag-lost {
-  border-color: var(--color-building-lounge);
-  color: var(--color-ink-strong);
+  --tag: var(--color-building-lounge);
 }
 
 .packet-lost strong {
@@ -1219,8 +1226,7 @@ defineExpose({
 
 .timeline-scroll {
   overflow-x: auto;
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  border-radius: 1.125rem;
   background-color: var(--color-device);
 }
 
@@ -1266,10 +1272,10 @@ defineExpose({
   white-space: nowrap;
   line-height: 1.15;
   font-size: 0.75rem;
-  color: var(--color-ink-strong);
-  background-color: color-mix(in srgb, var(--stage-color) 34%, var(--color-base));
-  border: 1px solid var(--stage-color);
-  border-radius: 6px;
+  color: var(--color-on-accent);
+  background-color: var(--stage-color);
+  border: 0;
+  border-radius: 0.625rem;
   cursor: pointer;
 }
 
@@ -1284,8 +1290,7 @@ defineExpose({
 }
 
 .seg-pending {
-  background-color: color-mix(in srgb, var(--stage-color) 12%, var(--color-base));
-  border-style: dashed;
+  background-color: color-mix(in srgb, var(--stage-color) 24%, var(--color-card));
   color: var(--color-ink);
 }
 
@@ -1316,7 +1321,11 @@ defineExpose({
   background-color: var(--color-base);
   border-radius: 4px;
   font-weight: 700;
-  color: var(--color-building-lounge);
+  color: color-mix(
+    in srgb,
+    var(--color-building-lounge) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
   pointer-events: none;
   z-index: 3;
 }
@@ -1362,6 +1371,41 @@ defineExpose({
 @media (prefers-reduced-motion: reduce) {
   .station {
     transition: none;
+  }
+}
+
+@media (min-width: 992px) {
+  .toggle-grid,
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .station {
+    padding: 1.25rem !important;
+    font-size: 1.125rem;
+  }
+
+  .lane-track {
+    height: 3.75rem;
+  }
+}
+
+/* 아주 넓은 화면에서는 단계 표와 비교를 나란히 두어 한 화면에 담는다. */
+@media (min-width: 1600px) {
+  .sim-main {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    align-content: start;
+  }
+
+  .sim-main > * {
+    grid-column: 1 / -1;
+  }
+
+  .sim-main > [data-testid="url-stage-table"],
+  .sim-main > [data-testid="url-stage-table"] ~ .row {
+    grid-column: auto;
   }
 }
 </style>

@@ -84,7 +84,10 @@ describe("HashTableSimulator", () => {
       const machine = wrapper.find(id("ht-machine")).text();
       expect(machine).toContain(String(frame.last!.key));
       expect(machine).toContain(`사물함 ${frame.last!.home}번`);
-      expect(wrapper.find(id("ht-collision-badge")).exists()).toBe(frame.last!.collided);
+      // 배지 자리는 늘 있고 충돌일 때만 보인다
+      expect(wrapper.find(id("ht-collision-badge")).classes("invisible")).toBe(
+        !frame.last!.collided,
+      );
       expect(wrapper.find(id("ht-collisions")).text()).toBe(`${frame.collisions}회`);
       expect(wrapper.find(id("ht-pending-count")).text()).toBe(`${frame.pending_keys.length}개`);
     }
@@ -110,10 +113,14 @@ describe("HashTableSimulator", () => {
     const expected = run(initialConfig);
     const wrapper = mount(HashTableSimulator, { props: { initialConfig, initialTick: 6 } });
     expect(wrapper.find(id("ht-wall")).findAll("li")).toHaveLength(8);
+    // 안내 자리는 미리 비워 두어 리해시 때 화면이 밀리지 않는다
+    expect(wrapper.find(id("ht-rehash-note")).classes()).toContain("invisible");
+    expect(wrapper.find(id("ht-rehash-note")).text()).toBe("");
 
     await wrapper.find(id("ht-step-btn")).trigger("click");
     expect(wrapper.find(id("ht-wall")).findAll("li")).toHaveLength(16);
     expect(wrapper.find(id("ht-rehash-note")).text()).toContain("8칸 → 16칸");
+    expect(wrapper.find(id("ht-rehash-note")).classes()).not.toContain("invisible");
     // 옛 벽 기준의 칸 번호를 새 벽에 표시하지 않는다
     expect(wrapper.findAll(".locker-home")).toHaveLength(0);
 
@@ -139,6 +146,19 @@ describe("HashTableSimulator", () => {
     expect(wrapper.find(id("ht-compare-bad")).text()).toContain(`${bad.collisions}회`);
     expect(wrapper.find(id("ht-compare-bad")).text()).toContain(bad.avg_probe.toFixed(2));
     expect(wrapper.find(id("ht-compare-collision")).text()).toContain(linear.avg_probe.toFixed(2));
+  });
+
+  it.each([
+    ["ht-capacity-input", "1"],
+    ["ht-load-input", "0."],
+  ])("장면이 바뀌어도 %s에 치던 글자를 지우지 않는다", async (testId, typed) => {
+    const wrapper = mount(HashTableSimulator);
+    const input = wrapper.find<HTMLInputElement>(id(testId));
+    input.element.value = typed;
+    const shown = input.element.value;
+    await input.trigger("input");
+    await wrapper.find(id("ht-step-btn")).trigger("click");
+    expect(input.element.value).toBe(shown);
   });
 
   it("시뮬레이터 상태를 내보내고 같은 장면으로 되살린다", () => {

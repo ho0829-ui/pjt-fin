@@ -5,9 +5,11 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { getBuilding, type BuildingDetail, type BuildingExperimentItem } from "@/api/buildings";
 import { normalizeApiError, type ApiError } from "@/api/errors";
 import { getMyProgress, type MyProgressItem } from "@/api/experiments";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
+import { useThemeStore } from "@/stores/theme";
 import { buildingColorVar } from "@/styles/tokens";
 import { hasLabModel } from "@/three/assets";
 import {
@@ -21,11 +23,10 @@ import type { ActiveQualityTier, LabBenchInput } from "@/three/types";
 
 import LabExperimentInfoCard from "./LabExperimentInfoCard.vue";
 import LabExperimentList2D from "./LabExperimentList2D.vue";
+import LabExperimentSummary from "./LabExperimentSummary.vue";
 import LabSceneCanvas from "./LabSceneCanvas.vue";
 import {
   buildingAccentSlug,
-  difficultyLabel,
-  formatProgressSummary,
   isMobileViewport,
   normalizeProgressStatus,
   readSavedViewMode,
@@ -36,6 +37,7 @@ import {
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const themeStore = useThemeStore();
 
 const loading = ref(true);
 const loadError = ref<ApiError | null>(null);
@@ -60,6 +62,15 @@ let fpsMonitor: FpsMonitor | null = null;
 
 const slug = computed(() => String(route.params.slug ?? ""));
 const accentSlug = computed(() => buildingAccentSlug(building.value?.slug));
+/** 3D 연구실이 화면을 채우는 배치인지 */
+const showing3D = computed(
+  () => Boolean(building.value) && viewMode.value === "3d" && experiments.value.length > 0,
+);
+const leaveMessage = computed(() =>
+  authStore.isAuthenticated
+    ? "연구동에서 나가 캠퍼스 지도로 가요. 실험 진행 상황은 저장돼 있어요."
+    : "연구동에서 나가 캠퍼스 지도로 가요.",
+);
 const rootStyle = computed(() => ({
   "--lab-accent": accentSlug.value ? buildingColorVar(accentSlug.value) : "var(--color-ink-muted)",
 }));
@@ -314,8 +325,53 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="lab-page min-vh-100 py-4" :style="rootStyle" data-testid="view-s12">
-    <div class="container-xl d-flex flex-column gap-4">
+  <div
+    class="page-shell"
+    :class="{ 'lab-page--3d page-shell--fill': showing3D }"
+    :style="rootStyle"
+    data-testid="view-s12"
+  >
+    <PageBar
+      v-if="building && !loading && !notFound && !loadError"
+      :title="building.name"
+      title-testid="s12-building-name"
+      accent="var(--lab-accent)"
+      :home-message="leaveMessage"
+      data-testid="s12-header"
+    >
+      <div
+        v-if="showProgress && experiments.length > 0"
+        class="progress-pill px-3 py-2 d-inline-flex align-items-center gap-2"
+        data-testid="lab-progress-summary"
+      >
+        <span class="small text-ink-muted">완료</span>
+        <strong class="font-mono text-ink-strong">
+          {{ completedCount }} / {{ experiments.length }}
+        </strong>
+      </div>
+
+      <span
+        v-if="viewMode === '3d' && qualityResolved && canShow3D"
+        class="progress-pill px-3 py-2 small text-ink-muted d-inline-flex align-items-center gap-1"
+        data-testid="lab-quality-badge"
+      >
+        <span>품질</span>
+        <strong class="text-ink-strong">{{ qualityLabel(activeQuality) }}</strong>
+      </span>
+
+      <button
+        v-if="canShow3D"
+        type="button"
+        class="btn btn-outline-light btn-sm touch-btn"
+        data-testid="lab-mode-toggle"
+        @click="toggleViewMode"
+      >
+        {{ viewMode === "3d" ? "2D 목록으로 보기" : "3D로 보기" }}
+      </button>
+    </PageBar>
+    <PageBar v-else title="연구동" title-as="p" />
+
+    <div class="page-body d-flex flex-column gap-3">
       <Panel v-if="loading" data-testid="s12-loading">
         <LoadingState label="연구실을 준비하는 중…" variant="skeleton" />
       </Panel>
@@ -342,59 +398,6 @@ onBeforeUnmount(() => {
       </Panel>
 
       <template v-else-if="building">
-        <header
-          class="d-flex flex-wrap align-items-center justify-content-between gap-3"
-          data-testid="s12-header"
-        >
-          <div class="d-flex flex-wrap align-items-center gap-3">
-            <RouterLink
-              to="/campus"
-              class="btn btn-outline-light btn-sm touch-btn"
-              data-testid="s12-campus-link"
-            >
-              ← 캠퍼스
-            </RouterLink>
-            <div class="d-flex align-items-center gap-2">
-              <span class="building-dot" aria-hidden="true" />
-              <h1 class="h4 mb-0 text-ink-strong" data-testid="s12-building-name">
-                {{ building.name }}
-              </h1>
-            </div>
-          </div>
-
-          <div class="d-flex flex-wrap align-items-center gap-2">
-            <div
-              v-if="showProgress && experiments.length > 0"
-              class="progress-pill px-3 py-2 d-inline-flex align-items-center gap-2"
-              data-testid="lab-progress-summary"
-            >
-              <span class="small text-ink-muted">완료</span>
-              <strong class="font-mono text-ink-strong">
-                {{ completedCount }} / {{ experiments.length }}
-              </strong>
-            </div>
-
-            <span
-              v-if="viewMode === '3d' && qualityResolved && canShow3D"
-              class="progress-pill px-3 py-2 small text-ink-muted d-inline-flex align-items-center gap-1"
-              data-testid="lab-quality-badge"
-            >
-              <span>품질</span>
-              <strong class="text-ink-strong">{{ qualityLabel(activeQuality) }}</strong>
-            </span>
-
-            <button
-              v-if="canShow3D"
-              type="button"
-              class="btn btn-outline-light btn-sm touch-btn"
-              data-testid="lab-mode-toggle"
-              @click="toggleViewMode"
-            >
-              {{ viewMode === "3d" ? "2D 목록으로 보기" : "3D로 보기" }}
-            </button>
-          </div>
-        </header>
-
         <div
           v-if="contextLostMessage"
           class="lab-notice-bar px-3 py-2 small text-ink-strong d-flex align-items-center justify-content-between gap-2"
@@ -434,7 +437,7 @@ onBeforeUnmount(() => {
         <template v-if="experiments.length === 0">
           <LabSceneCanvas
             v-if="viewMode === '3d' && qualityResolved && canShow3D"
-            :key="building.slug"
+            :key="`${building.slug}-${themeStore.theme}`"
             :building-name="building.name"
             :theme="building.theme"
             :benches="labBenches"
@@ -444,7 +447,7 @@ onBeforeUnmount(() => {
             @context-lost="handleContextLost"
             @init-error="handleSceneInitError"
           />
-          <Panel :accent="accentSlug ?? undefined" data-testid="s12-empty">
+          <Panel data-testid="s12-empty">
             <EmptyState
               title="아직 열린 실험이 없어요"
               description="다른 연구동의 실험을 먼저 둘러보세요."
@@ -463,21 +466,19 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="viewMode === '2d'">
-          <Panel :accent="accentSlug ?? undefined" as="section">
-            <LabExperimentList2D
-              :experiments="experiments"
-              :progress-by-slug="progressBySlug"
-              :show-progress="showProgress"
-            />
-          </Panel>
+          <LabExperimentList2D
+            :experiments="experiments"
+            :progress-by-slug="progressBySlug"
+            :show-progress="showProgress"
+          />
         </template>
 
         <template v-else>
-          <div class="lab-3d-layout row g-3 align-items-start" data-testid="lab-3d-shell">
-            <div class="col-12 col-lg-8 d-flex flex-column gap-3">
+          <div class="lab-stage" data-testid="lab-3d-shell">
+            <div class="lab-stage__scene">
               <LabSceneCanvas
                 v-if="qualityResolved"
-                :key="building.slug"
+                :key="`${building.slug}-${themeStore.theme}`"
                 :building-name="building.name"
                 :theme="building.theme"
                 :benches="labBenches"
@@ -501,66 +502,62 @@ onBeforeUnmount(() => {
               />
             </div>
 
-            <aside class="col-12 col-lg-4" aria-label="실험대 목록" data-testid="lab-side-panel">
-              <Panel
-                :accent="accentSlug ?? undefined"
-                as="section"
-                class="d-flex flex-column gap-3"
+            <aside class="lab-stage__list" aria-label="실험대 목록" data-testid="lab-side-panel">
+              <div class="side-head">
+                <h2 class="side-head__title">
+                  실험 <span class="text-ink-muted">{{ experiments.length }}</span>
+                </h2>
+                <button
+                  type="button"
+                  class="btn btn-outline-light btn-sm side-toggle-btn"
+                  :aria-expanded="sideListOpen"
+                  data-testid="lab-side-toggle"
+                  @click="sideListOpen = !sideListOpen"
+                >
+                  {{ sideListOpen ? "접기" : "펼치기" }}
+                </button>
+              </div>
+
+              <ul
+                class="side-list"
+                :class="{ 'side-list--closed': !sideListOpen }"
+                data-testid="lab-side-list"
               >
-                <div class="d-flex align-items-center justify-content-between gap-2">
-                  <h2 class="h6 mb-0 text-ink-strong">실험대 목록 ({{ experiments.length }})</h2>
+                <li
+                  v-for="exp in experiments"
+                  :key="exp.slug"
+                  class="side-item"
+                  :class="{
+                    'side-item--banner': exp.is_flagship,
+                    'side-item--selected': selectedSlug === exp.slug,
+                  }"
+                >
                   <button
                     type="button"
-                    class="btn btn-outline-light btn-sm side-toggle-btn"
-                    :aria-expanded="sideListOpen"
-                    data-testid="lab-side-toggle"
-                    @click="sideListOpen = !sideListOpen"
+                    class="side-item__button"
+                    :aria-pressed="selectedSlug === exp.slug"
+                    :data-testid="`lab-side-item-${exp.slug}`"
+                    @focus="selectExperiment(exp.slug)"
+                    @click="selectExperiment(exp.slug)"
                   >
-                    {{ sideListOpen ? "접기" : "펼치기" }}
+                    <LabExperimentSummary
+                      :experiment="exp"
+                      :progress="progressBySlug[exp.slug]"
+                      :show-progress="showProgress"
+                      :banner="Boolean(exp.is_flagship)"
+                    />
                   </button>
-                </div>
-
-                <ul
-                  v-if="sideListOpen"
-                  class="list-unstyled d-flex flex-column gap-2 mb-0"
-                  data-testid="lab-side-list"
-                >
-                  <li v-for="exp in experiments" :key="exp.slug">
-                    <button
-                      type="button"
-                      class="side-item-btn w-100 text-start p-3 d-flex flex-column gap-1"
-                      :class="{ 'side-item-selected': selectedSlug === exp.slug }"
-                      :data-testid="`lab-side-item-${exp.slug}`"
-                      @focus="selectExperiment(exp.slug)"
-                      @click="selectExperiment(exp.slug)"
-                    >
-                      <span
-                        class="d-flex flex-wrap align-items-center justify-content-between gap-2"
-                      >
-                        <span class="fw-semibold text-ink-strong">{{ exp.title }}</span>
-                        <span v-if="exp.is_flagship" class="badge side-flagship-badge"> 대표 </span>
-                      </span>
-                      <span
-                        class="d-flex flex-wrap align-items-center justify-content-between gap-2 small text-ink-muted"
-                      >
-                        <span class="font-mono">{{ difficultyLabel(exp.difficulty) }}</span>
-                        <span v-if="showProgress">
-                          {{ formatProgressSummary(progressBySlug[exp.slug]).label }}
-                        </span>
-                      </span>
-                    </button>
-                    <RouterLink
-                      v-if="selectedSlug === exp.slug"
-                      :to="`/experiments/${encodeURIComponent(exp.slug)}`"
-                      class="btn side-start-link mt-2 w-100"
-                      :aria-label="`${exp.title} ${sideCtaLabel(exp.slug)}`"
-                      :data-testid="`lab-side-start-${exp.slug}`"
-                    >
-                      {{ sideCtaLabel(exp.slug) }} →
-                    </RouterLink>
-                  </li>
-                </ul>
-              </Panel>
+                  <RouterLink
+                    v-if="selectedSlug === exp.slug"
+                    :to="`/experiments/${encodeURIComponent(exp.slug)}`"
+                    class="btn side-start-link"
+                    :aria-label="`${exp.title} ${sideCtaLabel(exp.slug)}`"
+                    :data-testid="`lab-side-start-${exp.slug}`"
+                  >
+                    {{ sideCtaLabel(exp.slug) }}
+                  </RouterLink>
+                </li>
+              </ul>
             </aside>
           </div>
         </template>
@@ -570,22 +567,65 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.lab-page {
-  background:
-    radial-gradient(
-      circle at 20% 10%,
-      color-mix(in srgb, var(--lab-accent, var(--color-building-os)) 16%, transparent),
-      transparent 52%
-    ),
-    var(--color-base);
+/* 캠퍼스 지도처럼 제목 줄 아래 남은 화면을 3D 연구실이 모두 채운다. */
+.lab-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
 }
 
-.building-dot {
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 999px;
-  background-color: var(--lab-accent, var(--color-building-os));
-  flex-shrink: 0;
+.lab-stage__scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+@media (min-width: 992px) {
+  .lab-page--3d .page-body {
+    flex: 1 1 0;
+    min-height: 0;
+    max-width: none;
+    padding: 0;
+  }
+
+  .lab-page--3d .lab-notice-bar {
+    margin: 0.75rem 1.5rem 0;
+  }
+
+  .lab-stage {
+    display: grid;
+    flex: 1 1 0;
+    /* 줄 높이를 묶어 두지 않으면 창을 줄여도 캔버스가 줄지 않는다. */
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 23rem;
+    gap: 0;
+    min-height: 0;
+  }
+
+  .lab-stage__scene :deep(.lab-canvas-wrap) {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .lab-stage__scene :deep(.info-card) {
+    position: absolute;
+    bottom: 1.5rem;
+    left: 1.5rem;
+    width: min(26rem, calc(100% - 3rem));
+  }
+
+  .lab-stage__list {
+    /* 목록 속 낭독용 숨은 글자가 페이지 높이를 늘리지 않게 한다. */
+    position: relative;
+    padding: 1.25rem 1rem;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    background-color: var(--color-card);
+    border-left: 1px solid var(--color-line);
+  }
 }
 
 .touch-btn,
@@ -598,54 +638,99 @@ onBeforeUnmount(() => {
 .progress-pill,
 .lab-notice-bar {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  border-radius: 1rem;
 }
 
 .lab-notice-bar {
   border-color: var(--lab-accent, var(--color-building-os));
 }
 
-.side-item-btn {
-  min-height: 44px;
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-  color: var(--color-ink);
-  transition: border-color 0.15s ease;
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  padding: 0 0.625rem;
 }
 
-.side-item-btn:hover,
-.side-item-btn:focus-visible,
-.side-item-selected {
-  border-color: var(--lab-accent, var(--color-building-os));
-  background-color: color-mix(
-    in srgb,
-    var(--lab-accent, var(--color-building-os)) 12%,
-    var(--color-card)
-  );
-  outline: none;
-}
-
-.side-flagship-badge {
-  background-color: color-mix(
-    in srgb,
-    var(--lab-accent, var(--color-building-os)) 24%,
-    transparent
-  );
-  border: 1px solid var(--lab-accent, var(--color-building-os));
+.side-head__title {
+  margin: 0;
   color: var(--color-ink-strong);
-  font-weight: 700;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side-item {
+  padding: 0.625rem;
+  border-radius: 1.25rem;
+  transition: background-color 0.15s ease;
+}
+
+.side-item--banner {
+  margin-bottom: 0.25rem;
+}
+
+.side-item:hover {
+  background-color: color-mix(in srgb, var(--lab-accent) 9%, transparent);
+}
+
+.side-item--selected,
+.side-item--selected:hover {
+  background-color: color-mix(in srgb, var(--lab-accent) 18%, transparent);
+}
+
+.side-item__button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 1.25rem;
+}
+
+.side-item__button:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 3px;
 }
 
 .side-start-link {
-  min-height: 44px;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--lab-accent, var(--color-building-os));
-  border-color: var(--lab-accent, var(--color-building-os));
-  color: var(--color-base);
+  min-height: var(--touch-min);
+  margin-top: 0.625rem;
+  color: var(--color-on-accent);
   font-weight: 700;
+  background-color: var(--lab-accent);
+  border: 0;
+  border-radius: 0.875rem;
+}
+
+.side-start-link:hover {
+  color: var(--color-on-accent);
+  background-color: color-mix(in srgb, var(--lab-accent) 82%, white);
+}
+
+/* 접기는 목록이 3D 아래로 내려오는 좁은 화면에서만 쓸모가 있다. */
+@media (min-width: 992px) {
+  .side-toggle-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 991.98px) {
+  .side-list--closed {
+    display: none;
+  }
 }
 </style>

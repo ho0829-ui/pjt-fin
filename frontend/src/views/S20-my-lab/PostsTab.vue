@@ -3,6 +3,7 @@ import { computed, onMounted } from "vue";
 import { RouterLink } from "vue-router";
 
 import { getMyPostsPage, type MyPostItem } from "@/api/myLab";
+import AppIcon from "@/components/AppIcon.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 
 import LoadMore from "./LoadMore.vue";
@@ -58,20 +59,23 @@ onMounted(() => void reload());
       </template>
     </EmptyState>
     <template v-else>
-      <ul class="list-unstyled d-flex flex-column gap-2 mb-0">
+      <ul class="feed">
         <li v-for="p in items" :key="p.id">
           <RouterLink
             :to="`/lounge/posts/${p.id}`"
-            class="item d-block"
+            class="feed__row"
             :data-testid="`s20-post-${p.id}`"
           >
-            <span class="d-flex justify-content-between gap-2">
-              <span class="text-ink-strong">{{ p.title }}</span>
-              <span class="small text-ink-muted flex-shrink-0">{{ formatKst(p.created_at) }}</span>
+            <span class="tile" :class="`tile--${p.category}`"><AppIcon name="comment" /></span>
+            <span class="feed__text">
+              <span class="feed__title">{{ p.title }}</span>
+              <span class="feed__meta">
+                <span>{{ CATEGORY_LABEL[p.category] ?? p.category }}</span>
+                <span>댓글 {{ p.comment_count ?? 0 }}</span>
+                <span>{{ formatKst(p.created_at) }}</span>
+              </span>
             </span>
-            <span class="small text-ink-muted">
-              {{ CATEGORY_LABEL[p.category] ?? p.category }} · 댓글 {{ p.comment_count ?? 0 }}
-            </span>
+            <span class="feed__chevron" aria-hidden="true" />
           </RouterLink>
         </li>
       </ul>
@@ -87,15 +91,15 @@ onMounted(() => void reload());
 </template>
 
 <style scoped>
-.item {
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--panel-border);
-  border-radius: var(--panel-radius-sm);
-  text-decoration: none;
+.tile--question {
+  --tile: var(--color-building-lounge);
 }
 
-.item:hover,
-.item:focus-visible {
-  border-color: var(--color-ink-subtle);
+.tile--free {
+  --tile: var(--color-building-network);
+}
+
+.tile--conference {
+  --tile: var(--color-building-conference);
 }
 </style>

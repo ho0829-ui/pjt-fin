@@ -241,9 +241,11 @@ describe("S14 ExperimentResultView", () => {
       },
     });
     await flushPromises();
-    expect(
-      wrapper.findAll("[data-testid='s14-metrics'] .metric-box").map((el) => el.text()),
-    ).toEqual(["총 시간1,200ms", "요청 1 · HTML700ms", "요청 2 · 리소스500ms"]);
+    expect(wrapper.findAll("[data-testid='s14-metrics'] .metric").map((el) => el.text())).toEqual([
+      "총 시간1,200ms",
+      "요청 1 · HTML700ms",
+      "요청 2 · 리소스500ms",
+    ]);
 
     const reloaded = await mountS14("/experiments/url-journey/result", { authenticated: true });
     await flushPromises();

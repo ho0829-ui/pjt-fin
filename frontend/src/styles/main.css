@@ -1,5 +1,7 @@
 @import "bootstrap/dist/css/bootstrap.min.css";
 @import "./tokens.css";
+@import "./kit.css";
+@import "./ios.css";
 
 :root,
 [data-bs-theme="dark"] {
@@ -18,6 +20,11 @@
   --bs-card-border-color: var(--color-line);
   --bs-body-font-family: var(--font-body);
   --bs-font-monospace: var(--font-mono);
+}
+
+[data-bs-theme="light"] {
+  --bs-body-bg-rgb: 243, 245, 248;
+  --bs-body-color-rgb: 19, 26, 36;
 }
 
 html,
@@ -48,6 +55,56 @@ pre,
   outline-offset: 2px;
 }
 
+.btn {
+  --bs-btn-border-radius: 0.875rem;
+  --bs-btn-sm-border-radius: 0.875rem;
+  --bs-btn-lg-border-radius: 1rem;
+  --bs-btn-font-weight: 600;
+}
+
+.btn-sm {
+  --bs-btn-padding-x: 0.75rem;
+}
+
+/* 안내 줄 안의 로그인 링크. 버튼은 상단 줄에 이미 있다. */
+.notice-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  color: var(--color-ink-strong);
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+
+/* 입력칸은 테두리 없이 옅은 면으로 둔다. */
+.form-control,
+.form-select {
+  --bs-border-radius: 0.875rem;
+  --bs-border-radius-sm: 0.875rem;
+
+  min-height: 3rem;
+  color: var(--color-ink-strong);
+  background-color: var(--fill);
+  border-color: transparent;
+}
+
+.form-control:focus,
+.form-select:focus {
+  color: var(--color-ink-strong);
+  background-color: var(--fill);
+  border-color: var(--exp-accent, var(--accent));
+  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--exp-accent, var(--accent)) 35%, transparent);
+}
+
+.form-control::placeholder {
+  color: var(--color-ink-subtle);
+}
+
+.alert {
+  --bs-alert-border-color: transparent;
+  --bs-alert-border-radius: 1rem;
+}
+
 /* Bootstrap의 .btn:focus-visible이 외곽선을 지우므로 같은 우선순위로 되살린다 */
 .btn:focus-visible {
   outline: 2px solid var(--color-ink-strong);
@@ -64,11 +121,219 @@ a.nav-link {
   justify-content: center;
 }
 
+/* 보조 버튼: 테두리 없이 옅은 면. 지도·사진 위에서도 읽히게 불투명하다. */
+.btn-outline-light {
+  --bs-btn-color: var(--color-ink-strong);
+  --bs-btn-bg: color-mix(in srgb, var(--color-ink-strong) 8%, var(--color-card));
+  --bs-btn-border-color: transparent;
+  --bs-btn-hover-color: var(--color-ink-strong);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--color-ink-strong) 16%, var(--color-card));
+  --bs-btn-hover-border-color: transparent;
+  --bs-btn-active-color: var(--color-ink-strong);
+  --bs-btn-active-bg: color-mix(in srgb, var(--color-ink-strong) 22%, var(--color-card));
+  --bs-btn-active-border-color: transparent;
+  --bs-btn-disabled-color: var(--color-ink-strong);
+  --bs-btn-disabled-bg: color-mix(in srgb, var(--color-ink-strong) 8%, var(--color-card));
+  --bs-btn-disabled-border-color: transparent;
+}
+
+/* 주 버튼: 지금 있는 건물의 색 */
+.btn-light {
+  --btn-accent: var(--exp-accent, var(--accent));
+  --bs-btn-color: var(--color-on-accent);
+  --bs-btn-bg: var(--btn-accent);
+  --bs-btn-border-color: transparent;
+  --bs-btn-hover-color: var(--color-on-accent);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--btn-accent) 86%, white);
+  --bs-btn-hover-border-color: transparent;
+  --bs-btn-active-color: var(--color-on-accent);
+  --bs-btn-active-bg: color-mix(in srgb, var(--btn-accent) 86%, black);
+  --bs-btn-active-border-color: transparent;
+  --bs-btn-disabled-color: var(--color-on-accent);
+  --bs-btn-disabled-bg: var(--btn-accent);
+  --bs-btn-disabled-border-color: transparent;
+  --bs-btn-font-weight: 700;
+}
+
+.table-dark {
+  --bs-table-color: var(--color-ink-strong);
+  --bs-table-bg: var(--color-card);
+  --bs-table-border-color: var(--color-line);
+}
+
 .panel {
-  background-color: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: var(--panel-radius);
-  backdrop-filter: blur(12px);
+  background-color: var(--color-card);
+  border: 0 solid transparent;
+  border-radius: 1.25rem;
+  box-shadow: var(--card-shadow);
+}
+
+/* 상단 줄 아래 화면의 뼈대. 제목 줄(PageBar)과 본문의 좌우 여백을 맞춘다. */
+.page-shell {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.page-body {
+  width: 100%;
+  padding: 1rem;
+}
+
+.page-body--read {
+  max-width: 60rem;
+  margin-inline: auto;
+}
+
+@media (min-width: 768px) {
+  .page-body {
+    padding: 1.5rem;
+  }
+}
+
+/* 넓은 화면에서 상단 줄 아래를 스크롤 없이 꽉 채우는 화면. 넘치는 내용은 안쪽 칸에서 스크롤한다. */
+@media (min-width: 992px) {
+  .page-shell--fill {
+    /* 상단 줄(3.75rem + 테두리)을 뺀 높이 */
+    height: calc(100dvh - 3.875rem);
+    min-height: 36rem;
+  }
+}
+
+/* 실험 단계(설명·예측·결과)의 글과 아래쪽 이동 버튼 */
+.step-flow {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.step-title {
+  color: var(--color-ink-strong);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.step-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 1rem;
+}
+
+/* 시뮬레이터: 왼쪽에 장면, 오른쪽에 설정. 좁은 화면에서는 위아래로 쌓는다. */
+.sim,
+.sim-main,
+.sim-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+/* 장면 칸은 실험 색을 옅게 깔고, 장면은 상자에 가두지 않는다. */
+.sim-main {
+  padding: 1rem;
+  background-color: color-mix(in srgb, var(--exp-accent, transparent) 9%, var(--color-base));
+  border-radius: 1.5rem;
+}
+
+.sim .sim-main > .sim-scene {
+  padding: 0.5rem 0 !important;
+  background: none;
+  box-shadow: none;
+}
+
+.sim-main .btn-outline-light {
+  --bs-btn-bg: var(--color-card);
+  --bs-btn-disabled-bg: var(--color-card);
+}
+
+.sim .btn-group > .btn.active {
+  color: var(--color-ink-strong);
+  background-color: color-mix(in srgb, var(--exp-accent, var(--accent)) 38%, var(--color-card));
+}
+
+@media (min-width: 992px) {
+  .sim {
+    display: grid;
+    grid-template-areas: "main side";
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) var(--sim-side-width);
+    gap: 0;
+    height: 100%;
+  }
+
+  .sim-main {
+    grid-area: main;
+    padding: 1.5rem;
+    overflow-y: auto;
+    border-radius: 0;
+  }
+
+  .sim-main > * {
+    flex-shrink: 0;
+  }
+
+  /* 장면은 상자에 가두지 않고 남는 높이를 모두 쓴다. */
+  .sim .sim-main > .sim-scene {
+    flex: 1 0 auto;
+  }
+
+  .sim-side {
+    grid-area: side;
+    padding: 1.5rem;
+    overflow-y: auto;
+    background-color: var(--color-card);
+    border-left: 1px solid var(--color-line);
+  }
+
+  .sim .sim-side > * {
+    padding: 0 !important;
+    background: none !important;
+  }
+}
+
+/* 왼쪽에 건물 그림(BuildingScene)을 두는 화면의 본문 자리 */
+:root {
+  --scene-width: clamp(24rem, 32vw, 54rem);
+}
+
+@media (min-width: 1400px) {
+  .page-body--scene {
+    width: calc(100% - var(--scene-width));
+    margin-left: var(--scene-width);
+  }
+
+  .page-body--read.page-body--scene {
+    max-width: none;
+    /* 안쪽 여백의 100%는 본문이 아니라 화면 폭이라서 그림 폭을 뺀다. */
+    padding-inline: max(1.5rem, calc((100% - var(--scene-width) - 60rem) / 2));
+  }
+}
+
+/* 캠퍼스 지도 그림. 첫 화면과 카드 한 장짜리 화면(로그인·준비 중)의 배경에 쓴다. */
+:root,
+[data-bs-theme="dark"] {
+  --campus-poster: url("../assets/campus/campus-night-v1.webp");
+}
+
+[data-bs-theme="light"] {
+  --campus-poster: url("../assets/campus/campus-day-v1.webp");
+}
+
+.campus-backdrop {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--color-base) 45%, transparent),
+      color-mix(in srgb, var(--color-base) 45%, transparent)
+    ),
+    var(--campus-poster) center / cover;
 }
 
 .card {

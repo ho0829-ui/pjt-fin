@@ -14,6 +14,8 @@ import {
   type PostUpdateRequest,
 } from "@/api/lounge";
 import MarkdownView from "@/components/markdown/MarkdownView.vue";
+import BuildingScene from "@/components/BuildingScene.vue";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { isStateWithinByteLimit } from "@/simulators/simulatorState";
@@ -331,19 +333,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="lounge-page min-vh-100 py-4" data-testid="view-s27">
-    <div class="container-lg d-flex flex-column gap-4">
-      <header class="d-flex flex-wrap align-items-center gap-3">
-        <RouterLink
-          :to="cancelTarget"
-          class="btn btn-outline-light btn-sm touch-btn"
-          data-testid="s27-back"
-        >
-          ← {{ isEdit ? "글로" : "라운지" }}
-        </RouterLink>
-        <h1 class="h3 mb-0 text-ink-strong">{{ pageTitle }}</h1>
-      </header>
+  <div class="page-shell accent-lounge" data-testid="view-s27">
+    <PageBar
+      :title="pageTitle"
+      accent="var(--color-building-lounge)"
+      :back-to="cancelTarget"
+      :back-label="isEdit ? '글로' : '라운지'"
+      back-testid="s27-back"
+    />
 
+    <BuildingScene place="lounge" />
+    <div class="page-body page-body--read page-body--scene d-flex flex-column gap-4">
       <Panel v-if="loading" data-testid="s27-loading">
         <LoadingState :label="isEdit ? '글을 불러오는 중…' : '글쓰기를 준비하는 중…'" />
       </Panel>
@@ -365,7 +365,7 @@ onBeforeUnmount(() => {
       <Panel v-else-if="notFound" data-testid="s27-not-found">
         <EmptyState title="글을 찾을 수 없어요" description="삭제됐거나 주소가 잘못된 글이에요.">
           <template #action>
-            <RouterLink to="/lounge" class="btn btn-outline-light btn-sm touch-btn">
+            <RouterLink to="/lounge" class="btn btn-outline-light btn-sm">
               라운지로 돌아가기
             </RouterLink>
           </template>
@@ -378,7 +378,7 @@ onBeforeUnmount(() => {
           description="작성자만 이 글을 수정할 수 있어요."
         >
           <template #action>
-            <RouterLink :to="cancelTarget" class="btn btn-outline-light btn-sm touch-btn">
+            <RouterLink :to="cancelTarget" class="btn btn-outline-light btn-sm">
               글로 돌아가기
             </RouterLink>
           </template>
@@ -389,15 +389,15 @@ onBeforeUnmount(() => {
         <ErrorState :error="loadError" title="글을 불러오지 못했어요" @retry="loadForm" />
       </Panel>
 
-      <Panel v-else as="section" accent="lounge">
+      <Panel v-else as="section">
         <form
-          class="d-flex flex-column gap-3"
+          class="d-flex flex-column gap-4"
           novalidate
           data-testid="s27-form"
           @submit.prevent="submit"
         >
           <fieldset class="d-flex flex-column gap-2">
-            <legend class="form-label small text-ink-muted mb-1">카테고리</legend>
+            <legend class="form-label fw-bold text-ink-strong mb-1">카테고리</legend>
             <div
               v-if="isConferencePost"
               class="d-flex align-items-center gap-2"
@@ -406,12 +406,11 @@ onBeforeUnmount(() => {
               <PostCategoryBadge category="conference" />
               <span class="small text-ink-muted">학회 토론 글은 카테고리를 바꿀 수 없어요.</span>
             </div>
-            <div v-else class="d-flex gap-2" role="radiogroup">
+            <div v-else class="segment align-self-start" role="radiogroup">
               <label
                 v-for="key in WRITABLE_CATEGORIES"
                 :key="key"
-                class="btn btn-sm touch-btn category-option"
-                :class="{ 'category-option-on': category === key }"
+                :class="{ 'is-active': category === key }"
               >
                 <input
                   v-model="category"
@@ -434,13 +433,13 @@ onBeforeUnmount(() => {
           </fieldset>
 
           <div class="d-flex flex-column gap-1">
-            <label for="s27-title" class="form-label small text-ink-muted mb-0">제목</label>
+            <label for="s27-title" class="form-label fw-bold text-ink-strong mb-0">제목</label>
             <input
               id="s27-title"
               ref="titleInput"
               v-model="title"
               type="text"
-              class="form-control lounge-input"
+              class="form-control title-input"
               :class="{ 'is-invalid': errors.title }"
               :maxlength="POST_TITLE_MAX_LENGTH"
               placeholder="무엇이 궁금한지 한 줄로 적어 주세요"
@@ -460,12 +459,12 @@ onBeforeUnmount(() => {
 
           <div class="d-flex flex-column gap-1">
             <div class="d-flex align-items-center justify-content-between gap-2">
-              <label for="s27-body" class="form-label small text-ink-muted mb-0"
+              <label for="s27-body" class="form-label fw-bold text-ink-strong mb-0"
                 >본문 (마크다운)</label
               >
               <button
                 type="button"
-                class="btn btn-sm btn-outline-light touch-btn"
+                class="btn btn-sm btn-outline-light"
                 :aria-pressed="showPreview"
                 data-testid="s27-preview-toggle"
                 @click="showPreview = !showPreview"
@@ -473,7 +472,7 @@ onBeforeUnmount(() => {
                 {{ showPreview ? "편집" : "미리보기" }}
               </button>
             </div>
-            <div v-if="showPreview" class="preview-box p-3" data-testid="s27-preview">
+            <div v-if="showPreview" class="soft-box preview-box p-3" data-testid="s27-preview">
               <MarkdownView v-if="body.trim()" :source="body" />
               <p v-else class="small text-ink-muted mb-0">미리 볼 내용이 없어요.</p>
             </div>
@@ -482,7 +481,7 @@ onBeforeUnmount(() => {
               id="s27-body"
               ref="bodyInput"
               v-model="body"
-              class="form-control lounge-input body-input"
+              class="form-control body-input"
               :class="{ 'is-invalid': errors.body }"
               rows="12"
               :maxlength="POST_BODY_MAX_LENGTH"
@@ -543,10 +542,10 @@ onBeforeUnmount(() => {
           </p>
 
           <div class="d-flex justify-content-end gap-2">
-            <RouterLink :to="cancelTarget" class="btn btn-outline-light touch-btn">취소</RouterLink>
+            <RouterLink :to="cancelTarget" class="btn btn-outline-light px-4">취소</RouterLink>
             <button
               type="submit"
-              class="btn lounge-btn touch-btn"
+              class="btn btn-light px-4"
               :disabled="submitting"
               data-testid="s27-submit"
             >
@@ -560,67 +559,19 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.lounge-page {
-  background:
-    radial-gradient(
-      circle at 82% 6%,
-      color-mix(in srgb, var(--color-building-lounge) 12%, transparent),
-      transparent 50%
-    ),
-    var(--color-base);
-}
-
-.touch-btn {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.lounge-input {
-  background-color: var(--color-device);
-  border-color: var(--color-line);
-  color: var(--color-ink-strong);
-}
-
-.lounge-input::placeholder {
-  color: var(--color-ink-subtle);
+.title-input {
+  font-size: 1.125rem;
+  font-weight: 700;
 }
 
 .body-input {
-  font-family: var(--font-mono, monospace);
-  min-height: 16rem;
+  min-height: 18rem;
+  padding: 1rem;
+  line-height: 1.7;
+  border-radius: 1rem;
 }
 
 .preview-box {
-  min-height: 16rem;
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.category-option {
-  border: 1px solid var(--color-line);
-  background-color: var(--color-card);
-  color: var(--color-ink-muted);
-  min-width: 4.5rem;
-}
-
-.category-option-on {
-  border-color: var(--color-building-lounge);
-  background-color: var(--color-building-lounge);
-  color: var(--color-base);
-  font-weight: 700;
-}
-
-.category-option:focus-within {
-  box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--color-building-lounge) 45%, transparent);
-}
-
-.lounge-btn {
-  background-color: var(--color-building-lounge);
-  border-color: var(--color-building-lounge);
-  color: var(--color-base);
-  font-weight: 700;
+  min-height: 18rem;
 }
 </style>

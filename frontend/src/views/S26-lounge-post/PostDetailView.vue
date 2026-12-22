@@ -17,9 +17,13 @@ import {
   type PostDetail,
 } from "@/api/lounge";
 import MarkdownView from "@/components/markdown/MarkdownView.vue";
+import AppIcon from "@/components/AppIcon.vue";
+import BuildingScene from "@/components/BuildingScene.vue";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import RecommendationList from "@/components/recommendation/RecommendationList.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
+import UserAvatar from "@/components/UserAvatar.vue";
 import { useAuthStore } from "@/stores/auth";
 
 import LoungeAuthNotice from "../S22-lounge/LoungeAuthNotice.vue";
@@ -393,18 +397,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="lounge-page min-vh-100 py-4" data-testid="view-s26">
-    <div class="container-xl d-flex flex-column gap-4">
-      <div>
-        <RouterLink
-          to="/lounge"
-          class="btn btn-outline-light btn-sm touch-btn"
-          data-testid="s26-back"
-        >
-          ← 라운지
-        </RouterLink>
-      </div>
+  <div class="page-shell accent-lounge" data-testid="view-s26">
+    <PageBar
+      title="연구원 라운지"
+      title-as="p"
+      accent="var(--color-building-lounge)"
+      back-to="/lounge"
+      back-label="라운지"
+      back-testid="s26-back"
+    />
 
+    <BuildingScene place="lounge" />
+    <div class="page-body page-body--read page-body--scene d-flex flex-column gap-4">
       <Panel v-if="loading" data-testid="s26-loading">
         <LoadingState label="글을 불러오는 중…" variant="skeleton" />
       </Panel>
@@ -412,7 +416,7 @@ onBeforeUnmount(() => {
       <Panel v-else-if="notFound" data-testid="s26-not-found">
         <EmptyState title="글을 찾을 수 없어요" description="삭제됐거나 주소가 잘못된 글이에요.">
           <template #action>
-            <RouterLink to="/lounge" class="btn btn-outline-light btn-sm touch-btn">
+            <RouterLink to="/lounge" class="btn btn-outline-light btn-sm">
               라운지로 돌아가기
             </RouterLink>
           </template>
@@ -424,35 +428,38 @@ onBeforeUnmount(() => {
       </Panel>
 
       <template v-else-if="post">
-        <Panel as="article" accent="lounge" class="d-flex flex-column gap-3" data-testid="s26-post">
+        <Panel as="article" class="d-flex flex-column gap-3" data-testid="s26-post">
           <header class="d-flex flex-column gap-2">
             <div class="d-flex flex-wrap align-items-center gap-2">
               <PostCategoryBadge :category="post.category" />
               <span
                 v-if="post.category === 'question' && acceptedId !== null"
-                class="badge answered-badge"
+                class="tag tag--good"
                 data-testid="s26-answered"
               >
                 채택 완료
               </span>
             </div>
-            <h1 class="h3 mb-0 text-ink-strong post-title" data-testid="s26-title">
+            <h1 class="post-title mb-0" data-testid="s26-title">
               {{ post.title }}
             </h1>
-            <div class="d-flex flex-wrap align-items-center gap-3 small text-ink-muted">
-              <RouterLink
-                v-if="post.author"
-                :to="`/researchers/${encodeURIComponent(post.author.nickname)}`"
-                class="author-link fw-semibold"
-                data-testid="s26-author"
-              >
-                {{ post.author.nickname }}
-              </RouterLink>
-              <span v-else>탈퇴한 연구원</span>
-              <time :datetime="post.created_at">{{ formatKstDateTime(post.created_at) }}</time>
-              <span
-                >조회 <span class="font-mono">{{ post.view_count }}</span></span
-              >
+            <div class="d-flex align-items-center gap-3 mt-2">
+              <UserAvatar :nickname="post.author?.nickname" />
+              <div class="feed__text">
+                <RouterLink
+                  v-if="post.author"
+                  :to="`/researchers/${encodeURIComponent(post.author.nickname)}`"
+                  class="author-link fw-bold"
+                  data-testid="s26-author"
+                >
+                  {{ post.author.nickname }}
+                </RouterLink>
+                <span v-else>탈퇴한 연구원</span>
+                <span class="feed__meta">
+                  <time :datetime="post.created_at">{{ formatKstDateTime(post.created_at) }}</time>
+                  <span>조회 {{ post.view_count }}</span>
+                </span>
+              </div>
             </div>
           </header>
 
@@ -460,25 +467,23 @@ onBeforeUnmount(() => {
 
           <MarkdownView :source="post.body" class="post-body" />
 
-          <div
-            class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-2 post-actions"
-          >
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
             <button
               type="button"
-              class="btn touch-btn like-btn"
-              :class="{ 'like-btn-on': liked }"
+              class="btn gap-2"
+              :class="liked ? 'btn-light' : 'btn-outline-light'"
               :aria-pressed="liked"
               :disabled="likeBusy"
               data-testid="s26-like"
               @click="toggleLike"
             >
-              <span aria-hidden="true">{{ liked ? "♥" : "♡" }}</span>
-              좋아요 <span class="font-mono" data-testid="s26-like-count">{{ likeCount }}</span>
+              <AppIcon :name="liked ? 'heart-fill' : 'heart'" />
+              좋아요 <span data-testid="s26-like-count">{{ likeCount }}</span>
             </button>
             <div v-if="post.is_mine" class="d-flex gap-2">
               <RouterLink
                 :to="`/lounge/posts/${post.id}/edit`"
-                class="btn btn-outline-light btn-sm touch-btn"
+                class="btn btn-outline-light btn-sm"
                 data-testid="s26-edit"
               >
                 수정
@@ -486,7 +491,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="post.category !== 'conference'"
                 type="button"
-                class="btn btn-outline-light btn-sm touch-btn"
+                class="btn btn-outline-light btn-sm"
                 :disabled="deletingPost"
                 data-testid="s26-delete"
                 @click="onDeletePost"
@@ -521,8 +526,9 @@ onBeforeUnmount(() => {
           aria-label="댓글"
           data-testid="s26-comments"
         >
-          <h2 class="h5 mb-0 text-ink-strong">
-            댓글 <span class="font-mono" data-testid="s26-comment-count">{{ commentCount }}</span>
+          <h2 class="section-title">
+            댓글
+            <span class="text-ink-muted" data-testid="s26-comment-count">{{ commentCount }}</span>
           </h2>
 
           <p v-if="canAccept" class="small text-ink-muted mb-0" data-testid="s26-accept-hint">
@@ -545,10 +551,10 @@ onBeforeUnmount(() => {
           </p>
           <ul
             v-else
-            class="list-unstyled d-flex flex-column gap-2 mb-0"
+            class="list-unstyled d-flex flex-column gap-4 mb-0"
             data-testid="s26-comment-list"
           >
-            <li v-for="thread in threads" :key="thread.comment.id" class="d-flex flex-column gap-2">
+            <li v-for="thread in threads" :key="thread.comment.id" class="d-flex flex-column gap-3">
               <CommentItem
                 :comment="thread.comment"
                 :is-mine="isMine(thread.comment)"
@@ -589,7 +595,7 @@ onBeforeUnmount(() => {
                 <textarea
                   :id="`reply-${thread.comment.id}`"
                   v-model="replyText"
-                  class="form-control lounge-input"
+                  class="form-control"
                   rows="2"
                   :maxlength="COMMENT_BODY_MAX_LENGTH"
                   data-testid="s26-reply-input"
@@ -600,17 +606,13 @@ onBeforeUnmount(() => {
                 <div class="d-flex gap-2">
                   <button
                     type="submit"
-                    class="btn btn-sm lounge-btn touch-btn"
+                    class="btn btn-sm btn-light"
                     :disabled="submittingReply"
                     data-testid="s26-reply-submit"
                   >
                     {{ submittingReply ? "등록 중…" : "답글 등록" }}
                   </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-outline-light touch-btn"
-                    @click="closeReply"
-                  >
+                  <button type="button" class="btn btn-sm btn-outline-light" @click="closeReply">
                     취소
                   </button>
                 </div>
@@ -624,7 +626,7 @@ onBeforeUnmount(() => {
           <button
             v-if="commentsCursor && !commentsLoading"
             type="button"
-            class="btn btn-outline-light btn-sm touch-btn align-self-center"
+            class="btn btn-outline-light btn-sm align-self-center"
             :disabled="commentsMoreLoading"
             data-testid="s26-comments-more"
             @click="loadMoreComments"
@@ -642,7 +644,7 @@ onBeforeUnmount(() => {
             <textarea
               id="s26-comment-input"
               v-model="newComment"
-              class="form-control lounge-input"
+              class="form-control"
               rows="3"
               placeholder="댓글을 남겨 주세요"
               :maxlength="COMMENT_BODY_MAX_LENGTH"
@@ -658,7 +660,7 @@ onBeforeUnmount(() => {
             </p>
             <button
               type="submit"
-              class="btn lounge-btn touch-btn align-self-end"
+              class="btn btn-light align-self-end px-4"
               :disabled="submittingComment"
               data-testid="s26-comment-submit"
             >
@@ -680,31 +682,22 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.lounge-page {
-  background:
-    radial-gradient(
-      circle at 82% 6%,
-      color-mix(in srgb, var(--color-building-lounge) 12%, transparent),
-      transparent 50%
-    ),
-    var(--color-base);
-}
-
-.touch-btn {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-}
-
 .post-title,
 .post-body {
   overflow-wrap: anywhere;
 }
 
 .post-title {
+  color: var(--color-ink-strong);
+  font-family: var(--font-body);
+  font-size: clamp(1.5rem, 3vw, 1.875rem);
+  font-weight: 800;
+  line-height: 1.35;
   word-break: keep-all;
+}
+
+.post-body {
+  font-size: 1.0625rem;
 }
 
 /* 본문 이미지·표·코드가 좁은 화면에서 가로로 넘치지 않게 한다. */
@@ -718,50 +711,16 @@ onBeforeUnmount(() => {
   overflow-x: auto;
 }
 
-.post-actions {
-  border-top: 1px solid var(--color-line);
-}
-
 .author-link {
   color: var(--color-ink-strong);
+  text-decoration: none;
 }
 
-.answered-badge {
-  background-color: color-mix(in srgb, var(--color-live) 20%, transparent);
-  border: 1px solid var(--color-live);
-  color: var(--color-ink-strong);
-}
-
-.like-btn {
-  border: 1px solid var(--color-line);
-  background-color: var(--color-device);
-  color: var(--color-ink);
-}
-
-.like-btn-on {
-  border-color: var(--color-building-lounge);
-  background-color: color-mix(in srgb, var(--color-building-lounge) 20%, transparent);
-  color: var(--color-ink-strong);
-}
-
-.lounge-btn {
-  background-color: var(--color-building-lounge);
-  border-color: var(--color-building-lounge);
-  color: var(--color-base);
-  font-weight: 700;
-}
-
-.lounge-input {
-  background-color: var(--color-device);
-  border-color: var(--color-line);
-  color: var(--color-ink-strong);
-}
-
-.lounge-input::placeholder {
-  color: var(--color-ink-subtle);
+.author-link:hover {
+  text-decoration: underline;
 }
 
 .reply-form {
-  margin-left: 1.5rem;
+  margin-left: 3.5rem;
 }
 </style>
