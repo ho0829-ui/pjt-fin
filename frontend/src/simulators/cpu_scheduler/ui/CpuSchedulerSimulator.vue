@@ -394,7 +394,7 @@ defineExpose({
             class="d-flex align-items-center gap-2 small text-ink mb-0"
             data-testid="quantum-control"
           >
-            <span>타임 퀀텀</span>
+            <span class="text-nowrap">타임 퀀텀</span>
             <input
               type="range"
               min="1"
