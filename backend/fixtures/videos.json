@@ -3,6 +3,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "acid"
+      ],
+      "youtube_id": "nKUdM-4sEdw",
+      "title": "02. 데이터베이스 - 트랜잭션 속성(ACID) 이해하기",
+      "channel": "소프트웨어 꼰대 강의",
+      "published_at": "2022-06-22T01:52:48Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "adaboost"
       ],
       "youtube_id": "HZg8_wZPZGU",
@@ -48,6 +63,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "b-plus-tree"
+      ],
+      "youtube_id": "yLe7_3cGSeU",
+      "title": "데이터베이스 인덱싱 자료구조 | B+ Tree 완전정복 | DB 의 데이터 저장 방법",
+      "channel": "코맹탈출 - 실리콘밸리 개발이야기",
+      "published_at": "2023-01-22T04:58:37Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "balanced-search-tree"
+      ],
+      "youtube_id": "9BiHgy40NNE",
+      "title": "[코드라떼] 자바 자료구조 - AVL 트리 개념",
+      "channel": "코드라떼",
+      "published_at": "2021-08-27T07:56:02Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "best-worst-and-average-case"
       ],
       "youtube_id": "2QYzUv4dC7o",
@@ -72,6 +117,51 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "binary-search-tree"
+      ],
+      "youtube_id": "EtRB35WYAuY",
+      "title": "이진 탐색 트리 (Binary Search Tree)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-04-09T15:00:31Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "boycecodd-normal-form"
+      ],
+      "youtube_id": "VVA6epiaQn8",
+      "title": "[코드라떼] BCNF 정규형 - 데이터베이스 강의",
+      "channel": "코드라떼",
+      "published_at": "2026-07-06T07:43:12Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "breadth-first-search"
+      ],
+      "youtube_id": "BsYbdUnKZ-Y",
+      "title": "DFS BFS 깊이 너비 우선탐색 알고리즘 5분만에 이해하기",
+      "channel": "개발자로 취직하기",
+      "published_at": "2022-02-10T23:45:00Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -147,6 +237,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "composite-index"
+      ],
+      "youtube_id": "riVbEpzDT-I",
+      "title": "CS 면접 대비 (DB 편) - 3.6 복합 인덱스를 사용할 때 주의할 점을 설명해주세요. ⭐️⭐️⭐️",
+      "channel": "JSCODE 박재성",
+      "published_at": "2026-05-02T05:00:52Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -318,6 +423,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "database-normalization"
+      ],
+      "youtube_id": "Y1FbowQRcmI",
+      "title": "데이터 정규화가 뭔지 설명해보세요 (개발면접타임)",
+      "channel": "코딩애플",
+      "published_at": "2022-12-07T03:06:30Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "database-transaction"
       ],
       "youtube_id": "zXzoI5MQbzA",
@@ -342,6 +462,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "depth-first-search"
+      ],
+      "youtube_id": "2dGhf1bcjyY",
+      "title": "그래프 깊이우선탐색 너비우선탐색",
+      "channel": "대멀쌤",
+      "published_at": "2020-09-08T23:00:01Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -423,6 +558,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "double-ended-queue"
+      ],
+      "youtube_id": "EpupaslQl1U",
+      "title": "[자료구조/알고리즘] Ch.2-2 - Deque",
+      "channel": "Hard Code 하드코드",
+      "published_at": "2021-03-31T14:28:53Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "dynamic-array"
+      ],
+      "youtube_id": "OLrHjuO0w4Y",
+      "title": "기초다지기-배열 II(동적배열)",
+      "channel": "데브기어",
+      "published_at": "2018-09-28T08:20:58Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "file-allocation"
       ],
       "youtube_id": "CZJ1eVZdKfU",
@@ -453,6 +618,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "foreign-key"
+      ],
+      "youtube_id": "Orxg8O2oDw8",
+      "title": "컴활 1급 필기 기본키, 외래키",
+      "channel": "방과후컴퓨터",
+      "published_at": "2021-02-03T15:00:21Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "formal-language"
       ],
       "youtube_id": "K6HguWd5E4w",
@@ -468,6 +648,51 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "full-table-scan"
+      ],
+      "youtube_id": "bpiXvXB_7Ms",
+      "title": "백엔드 개발자라면 알아야 할 MySQL 인덱스 핵심 3가지",
+      "channel": "개발자루카",
+      "published_at": "2026-10-15T14:54:25Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "functional-dependency"
+      ],
+      "youtube_id": "fw8hvolebLw",
+      "title": "BJ.48 DB에서 functional dependency(FD : 함수 종속)을 설명합니다! 고고씽!!",
+      "channel": "쉬운코드",
+      "published_at": "2022-10-20T15:45:01Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "graph-abstract-data-type"
+      ],
+      "youtube_id": "fVcKN42YXXI",
+      "title": "[자료구조 알고리즘] 그래프(Graph)에 대해서",
+      "channel": "엔지니어 대한민국",
+      "published_at": "2017-12-27T01:48:03Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "hardware-interrupt"
       ],
       "youtube_id": "stCZ7DvsfLU",
@@ -477,6 +702,81 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "hash-collision"
+      ],
+      "youtube_id": "tEOkPaZXGOk",
+      "title": "해시맵과 해시 충돌 발생 이유 (hash map & hash collision)",
+      "channel": "쉬운코드",
+      "published_at": "2020-06-12T15:15:44Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "hash-function"
+      ],
+      "youtube_id": "zFL29ydL9D8",
+      "title": "해시 Hash 알고리즘 설명 5분만에 이해하기",
+      "channel": "개발자로 취직하기",
+      "published_at": "2022-03-16T09:45:05Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "hash-table"
+      ],
+      "youtube_id": "ZBu_slSH5Sk",
+      "title": "BJ.23 맵(map)과 해시 테이블(hash table) 혹은 해시 맵(hash map)의 핵심만 모아보기! 20분간 아주아주아주 알차게 설명합니다!!",
+      "channel": "쉬운코드",
+      "published_at": "2022-03-03T09:00:24Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "heap-data-structure"
+      ],
+      "youtube_id": "AjFlp951nz0",
+      "title": "자료구조: 우선순위 큐(Priority Queue)와 힙(Heap) 10분 핵심 요약",
+      "channel": "동빈나",
+      "published_at": "2020-11-04T11:00:02Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "heapsort"
+      ],
+      "youtube_id": "R7kURSaguIc",
+      "title": "힙 정렬(Heap Sort) 개념 설명 | O(NlogN)",
+      "channel": "혀니C코딩",
+      "published_at": "2023-07-09T09:05:20Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -618,6 +918,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "isolation-level"
+      ],
+      "youtube_id": "p8i6jxTpqKU",
+      "title": "트랜잭션 격리 수준, 데이터베이스 동시성 제어의 핵심 개념",
+      "channel": "개발자 팀",
+      "published_at": "2026-02-16T03:39:57Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "join-algorithm"
+      ],
+      "youtube_id": "SVD5ldwVYpo",
+      "title": "면접 단골질문, JOIN, 수행 원리",
+      "channel": "SQL전문가 정미나",
+      "published_at": "2020-03-28T11:32:19Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "kernel-operating-system"
       ],
       "youtube_id": "ZXjpCSOTo_E",
@@ -663,6 +993,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "linked-list"
+      ],
+      "youtube_id": "K1PlysPgNZY",
+      "title": "연결리스트 (Linked List) 쉽게 이해하기",
+      "channel": "코딩문",
+      "published_at": "2022-10-25T02:38:45Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "linker-computing"
       ],
       "youtube_id": "UxpSCePXcm0",
@@ -687,6 +1032,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "load-factor"
+      ],
+      "youtube_id": "ZBu_slSH5Sk",
+      "title": "BJ.23 맵(map)과 해시 테이블(hash table) 혹은 해시 맵(hash map)의 핵심만 모아보기! 20분간 아주아주아주 알차게 설명합니다!!",
+      "channel": "쉬운코드",
+      "published_at": "2022-03-03T09:00:24Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -738,6 +1098,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "multiversion-concurrency-control"
+      ],
+      "youtube_id": "xhZ6qJjC6Qk",
+      "title": "다중 버전 동시성 제어 (MVCC, Multi Version Concurrency Control)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-02-08T15:01:37Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "mutex-and-semaphore"
       ],
       "youtube_id": "NL9JQh5bbZ8",
@@ -747,6 +1122,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "n-plus-one-query"
+      ],
+      "youtube_id": "ni92wUkAmQI",
+      "title": "[10분 테코톡] 수달의 JPA N+1 문제",
+      "channel": "우아한테크",
+      "published_at": "2022-11-08T09:00:33Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -858,6 +1248,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "priority-queue"
+      ],
+      "youtube_id": "AjFlp951nz0",
+      "title": "자료구조: 우선순위 큐(Priority Queue)와 힙(Heap) 10분 핵심 요약",
+      "channel": "동빈나",
+      "published_at": "2020-11-04T11:00:02Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "process"
       ],
       "youtube_id": "Jjfah3t_xWk",
@@ -882,6 +1287,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "query-plan"
+      ],
+      "youtube_id": "usEsrsaSSuU",
+      "title": "[10분 테코톡] 모디의 MySQL의 실행 계획",
+      "channel": "우아한테크",
+      "published_at": "2023-10-06T05:00:33Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -978,6 +1398,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "selectivity"
+      ],
+      "youtube_id": "Ubfuyl_KS3I",
+      "title": "율곡선생 4강  튜닝 Tunning 비용 기반 옵터마이저 옵터마이져 Optimizer CBO 비용 산정 기준  Cost 카디널리티 Cardinality 선택도 Selectivity",
+      "channel": "서울IT교육센터온라인강좌TV",
+      "published_at": "2023-04-05T04:56:53Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "sql"
       ],
       "youtube_id": "v5UigZ_XDjI",
@@ -987,6 +1422,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "sql-join"
+      ],
+      "youtube_id": "2IjcLbMR0gs",
+      "title": "[코드라떼] 조인(JOIN) - 데이터베이스 강의",
+      "channel": "코드라떼",
+      "published_at": "2026-07-06T07:10:18Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   },
   {
@@ -1218,6 +1668,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "tree-traversal"
+      ],
+      "youtube_id": "dPrwOUfgv7g",
+      "title": "[코드라떼] 자바 자료구조 - 이진 트리 순회(깊이 우선 탐색)",
+      "channel": "코드라떼",
+      "published_at": "2026-12-10T08:47:36Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "two-phase-locking"
+      ],
+      "youtube_id": "9hga6Dvigf8",
+      "title": "[139회 기술사 대비] 동시성 제어(Concurrency Control) | Locking·2PL·MVCC 완벽 정리",
+      "channel": "kpc기술사회",
+      "published_at": "2026-06-02T22:00:00Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "user-datagram-protocol"
       ],
       "youtube_id": "fKvbQRSgeuw",
@@ -1287,6 +1767,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "write-ahead-logging"
+      ],
+      "youtube_id": "tEr2S5cLgYo",
+      "title": "PostgreSQL은 장애가 나도 어떻게 데이터를 복구할까? WAL의 원리",
+      "channel": "DB Deeper",
+      "published_at": "2026-08-25T03:36:46Z",
+      "fetched_at": "2026-12-22T00:00:00Z",
+      "created_at": "2026-12-22T00:00:00Z",
+      "updated_at": "2026-12-22T00:00:00Z"
     }
   }
 ]
