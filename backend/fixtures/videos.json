@@ -33,6 +33,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "address-resolution-protocol"
+      ],
+      "youtube_id": "aVvr1Rz5zRo",
+      "title": "[네트워크 기초 강의] 19강. ARP(Address Resolution Protocol)",
+      "channel": "한빛미디어",
+      "published_at": "2024-08-02T04:51:11Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "address-space"
       ],
       "youtube_id": "_mQNCRA1fVA",
@@ -42,6 +57,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "addressing-mode"
+      ],
+      "youtube_id": "bWPHUi6BPxo",
+      "title": "[컴퓨터 공학 기초 강의] 7강. 명령어의 구조와 주소 지정 방식",
+      "channel": "한빛미디어",
+      "published_at": "2022-09-06T07:56:07Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "advanced-message-queuing-protocol"
+      ],
+      "youtube_id": "MLewiX__tKI",
+      "title": "AMQP (Advanced Message Queue Protocol)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-03-03T15:00:43Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -63,6 +108,51 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "analysis-of-algorithms"
+      ],
+      "youtube_id": "x4iA1Zyhd2g",
+      "title": "[기초 자료구조] 2강. 알고리즘 성능분석",
+      "channel": "IT의 답을 터득하다, 아답터",
+      "published_at": "2024-08-05T08:00:37Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "approximation-algorithm"
+      ],
+      "youtube_id": "38wL96BIPKg",
+      "title": "8장-1 근사 알고리즘 (1부)",
+      "channel": "김진호교수",
+      "published_at": "2022-11-16T15:56:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "armstrong-s-axioms"
+      ],
+      "youtube_id": "j4GfUYdampo",
+      "title": "UHCL 19a Graduate Database Course - DBMS Theory - Armstrongs Axioms - Inference Rules",
+      "channel": "GaryBoetticher",
+      "published_at": "2011-02-03T20:05:08Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "b-plus-tree"
       ],
       "youtube_id": "yLe7_3cGSeU",
@@ -72,6 +162,21 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "b-tree"
+      ],
+      "youtube_id": "Wt4srRvm8kk",
+      "title": "[코드라떼] 자바 자료구조 - B-트리 개념",
+      "channel": "코드라떼",
+      "published_at": "2026-12-10T09:23:57Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -138,6 +243,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "blockchain"
+      ],
+      "youtube_id": "isu4DORvG1w",
+      "title": "블록체인 마이닝 (Mining)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-15T13:05:04Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "bloom-filter"
+      ],
+      "youtube_id": "QTnMGn8MIQw",
+      "title": "블룸필터 개념 정리 | CDN, DB 성능개선 | 자료구조",
+      "channel": "코맹탈출 - 실리콘밸리 개발이야기",
+      "published_at": "2023-01-09T07:05:48Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "boycecodd-normal-form"
       ],
       "youtube_id": "VVA6epiaQn8",
@@ -147,6 +282,21 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "branch-predictor"
+      ],
+      "youtube_id": "nTliwkAA9eI",
+      "title": "파이프라인 분기예측과 예측실행",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-21T08:01:29Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -168,6 +318,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "buddy-memory-allocation"
+      ],
+      "youtube_id": "j9sOpKm5goQ",
+      "title": "Buddy System in Operating System",
+      "channel": "Sudhakar Atchala",
+      "published_at": "2019-10-17T10:16:46Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "cache-computing"
       ],
       "youtube_id": "qLCP0PwRp_w",
@@ -177,6 +342,51 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "cache-hierarchy"
+      ],
+      "youtube_id": "7yrK_9PderQ",
+      "title": "Cache Hierarchy: How Modern CPU Caches Are Organized (L1, L2 and L3)",
+      "channel": "BitLemon",
+      "published_at": "2024-12-10T21:16:16Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "call-stack"
+      ],
+      "youtube_id": "ZFOHvzXcao0",
+      "title": "시스템 해킹 강좌 6강 - 스택 프레임(Stack Frame) 이해하기 (System Hacking Tutorial 2017 #6)",
+      "channel": "동빈나",
+      "published_at": "2017-08-29T19:39:00Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "cap-theorem"
+      ],
+      "youtube_id": "HpPiD4Ty9b4",
+      "title": "NoSQL CAP이론",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-03-10T15:00:27Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -207,6 +417,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "combinatorial-optimization"
+      ],
+      "youtube_id": "xQCaGXEJlNg",
+      "title": "엄상일 (KAIST) / 그래프 이론과 조합적 최적화 이론: 최단거리에서 외판원 문제까지 /2017-11-03",
+      "channel": "Mathnet Korea",
+      "published_at": "2017-11-03T07:57:58Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "commit-sql"
+      ],
+      "youtube_id": "GOQVlrQohtM",
+      "title": "MySQL: AUTOCOMMIT, COMMIT, ROLLBACK",
+      "channel": "Bro Code",
+      "published_at": "2022-10-17T17:10:07Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -273,6 +513,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "computational-geometry"
+      ],
+      "youtube_id": "HshCJq85XKM",
+      "title": "[연구결과발표] 볼록 껍질 알고리즘에 대한 이해와 응용 ㅣ 2020 과학영재 첨단연구실 체험캠프",
+      "channel": "GIFTED KAIST",
+      "published_at": "2021-05-24T08:38:21Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "computer-architecture"
       ],
       "youtube_id": "kFWP6sFKyp0",
@@ -282,6 +537,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "computer-multitasking"
+      ],
+      "youtube_id": "QmtYKZC0lMU",
+      "title": "BJ.5 프로세스, 스레드, 멀티태스킹, 멀티스레딩, 멀티프로세싱, 멀티프로그래밍까지 한 방에 깔끔하게 설명합니다!! 콘텐츠 퀄리티 만족하실 겁니다!",
+      "channel": "쉬운코드",
+      "published_at": "2022-01-06T03:00:15Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -333,6 +603,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "connection-pool"
+      ],
+      "youtube_id": "zowzVqx3MQ4",
+      "title": "BJ.52 DBCP(DB connection pool)의 개념부터 설정 방법까지! hikariCP와 MySQL을 예제로 설명합니다! 이거 잘 모르면 힘들..",
+      "channel": "쉬운코드",
+      "published_at": "2022-12-25T14:30:12Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "content-delivery-network"
+      ],
+      "youtube_id": "Oi1lmAZKkgM",
+      "title": "CDN (Content Delivery Network)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-26T12:00:43Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "context-switch"
       ],
       "youtube_id": "tF4t5C0JeaM",
@@ -363,6 +663,81 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "create-read-update-and-delete"
+      ],
+      "youtube_id": "_tUSCjH5Llo",
+      "title": "DML과 CRUD: 데이터 입력·수정·삭제 | 정보처리기사 40편 · 2027–2029",
+      "channel": "디옵 Deob",
+      "published_at": "2026-11-29T23:00:07Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "critical-section"
+      ],
+      "youtube_id": "0rcLIPolnGI",
+      "title": "[코드라떼] 자바 강의 - 임계 구역 문제 - 스레드",
+      "channel": "코드라떼",
+      "published_at": "2026-12-14T09:18:52Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "data-control-language"
+      ],
+      "youtube_id": "tZIYKQtcDfs",
+      "title": "데이터베이스 언어 (DDL, DML, DCL)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-01-22T15:01:28Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "data-definition-language"
+      ],
+      "youtube_id": "_2AIXdG2tio",
+      "title": "DDL: 테이블을 정의하고 제약을 붙이기 | 정보처리기사 39편 · 2027–2029",
+      "channel": "디옵 Deob",
+      "published_at": "2026-11-28T23:00:13Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "data-manipulation-language"
+      ],
+      "youtube_id": "tZIYKQtcDfs",
+      "title": "데이터베이스 언어 (DDL, DML, DCL)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-01-22T15:01:28Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "data-structure"
       ],
       "youtube_id": "bh23BDYOry8",
@@ -378,6 +753,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "data-warehouse"
+      ],
+      "youtube_id": "Z4GxVP8PCH8",
+      "title": "데이터 웨어하우스 (DW, Data Warehouse)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-02T12:45:11Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "database"
       ],
       "youtube_id": "IAMdPn3YCG4",
@@ -387,6 +777,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "database-design"
+      ],
+      "youtube_id": "FLPAWilCDG8",
+      "title": "[취업을 위한 CS 지식] 38강. 데이터베이스 설계",
+      "channel": "한빛미디어",
+      "published_at": "2025-11-07T10:00:20Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "database-engine"
+      ],
+      "youtube_id": "1v-V8GAHf3o",
+      "title": "[10분 테코톡] 줄리의 스토리지 엔진과 MySQL",
+      "channel": "우아한테크",
+      "published_at": "2025-09-12T06:00:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -423,6 +843,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "database-model"
+      ],
+      "youtube_id": "Si5puduZ-i4",
+      "title": "7 [데이터베이스] 데이터 모델",
+      "channel": "이기적 영진닷컴",
+      "published_at": "2015-01-26T05:35:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "database-normalization"
       ],
       "youtube_id": "Y1FbowQRcmI",
@@ -447,6 +882,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "database-trigger"
+      ],
+      "youtube_id": "2Y53MCRIqoo",
+      "title": "[SQL with AI] 20강. 자동 실행되는 트리거",
+      "channel": "한빛미디어",
+      "published_at": "2026-10-12T01:13:47Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "deadlock-computer-science"
+      ],
+      "youtube_id": "Kcv0_Yb8Rqw",
+      "title": "[컴퓨터 공학 기초 강의] 35강. 교착 상태란?",
+      "channel": "한빛미디어",
+      "published_at": "2023-01-25T03:10:00Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -483,6 +948,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "device-driver"
+      ],
+      "youtube_id": "1Pp6PJ1kSqI",
+      "title": "[컴퓨터 공학 기초 강의] 20강. 장치 컨트롤러와 장치 드라이버",
+      "channel": "한빛미디어",
+      "published_at": "2022-11-07T02:00:00Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "digital-certificate"
       ],
       "youtube_id": "tfpSz4sfaug",
@@ -498,6 +978,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "dijkstra-s-algorithm"
+      ],
+      "youtube_id": "611B-9zk2o4",
+      "title": "25강 - 다익스트라 알고리즘(Dijkstra Algorithm) [ 실전 알고리즘 강좌(Algorithm Programming Tutorial) #25 ]",
+      "channel": "동빈나",
+      "published_at": "2018-04-22T20:00:02Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "disjoint-set-data-structure"
+      ],
+      "youtube_id": "AMByrd53PHM",
+      "title": "18강 - 합집합 찾기(Union-Find) [ 실전 알고리즘 강좌(Algorithm Programming Tutorial) #18 ]",
+      "channel": "동빈나",
+      "published_at": "2018-04-20T16:36:50Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "distributed-computing"
       ],
       "youtube_id": "vM6EcKBGW5Q",
@@ -507,6 +1017,51 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "distributed-concurrency-control"
+      ],
+      "youtube_id": "gSjHwoxmlqw",
+      "title": "분산 락 구현 방법과 선택",
+      "channel": "개발자 팀",
+      "published_at": "2026-11-04T09:50:22Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "distributed-database"
+      ],
+      "youtube_id": "yYNBiPis394",
+      "title": "[데이터베이스 개론] 14강. 분산 데이터베이스와 보안",
+      "channel": "IT의 답을 터득하다, 아답터",
+      "published_at": "2026-01-09T04:56:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "divide-and-conquer-algorithm"
+      ],
+      "youtube_id": "aj3vw_KDmxc",
+      "title": "BJ.32 divide and conquer(분할정복) 개념과 동작 방식을 설명하구요, merge sort로 divide & conquer 동작 방식을 배웁니다",
+      "channel": "쉬운코드",
+      "published_at": "2022-05-04T09:00:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -558,6 +1113,66 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "docker-software"
+      ],
+      "youtube_id": "zh0OMXg2Kog",
+      "title": "20분 만에 전공자처럼 도커, 가상화 이해하기!",
+      "channel": "널널한 개발자 TV",
+      "published_at": "2022-04-04T04:47:37Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "document-oriented-database"
+      ],
+      "youtube_id": "mtoRA8vbZmw",
+      "title": "[10분 테코톡] 짱구의 MongoDB",
+      "channel": "우아한테크",
+      "published_at": "2025-11-14T06:00:57Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "domain-name-system"
+      ],
+      "youtube_id": "35zFusjd5ns",
+      "title": "[네트워크 기초 강의] 34강. DNS와 자원",
+      "channel": "한빛미디어",
+      "published_at": "2024-12-10T10:03:00Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "domain-name-system-security-extensions"
+      ],
+      "youtube_id": "l_1_-0uqN0A",
+      "title": "[CTF] DNSSEC 파헤치기  5분 완성",
+      "channel": "nuricaps",
+      "published_at": "2025-12-18T00:30:43Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "double-ended-queue"
       ],
       "youtube_id": "EpupaslQl1U",
@@ -588,6 +1203,81 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "dynamic-linker"
+      ],
+      "youtube_id": "MwsRtqMuGr8",
+      "title": "공유라이브러리",
+      "channel": "프랭크ing",
+      "published_at": "2015-10-01T21:29:35Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "dynamic-memory-allocation"
+      ],
+      "youtube_id": "uxUDtU5CmDM",
+      "title": "메모리 동적할당 - C언어 malloc함수, free함수, memory leak(메모리 누수), 메모리 heap영역",
+      "channel": "혀니C코딩",
+      "published_at": "2023-04-11T12:13:32Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "earliest-deadline-first-scheduling"
+      ],
+      "youtube_id": "PZVcyHCfLeg",
+      "title": "RM·EDF 실시간 스케줄링 — 급한 일을 먼저 고르는 법 | 자격증 · 로봇소프트웨어개발기사 · 용어해설집 EP.21",
+      "channel": "아마따",
+      "published_at": "2026-09-01T08:48:00Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "environment-variable"
+      ],
+      "youtube_id": "4tZ96ZOqlak",
+      "title": "환경 변수와 파이프로 명령어 연결하기 | IT 기초 43편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-11-16T23:00:25Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "fault-tolerant-computer-system"
+      ],
+      "youtube_id": "phlWw3zQT8g",
+      "title": "결함허용시스템 (FTS, Fault Tolerant System)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-24T12:15:55Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "file-allocation"
       ],
       "youtube_id": "CZJ1eVZdKfU",
@@ -612,6 +1302,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "first-normal-form"
+      ],
+      "youtube_id": "9uN2aagRUbw",
+      "title": "[코드라떼] 제 1정규형 - 데이터베이스 강의",
+      "channel": "코드라떼",
+      "published_at": "2026-07-06T07:33:34Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -663,6 +1368,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "full-text-database"
+      ],
+      "youtube_id": "w_o2MQ9_BJ0",
+      "title": "역색인과 전문 검색의 원리에 대하여",
+      "channel": "개발자 팀",
+      "published_at": "2026-10-21T03:42:25Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "functional-dependency"
       ],
       "youtube_id": "fw8hvolebLw",
@@ -672,6 +1392,36 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "garbage-collection-computer-science"
+      ],
+      "youtube_id": "UJDXXmuMldM",
+      "title": "[10분 테코톡] 커비의 가비지 컬렉션",
+      "channel": "우아한테크",
+      "published_at": "2024-06-14T09:00:32Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "gateway-telecommunications"
+      ],
+      "youtube_id": "cGSa_F3weAQ",
+      "title": "게이트웨이와 라우팅 테이블 읽기 | IT 기초 58편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-12-01T23:00:14Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -813,6 +1563,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "http-live-streaming"
+      ],
+      "youtube_id": "Ea0JQh54amc",
+      "title": "How Video Streaming Works: HTTP Live Streaming [Part 2]",
+      "channel": "Ivaylo Pavlov",
+      "published_at": "2021-03-20T00:41:14Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "http-semantics"
       ],
       "youtube_id": "Zt2RKCDfl6w",
@@ -828,6 +1593,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "idempotence"
+      ],
+      "youtube_id": "6znXX1tnIAs",
+      "title": "[10분 테코톡] 밍곰의 멱등성",
+      "channel": "우아한테크",
+      "published_at": "2025-11-14T06:00:06Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "inode-structure"
       ],
       "youtube_id": "tMVj22EWg6A",
@@ -837,6 +1617,66 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "instruction-pipelining"
+      ],
+      "youtube_id": "MRnJtowxKDI",
+      "title": "[취업을 위한 CS 지식] 9강. CPU | ④파이프라이닝을 통한 명령어 병렬처리",
+      "channel": "한빛미디어",
+      "published_at": "2024-10-10T10:00:32Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "inter-process-communication"
+      ],
+      "youtube_id": "LArbm6cFD34",
+      "title": "IPC (Inter Process Communication)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-22T11:00:42Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "interleaved-memory"
+      ],
+      "youtube_id": "mAG9Iwx9QJY",
+      "title": "메모리 인터리빙 (Memory Interleaving)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-03-19T15:01:20Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "internet-layer"
+      ],
+      "youtube_id": "rPbquztSupM",
+      "title": "[네트워크 기초 강의] 17강. 네트워크 계층의 기능",
+      "channel": "한빛미디어",
+      "published_at": "2024-08-02T04:49:50Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -867,6 +1707,66 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "interrupt-handler"
+      ],
+      "youtube_id": "XFBOs6nPk0c",
+      "title": "[취업을 위한 CS 지식] 7강. CPU | ②인터럽트",
+      "channel": "한빛미디어",
+      "published_at": "2024-10-03T10:00:38Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ip-address"
+      ],
+      "youtube_id": "W0x88b_dYhw",
+      "title": "IP주소의 종류와 특징",
+      "channel": "널널한 개발자 TV",
+      "published_at": "2022-03-24T13:38:18Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ip-fragmentation"
+      ],
+      "youtube_id": "jhm5Nbc4X0g",
+      "title": "[네트워크 기초 강의] 20강. IP 단편화를 피하는 방법",
+      "channel": "한빛미디어",
+      "published_at": "2024-08-02T04:51:41Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ip-header"
+      ],
+      "youtube_id": "9MPzEwZrRqo",
+      "title": "IP헤더 형식과 의미 요약",
+      "channel": "널널한 개발자 TV",
+      "published_at": "2022-03-09T04:07:19Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -948,6 +1848,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "k-d-tree"
+      ],
+      "youtube_id": "VORJTLYHg00",
+      "title": "[생생강의백과]AI개론_k-nn 탐색 1. KD tree",
+      "channel": "Ajou Software",
+      "published_at": "2026-09-17T01:09:42Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "kernel-operating-system"
       ],
       "youtube_id": "ZXjpCSOTo_E",
@@ -978,6 +1893,96 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "knapsack-problem"
+      ],
+      "youtube_id": "lUW3Jswq_nc",
+      "title": "[코딩 뇌를 깨우는 파이썬 강의] 21강 배낭 문제와 그래프 최적화 문제 | 박해선 | 한빛미디어",
+      "channel": "한빛미디어",
+      "published_at": "2024-01-01T23:25:16Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ko-167232"
+      ],
+      "youtube_id": "VW2KyBxrv6w",
+      "title": "CS 면접 대비 (운영체제편) - 4.4. (꼬리 질문) 가상 주소가 물리 주소로 변환되는 과정을 설명해주세요. ⭐️⭐️",
+      "channel": "JSCODE 박재성",
+      "published_at": "2026-08-29T00:00:23Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ko-169146"
+      ],
+      "youtube_id": "qUdrtNdwQZ4",
+      "title": "컴퓨터 초급1 : #13 컴퓨터의 부팅 과정.",
+      "channel": "Background Knowledge",
+      "published_at": "2022-12-22T11:12:11Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ko-347340"
+      ],
+      "youtube_id": "HToEbG73t_8",
+      "title": "CPU 비선점 스케줄링 기법",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-17T13:08:11Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "ko-624391"
+      ],
+      "youtube_id": "SzaG1NKMjGE",
+      "title": "[데이터베이스 개론] 4강.데이터베이스 시스템",
+      "channel": "IT의 답을 터득하다, 아답터",
+      "published_at": "2025-06-24T03:00:35Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "lambda-calculus"
+      ],
+      "youtube_id": "S2nej5_WfNc",
+      "title": "Lambda Calculus For Dummies: What is a lambda expression",
+      "channel": "Philomathia",
+      "published_at": "2024-05-31T22:24:16Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "library-computing"
       ],
       "youtube_id": "sn55dzMPqWg",
@@ -987,6 +1992,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "linear-programming"
+      ],
+      "youtube_id": "e_-H9BjRfBQ",
+      "title": "[심플렉스법] 1. 심플렉스법의 원리 Part 1 (개요)",
+      "channel": "경기대 조용규",
+      "published_at": "2024-09-25T15:00:35Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "link-layer"
+      ],
+      "youtube_id": "GWiw0fHHVC0",
+      "title": "[취업을 위한 CS 지식] 28강. 물리 계층과 데이터 링크 계층",
+      "channel": "한빛미디어",
+      "published_at": "2025-08-29T10:00:35Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1038,6 +2073,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "llvm"
+      ],
+      "youtube_id": "BT2Cv-Tjq7Q",
+      "title": "LLVM in 100 Seconds",
+      "channel": "Fireship",
+      "published_at": "2022-05-23T15:24:23Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "load-balancing-computing"
+      ],
+      "youtube_id": "CBVX_m593M0",
+      "title": "Load Balancing? 로드 밸런싱이 뭔가요? 쉽게 이해하는 로드 밸런서의 기초 개념과 역할 [시스템 디자인]",
+      "channel": "코딩문",
+      "published_at": "2024-06-09T22:22:52Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "load-factor"
       ],
       "youtube_id": "ZBu_slSH5Sk",
@@ -1047,6 +2112,21 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "loadstore-architecture"
+      ],
+      "youtube_id": "lJwIERMo_N4",
+      "title": "[컴퓨터 공학 기초 강의] 14강. 명령어 집합 구조, CISC와 RISC",
+      "channel": "한빛미디어",
+      "published_at": "2022-09-21T03:16:41Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1068,6 +2148,141 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "lock-computer-science"
+      ],
+      "youtube_id": "EQo7OAt_HZ4",
+      "title": "스핀락 (Spin Lock)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-01T10:31:48Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "logical-address"
+      ],
+      "youtube_id": "_mQNCRA1fVA",
+      "title": "[컴퓨터 공학 기초 강의] 16강. 메모리의 주소 공간-물리 주소와 논리 주소",
+      "channel": "한빛미디어",
+      "published_at": "2022-09-28T02:55:02Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "logical-connective"
+      ],
+      "youtube_id": "oaSzxTVBGjg",
+      "title": "[코드라떼] 논리 연산자 - 데이터베이스 강의",
+      "channel": "코드라떼",
+      "published_at": "2026-07-04T10:13:19Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "longest-common-subsequence"
+      ],
+      "youtube_id": "MeE-GSikiE4",
+      "title": "[알고리즘 강의] 최장 공통 부분 수열 (LCS)",
+      "channel": "IOI KOREA",
+      "published_at": "2023-02-27T15:00:15Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "longest-increasing-subsequence"
+      ],
+      "youtube_id": "sYh62pujaH8",
+      "title": "[알고리즘 강의] DP5. 최장 증가 부분 수열(LIS)",
+      "channel": "IOI KOREA",
+      "published_at": "2020-03-05T07:02:29Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "master-theorem-analysis-of-algorithms"
+      ],
+      "youtube_id": "-bm0-k7UeV8",
+      "title": "알고리즘 복잡도 뽀개기: 2. 재귀 함수와 마스터 정리",
+      "channel": "주니온TV 아무거나연구소",
+      "published_at": "2021-05-02T13:35:34Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "materialized-view"
+      ],
+      "youtube_id": "wpPgBLSMoH0",
+      "title": "데이터베이스의 뷰와 머터리얼라이즈드 뷰에 대해서",
+      "channel": "개발자 팀",
+      "published_at": "2026-11-23T07:54:32Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "memory-leak"
+      ],
+      "youtube_id": "iFr1cvwhfbw",
+      "title": "Memory Leak-What Is Memory Leak-Memory Leakage-Memory Leakage Problem-Memory Leak Issue-Memory-Leak",
+      "channel": "Software and Testing Training",
+      "published_at": "2016-10-17T17:20:18Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "memory-management"
+      ],
+      "youtube_id": "bNFLpMUYqSE",
+      "title": "[컴퓨터 공학 기초 강의] 37강. 연속 메모리 할당",
+      "channel": "한빛미디어",
+      "published_at": "2023-02-15T03:15:40Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "memory-management-unit"
       ],
       "youtube_id": "VwR4pb7lwew",
@@ -1083,6 +2298,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "memory-mapped-file"
+      ],
+      "youtube_id": "m7E9piHcfr4",
+      "title": "How to Map Files into Memory in C (mmap, memory mapped file io)",
+      "channel": "Jacob Sorber",
+      "published_at": "2018-05-14T14:00:02Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "memory-paging"
       ],
       "youtube_id": "8ufliWkgqMo",
@@ -1092,6 +2322,156 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "memory-protection"
+      ],
+      "youtube_id": "fUIOFbG8JL4",
+      "title": "Base and Limit Registers || Hardware Address Protection in Memory Management || Operating Systems",
+      "channel": "Sudhakar Atchala",
+      "published_at": "2024-03-30T16:56:42Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "memory-segmentation"
+      ],
+      "youtube_id": "DuSbAHZK-d0",
+      "title": "세그멘테이션 | 비연속 메모리 할당 | 운영체제",
+      "channel": "사람만이",
+      "published_at": "2022-05-13T04:08:07Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "merge-sort"
+      ],
+      "youtube_id": "ctkuGoJPmAE",
+      "title": "8강 - 병합 정렬(Merge Sort) [ 실전 알고리즘 강좌(Algorithm Programming Tutorial) #8 ]",
+      "channel": "동빈나",
+      "published_at": "2018-03-16T20:46:18Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "message-queue"
+      ],
+      "youtube_id": "wzaAFnhFPO8",
+      "title": "동기 호출의 한계를 깨는 메시지 큐, 대규모 트래픽을 버티는 설계의 시작",
+      "channel": "개발자 팀",
+      "published_at": "2026-02-18T15:31:42Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "microkernel"
+      ],
+      "youtube_id": "Z26tj2eXZHE",
+      "title": "Types of Kernel in Operating System| Monolithic Kernel | Micro Kernel| Hybrid | Nano| Exo Kernel",
+      "channel": "GET PLACED SOON",
+      "published_at": "2024-04-05T10:30:18Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "monte-carlo-tree-search"
+      ],
+      "youtube_id": "qJ3UVwH29dQ",
+      "title": "몬테카를로 트리 탐색 (MCTS)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-02-10T15:01:34Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "mount-computing"
+      ],
+      "youtube_id": "Zc420JmYiTw",
+      "title": "새 디스크를 확인하고 마운트하는 순서 | IT 기초 38편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-11-11T23:00:20Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "mqtt"
+      ],
+      "youtube_id": "Lcbub7hSjp0",
+      "title": "IoT를 다루는 기술, MQTT에 대하여",
+      "channel": "개발자 팀",
+      "published_at": "2026-06-30T14:31:44Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "multi-core-processor"
+      ],
+      "youtube_id": "_dhLLWJNhwY",
+      "title": "CPU 코어와 스레드(ft.하이퍼스레딩) 가장 쉬운 설명 듣고 가시죠 - [高지식] 거니",
+      "channel": "코딩하는거니",
+      "published_at": "2019-01-03T01:33:47Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "multilevel-feedback-queue"
+      ],
+      "youtube_id": "JVsuu8qrlFo",
+      "title": "다단계 큐, 다단계 피드백 큐 스케줄링 알고리즘 | CPU 스케줄링 | 운영체제",
+      "channel": "사람만이",
+      "published_at": "2021-04-03T03:02:16Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1128,6 +2508,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "mutual-exclusion"
+      ],
+      "youtube_id": "Iom1UO_xpd0",
+      "title": "05.4 임계영역 문제",
+      "channel": "사람만이",
+      "published_at": "2020-04-07T07:59:51Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "mysql"
+      ],
+      "youtube_id": "jkgU3f-oIfc",
+      "title": "MySQL - 6.1 SQL 기본",
+      "channel": "널널한 개발자 TV",
+      "published_at": "2025-03-02T07:43:50Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "n-plus-one-query"
       ],
       "youtube_id": "ni92wUkAmQI",
@@ -1158,6 +2568,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "nat-traversal"
+      ],
+      "youtube_id": "dm5U7bJWBww",
+      "title": "NAT(Network Address Translation) Traversal",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-07T14:19:59Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "network-address-translation"
+      ],
+      "youtube_id": "vrUVoOktGKE",
+      "title": "NAT (Network Address Translation)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-03-12T15:01:40Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "network-layering"
       ],
       "youtube_id": "w903b3QLkrQ",
@@ -1167,6 +2607,111 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "network-management-system"
+      ],
+      "youtube_id": "jFwefYzJPbg",
+      "title": "SNMP (Simple Network Management Protocol)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-10-19T00:17:07Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "newsql"
+      ],
+      "youtube_id": "r826yCuWmYQ",
+      "title": "NewSQL",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-09-08T15:00:19Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "nosql"
+      ],
+      "youtube_id": "WwPvuc8YNe0",
+      "title": "[취업을 위한 CS 지식] 39강. NoSQL(완강)",
+      "channel": "한빛미디어",
+      "published_at": "2025-11-14T10:01:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "objectrelational-mapping"
+      ],
+      "youtube_id": "mezbxKGu68Y",
+      "title": "[10분 테코톡] 🧘‍♂️코즈의 JDBC, SQLMAPPER, ORM",
+      "channel": "우아한테크",
+      "published_at": "2020-06-24T02:22:34Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "observability-software"
+      ],
+      "youtube_id": "1zyJgZreM3M",
+      "title": "관측가능성 (Observability)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-02T05:14:38Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "online-analytical-processing"
+      ],
+      "youtube_id": "wCxbRi-d_Ek",
+      "title": "OLAP (On-Line Analytical Processing)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-01T10:24:41Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "online-transaction-processing"
+      ],
+      "youtube_id": "rZ4Oc62h8wA",
+      "title": "OLTP vs OLAP, 기술사 답안 비교 3분 정리",
+      "channel": "3분 정보관리기술사",
+      "published_at": "2026-12-21T11:28:08Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1188,6 +2733,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "os-level-virtualization"
+      ],
+      "youtube_id": "I2wlvCybB4s",
+      "title": "도커(Docker) 강의 2강 - 도커 컨테이너와 패러다임",
+      "channel": "동빈나",
+      "published_at": "2018-08-13T15:43:02Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "osi-model"
       ],
       "youtube_id": "w903b3QLkrQ",
@@ -1197,6 +2757,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "out-of-memory"
+      ],
+      "youtube_id": "tSrk-XVWzPc",
+      "title": "메모리 부족 스왑 스래싱을 구분하는 법 | IT 기초 26편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-10-30T23:00:28Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "pacelc-design-principle"
+      ],
+      "youtube_id": "Y0nCp_67Y5k",
+      "title": "분산 시스템의 CAP 이론과 PACELC 확장",
+      "channel": "흐름 따라가기",
+      "published_at": "2025-06-07T00:26:20Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1218,6 +2808,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "packet-switching"
+      ],
+      "youtube_id": "9kj1YL8mVBY",
+      "title": "회선교환, 메시지교환, 패킷교환",
+      "channel": "IT 자격증은 스터디노트",
+      "published_at": "2020-08-06T19:46:09Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "page-computer-memory"
+      ],
+      "youtube_id": "wmUroMULIjY",
+      "title": "메모리 페이지 배치기법",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-03-19T15:01:46Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "page-replacement"
       ],
       "youtube_id": "iwAeOjBVcsw",
@@ -1233,6 +2853,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "page-table"
+      ],
+      "youtube_id": "6qnxzfgNZnE",
+      "title": "다단계 페이지 테이블(Multi-level Page Tables)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-10-29T14:27:36Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "partition-database"
+      ],
+      "youtube_id": "ioUXOWYoGMY",
+      "title": "데이터베이스 테이블 파티셔닝 (Table Partitioning)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-02-25T15:01:29Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "pcb-state"
       ],
       "youtube_id": "8rdq4goEDQk",
@@ -1242,6 +2892,126 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "physical-address"
+      ],
+      "youtube_id": "_mQNCRA1fVA",
+      "title": "[컴퓨터 공학 기초 강의] 16강. 메모리의 주소 공간-물리 주소와 논리 주소",
+      "channel": "한빛미디어",
+      "published_at": "2022-09-28T02:55:02Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "pipeline-unix"
+      ],
+      "youtube_id": "yeiQ5sSjodU",
+      "title": "[리눅스 기초 강의] 25강. 4.6 파이프, 프로세스, 서비스",
+      "channel": "한빛미디어",
+      "published_at": "2023-05-08T02:59:09Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "point-to-point-protocol-over-ethernet"
+      ],
+      "youtube_id": "62JKRBJonhk",
+      "title": "5분만에 알아보는 PPPoE에 대한 9가지 사실 / PPPoE는 무슨 개념일까? / ADSL에 사용되는 인터넷 방식? / 안전하지만 느린 방식이다?",
+      "channel": "앤드류의 5분 대백과사전",
+      "published_at": "2024-02-23T10:55:50Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "polynomial-time"
+      ],
+      "youtube_id": "nxbufH4JnpA",
+      "title": "[난제] PNP 문제",
+      "channel": "이상엽Math",
+      "published_at": "2018-12-31T07:52:05Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "postgresql"
+      ],
+      "youtube_id": "dKuLA5BGPTY",
+      "title": "PostgreSQL 입문수업",
+      "channel": "생활코딩",
+      "published_at": "2023-08-17T10:31:51Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "postings-list"
+      ],
+      "youtube_id": "tbM2ttOpZQA",
+      "title": "Elasticsearch 입문·실전 - 3.3. 역인덱스(Inverted Index)란?",
+      "channel": "JSCODE 박재성",
+      "published_at": "2025-05-15T00:08:29Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "preemption-computing"
+      ],
+      "youtube_id": "LgEY4ghpTJI",
+      "title": "BJ.15 CPU 스케줄러는 프로세스를 어떻게 스케줄링 하는 걸까요? 선점/비선점의 차이는 뭘까요? 디스패처는 뭐죠? 이 개념들을 영상을 통해 해결하세요!",
+      "channel": "쉬운코드",
+      "published_at": "2022-01-29T10:30:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "primary-key"
+      ],
+      "youtube_id": "G15MkHwLz7Q",
+      "title": "기본키 외래키 ERD로 데이터 관계 그리기 | IT 기초 75편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-12-18T23:00:25Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1278,6 +3048,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "process-control-block"
+      ],
+      "youtube_id": "CqB3X8HXt10",
+      "title": "PCB (Process Control Block)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-01T10:28:00Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "processor-register"
       ],
       "youtube_id": "fSCHizcezTs",
@@ -1287,6 +3072,66 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "program-counter"
+      ],
+      "youtube_id": "WEw0vclpnXU",
+      "title": "CPU 안에서 명령어 하나가 실행되는 과정 | IT 기초 10편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-10-14T22:00:29Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "protection-ring"
+      ],
+      "youtube_id": "haqUbR2ues8",
+      "title": "Protection Rings",
+      "channel": "Jungwoo Ryoo",
+      "published_at": "2014-10-04T21:28:04Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "quality-of-service"
+      ],
+      "youtube_id": "IkXCy6kakTE",
+      "title": "네트워크 장비와 QoS",
+      "channel": "김명주 클래스",
+      "published_at": "2020-05-08T15:54:53Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "quantum-computer"
+      ],
+      "youtube_id": "bjWgG64rdlo",
+      "title": "양자컴퓨팅",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-24T11:01:12Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1323,6 +3168,126 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "quicksort"
+      ],
+      "youtube_id": "O-O-90zX-U4",
+      "title": "5강 - 퀵 정렬(Quick Sort)의 시간 복잡도와 작동 원리 [ 실전 알고리즘 강좌(Algorithm Programming Tutorial) #5 ]",
+      "channel": "동빈나",
+      "published_at": "2018-03-16T18:30:12Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "race-condition"
+      ],
+      "youtube_id": "At4Gyezw8WA",
+      "title": "[10분 테코톡] 벨로의 Race Condition 이해하기",
+      "channel": "우아한테크",
+      "published_at": "2025-09-05T06:00:14Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "random-access-memory"
+      ],
+      "youtube_id": "Lvf-Su8eEDc",
+      "title": "[컴퓨터 공학 기초 강의] 15강. RAM의 특성과 종류",
+      "channel": "한빛미디어",
+      "published_at": "2022-09-28T02:47:06Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "real-time-operating-system"
+      ],
+      "youtube_id": "9E5YETybyII",
+      "title": "실시간 운영체제 (RTOS)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-07T14:08:52Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "recursion-computer-science"
+      ],
+      "youtube_id": "nuJ_uvX6cDM",
+      "title": "[코드라떼] 자바 자료구조 - 재귀(Recursion) 1강",
+      "channel": "코드라떼",
+      "published_at": "2026-02-07T08:14:35Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "redblack-tree"
+      ],
+      "youtube_id": "FPc36I2vzjQ",
+      "title": "[코드라떼] 자바 자료구조 - 레드 블랙 트리 개요",
+      "channel": "코드라떼",
+      "published_at": "2021-08-27T07:47:47Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "reference-counting"
+      ],
+      "youtube_id": "j9Vncn04GsE",
+      "title": "가비지 컬렉션 - 레퍼런스 카운팅 가볍게 알아보기",
+      "channel": "Taehoon",
+      "published_at": "2020-07-14T01:30:02Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "referential-integrity"
+      ],
+      "youtube_id": "rMZlvuXio2E",
+      "title": "[코드라떼] 키와 참조 무결성 제약조건 - 데이터베이스 강의",
+      "channel": "코드라떼",
+      "published_at": "2026-07-04T09:32:34Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "relation-database"
       ],
       "youtube_id": "t-kXyVTMzto",
@@ -1332,6 +3297,21 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "relational-algebra"
+      ],
+      "youtube_id": "z35KduOJ604",
+      "title": "[데이터베이스 개론] 11강. 관계대수와 관계해석",
+      "channel": "IT의 답을 터득하다, 아답터",
+      "published_at": "2025-12-12T02:31:02Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1368,6 +3348,81 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "relational-model"
+      ],
+      "youtube_id": "tMFpqRrQgW0",
+      "title": "[코드라떼] 관계형 모델 설계 과정과 요구 사항 - 데이터베이스 강의",
+      "channel": "코드라떼",
+      "published_at": "2026-07-04T09:04:50Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "remote-direct-memory-access"
+      ],
+      "youtube_id": "3ZQMhoXdUbQ",
+      "title": "RDMA (Remote Direct Memory Access)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-10-19T00:18:38Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "remote-procedure-call"
+      ],
+      "youtube_id": "2LMjG--TxAE",
+      "title": "gRPC와 원격 프로시저 호출: 재고 조회로 이해하는 요청과 응답",
+      "channel": "개발자 팀",
+      "published_at": "2026-10-20T03:03:51Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "reverse-proxy"
+      ],
+      "youtube_id": "jFxsu09mS6w",
+      "title": "[네트워크 기초 강의] 42강. 포워드 프록시와 리버스 프록시",
+      "channel": "한빛미디어",
+      "published_at": "2024-12-27T10:01:11Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "rollback-data-management"
+      ],
+      "youtube_id": "89TZbhmo8zk",
+      "title": "BJ.43-2 concurrency control 기초 이론: recoverability. 트랜잭션들이 동시에 실행될 때 rollback이 발생하면 어떤 일이 벌어질까요?",
+      "channel": "쉬운코드",
+      "published_at": "2022-08-25T15:30:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "round-robin"
       ],
       "youtube_id": "z4wbl7hWIWU",
@@ -1398,6 +3453,51 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "routing-protocol"
+      ],
+      "youtube_id": "0DXQAjSiRhU",
+      "title": "[네트워크 기초 강의] 27강. 라우팅의 분류와 라우팅 프로토콜",
+      "channel": "한빛미디어",
+      "published_at": "2024-08-06T01:43:36Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "scalability"
+      ],
+      "youtube_id": "b6kisg8Wn9A",
+      "title": "CS 면접 대비 (분산 시스템편) - 1.2. (꼬리 질문) 서버를 확장할 때 스케일 업과 스케일 아웃은 어떻게 다른가요? ⭐️⭐️⭐️",
+      "channel": "JSCODE 박재성",
+      "published_at": "2026-11-05T00:00:01Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "secure-shell"
+      ],
+      "youtube_id": "LuJHFvO5TLw",
+      "title": "SSH 키 접속 파일 전송 방화벽 기본 | IT 기초 42편",
+      "channel": "디옵 Deob",
+      "published_at": "2026-11-15T23:00:19Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "selectivity"
       ],
       "youtube_id": "Ubfuyl_KS3I",
@@ -1407,6 +3507,96 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "semaphore-programming"
+      ],
+      "youtube_id": "_UBucZcAmr8",
+      "title": "세마포어 (Semaphore)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-12-12T11:27:08Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "serializability"
+      ],
+      "youtube_id": "DwRN24nWbEc",
+      "title": "BJ.43-1 concurrency control 기초 이론: schedule과 serializability 설명! 트랜잭션 isolation 보장을 위한 이론",
+      "channel": "쉬운코드",
+      "published_at": "2022-08-18T15:30:03Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "shard-database-architecture"
+      ],
+      "youtube_id": "VH3BtrLvx1E",
+      "title": "CS 면접 대비 (분산 시스템편) - 3.5. 샤드를 범위로 나누는 방식과 해시로 나누는 방식은 언제 각각 유리한가요? ⭐️⭐️",
+      "channel": "JSCODE 박재성",
+      "published_at": "2026-11-05T00:00:31Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "snapshot-isolation"
+      ],
+      "youtube_id": "yWO13BNyuw4",
+      "title": "트랜잭션 격리수준 4단계 완전 이해",
+      "channel": "코딩하는기술사",
+      "published_at": "2026-02-19T00:49:43Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "software-defined-networking"
+      ],
+      "youtube_id": "eIBgNVH4o_o",
+      "title": "SDN과 오픈플로우(Openflow)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-27T11:38:11Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "space-complexity"
+      ],
+      "youtube_id": "TRp7LX1CeTE",
+      "title": "시간 복잡도, 공간 복잡도 (Time Complexity, Space Complexity)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-06-30T15:00:07Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1428,6 +3618,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "sql-injection"
+      ],
+      "youtube_id": "FoZ2cucLiDs",
+      "title": "SQL injection 공격",
+      "channel": "코딩애플",
+      "published_at": "2023-09-27T03:22:18Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "sql-join"
       ],
       "youtube_id": "2IjcLbMR0gs",
@@ -1437,6 +3642,21 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "sqlite"
+      ],
+      "youtube_id": "3PFrGzv2sEA",
+      "title": "SQLite - 2/7. 설치",
+      "channel": "생활코딩",
+      "published_at": "2022-04-30T05:51:56Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1458,6 +3678,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "stored-procedure"
+      ],
+      "youtube_id": "gpqHI7luHCY",
+      "title": "[SQL with AI] 18강. 스토어드 프로시저 사용 방법",
+      "channel": "한빛미디어",
+      "published_at": "2026-10-12T01:08:54Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "stream-processing"
+      ],
+      "youtube_id": "as_RgKoy2Aw",
+      "title": "실시간 데이터 처리와 분석: Kafka, Flink, ClickHouse의 역할 | 최신 데이터 인프라 이해하기 시즌2 EP06",
+      "channel": "긱뉴스",
+      "published_at": "2026-11-20T12:44:12Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "string-computer-science"
       ],
       "youtube_id": "nxalF9tsqAQ",
@@ -1473,6 +3723,96 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "subnet"
+      ],
+      "youtube_id": "lfB_xjlhrUo",
+      "title": "[정보처리 필기 특강] 서브넷 | 서브네팅",
+      "channel": "흥달쌤",
+      "published_at": "2022-04-15T09:01:09Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "suffix-array"
+      ],
+      "youtube_id": "qJ_ft3Spcxc",
+      "title": "[알고리즘 강의] Suffix Array",
+      "channel": "IOI KOREA",
+      "published_at": "2020-03-05T16:41:54Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "superkey"
+      ],
+      "youtube_id": "rMZlvuXio2E",
+      "title": "[코드라떼] 키와 참조 무결성 제약조건 - 데이터베이스 강의",
+      "channel": "코드라떼",
+      "published_at": "2026-07-04T09:32:34Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "superscalar-processor"
+      ],
+      "youtube_id": "Btsa_U-f26k",
+      "title": "[컴퓨터 공학 기초 강의] 13강. 명령어 병렬 처리 기법",
+      "channel": "한빛미디어",
+      "published_at": "2022-09-21T03:13:40Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "surrogate-key"
+      ],
+      "youtube_id": "dRR0liCuWiE",
+      "title": "Natural vs. Surrogate Keys: Making Informed Choices for Database Design",
+      "channel": "COURSE PLEASE",
+      "published_at": "2023-08-02T05:52:43Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "synchronous-optical-networking"
+      ],
+      "youtube_id": "9KGGGSZPsSo",
+      "title": "동기식 광통신망 (SONET, Synchronous Optical Network)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-21T08:07:11Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "syscall-mechanism"
       ],
       "youtube_id": "0dwmxiMrP3s",
@@ -1482,6 +3822,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "system-call"
+      ],
+      "youtube_id": "BoJ1eaE5F-I",
+      "title": "[컴퓨터 공학 기초 강의] 25강. 시스템 호출(system call) 직접 관찰하기",
+      "channel": "한빛미디어",
+      "published_at": "2022-11-29T04:10:00Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tcp-congestion-control"
+      ],
+      "youtube_id": "Tbsmd4q3Y_s",
+      "title": "TCP 혼잡제어",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-03-15T15:00:43Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1563,6 +3933,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "thrashing-computer-science"
+      ],
+      "youtube_id": "u2FVVnCFZVI",
+      "title": "스레싱 (Thrashing)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-28T13:45:12Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "thread-computing"
       ],
       "youtube_id": "zUGvpUtNlwI",
@@ -1608,6 +3993,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "time-sharing"
+      ],
+      "youtube_id": "27gy42dZeFg",
+      "title": "계리직공무원_컴퓨터일반_과거 컴퓨터의 시스템 구조와 시분할시스템",
+      "channel": "공무원드림",
+      "published_at": "2019-05-16T05:13:21Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "tlb-and-thrashing"
       ],
       "youtube_id": "tPTaLXIHY2U",
@@ -1632,6 +4032,36 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "tor-network"
+      ],
+      "youtube_id": "-5Y6Sbyx3-w",
+      "title": "인터넷 암시장 다크 웹 시스템 디자인 | 토르 (TOR) 브라우저 작동 원리",
+      "channel": "코맹탈출 - 실리콘밸리 개발이야기",
+      "published_at": "2023-02-06T04:19:41Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "translation-lookaside-buffer"
+      ],
+      "youtube_id": "cdt_imPyTY8",
+      "title": "TLB (Translation Look-aside Buffer)",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-02-01T15:01:06Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1668,6 +4098,21 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "tree-abstract-data-type"
+      ],
+      "youtube_id": "ZbnYQcTX7l8",
+      "title": "트리의 개념과 용어",
+      "channel": "대멀쌤",
+      "published_at": "2020-08-27T07:24:41Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "tree-traversal"
       ],
       "youtube_id": "dPrwOUfgv7g",
@@ -1677,6 +4122,51 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "trie"
+      ],
+      "youtube_id": "TohdsR58i3Q",
+      "title": "[자료구조 알고리즘] Trie(트라이) Tree에 대해서",
+      "channel": "엔지니어 대한민국",
+      "published_at": "2017-12-26T21:57:50Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "trivial-file-transfer-protocol"
+      ],
+      "youtube_id": "5Woau-EJChw",
+      "title": "[따라學IT] 08. 비연결지향형 UDP 프로토콜 - tftpd로 파일 전송 실습",
+      "channel": "따라하면서 배우는 IT",
+      "published_at": "2020-01-04T03:20:51Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "turing-machine"
+      ],
+      "youtube_id": "cXRJC04Kd2w",
+      "title": "11. Turing Machine(튜링 머신)",
+      "channel": "성균관대학교 AI중심대학사업단",
+      "published_at": "2023-07-10T04:34:49Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1707,6 +4197,66 @@
       "fetched_at": "2026-12-21T00:00:00Z",
       "created_at": "2026-12-21T00:00:00Z",
       "updated_at": "2026-12-21T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "user-defined-function"
+      ],
+      "youtube_id": "ufyLPag7eNs",
+      "title": "10강 - 파이썬(Python) 기본 내장 함수의 이해 및 사용자 정의 함수 만들기 [ 파이썬(Python) 입문자용 초급 ]",
+      "channel": "동빈나",
+      "published_at": "2018-05-31T01:16:51Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "user-space-and-kernel-space"
+      ],
+      "youtube_id": "v30ilCpITnY",
+      "title": "BJ.16 인터럽트와 시스템 콜을 설명합니다! 유저 모드, 커널 모드도 설명합니다. 시스템 콜와 프로그래밍 언어의 상관 관계도 설명합니다!",
+      "channel": "쉬운코드",
+      "published_at": "2022-02-05T09:00:21Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "view-sql"
+      ],
+      "youtube_id": "JrXWxku7ZIM",
+      "title": "[SQL 기초 강의] 14강. 가상의 테이블: 뷰(생성, 수정, 삭제)",
+      "channel": "한빛미디어",
+      "published_at": "2021-12-16T02:54:56Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "virtual-circuit"
+      ],
+      "youtube_id": "nOGprT0kSO8",
+      "title": "데이터통신 과목 강의 (데이터그램 방식과 가상회선 방식)",
+      "channel": "cni1577",
+      "published_at": "2021-06-06T13:31:04Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   },
   {
@@ -1758,6 +4308,36 @@
     "model": "labs.video",
     "fields": {
       "concept": [
+        "von-neumann-architecture"
+      ],
+      "youtube_id": "i97eMu3dpKY",
+      "title": "폰노이만 아키텍처",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-04-12T15:01:13Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "web-3-0"
+      ],
+      "youtube_id": "uE8xHMsRU5Q",
+      "title": "웹 3.0 (Web 3.0)의 구현 방안과 발전 전망",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2025-11-10T11:36:55Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
         "wide-area-network"
       ],
       "youtube_id": "b_V79kE9hhA",
@@ -1782,6 +4362,36 @@
       "fetched_at": "2026-12-22T00:00:00Z",
       "created_at": "2026-12-22T00:00:00Z",
       "updated_at": "2026-12-22T00:00:00Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "yacc"
+      ],
+      "youtube_id": "MiTI7MP7RtA",
+      "title": "Compiler Lecture 07: Using Yacc (in Korean)",
+      "channel": "C Studio",
+      "published_at": "2019-10-26T08:57:49Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
+    }
+  },
+  {
+    "model": "labs.video",
+    "fields": {
+      "concept": [
+        "z-wave"
+      ],
+      "youtube_id": "luPKjV9seeA",
+      "title": "Z-Wave",
+      "channel": "도리의 디지털라이프",
+      "published_at": "2026-01-01T15:01:20Z",
+      "fetched_at": "2026-12-22T13:44:29Z",
+      "created_at": "2026-12-22T13:44:29Z",
+      "updated_at": "2026-12-22T13:44:29Z"
     }
   }
 ]
