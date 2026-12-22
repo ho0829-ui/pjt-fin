@@ -125,7 +125,6 @@ defineExpose({
       @metrics-change="emit('metricsChange', $event)"
     />
 
-    <!-- url_journey 지표(total_ms 등)는 S13 결과 단계가 아직 표시하지 않아 넘기지 않는다 (빈 지표 카드 방지) -->
     <UrlJourneySimulator
       v-else-if="typeKey === 'url_journey'"
       ref="urlJourneyRef"
@@ -133,6 +132,7 @@ defineExpose({
       :initial-tick="initialTick"
       :prediction-summary="predictionSummary"
       @activity="emit('activity')"
+      @metrics-change="emit('metricsChange', $event ? { ...$event } : null)"
     />
 
     <DbIndexSimulator

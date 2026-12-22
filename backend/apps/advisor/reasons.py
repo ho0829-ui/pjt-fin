@@ -8,6 +8,7 @@ experiment's defaults (content sync stores the full merged config, so it is diff
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -17,8 +18,7 @@ SETTING_VALUE_MAX_CHARS = 20
 MAX_GUIDE_STEPS = 3
 MAX_GUIDE_SETTINGS = 3
 
-# Setting names as shown on the simulator screens (frontend/src/simulators/*/ui/), in screen
-# order. db_index and hash_table have no screen yet: names follow docs/spec/11.
+# Setting names as shown on the simulator screens (frontend/src/simulators/*/ui/), in screen order.
 SETTING_LABELS: dict[str, str] = {
     # cpu_scheduler
     "algorithm": "알고리즘",
@@ -30,26 +30,39 @@ SETTING_LABELS: dict[str, str] = {
     "https": "HTTPS",
     "keep_alive": "Keep-Alive",
     "tls_version": "TLS 버전",
-    "rtt_ms": "왕복 지연 RTT(ms)",
+    "rtt_ms": "왕복 지연 RTT",
     "packet_loss": "패킷 손실률",
     "seed": "손실 시드",
     # db_index
-    "rows": "테이블 행 수",
     "index": "인덱스",
-    "query": "조회 유형",
-    "selectivity": "결과 행 비율",
-    "fanout": "노드당 자식 수",
+    "query": "조회 방식",
+    "rows": "행 수",
+    "selectivity": "선택도",
+    "fanout": "노드당 키 수",
     "rows_per_page": "페이지당 행 수",
     # hash_table
-    "capacity": "버킷 수",
     "hash": "해시 함수",
-    "collision": "충돌 해결 방식",
-    "max_load_factor": "임계 적재율",
+    "collision": "충돌 처리",
+    "capacity": "사물함 수",
+    "max_load_factor": "최대 적재율",
 }
 # List settings are too long to print; only the fact that they changed is mentioned.
 LIST_SETTING_LABELS: dict[str, str] = {
     "processes": "프로세스 구성",
-    "keys": "키 구성",
+    "keys": "넣을 키",
+}
+# Choices as shown on the screens. Keep in sync with frontend/src/simulators/db_index/ui/
+# dbIndexLabels.ts and hash_table/ui/hashTableLabels.ts (backend tests cannot see renames there).
+# algorithm and tls_version are shown on the screen as the value itself.
+SETTING_VALUE_LABELS: dict[str, dict[str, str]] = {
+    "index": {"none": "인덱스 없음", "btree": "B+트리"},
+    "query": {"point": "한 건 조회", "range": "범위 조회"},
+    "hash": {
+        "mod": "나머지 (mod)",
+        "multiplicative": "곱셈 (multiplicative)",
+        "bad": "항상 0번 (bad)",
+    },
+    "collision": {"chaining": "체이닝", "linear_probing": "선형 탐사"},
 }
 
 
@@ -82,14 +95,39 @@ def _step_titles(config: Mapping[str, Any]) -> list[str]:
     return titles
 
 
-def _format_setting_value(value: Any) -> str | None:
+def _format_number(key: str, value: int | float) -> str:
+    """Format like the screens: 20% loss, 100ms RTT, 1,000,000 rows, and 1 instead of 1.0."""
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            return str(value)
+        if value.is_integer():
+            value = int(value)
+    if key == "packet_loss":
+        return f"{math.floor(value * 100 + 0.5)}%"  # rounds half up like Math.round
+    if key == "rtt_ms":
+        return f"{value}ms"
+    if key == "rows":
+        return f"{value:,}"
+    return str(value)
+
+
+def _format_setting_value(key: str, value: Any) -> str | None:
     if isinstance(value, bool):
         return "켬" if value else "끔"
     if isinstance(value, (int, float)):
-        return str(value)
+        return _format_number(key, value)
     if isinstance(value, str) and value.strip():
-        return _squash(value, SETTING_VALUE_MAX_CHARS)
+        label = SETTING_VALUE_LABELS.get(key, {}).get(value)
+        return label or _squash(value, SETTING_VALUE_MAX_CHARS)
     return None
+
+
+def _describe_setting(key: str, value: Any) -> str | None:
+    name = SETTING_LABELS[key]
+    shown = _format_setting_value(key, value)
+    if shown is None:
+        return None
+    return shown if shown.startswith(f"{name} ") else f"{name} {shown}"  # not "인덱스 인덱스 없음"
 
 
 def _changed_settings(config: Mapping[str, Any], base_config: Mapping[str, Any]) -> dict[str, Any]:
@@ -111,12 +149,15 @@ def _steps_guidance(titles: list[str]) -> str:
     return f"과제 실험에서 {target} 차례로 읽으며, 처음 고른 답과 어디가 다른지 확인해 봐요."
 
 
+def _with_object_particle(label: str) -> str:
+    """Append 을/를 by whether the last Hangul syllable has a final consonant."""
+    has_final = (ord(label[-1]) - ord("가")) % 28 != 0
+    return f"{label}{'을' if has_final else '를'}"
+
+
 def _settings_guidance(changed: Mapping[str, Any]) -> str:
-    pairs: list[str] = []
-    for key, label in SETTING_LABELS.items():
-        formatted = _format_setting_value(changed[key]) if key in changed else None
-        if formatted is not None:
-            pairs.append(f"{label} {formatted}")
+    described = [_describe_setting(key, changed[key]) for key in SETTING_LABELS if key in changed]
+    pairs = [text for text in described if text is not None]
     lists = [label for key, label in LIST_SETTING_LABELS.items() if key in changed]
 
     if pairs:
@@ -125,7 +166,7 @@ def _settings_guidance(changed: Mapping[str, Any]) -> str:
         opening = f"{shown}{' 등의' if has_more else ''} 설정으로"
         opening += f" 열리고, {'·'.join(lists)}도 바뀌어요." if lists else " 열려요."
     elif lists:
-        opening = f"{'·'.join(lists)}을 바꿔서 열려요."
+        opening = f"{_with_object_particle('·'.join(lists))} 바꿔서 열려요."
     else:
         opening = "기본 설정을 바꿔서 열려요."
     return (

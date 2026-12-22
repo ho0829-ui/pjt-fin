@@ -677,6 +677,63 @@ describe("API client", () => {
     expect(accessToken).toBeNull();
   });
 
+  it("keeps the new session when a late 401 from the previous user ends in a failed refresh", async () => {
+    let accessToken: string | null = "token-a";
+    const clear = vi.fn(() => {
+      accessToken = null;
+    });
+    let failLateRequest!: () => void;
+    const lateRequest = new Promise<void>((resolve) => {
+      failLateRequest = resolve;
+    });
+    let failRefresh!: () => void;
+    const refreshResponse = new Promise<void>((resolve) => {
+      failRefresh = resolve;
+    });
+    let refreshCalls = 0;
+
+    const adapter: AxiosAdapter = async (config) => {
+      const isRefresh = config.url === "/auth/token/refresh";
+      if (isRefresh) refreshCalls += 1;
+      await (isRefresh ? refreshResponse : lateRequest);
+      throw makeAxiosError(
+        401,
+        {
+          error: {
+            code: "AUTH_TOKEN_EXPIRED",
+            message: isRefresh ? "refresh 만료" : "원래 요청 만료",
+            details: {},
+            trace_id: "tr_late",
+          },
+        },
+        config,
+      );
+    };
+
+    const { client } = createApiClient({
+      adapter,
+      auth: {
+        getAccessToken: () => accessToken,
+        setSession: () => {},
+        clear,
+      },
+    });
+
+    // A의 요청이 가 있는 동안 로그아웃하고, B의 로그인 응답을 기다리는 사이 A의 401이 도착한다.
+    const lateResult = client.get("/me/lab").catch((err: unknown) => err);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    accessToken = null;
+    failLateRequest();
+    await vi.waitFor(() => expect(refreshCalls).toBe(1));
+
+    accessToken = "token-b";
+    failRefresh();
+
+    expect(await lateResult).toMatchObject({ status: 401, message: "원래 요청 만료" });
+    expect(clear).not.toHaveBeenCalled();
+    expect(accessToken).toBe("token-b");
+  });
+
   it("does not attempt refresh on 401 AUTH_REQUIRED", async () => {
     let refreshCalls = 0;
 

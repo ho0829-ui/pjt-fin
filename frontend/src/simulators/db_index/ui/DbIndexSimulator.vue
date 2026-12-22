@@ -21,6 +21,7 @@ import {
   targetPages,
   valueToLogSlider,
 } from "./dbIndexHelpers";
+import { INDEX_OPTIONS, QUERY_OPTIONS } from "./dbIndexLabels";
 
 const props = withDefaults(
   defineProps<{
@@ -35,15 +36,6 @@ const emit = defineEmits<{
   activity: [payload: { tick: number; isFinished: boolean }];
   metricsChange: [metrics: { pages_read: number; relative_time: number } | null];
 }>();
-
-const INDEX_OPTIONS = [
-  { value: "none", label: "인덱스 없음" },
-  { value: "btree", label: "B+트리" },
-] as const;
-const QUERY_OPTIONS = [
-  { value: "point", label: "한 건 조회" },
-  { value: "range", label: "범위 조회" },
-] as const;
 
 const config = ref<DbIndexConfig>(SIMULATORS.db_index.withDefaults(props.initialConfig ?? {}));
 

@@ -16,7 +16,7 @@ import Panel from "@/components/Panel.vue";
 import RecommendationList from "@/components/recommendation/RecommendationList.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import VideoList from "@/components/video/VideoList.vue";
-import { structureMetricBoxes } from "@/simulators/metricBoxes";
+import { simulatorMetricBoxes } from "@/simulators/metricBoxes";
 import { useAuthStore } from "@/stores/auth";
 import { useExperimentHandoffStore, type HandoffAttemptSummary } from "@/stores/experimentHandoff";
 import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/tokens";
@@ -152,7 +152,7 @@ const visibleMetricBoxes = computed<Array<{ key: string; label: string; value: s
       value: `${m.context_switches}회`,
     });
   }
-  boxes.push(...structureMetricBoxes(m));
+  boxes.push(...simulatorMetricBoxes(m));
   return boxes;
 });
 
