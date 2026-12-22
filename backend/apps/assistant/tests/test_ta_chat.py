@@ -5,6 +5,7 @@ import hashlib
 import json
 import secrets
 import time
+import unicodedata
 import uuid
 import warnings
 from collections.abc import AsyncIterator
@@ -1144,8 +1145,166 @@ def test_ta_hint_level_2_and_3_prompts_are_unchanged() -> None:
         "관찰할 포인트를 안내해 주세요.\n"
     ) in _system_prompt(2)
     assert (
-        "3단계(정답과 설명): 명확한 정답과 이유를 단계별로 설명하고, "
+        "3단계(정답과 설명): 정답을 먼저 말하고 이유를 차례로 설명하되, "
+        "'1단계'처럼 단계 이름이 붙은 제목이나 큰 제목(#)은 쓰지 말고, "
         "참고한 실험 절 제목을 함께 안내해 주세요.\n"
     ) in _system_prompt(3)
     for level in (2, 3):
         assert "물음표" not in _system_prompt(level)
+
+
+# --- Semantic cache serves only the same question (06-ai.md §4) -------------------------------
+
+_FIFO_Q = "참조열 1,2,3,4,1,2,5,1,2,3,4,5를 FIFO {}프레임으로 처리하면 페이지 폴트가 몇 번 나나요?"
+_QUANTUM_Q = (
+    "기본 프로세스 조합에서 문맥 교환 비용이 1틱일 때 RR 퀀텀 {}의 평균 대기 시간은 얼마인가요?"
+)
+
+
+def _vector_at(cosine: float, axis: int = 1) -> list[float]:
+    """Unit vector whose cosine similarity to `_vector_at(1.0)` is exactly `cosine`."""
+    vec = [0.0] * 1536
+    vec[0] = cosine
+    vec[axis] = (1.0 - cosine**2) ** 0.5
+    return vec
+
+
+def _cache_row(exp: Experiment, question: str, answer: str, vector: list[float]) -> SemanticCache:
+    return SemanticCache.objects.create(
+        experiment=exp,
+        hint_level=3,
+        question=question,
+        question_embedding=vector,
+        answer=answer,
+        sources=[{"experiment_slug": exp.slug, "heading": "결과 해석"}],
+        embed_model="mock",
+        expires_at=utc_now() + timedelta(days=1),
+    )
+
+
+def _ask_with_vector(
+    api_client: APIClient, token: str, exp: Experiment, question: str, vector: list[float]
+) -> tuple[bool, str]:
+    """POST a level-3 question whose embedding is `vector`; return (cache_hit, answer)."""
+    events = [
+        proxy.ProxyStreamEvent("token", {"text": "새로 만든 답"}),
+        proxy.ProxyStreamEvent("done", {"tokens_in": 1, "tokens_out": 1}),
+    ]
+    embedded = {"vectors": [vector], "model": "mock", "dim": 1536, "tokens": 1}
+    with (
+        override_settings(LLM_MODE="mock"),
+        patch("apps.assistant.proxy.embed", return_value=embedded),
+        patch("apps.assistant.proxy.stream_chat", side_effect=_fake_stream_factory(events)),
+    ):
+        response = api_client.post(
+            "/api/v1/ta/chat",
+            data={"experiment_slug": exp.slug, "message": question, "hint_level": 3},
+            format="json",
+            HTTP_AUTHORIZATION=f"Bearer {token}",
+        )
+        sse = _read_stream(response)
+    answer = "".join(data["text"] for name, data in sse if name == "token")
+    return sse[0][1]["cache_hit"], answer
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("stored", "asked", "cosine"),
+    [
+        (_FIFO_Q.format(3), _FIFO_Q.format(4), 0.9939),
+        (_QUANTUM_Q.format(1), _QUANTUM_Q.format(4), 0.9552),
+        ("뮤텍스는 다른 스레드가 풀 수 있나요?", "뮤텍스는 다른 스레드가 풀 수 없나요?", 0.9734),
+        (
+            "기본 프로세스 조합에서 RR의 평균 대기 시간이 왜 짧게 나오나요?",
+            "기본 프로세스 조합에서 RR의 평균 대기 시간이 왜 길게 나오나요?",
+            0.9628,
+        ),
+    ],
+)
+def test_semantic_cache_does_not_serve_a_similar_but_different_question(
+    api_client: APIClient, tmp_path: Path, stored: str, asked: str, cosine: float
+) -> None:
+    """Pairs and similarities measured live on 2026-12-22."""
+    exp = _seed_experiment_and_chunk(tmp_path)
+    _, token = _create_user(email="ta-near@example.com", nickname="tanear1")
+    _cache_row(exp, stored, "다른 질문의 답", _vector_at(cosine))
+
+    hit, answer = _ask_with_vector(api_client, token, exp, asked, _vector_at(1.0))
+    assert (hit, answer) == (False, "새로 만든 답")
+
+
+@pytest.mark.django_db
+def test_semantic_cache_hits_when_only_marks_spacing_or_case_differ(
+    api_client: APIClient, tmp_path: Path
+) -> None:
+    exp = _seed_experiment_and_chunk(tmp_path)
+    _, token = _create_user(email="ta-same@example.com", nickname="tasame1")
+    row = _cache_row(exp, "RR이 SJF보다 빠른 이유가 뭐예요?", "저장된 답", _vector_at(0.9751))
+
+    for asked in ("RR이 SJF보다 빠른 이유가 뭐예요", " rr이  sjf보다 빠른 이유가 뭐예요?! "):
+        hit, answer = _ask_with_vector(api_client, token, exp, asked, _vector_at(1.0))
+        assert (hit, answer) == (True, "저장된 답")
+    row.refresh_from_db()
+    assert row.hit_count == 2
+
+
+@pytest.mark.django_db
+def test_semantic_cache_finds_same_question_behind_nearer_different_ones(
+    api_client: APIClient, tmp_path: Path
+) -> None:
+    exp = _seed_experiment_and_chunk(tmp_path)
+    _, token = _create_user(email="ta-behind@example.com", nickname="tabehind1")
+    for frames in (4, 5, 6):
+        _cache_row(exp, _FIFO_Q.format(frames), f"{frames}프레임 답", _vector_at(0.99, frames))
+    _cache_row(exp, _FIFO_Q.format(3), "3프레임 답", _vector_at(0.97))
+
+    asked = _FIFO_Q.format(3).rstrip("?")
+    hit, answer = _ask_with_vector(api_client, token, exp, asked, _vector_at(1.0))
+    assert (hit, answer) == (True, "3프레임 답")
+
+
+@pytest.mark.django_db
+def test_semantic_cache_still_requires_similarity_for_the_same_question(
+    api_client: APIClient, tmp_path: Path
+) -> None:
+    exp = _seed_experiment_and_chunk(tmp_path)
+    _, token = _create_user(email="ta-far@example.com", nickname="tafar1")
+    _cache_row(exp, "같은 질문이에요?", "저장된 답", _vector_at(0.94))
+
+    hit, _ = _ask_with_vector(api_client, token, exp, "같은 질문이에요?", _vector_at(1.0))
+    assert hit is False
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("왜 느려요?", "왜 느려요"),
+        ("왜 느려요...", "왜 느려요…"),
+        ("왜 느려요!!", "왜 느려요 ?"),
+        ("평균 대기시간은?", "평균 대기 시간은?"),
+        ("TCP는 뭐예요?", "tcp는 뭐예요?"),
+        ("각 칸은?", unicodedata.normalize("NFD", "각 칸은?")),
+    ],
+)
+def test_semantic_cache_key_ignores_spacing_case_and_trailing_marks(left: str, right: str) -> None:
+    assert chat.semantic_cache_key(left) == chat.semantic_cache_key(right)
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("퀀텀 1이면?", "퀀텀 4면?"),
+        ("키 1 2를 넣으면?", "키 12를 넣으면?"),
+        ("a+b는?", "a-b는?"),
+        ("x > y인가요?", "x < y인가요?"),
+        ("TLS 1.2는?", "TLS 12는?"),
+        ("O(n²)인가요?", "O(n2)인가요?"),
+        ("2²은?", "22은?"),
+        ("①번이 뭐예요?", "1번이 뭐예요?"),
+        ("답이 n!", "답이 n"),
+        ("RR, SJF 비교", "RR SJF 비교"),
+        ("?", "..."),
+    ],
+)
+def test_semantic_cache_key_keeps_numbers_operators_and_inner_marks(left: str, right: str) -> None:
+    assert chat.semantic_cache_key(left) != chat.semantic_cache_key(right)

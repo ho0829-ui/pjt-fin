@@ -413,6 +413,7 @@ def test_semantic_cache_is_keyed_by_experiment(tmp_path: Path) -> None:
         experiment=other_exp,
         hint_level=1,
         embed_model="text-embedding-3-large",
+        question="세마포어 뮤텍스 소유권",
         query_embedding=vec,
     )
     assert hit is not None and hit.answer == "다른 실험 답"
@@ -421,6 +422,7 @@ def test_semantic_cache_is_keyed_by_experiment(tmp_path: Path) -> None:
             experiment=focus_exp,
             hint_level=1,
             embed_model="text-embedding-3-large",
+            question="세마포어 뮤텍스 소유권",
             query_embedding=vec,
         )
         is None
