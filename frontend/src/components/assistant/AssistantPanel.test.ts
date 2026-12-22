@@ -110,7 +110,7 @@ describe("AssistantPanel", () => {
     );
   });
 
-  it("panel 상태와 예측 문제를 보는 중임을 DB 번호·slug 없이 표시하고, 상태가 없으면 simulator_state를 빼고 보낸다", async () => {
+  it("panel 상태와 예측 퀴즈를 보는 중임을 DB 번호·slug 없이 표시하고, 상태가 없으면 simulator_state를 빼고 보낸다", async () => {
     const panelState: PanelSimulatorState = {
       type: "panel",
       config: {
@@ -135,7 +135,7 @@ describe("AssistantPanel", () => {
       "지금 보고 있는 화면: 단계 카드 · 2 / 3",
     );
     expect(wrapper.find("[data-testid='assistant-question-id']").text()).toBe(
-      "보고 있는 문항: 예측 문제",
+      "보고 있는 문항: 예측 퀴즈",
     );
 
     await wrapper.setProps({ simulatorState: null });
