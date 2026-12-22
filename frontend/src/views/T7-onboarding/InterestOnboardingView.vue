@@ -7,6 +7,7 @@ import { putInterests, type InterestGoal, type InterestLevel } from "@/api/recom
 import { ErrorState, LoadingState } from "@/components/states";
 import { OPEN_LABS, type LabSlug } from "@/constants/labs";
 import { useAuthStore } from "@/stores/auth";
+import { useInterestsStore } from "@/stores/interests";
 import { buildingColorVar } from "@/styles/tokens";
 import { safeRedirect } from "@/views/_auth/redirect";
 
@@ -41,6 +42,7 @@ const FIELD_STEP: Record<string, Step> = {
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const interestsStore = useInterestsStore();
 
 const step = ref<Step>(1);
 const buildings = ref<LabSlug[]>([]);
@@ -122,6 +124,7 @@ async function save(): Promise<void> {
   fieldErrors.value = {};
   try {
     await putInterests(buildPayload());
+    interestsStore.markSaved();
     if (unmounted) return;
     done.value = true;
     doneTimer = setTimeout(() => {
