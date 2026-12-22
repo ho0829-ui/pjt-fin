@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
             data-testid="t4-core"
             @click="showAll = false"
           >
-            실험 있는 개념 {{ coreConcepts.length }}
+            핵심 개념 {{ coreConcepts.length }}
           </button>
           <button
             type="button"
