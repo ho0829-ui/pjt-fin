@@ -5,6 +5,7 @@ import type { CampusMapBuilding } from "@/api/campus";
 import { getMyProgress, type MyProgressItem } from "@/api/experiments";
 import { getRecommendations, type RecommendationItem } from "@/api/recommendations";
 import type { useAuthStore } from "@/stores/auth";
+import { useInterestsStore } from "@/stores/interests";
 
 import { type LabExperiments, type LabSummary, pickGuide, summarizeLab } from "./campusGuide";
 
@@ -16,6 +17,7 @@ export function useCampusGuide(
   buildings: Ref<readonly CampusMapBuilding[]>,
   auth: ReturnType<typeof useAuthStore>,
 ) {
+  const interests = useInterestsStore();
   const labs = ref<LabExperiments[]>([]);
   const progress = ref<MyProgressItem[] | null>(null);
   const recommendation = ref<RecommendationItem | null>(null);
@@ -69,7 +71,32 @@ export function useCampusGuide(
     progressSettled.value = true;
   }
 
+  /**
+   * 관심사를 바꾼 뒤 추천만 다시 읽는다. 하던 실험이 있으면 추천을 보여 주지 않으므로 요청하지 않는다.
+   * 새 추천이 올 때까지(실패하면 그대로) 지금 안내를 남겨 깜빡이지 않게 한다.
+   */
+  async function refreshRecommendation(): Promise<void> {
+    if (!auth.initialized || !auth.isAuthenticated) return;
+    if (!progressSettled.value) {
+      // 아직 읽는 중이면 바꾸기 전 관심사로 받은 추천일 수 있어 처음부터 다시 읽는다.
+      void loadProgress(true);
+      return;
+    }
+    if (progress.value?.some((item) => item.status === "in_progress")) return;
+    const seq = ++progressSeq;
+    try {
+      const [picked] = await getRecommendations({ context: "home", limit: 1 });
+      if (seq === progressSeq) recommendation.value = picked ?? null;
+    } catch {
+      // 부가 정보라 지금 안내를 그대로 둔다.
+    }
+  }
+
   watch(buildings, (items) => void loadLabs(items));
+  watch(
+    () => interests.savedCount,
+    () => void refreshRecommendation(),
+  );
   watch(
     [() => auth.initialized, () => auth.isAuthenticated],
     ([initialized, isAuthenticated]) => {

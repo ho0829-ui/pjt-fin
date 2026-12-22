@@ -1,13 +1,14 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios";
 import { createPinia } from "pinia";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 
 import { apiClient } from "@/api/client";
 import App from "@/App.vue";
 import { createCampusRouter } from "@/router";
 import { useAuthStore } from "@/stores/auth";
+import InterestOnboardingView from "@/views/T7-onboarding/InterestOnboardingView.vue";
 
 import CampusScene from "./CampusScene.vue";
 
@@ -44,9 +45,12 @@ function serve(
     progressFails?: boolean;
     noProgress?: boolean;
     recommendationFails?: boolean;
+    /** 관심사를 저장한 뒤 추천이 바뀐다 */
+    recommendAfterInterests?: string;
   } = {},
 ): string[] {
   const calls: string[] = [];
+  let interestsSaved = false;
   apiClient.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
     const url = config.url ?? "";
     calls.push(url);
@@ -73,6 +77,10 @@ function serve(
       });
     }
     if (url.includes("/clicks")) return ok({});
+    if (url.includes("/me/interests")) {
+      interestsSaved = true;
+      return ok({ preferred_buildings: [], goal: "interview", level: "beginner" });
+    }
     if (url.includes("/recommendations")) {
       if (options.recommendationFails) throw new Error("network");
       return ok({
@@ -81,7 +89,13 @@ function serve(
             log_id: 31,
             rank: 1,
             reason: "",
-            experiment: { ...EXPERIMENTS[1], building_slug: "os" },
+            experiment: {
+              ...EXPERIMENTS[1],
+              ...(interestsSaved && options.recommendAfterInterests
+                ? { slug: options.recommendAfterInterests }
+                : {}),
+              building_slug: "os",
+            },
           },
         ],
       });
@@ -171,6 +185,47 @@ describe("S10 처음 온 사용자와 돌아온 사용자 안내", () => {
     const running = await mountCampus(true);
     expect(calls.some((url) => url.includes("/recommendations"))).toBe(false);
     running.wrapper.unmount();
+  });
+
+  /** 단말기의 관심사 문답(T7)을 끝까지 답하고 저장한다. 캠퍼스는 뒤에 떠 있는 채다. */
+  async function saveInterests({ wrapper, router }: Awaited<ReturnType<typeof mountCampus>>) {
+    await router.push("/campus/terminal/onboarding");
+    await vi.waitFor(() =>
+      expect(wrapper.findComponent(InterestOnboardingView).exists()).toBe(true),
+    );
+    await flushPromises();
+    const t7 = wrapper.findComponent(InterestOnboardingView);
+    await t7.get("[data-testid='t7-next']").trigger("click");
+    await t7.get("[data-testid='t7-goal-interview'] input").setValue(true);
+    await t7.get("[data-testid='t7-next']").trigger("click");
+    await t7.get("[data-testid='t7-level-beginner'] input").setValue(true);
+    await t7.get("[data-testid='t7-save']").trigger("click");
+    await flushPromises();
+  }
+
+  it("관심사를 저장하면 새로고침 없이 추천만 한 번 다시 읽어 안내를 바꾼다", async () => {
+    const calls = serve({ noProgress: true, recommendAfterInterests: "cpu-scheduling" });
+    const campus = await mountCampus(true);
+    const href = () =>
+      campus.wrapper.find("[data-testid='campus-guide-action']").attributes("href");
+    expect(href()).toBe("/experiments/file-system");
+
+    const before = calls.length;
+    await saveInterests(campus);
+    expect(href()).toBe("/experiments/cpu-scheduling");
+    const after = calls.slice(before);
+    expect(after.filter((url) => url.includes("/recommendations"))).toHaveLength(1);
+    expect(after.some((url) => url.includes("/me/progress"))).toBe(false);
+    campus.wrapper.unmount();
+  });
+
+  it("하던 실험이 있으면 관심사를 저장해도 추천을 요청하지 않는다", async () => {
+    const calls = serve();
+    const campus = await mountCampus(true);
+    await saveInterests(campus);
+    expect(calls).toContain("/me/interests");
+    expect(calls.some((url) => url.includes("/recommendations"))).toBe(false);
+    campus.wrapper.unmount();
   });
 
   it("부가 정보를 못 받아도 지도와 목록은 그대로 쓴다", async () => {
