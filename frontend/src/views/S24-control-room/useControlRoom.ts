@@ -103,6 +103,7 @@ export function useControlRoom() {
 
   /** 지금 바로 읽는다. 앞서 보낸 요청은 버린다. */
   async function refresh(): Promise<void> {
+    if (disposed) return;
     clearTimeout(pollTimer);
     request?.abort();
     const current = new AbortController();

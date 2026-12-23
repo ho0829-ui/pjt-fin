@@ -100,6 +100,11 @@ describe("관제실 지표", () => {
     expect(text).toMatch(/대기\s*알 수 없음/);
   });
 
+  it("접속자 수는 지도가 실시간 연결을 열기 전까지 보이지 않는다", async () => {
+    await mountView();
+    expect(byId("s24-metrics").text()).not.toContain("접속자");
+  });
+
   it("5초마다 읽고, 탭이 숨으면 멈췄다가 돌아오면 바로 읽는다", async () => {
     await mountView();
     expect(getMetrics).toHaveBeenCalledTimes(1);
@@ -118,6 +123,27 @@ describe("관제실 지표", () => {
     await mountView();
     wrapper.unmount();
     await vi.advanceTimersByTimeAsync(20_000);
+    expect(getMetrics).toHaveBeenCalledTimes(1);
+  });
+
+  it("캐시를 바꾸는 중에 떠나면 응답이 와도 다시 읽지 않는다", async () => {
+    await mountView("admin");
+    let finish = (): void => {};
+    off.mockReturnValue(
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({
+            enabled: false,
+            disabled_until: iso(START + 60_000),
+            changed_at: iso(START),
+          });
+      }),
+    );
+    void byId("s24-toggle").trigger("click");
+    wrapper.unmount();
+    finish();
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(off).toHaveBeenCalledTimes(1);
     expect(getMetrics).toHaveBeenCalledTimes(1);
   });
 

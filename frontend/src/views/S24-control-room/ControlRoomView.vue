@@ -33,8 +33,8 @@ const canToggle = computed(
 const traffic = computed(() => {
   const now = metrics.value;
   if (!now) return [];
+  // 접속자 수(`realtime.campus_online`)는 넣지 않는다. 지도가 아직 `/ws/campus/`에 연결하지 않아 언제나 0이다.
   return [
-    { label: "캠퍼스 접속자", value: formatCount(now.realtime.campus_online, "명") },
     { label: "요청 수", value: formatCount(now.traffic.requests, "번") },
     { label: "초당 요청", value: formatRps(now.traffic.rps) },
     { label: "응답 시간 p95", value: formatP95(now.traffic.p95_ms) },
