@@ -28,7 +28,7 @@ from apps.advisor.models import (
     ReviewSchedule,
 )
 from apps.advisor.reasons import build_misconception_reason
-from apps.assistant.guards import is_budget_exceeded
+from apps.assistant.guards import has_unlimited_ai, is_budget_exceeded
 from apps.common.exceptions import ApiError, ErrorCode, NotFound
 from apps.common.redis import get_redis, rkey
 from apps.common.tasks import record_dlq
@@ -58,12 +58,14 @@ REVIEW_EXPERIMENTS_LIMIT = 3
 REVIEW_QUESTIONS_LIMIT = 3
 
 # Atomic take: INCR; set 2-day TTL if new; undo and refuse if count > limit.
+# A negative limit counts the run but never refuses it (admins).
 _TAKE_DAILY_RUN_SCRIPT = """
 local count = redis.call('INCR', KEYS[1])
 if redis.call('TTL', KEYS[1]) < 0 then
   redis.call('EXPIRE', KEYS[1], ARGV[2])
 end
-if count > tonumber(ARGV[1]) then
+local limit = tonumber(ARGV[1])
+if limit >= 0 and count > limit then
   count = redis.call('DECR', KEYS[1])
   return {0, count}
 end
@@ -111,10 +113,16 @@ def take_daily_run(
     *,
     limit: int | None = None,
     day: date | None = None,
+    unlimited: bool = False,
 ) -> date | None:
-    """Atomically reserve 1 daily advisor assignment run slot (KST service date)."""
+    """Atomically reserve 1 daily advisor assignment run slot (KST service date).
+
+    ``unlimited`` still counts the run but never refuses it.
+    """
     resolved_limit = int(settings.ADVISOR_USER_DAILY_RUNS) if limit is None else int(limit)
-    if resolved_limit <= 0:
+    if unlimited:
+        resolved_limit = -1
+    elif resolved_limit <= 0:
         return None
     target_day = service_date() if day is None else day
     allowed, _count = get_redis().eval(
@@ -553,7 +561,8 @@ def run_for_attempt(
         )
 
     today = service_date()
-    if is_budget_exceeded(day=today):
+    unlimited = has_unlimited_ai(user)
+    if is_budget_exceeded(day=today, exempt=unlimited):
         run = _record_run(
             user_id=user.id,
             status=AgentRunStatus.SKIPPED,
@@ -567,7 +576,7 @@ def run_for_attempt(
             reviews_updated=reviews_updated,
         )
 
-    taken_day = take_daily_run(user.id, day=today)
+    taken_day = take_daily_run(user.id, day=today, unlimited=unlimited)
     if taken_day is None:
         run = _record_run(
             user_id=user.id,
@@ -653,6 +662,7 @@ def run_for_attempt(
             # Never offer the experiment's registered misconceptions: this question has none linked,
             # and a model given the list picks one even when it does not fit the answer.
             available_misconceptions=[],
+            budget_exempt=unlimited,
         )
         try:
             outcome = agent.run_agent_loop(ctx, steps)

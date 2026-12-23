@@ -419,6 +419,7 @@ class _TaStreamState:
     search_mode: str
     started: float
     req_trace_id: str | None
+    budget_kwargs: dict[str, bool] = field(default_factory=dict)
 
     meta_sent: bool = False
     accumulated_parts: list[str] = field(default_factory=list)
@@ -634,6 +635,7 @@ def _run_sync_stream(
         prompt_messages,
         max_tokens=max_tokens,
         mock_reply=mock_reply,
+        **state.budget_kwargs,
     )
     try:
         for ev in _iter_async_stream_sync(agen):
@@ -693,6 +695,7 @@ async def _run_async_stream(
         prompt_messages,
         max_tokens=max_tokens,
         mock_reply=mock_reply,
+        **state.budget_kwargs,
     )
     try:
         async for ev in agen:
@@ -826,7 +829,11 @@ def prepare_ta_chat(
         )
 
     # Step 4: Per-user daily question quota (ai:usage:{user}:{date})
-    usage_day = guards.take_daily_question(int(user.id))
+    # Admins are counted but never refused, here and by the global budget in ai-proxy. Decided from
+    # the authenticated user only, never from the request body.
+    unlimited = guards.has_unlimited_ai(user)
+    budget_kwargs = {"budget_exempt": True} if unlimited else {}
+    usage_day = guards.take_daily_question(int(user.id), unlimited=unlimited)
     if usage_day is None:
         _log_ta_chat(
             result="user_daily_limit",
@@ -865,7 +872,7 @@ def prepare_ta_chat(
         query_embedding: list[float] | None = None
         embed_model: str | None = None
         try:
-            emb_resp = proxy.embed([normalized_q], purpose="query")
+            emb_resp = proxy.embed([normalized_q], purpose="query", **budget_kwargs)
             vectors = emb_resp.get("vectors")
             model_name = str(emb_resp.get("model") or "").strip()
             if (
@@ -1052,6 +1059,7 @@ def prepare_ta_chat(
             search_mode=search_res.mode,
             started=started,
             req_trace_id=trace_id_var.get(),
+            budget_kwargs=budget_kwargs,
         )
 
         # Release DB connection before streaming tokens from ai-proxy (06-ai.md §1)

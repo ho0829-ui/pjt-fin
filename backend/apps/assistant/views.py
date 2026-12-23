@@ -74,7 +74,8 @@ class MyAiUsageView(APIView):
         summary="Get my daily AI usage",
         description=(
             "로그인한 사용자의 KST 서비스 날짜 기준 오늘 AI 질문 사용량, 일일 한도, "
-            "남은 횟수, 현재 AI 모드(`mock`/`live`), 전체 예산 초과 여부를 조회합니다. "
+            "남은 횟수, 제한 없음 여부(`unlimited`, 관리자만 true), 현재 AI 모드(`mock`/`live`), "
+            "전체 예산 초과 여부를 조회합니다. "
             "게스트 토큰은 `403 GUEST_NOT_ALLOWED`, 비로그인은 `401 AUTH_REQUIRED`를 반환합니다."
         ),
         responses={
@@ -88,6 +89,7 @@ class MyAiUsageView(APIView):
                             "used_today": 3,
                             "daily_limit": 30,
                             "remaining": 27,
+                            "unlimited": False,
                             "ai_mode": "mock",
                             "budget_exceeded": False,
                         },
@@ -110,7 +112,10 @@ class MyAiUsageView(APIView):
         },
     )
     def get(self, request: Request) -> Response:
-        data = guards.get_ai_usage_summary(int(request.user.pk))
+        data = guards.get_ai_usage_summary(
+            int(request.user.pk),
+            unlimited=guards.has_unlimited_ai(request.user),
+        )
         return Response(data)
 
 

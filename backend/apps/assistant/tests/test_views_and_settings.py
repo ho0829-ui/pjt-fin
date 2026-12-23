@@ -65,6 +65,7 @@ def test_me_ai_usage_normal_verified_and_unverified(api_client: APIClient) -> No
         "used_today": 2,
         "daily_limit": 30,
         "remaining": 28,
+        "unlimited": False,
         "ai_mode": "mock",
         "budget_exceeded": False,
     }
@@ -120,6 +121,7 @@ def test_me_ai_usage_zero_limit_budget_exceeded_and_live_mode(api_client: APICli
         "used_today": 0,
         "daily_limit": 0,
         "remaining": 0,
+        "unlimited": False,
         "ai_mode": "live",
         "budget_exceeded": True,
     }

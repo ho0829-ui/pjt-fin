@@ -873,7 +873,7 @@ export interface paths {
         };
         /**
          * Get my daily AI usage
-         * @description 로그인한 사용자의 KST 서비스 날짜 기준 오늘 AI 질문 사용량, 일일 한도, 남은 횟수, 현재 AI 모드(`mock`/`live`), 전체 예산 초과 여부를 조회합니다. 게스트 토큰은 `403 GUEST_NOT_ALLOWED`, 비로그인은 `401 AUTH_REQUIRED`를 반환합니다.
+         * @description 로그인한 사용자의 KST 서비스 날짜 기준 오늘 AI 질문 사용량, 일일 한도, 남은 횟수, 제한 없음 여부(`unlimited`, 관리자만 true), 현재 AI 모드(`mock`/`live`), 전체 예산 초과 여부를 조회합니다. 게스트 토큰은 `403 GUEST_NOT_ALLOWED`, 비로그인은 `401 AUTH_REQUIRED`를 반환합니다.
          */
         get: operations["v1_me_ai_usage_retrieve"];
         put?: never;
@@ -1483,6 +1483,8 @@ export interface components {
             used_today: number;
             daily_limit: number;
             remaining: number;
+            /** @description 하루 질문 수와 전체 예산 때문에 거절되지 않는 사용자(관리자)인지. true면 `remaining`은 줄지 않으며 화면에 쓰지 않는다. */
+            unlimited?: boolean;
             ai_mode: components["schemas"]["LlmModeEnum"];
             budget_exceeded: boolean;
         };

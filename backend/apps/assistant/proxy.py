@@ -169,6 +169,16 @@ def _sync_request(
     return data
 
 
+def _set_budget_exempt(body: dict[str, Any], budget_exempt: bool) -> None:
+    """Ask ai-proxy not to refuse on the daily budget (admins; tokens are still counted).
+
+    Sent only when true: an ai-proxy without this field rejects unknown fields with a 400, so
+    other users keep working while the two services are deployed one after the other.
+    """
+    if budget_exempt is True:
+        body["budget_exempt"] = True
+
+
 def get_embed_model(*, transport: httpx.BaseTransport | None = None) -> dict[str, Any]:
     """Query current embedding model & dimension (``GET /internal/embed``)."""
     return _sync_request("GET", "/internal/embed", operation="get_embed_model", transport=transport)
@@ -178,14 +188,17 @@ def embed(
     texts: Sequence[str],
     *,
     purpose: Literal["content", "query"] = "content",
+    budget_exempt: bool = False,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
     """Generate embeddings via ``POST /internal/embed``."""
+    body: dict[str, Any] = {"texts": list(texts), "purpose": purpose}
+    _set_budget_exempt(body, budget_exempt)
     return _sync_request(
         "POST",
         "/internal/embed",
         operation="embed",
-        json_body={"texts": list(texts), "purpose": purpose},
+        json_body=body,
         transport=transport,
     )
 
@@ -199,6 +212,7 @@ def chat(
     tool_choice: Any = None,
     response_format: Mapping[str, Any] | None = None,
     reasoning_effort: str | None = None,
+    budget_exempt: bool = False,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
     """Single-shot or tool-calling completion via ``POST /internal/chat`` (for advisor).
@@ -221,6 +235,7 @@ def chat(
         body["response_format"] = dict(response_format)
     if reasoning_effort is not None:
         body["reasoning_effort"] = reasoning_effort
+    _set_budget_exempt(body, budget_exempt)
     return _sync_request(
         "POST",
         "/internal/chat",
@@ -241,6 +256,7 @@ async def stream_chat(
     max_tokens: int = 512,
     temperature: float | None = None,
     mock_reply: str | None = None,
+    budget_exempt: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[ProxyStreamEvent]:
     """Stream SSE events from ``POST /internal/chat/stream``.
@@ -256,6 +272,7 @@ async def stream_chat(
         body["temperature"] = float(temperature)
     if mock_reply is not None:
         body["mock_reply"] = mock_reply
+    _set_budget_exempt(body, budget_exempt)
 
     async with httpx.AsyncClient(
         base_url=_proxy_base_url(),

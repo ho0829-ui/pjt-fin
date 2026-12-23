@@ -88,7 +88,10 @@ const lastAssistantId = computed(() => {
   return last && last.role === "assistant" ? last.localId : null;
 });
 
-const outOfQuestions = computed(() => usage.value !== null && usage.value.remaining <= 0);
+const unlimited = computed(() => usage.value?.unlimited === true);
+const outOfQuestions = computed(
+  () => usage.value !== null && !unlimited.value && usage.value.remaining <= 0,
+);
 
 /** 맨 아래에서 이 거리(px) 안이면 "맨 아래에 있음"으로 본다. */
 const NEAR_BOTTOM_PX = 48;
@@ -185,7 +188,11 @@ defineExpose({ chat });
           :class="{ 'text-ink-strong fw-semibold': outOfQuestions }"
           data-testid="ta-usage"
         >
-          오늘 남은 질문 {{ usage.remaining }} / {{ usage.daily_limit }}
+          {{
+            unlimited
+              ? "질문 수 제한 없음"
+              : `오늘 남은 질문 ${usage.remaining} / ${usage.daily_limit}`
+          }}
         </span>
       </div>
       <button
