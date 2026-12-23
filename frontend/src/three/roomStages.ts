@@ -22,13 +22,11 @@ function easeOutBack(t: number): number {
 /**
  * 방의 물건을 단계대로 들여온다. n번째 단계의 물건은 모델에서 `STAGE{n}_*`이거나
  * 단계 목록에 이름이 적힌 `INT_*` 물체다. 원점이 바닥에 닿아 있어 크기를 키우면 바닥에서 솟아오른다.
- * keepObject는 이 실험을 맡은 물체라 처음부터 보여 준다.
  */
 export function createRoomStages(
   model: THREE.Object3D,
   stages: readonly RoomStage[],
   options: {
-    keepObject?: THREE.Object3D | null;
     reducedMotion: boolean;
     /** 단계별 그림자의 짙기. applyRoomShadows가 돌려준 배열이다. */
     shadowAmounts?: number[] | null;
@@ -38,9 +36,8 @@ export function createRoomStages(
     model.children
       .filter(
         (child) =>
-          child !== options.keepObject &&
-          (child.name.startsWith(`STAGE${stage + 1}_`) ||
-            (child.name.startsWith("INT_") && nodes.some((name) => child.name.endsWith(name)))),
+          child.name.startsWith(`STAGE${stage + 1}_`) ||
+          (child.name.startsWith("INT_") && nodes.some((name) => child.name.endsWith(name))),
       )
       .map((object) => ({ object, scale: object.scale.clone() })),
   );
@@ -56,8 +53,7 @@ export function createRoomStages(
       object.visible = amount > 0;
       object.scale.copy(scale).multiplyScalar(size);
     }
-    // 처음부터 있는 물체뿐인 단계는 그림자도 처음부터 있다.
-    if (options.shadowAmounts) options.shadowAmounts[stage] = own.length === 0 ? 1 : amount;
+    if (options.shadowAmounts) options.shadowAmounts[stage] = amount;
   }
 
   function jumpTo(stage: number): void {

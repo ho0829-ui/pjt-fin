@@ -54,20 +54,21 @@ describe("createRoomStages", () => {
     expect(shadowAmounts).toEqual([1, 1, 0]);
   });
 
-  it("이 실험을 맡은 물체는 그림자까지 처음부터 있고, 모션 줄이기에서는 바로 들어온다", () => {
+  it("모션 줄이기에서는 차례를 기다리지 않고 바로 들어온다", () => {
     const { model, researcher, board } = makeRoom();
     const shadowAmounts = [1, 1, 1];
     const room = createRoomStages(model, STAGES, {
-      keepObject: board,
       reducedMotion: true,
       shadowAmounts,
     });
     room.jumpTo(0);
-    expect(board.visible).toBe(true);
-    expect(shadowAmounts).toEqual([0, 0, 1]);
+    expect(board.visible).toBe(false);
+    expect(shadowAmounts).toEqual([0, 0, 0]);
     room.setStage(2, 1000);
     expect(researcher.visible).toBe(true);
     expect(researcher.scale.x).toBe(2);
+    expect(board.visible).toBe(false);
+    expect(shadowAmounts).toEqual([1, 1, 0]);
   });
 });
 
