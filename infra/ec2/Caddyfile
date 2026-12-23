@@ -34,6 +34,18 @@ http://127.0.0.1:8081 {
 		respond "Not Found" 404
 	}
 
+	# 비밀번호 확인(Argon2)은 한 번에 메모리를 약 100MB 쓴다. 여러 명이 동시에 가입하면 백엔드가
+	# 메모리 한도를 넘어 죽는다(20명 동시 가입으로 확인). 4개씩 처리하고 나머지는 기다리게 한다.
+	@password path /api/v1/auth/login /api/v1/auth/signup /api/v1/auth/password/*
+	handle @password {
+		reverse_proxy backend:8000 {
+			lb_try_duration 10s
+			transport http {
+				max_conns_per_host 4
+			}
+		}
+	}
+
 	handle /api/* {
 		# SSE(text/event-stream)는 압축하지 않는다. 압축하면 글자가 모였다가 나올 수 있다.
 		encode zstd gzip {
