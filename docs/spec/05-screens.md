@@ -70,10 +70,10 @@
 ## F. 관리자 (4개 🖥)
 | ID | 화면 | 경로 | API (`/api/v1`) | 요구사항 | 담당 |
 |---|---|---|---|---|---|
-| A1 | 골든벨 회차 관리·시작 | `/admin/golden-bell` | `/admin/golden-bell/*` | F1318 | A |
-| A2 | 학회 검수 | `/admin/conference` | `GET /admin/submissions?status=reviewing`, `PATCH /admin/submissions/{id}` | F1318 | B |
-| A3 | 콘텐츠·데이터 동기화 | `/admin/content` | `GET·POST /admin/content/sync` | F1318 | A |
-| A4 | AI 연결 상태 (GMS 점검 결과, 현재 모드) | `/admin/ai` | `GET /admin/ai/check` | F1318 | A |
+| A1 | 골든벨 회차 — 목록, 상세(문제·정답), 만들기(제목·시작 시각 KST·제한 시간·문제 고르기). 시작·진행 버튼은 참가자·호스트 화면(G1~G7)이 생길 때까지 두지 않고 준비 중이라고 알린다 | `/admin/golden-bell` (`?event=`, `?new=1`) | `GET·POST /admin/golden-bell/events`, `GET /admin/golden-bell/events/{id}`, `GET /admin/golden-bell/questions` | F1318 | A |
+| A2 | 학회 검수 — 검수 대기·채택·반려 탭, 제출물(제목·작성자·종류·설명·설정 요약) 확인 후 채택·반려(의견 필수), 채택하면 토론 글 링크 | `/admin/conference` (`/admin`도 여기로 온다) | `GET /admin/submissions?status=reviewing\|accepted\|rejected`, `PATCH /admin/submissions/{id}` | F1318 | B |
+| A3 | 콘텐츠·데이터 동기화 — 최근 결과, 대기·실패 수, 지금 동기화(AI 모드를 먼저 보여 주고 목업이면 경고·확인), 끝날 때까지 3초마다 다시 읽음 | `/admin/content` | `GET·POST /admin/content/sync`, `GET /me/ai-usage`(모드) | F1318 | A |
+| A4 | AI 연결 상태 — 현재 모드, 버튼을 눌렀을 때만 GMS 5항목 점검(결과·걸린 시간·실패 이유) | `/admin/ai` | `GET /admin/ai/check`, `GET /me/ai-usage`(모드) | F1318 | A |
 
 ## G. 공통 (3개)
 | ID | 화면 | 경로 | 요구사항 | 담당 |

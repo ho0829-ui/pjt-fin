@@ -27,6 +27,8 @@ const themeStore = useThemeStore();
 const { time } = storeToRefs(themeStore);
 
 const myLabReady = computed(() => !isPlaceholderTarget(router, "/my-lab"));
+/** 관리자에게만 보이는 길. 권한을 막는 것은 서버다. */
+const isAdmin = computed(() => auth.isAuthenticated && auth.me?.role === "admin");
 const themeLabel = computed(() =>
   time.value === "day" ? "밤 풍경으로 바꾸기" : "낮 풍경으로 바꾸기",
 );
@@ -81,6 +83,14 @@ const loginTarget = computed(() => {
           </template>
         </svg>
       </button>
+      <RouterLink
+        v-if="isAdmin"
+        to="/admin"
+        class="btn btn-outline-light btn-sm px-3 flex-shrink-0 app-header__admin"
+        data-testid="app-header-admin"
+      >
+        관리자
+      </RouterLink>
       <!-- 세션 복구가 끝나기 전에는 로그인·닉네임 모두 숨기고 같은 크기의 자리만 둔다(깜빡임 방지) -->
       <span
         v-if="!auth.initialized"
@@ -172,6 +182,13 @@ const loginTarget = computed(() => {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* 관리자 화면은 데스크톱용이다. 좁은 화면에서는 닉네임·로그아웃 자리를 지키려고 숨긴다. */
+@media (max-width: 575.98px) {
+  .app-header__admin {
+    display: none;
+  }
 }
 
 .campus-auth-placeholder {

@@ -64,6 +64,31 @@ describe("모든 화면의 상단 줄", () => {
   });
 });
 
+describe("관리자 링크", () => {
+  it("관리자에게만 보인다", async () => {
+    const link = "[data-testid='app-header-admin']";
+    expect((await openApp("/lounge")).find(link).exists()).toBe(false);
+    for (const role of ["user", "admin"] as const) {
+      useAuthStore().setSession({
+        access_token: "test-access",
+        token_type: "Bearer",
+        expires_in: 900,
+        user: {
+          id: 1,
+          email: "header@example.com",
+          nickname: "연구원",
+          role,
+          email_verified: true,
+          auth_provider: "local",
+          created_at: "2026-12-01T00:00:00Z",
+        },
+      });
+      const wrapper = await openApp("/lounge");
+      expect(wrapper.find(link).exists(), role).toBe(role === "admin");
+    }
+  });
+});
+
 describe("PageBar", () => {
   it("물을 문장이 없으면 홈은 바로 가는 링크, 있으면 확인 창을 여는 버튼이다", () => {
     const router = createCampusRouter(createMemoryHistory());
