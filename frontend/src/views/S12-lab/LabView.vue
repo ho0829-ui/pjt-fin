@@ -9,6 +9,7 @@ import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
+import { useDemoStore } from "@/stores/demo";
 import { useThemeStore } from "@/stores/theme";
 import { buildingColorVar } from "@/styles/tokens";
 import { hasLabModel } from "@/three/assets";
@@ -38,6 +39,7 @@ import {
 const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
+const demo = useDemoStore();
 const themeStore = useThemeStore();
 
 const loading = ref(true);
@@ -121,6 +123,7 @@ const roomStages = computed<LabSceneOptions["roomStages"]>(() => {
   const theme = building.value?.theme;
   if (!hasLabModel(theme) || experiments.value.length === 0) return undefined;
   if (authStore.isAuthenticated && !progressAvailable.value) return undefined;
+  if (demo.roomStage !== null) return { stages: ROOM_STAGES[theme], stage: 0 };
   return {
     stages: ROOM_STAGES[theme],
     stage: roomStageFor(completedCount.value / experiments.value.length),
@@ -503,6 +506,7 @@ onBeforeUnmount(() => {
                 :benches="labBenches"
                 :highlighted-slug="selectedSlug"
                 :room-stages="roomStages"
+                :room-stage="demo.roomStage ?? undefined"
                 :quality="activeQuality"
                 @select="selectExperiment"
                 @frame="handleSceneFrame"

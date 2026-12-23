@@ -54,6 +54,6 @@ export async function introQuality(): Promise<{ bloom: boolean; pixelRatio: numb
   const { quality, reason } = await detectDeviceQuality({ isMobile: false, userPref: "3d" });
   if (reason === "webgl-unsupported" || drawsInSoftware()) return null;
   const ratio = window.devicePixelRatio || 1;
-  if (quality === "high") return { bloom: true, pixelRatio: Math.min(ratio, 1.5) };
+  if (quality === "high") return { bloom: true, pixelRatio: Math.min(ratio, 1.25) };
   return { bloom: false, pixelRatio: Math.min(ratio, quality === "medium" ? 1 : 0.7) };
 }

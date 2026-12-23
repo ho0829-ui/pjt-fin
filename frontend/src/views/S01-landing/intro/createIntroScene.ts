@@ -14,6 +14,7 @@ import { readCssTokenColor } from "@/three/tokens";
 
 import { addSeats, addSharedSeat } from "./seats";
 import {
+  BEAT,
   easeInOut,
   easeOut,
   easeOutBack,
@@ -40,8 +41,15 @@ export interface IntroSceneHandle {
   /** 시각 t(초)의 장면을 그린다. 같은 t는 언제나 같은 그림이다. */
   render(t: number): void;
   resize(width: number, height: number): void;
+  /** 처음 나오는 물체마다 한 번씩 그려 본다. 재생하다 멈추지 않게 시작 전에 부른다. */
+  warmUp(): void;
+  /** 느리면 화질을 낮춘다. */
+  setPixelRatio(ratio: number): void;
   dispose(): void;
 }
+
+/** 새로운 물체가 처음 나타나는 순간들 */
+const WARM_UP_TIMES = [0, 0.8, 1.55, 4, 7, 9.8, 11.4, 12.6, 14.4, 0];
 
 /** 블록이 떨어지는 호수 위의 한 점 */
 const ORIGIN = new THREE.Vector2(6, 106);
@@ -605,7 +613,7 @@ export async function createIntroScene(
           float a = texture2D(uMap, vUv).a;
           float edge = uWipe * 1.25 - vUv.x;
           float shown = smoothstep(0.0, 0.06, edge);
-          vec3 color = mix(uWarm * 2.0, vec3(0.80), smoothstep(0.0, 0.25, edge));
+          vec3 color = mix(uWarm * 2.0, vec3(0.62), smoothstep(0.0, 0.25, edge));
           gl_FragColor = vec4(color, a * shown * uAlpha);
           #include <colorspace_fragment>
         }`,
@@ -641,8 +649,8 @@ export async function createIntroScene(
   const composer = options.bloom ? new EffectComposer(renderer) : null;
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.6, 0.55, 0.62);
   if (composer) {
-    composer.renderTarget1.samples = 4;
-    composer.renderTarget2.samples = 4;
+    composer.renderTarget1.samples = 2;
+    composer.renderTarget2.samples = 2;
     composer.addPass(new RenderPass(scene, camera));
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
@@ -666,7 +674,7 @@ export async function createIntroScene(
 
     for (const [index, lab] of labs.entries()) {
       const { mesh, uniforms, logo, top, beam } = lab;
-      const at = INTRO.ignite + index * 0.17;
+      const at = INTRO.ignite + (index * BEAT) / 2;
       const rise = span(t, at, at + 1.1);
       const pull = easeInOut(span(t, INTRO.assemble + index * 0.07, INTRO.assembled));
       const power =
@@ -715,7 +723,7 @@ export async function createIntroScene(
     shade.visible = shade.material.uniforms.uAmount!.value > 0.001;
   }
 
-  return {
+  const handle: IntroSceneHandle = {
     render(t) {
       const [px, py, pz, lx, ly, lz] = sampleTrack(CAMERA_TRACK, t) as [
         number,
@@ -772,9 +780,22 @@ export async function createIntroScene(
       if (width <= 0 || height <= 0) return;
       camera.aspect = width / height;
       renderer.setSize(width, height, false);
-      composer?.setPixelRatio(options.pixelRatio);
       composer?.setSize(width, height);
-      moteUniforms.uScale.value = height * options.pixelRatio * 1.15;
+      moteUniforms.uScale.value = height * renderer.getPixelRatio() * 1.15;
+    },
+    warmUp() {
+      // 새 재질과 그림은 처음 그릴 때 그래픽카드로 올라가며 화면이 멈춘다. 볼 수 없을 때 미리 겪어 둔다.
+      const pixel = new Uint8Array(4);
+      const gl = renderer.getContext();
+      for (const t of WARM_UP_TIMES) {
+        handle.render(t);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      }
+    },
+    setPixelRatio(ratio) {
+      renderer.setPixelRatio(ratio);
+      composer?.setPixelRatio(ratio);
+      moteUniforms.uScale.value = renderer.domElement.clientHeight * ratio * 1.15;
     },
     dispose() {
       disposeObject3D(scene);
@@ -786,4 +807,5 @@ export async function createIntroScene(
       renderer.dispose();
     },
   };
+  return handle;
 }

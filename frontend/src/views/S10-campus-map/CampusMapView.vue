@@ -11,6 +11,7 @@ import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState } from "@/components/states";
 import { firstReadyTarget, placeholderCheckFor } from "@/router/readiness";
 import { useAuthStore } from "@/stores/auth";
+import { useDemoStore } from "@/stores/demo";
 import { useThemeStore } from "@/stores/theme";
 
 import BuildingDirectory from "./BuildingDirectory.vue";
@@ -89,6 +90,7 @@ const positionedBuildings = computed<PositionedBuilding[]>(() => {
 
 const { labSummaries, guide } = useCampusGuide(buildings, auth);
 
+const demo = useDemoStore();
 const themeStore = useThemeStore();
 const { time } = storeToRefs(themeStore);
 const sceneRef = ref<InstanceType<typeof CampusScene> | null>(null);
@@ -306,6 +308,7 @@ onBeforeUnmount(() => {
           ref="sceneRef"
           :time="time"
           :highlighted-slot="hoveredSlot"
+          :shot="demo.campusShot"
           @hover="handleMapHover"
           @select="handleSceneSelect"
         />

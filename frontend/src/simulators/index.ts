@@ -39,7 +39,12 @@ export interface SimulatorEntry<K extends SimulatorTypeKey> {
   run(input?: SimulatorConfigInput<K>): SimulatorTypes[K]["result"];
   withDefaults(config?: SimulatorConfigInput<K>): SimulatorTypes[K]["config"];
   validateConfig(config: SimulatorTypes[K]["config"]): void;
-  toSimulatorState(result: SimulatorTypes[K]["result"], t: number): SimulatorTypes[K]["state"];
+  /** rival은 나란히 돌린 상대의 결과. 대결이 있는 시뮬레이터만 쓴다. */
+  toSimulatorState(
+    result: SimulatorTypes[K]["result"],
+    t: number,
+    rival?: SimulatorTypes[K]["result"] | null,
+  ): SimulatorTypes[K]["state"];
   DEFAULT_CONFIG: SimulatorTypes[K]["config"];
 }
 

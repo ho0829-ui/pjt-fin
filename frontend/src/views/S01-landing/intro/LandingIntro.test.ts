@@ -10,7 +10,13 @@ import { INTRO } from "./timeline";
 
 const intro = vi.hoisted(() => ({ render: vi.fn<(time: number) => void>() }));
 vi.mock("./createIntroScene", () => ({
-  createIntroScene: async () => ({ render: intro.render, resize: vi.fn(), dispose: vi.fn() }),
+  createIntroScene: async () => ({
+    render: intro.render,
+    resize: vi.fn(),
+    warmUp: vi.fn(),
+    setPixelRatio: vi.fn(),
+    dispose: vi.fn(),
+  }),
 }));
 
 function stubMedia(matching: string[]): void {

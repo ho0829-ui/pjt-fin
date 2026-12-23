@@ -304,6 +304,31 @@ describe("simulator_state", () => {
     expect(JSON.parse(JSON.stringify(state))).toEqual(state); // 직렬화 가능
   });
 
+  it("끝까지 돌린 뒤에만 화면이 계산한 결과를 담고, 공동으로 오래 기다린 작업을 모두 적는다", () => {
+    const rr = run({ algorithm: "RR", quantum: 2 });
+    const sjf = run({
+      algorithm: "SJF",
+      processes: [
+        { id: "P1", arrival: 0, burst: 14 },
+        { id: "P2", arrival: 1, burst: 3 },
+        { id: "P3", arrival: 2, burst: 1 },
+        { id: "P4", arrival: 3, burst: 1 },
+        { id: "P5", arrival: 4, burst: 6 },
+      ],
+    });
+    expect(toSimulatorState(sjf, sjf.makespan - 1, rr)).not.toHaveProperty("result");
+    expect(toSimulatorState(sjf, sjf.makespan)).not.toHaveProperty("rival_result");
+    expect(toSimulatorState(sjf, sjf.makespan, rr)).toMatchObject({
+      result: {
+        algorithm: "SJF",
+        avg_wait: 10.8,
+        wait: { P1: 0, P2: 15, P3: 12, P4: 12, P5: 15 },
+        longest_wait: ["P2", "P5"],
+      },
+      rival_result: { algorithm: "RR", avg_wait: 4 },
+    });
+  });
+
   it("문맥 교환 중에는 교환 대상을 switching_to로 담는다 (FCFS, context_switch 2, t=14)", () => {
     const state = toSimulatorState(run({ algorithm: "FCFS", context_switch: 2 }), 14);
     expect(state).toMatchObject({

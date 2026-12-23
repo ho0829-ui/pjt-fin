@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import dayUrl from "@/assets/campus/campus-day-v1.webp";
 import nightUrl from "@/assets/campus/campus-night-v1.webp";
-import type { CampusSceneHandle } from "@/three/createCampusScene";
+import type { CampusSceneHandle, CampusShot } from "@/three/createCampusScene";
 import { createFpsMonitor, detectDeviceQuality, type FpsMonitor } from "@/three/quality";
 import { isMobileViewport } from "@/views/S12-lab/labHelpers";
 
@@ -17,6 +17,8 @@ const props = defineProps<{
   time: CampusTime;
   /** 밝게 강조할 건물의 map_slot */
   highlightedSlot: string | null;
+  /** 발표 화면이 정한 카메라 */
+  shot?: CampusShot | null;
 }>();
 
 const emit = defineEmits<{
@@ -64,6 +66,7 @@ async function startScene(): Promise<void> {
     loadNightTextures: loadCampusNightTextures,
     onReady: () => {
       sceneReady.value = true;
+      if (props.shot) scene?.setShot(props.shot);
     },
     onError: dropScene,
     onHover: (slot) => emit("hover", slot),
@@ -101,6 +104,10 @@ watch(
     if (time === "night") nightRequested.value = true;
     scene?.setNight(time === "night");
   },
+);
+watch(
+  () => props.shot,
+  (shot) => scene?.setShot(shot ?? null),
 );
 watch(
   () => props.highlightedSlot,
