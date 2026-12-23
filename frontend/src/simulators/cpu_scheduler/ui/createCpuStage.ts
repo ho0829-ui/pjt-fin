@@ -34,6 +34,8 @@ import { type CpuActor, cpuLaneAt } from "./cpuStageModel";
 export interface CpuStageView {
   /** 위에서부터 줄 하나씩. 대결이면 둘이다. */
   lanes: readonly CpuSchedulerResult[];
+  /** 줄마다 간판에 적을 이름. 없으면 알고리즘 이름을 쓴다. */
+  signs?: readonly string[];
   tick: number;
   playing: boolean;
   intervalMs: number;
@@ -468,6 +470,7 @@ class Lane {
 
   update(
     result: CpuSchedulerResult,
+    sign: string,
     tick: number,
     fraction: number,
     unit: number,
@@ -532,10 +535,7 @@ class Lane {
     }
     this.slats.instanceMatrix.needsUpdate = true;
 
-    setMap(
-      this.sign.material,
-      this.decals.label({ text: result.config.algorithm, ink: this.colors.light }),
-    );
+    setMap(this.sign.material, this.decals.label({ text: sign, ink: this.colors.light }));
     const status = state.finished
       ? "모두 끝!"
       : state.switching
@@ -574,7 +574,18 @@ export function createCpuStage(
       const highest = view.lanes.length > 1 ? MAX_STACK_DUEL : MAX_STACK;
       const unit = Math.min(0.17, highest / longest);
       view.lanes.forEach((result, index) => {
-        lanes[index]?.update(result, view.tick, fraction, unit, view.playing, seconds, dt, now);
+        const sign = view.signs?.[index] ?? result.config.algorithm;
+        lanes[index]?.update(
+          result,
+          sign,
+          view.tick,
+          fraction,
+          unit,
+          view.playing,
+          seconds,
+          dt,
+          now,
+        );
       });
     },
   });

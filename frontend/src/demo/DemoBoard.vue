@@ -10,15 +10,15 @@ defineProps<{ kind: DemoBoardKind }>();
 const DATA_STEPS = [
   {
     name: "수집",
-    big: "579개",
-    unit: "위키백과 CS 개념",
-    lines: ["직접 만든 실험 자료 24편", "출처와 라이선스도 함께 저장"],
+    big: "24편 + 579개",
+    unit: "실험 자료 + 위키백과 개념",
+    lines: ["조교는 실험 자료로 답하고", "개념은 도서관 검색과 추천에"],
   },
   {
     name: "전처리",
     big: "거르고 다듬기",
     unit: "",
-    lines: ["인물·회사·목록 문서 빼기", "깨진 괄호와 빈칸 정리", "제목마다 자르기 (최대 1,200자)"],
+    lines: ["위키백과의 인물·회사 문서 빼기", "깨진 괄호와 빈칸 정리", "제목마다 자르기"],
   },
   {
     name: "저장·관리",
@@ -30,7 +30,7 @@ const DATA_STEPS = [
     name: "검색",
     big: "5조각",
     unit: "질문마다 골라서 전달",
-    lines: ["뜻으로 찾기 + 글자로 찾기", "지금 하는 실험을 먼저"],
+    lines: ["뜻으로 찾기 + 글자로 찾기", "실험 자료에서만, 지금 실험 먼저"],
   },
 ] as const;
 const FOUND = ["자주 하는 오해", "결과 해석", "실험 방법", "관찰 포인트"] as const;
@@ -65,7 +65,7 @@ const TEAM_STEPS = [
 <template>
   <section class="board" :data-testid="`demo-board-${kind}`">
     <div v-if="kind === 'data'" class="board__inner">
-      <h2>조교에게 줄 자료는 이렇게 준비했어요</h2>
+      <h2>AI가 쓸 자료는 이렇게 준비했어요</h2>
       <ol class="flow">
         <li v-for="(step, i) in DATA_STEPS" :key="step.name" class="card" :style="{ '--i': i }">
           <span class="card__name">{{ step.name }}</span>
