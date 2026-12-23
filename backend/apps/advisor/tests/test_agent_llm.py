@@ -822,6 +822,7 @@ def test_question_key_replacement_keeps_other_words(text: str) -> None:
         ("문제 풀이 q1에서", "문제 풀이에서"),
         ("q1 문제 풀이를", "문제 풀이를"),
         ("q1번 풀이가", "문제 풀이가"),
+        ("q1 풀이과정을 봐요", "문제 풀이과정을 봐요"),
     ],
 )
 def test_question_key_replacement_fits_particle_and_prefix(text: str, expected: str) -> None:

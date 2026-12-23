@@ -295,6 +295,66 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
   });
 
+  it("채점 중에는 다음 화면 버튼이 눌리지 않고, 늦게 온 답 저장 응답이 끝낸 실험을 되돌리지 않는다", async () => {
+    const slugs = ["cpu-scheduling", "b", "c"];
+    vi.mocked(getBuilding).mockResolvedValue({
+      experiments: slugs.map((slug) => ({ slug })),
+    } as BuildingDetail);
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 901, key: "q1", kind: "predict", body: "질문", choices: ["RR", "SJF"] },
+    ]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      status: "in_progress",
+      attempts: 0,
+      last_state: null,
+    } as unknown as experimentsApi.ExperimentProgress);
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
+    const late: (() => void)[] = [];
+    vi.mocked(experimentsApi.putExperimentProgress).mockImplementation((_slug, { status }) => {
+      const saved = { status } as experimentsApi.ExperimentProgress;
+      return status === "completed"
+        ? Promise.resolve(saved)
+        : new Promise((resolve) => late.push(() => resolve(saved)));
+    });
+    let grade!: () => void;
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockReturnValue(
+      new Promise((resolve) => {
+        grade = () =>
+          resolve({
+            attempt_id: 1,
+            saved: true,
+            question_id: 901,
+            is_correct: true,
+            answer: "RR",
+            explanation: "해설",
+            misconception: null,
+            created_at: "2026-12-19T00:00:00Z",
+          });
+      }),
+    );
+    const { wrapper } = await mountS13(undefined, { authenticated: true });
+    await flushPromises();
+    for (const id of ["intro-next-btn", "operate-next-btn", "quiz-choice-0", "quiz-next-btn"]) {
+      await wrapper.get(`[data-testid='${id}']`).trigger("click");
+      await flushPromises();
+    }
+    expect(wrapper.find("[data-testid='go-s14-btn']").exists()).toBe(false);
+    expect(wrapper.get("[data-testid='step-result']").text()).toContain("채점 중…");
+
+    grade();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='go-s14-btn']").exists()).toBe(true);
+    const room = () => wrapper.findComponent(ExperimentScene).props("roomStage");
+    expect(room()).toBe(roomStageFor(1 / slugs.length));
+
+    expect(late.length).toBeGreaterThan(0);
+    late.forEach((respond) => respond());
+    await flushPromises();
+    expect(room()).toBe(roomStageFor(1 / slugs.length));
+    vi.mocked(getBuilding).mockResolvedValue({ experiments: [] } as unknown as BuildingDetail);
+  });
+
   it("설명을 넘겨도 연구실에 물건이 들어오지 않고, 전에 끝낸 실험은 채워진 채로 연다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({ content: "## 개념 소개\n하나.\n\n## 결과 해석\n둘." }),
@@ -2054,6 +2114,52 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     }
     wrapper.unmount();
     vi.useRealTimers();
+  });
+
+  it("3D 무대가 있는 실험을 과제로 열면 새 설명 카드가 펼쳐져 있고, 그냥 열면 접혀 있다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        slug: "virtual-memory-and-paging",
+        type_key: "panel",
+        config: { steps: [{ title: "1단계", body: "원래 카드" }] },
+      }),
+    );
+    vi.mocked(advisorApi.getAdvisorAssignment).mockResolvedValue({
+      id: 43,
+      experiment_id: 1,
+      experiment_slug: "virtual-memory-and-paging",
+      experiment_title: "가상 메모리와 페이지 교체",
+      building_slug: "os",
+      type_key: "panel",
+      kind: "misconception_lab",
+      misconception_id: "more-frames",
+      misconception: "자리를 늘리면 폴트가 늘 줄어든다",
+      reason: "카드를 읽어 보세요.",
+      status: "assigned",
+      due_at: null,
+      created_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+      simulator_config: { steps: [{ title: "새 설명", body: "과제 카드" }] },
+      questions: [],
+    });
+    const cards = async (path: string) => {
+      const { wrapper } = await mountS13(path, { authenticated: true });
+      await flushPromises();
+      await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      const details = wrapper.get(".panel-cards");
+      const seen = { open: details.attributes("open") !== undefined, text: details.text() };
+      wrapper.unmount();
+      return seen;
+    };
+
+    const opened = await cards("/experiments/virtual-memory-and-paging?assignment=43");
+    expect(opened.open).toBe(true);
+    expect(opened.text).toContain("과제 카드");
+    const plain = await cards("/experiments/virtual-memory-and-paging");
+    expect(plain.open).toBe(false);
+    expect(plain.text).toContain("원래 카드");
   });
 
   it("같은 slug에서 ?assignment=만 바뀔 때 늦은 제출 응답이 새 세션을 completed나 ③ 잠금으로 만들지 않는다", async () => {

@@ -43,7 +43,7 @@ _QUESTION_KEY_RE = re.compile(
     r"(?<![A-Za-z0-9_.])(?P<key>[qQ]\d+)(?![A-Za-z0-9_])"
     r"(?!\.[A-Za-z0-9_]|\s*[=\[]|\([A-Za-z0-9_)])"  # code: q1.x, q1 = 3, q1[0], q1(x)
     r"(?P<after>(?:\s*번)?\s*(?:(?:문제|문항|퀴즈)(?:\s*풀이)?|풀이)|번)?"
-    r"(?P<josa>은|을|과|으로|이(?![가-힣]))?"
+    r"(?P<josa>은|을|과(?!정)|으로|이(?![가-힣]))?"
 )
 # "문제 풀이" ends in a vowel; 는/가/를/와/로 already fit and are left as they are.
 _JOSA_AFTER_VOWEL = {"은": "는", "이": "가", "을": "를", "과": "와", "으로": "로"}
