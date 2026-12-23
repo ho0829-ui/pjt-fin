@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { detectDeviceQuality } from "@/three/quality";
 import { readSavedViewMode } from "@/views/S12-lab/labHelpers";
@@ -164,7 +164,10 @@ function replyMessage(round: TcpRound): string {
   if (pending.value.length === round.sent.length) return "마지막 ACK까지 돌아왔어요";
   const back = `ACK ${round.acks.length}개가 돌아왔어요`;
   if (!reno) return back;
-  return `${back}. 다음엔 ${renoNext(round).cwnd === round.cwnd * 2 ? "두 배로!" : "조심조심 늘려요"}`;
+  const next = renoNext(round).cwnd;
+  const change =
+    next === round.cwnd * 2 ? "두 배로!" : next === round.cwnd + 1 ? "하나만 더!" : `${next}개로!`;
+  return `${back}. 다음엔 ${change}`;
 }
 
 const finishMessage = computed(() => {
@@ -353,8 +356,20 @@ const columns = computed<Column[]>(() => {
       : column;
   });
 });
-const ceiling = computed(() => Math.max(10, ...columns.value.map(({ round }) => round.cwnd)));
+/** 막대 위에 숫자가 들어갈 자리를 남긴다. */
+const ceiling = computed(() => 1.25 * Math.max(9, ...columns.value.map(({ round }) => round.cwnd)));
 const heightOf = (count: number) => `${(count / ceiling.value) * 100}%`;
+/** 칸이 많아 옆으로 넘치면 지금 칸이 보이게 민다. */
+const plotRef = ref<HTMLElement | null>(null);
+watch(
+  () => columns.value.length,
+  async (count) => {
+    await nextTick();
+    const plot = plotRef.value;
+    const now = plot?.children[count - 1] as HTMLElement | undefined;
+    if (plot) plot.scrollLeft = now ? now.offsetLeft + now.offsetWidth - plot.clientWidth : 0;
+  },
+);
 const describe = ({ round, idle, lost, signal }: Column, index: number) =>
   idle
     ? `${index + 1}번째 RTT, 타임아웃을 기다림`
@@ -477,7 +492,9 @@ onBeforeUnmount(() => {
         </div>
         <div class="d-flex gap-2">
           <button type="button" class="btn tcp__play" data-testid="tcp-play" @click="toggle">
-            {{ playing ? "일시정지" : finished ? "다시 하기" : started ? "▶ 이어서" : "▶ 시작" }}
+            {{
+              playing ? "일시정지" : finished ? "다시 하기" : started ? "▶ 이어서 하기" : "▶ 시작"
+            }}
           </button>
           <button
             type="button"
@@ -567,7 +584,7 @@ onBeforeUnmount(() => {
           <span class="chart__key chart__key--lost">잃음</span>
           <span class="chart__note">RTT 한 번을 한 걸음으로 줄인 모형이에요</span>
         </figcaption>
-        <ol class="chart__plot" aria-label="RTT마다 보낸 개수">
+        <ol ref="plotRef" class="chart__plot" aria-label="RTT마다 보낸 개수">
           <li
             v-for="(column, index) in columns"
             :key="index"
@@ -593,14 +610,20 @@ onBeforeUnmount(() => {
                   />
                 </i>
               </span>
-              <span v-if="column.signal" class="chart__signal">{{ column.signal }}</span>
               <span
                 v-if="column.round.ssthresh !== null"
                 class="chart__line"
                 :style="{ bottom: heightOf(column.round.ssthresh) }"
               />
+              <span
+                v-if="rwnd < MAX_WINDOW"
+                class="chart__line chart__line--rwnd"
+                :style="{ bottom: heightOf(rwnd) }"
+              />
             </span>
-            <span class="chart__rtt">{{ index + 1 }}</span>
+            <span class="chart__rtt" :class="{ 'chart__rtt--signal': column.signal }">
+              {{ column.signal ?? index + 1 }}
+            </span>
           </li>
           <li
             v-for="n in Math.max(0, MIN_COLUMNS - columns.length)"
@@ -608,15 +631,15 @@ onBeforeUnmount(() => {
             class="chart__column"
             aria-hidden="true"
           >
-            <span class="chart__area" />
+            <span class="chart__area">
+              <span
+                v-if="rwnd < MAX_WINDOW"
+                class="chart__line chart__line--rwnd"
+                :style="{ bottom: heightOf(rwnd) }"
+              />
+            </span>
             <span class="chart__rtt">{{ columns.length + n }}</span>
           </li>
-          <li
-            v-if="rwnd < MAX_WINDOW"
-            class="chart__limit"
-            aria-hidden="true"
-            :style="{ '--at': rwnd / ceiling }"
-          />
         </ol>
       </figure>
     </div>
@@ -827,6 +850,16 @@ onBeforeUnmount(() => {
   transform: none;
 }
 
+.tcp__stage--flat .tcp__choices {
+  width: min(100%, 26rem);
+}
+
+.tcp__stage--flat .tcp__choice {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 0.25rem;
+}
+
 .tcp__choice {
   display: flex;
   flex-direction: column;
@@ -858,7 +891,7 @@ onBeforeUnmount(() => {
 
 .flow {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
   width: 100%;
 }
@@ -888,6 +921,31 @@ onBeforeUnmount(() => {
   padding: 0;
   margin: 0;
   list-style: none;
+}
+
+@media (max-width: 767.98px) {
+  .flow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .flow__spot {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.375rem;
+    min-height: 0;
+    padding: 0.625rem 0.875rem;
+  }
+
+  .flow__spot p {
+    margin: 0;
+  }
+
+  /* 패킷이 없을 때도 한 줄 자리를 남겨 아래 버튼이 오르내리지 않게 한다. */
+  .flow__spot ul {
+    grid-column: 1 / -1;
+    min-height: 2rem;
+  }
 }
 
 .flow__acks {
@@ -943,7 +1001,7 @@ onBeforeUnmount(() => {
   margin-right: 0.375rem;
   vertical-align: middle;
   content: "";
-  border-top: 2px dashed var(--color-ink-strong);
+  border-top: 2px solid var(--color-ink-muted);
 }
 
 .chart__key--rwnd::before {
@@ -974,7 +1032,7 @@ onBeforeUnmount(() => {
 .chart__column {
   position: relative;
   display: flex;
-  flex: 1 0 2.75rem;
+  flex: 1 0 4.25rem;
   flex-direction: column;
   min-width: 0;
   padding-top: 1.25rem;
@@ -1067,19 +1125,6 @@ onBeforeUnmount(() => {
   background-color: var(--color-building-lounge);
 }
 
-.chart__signal {
-  position: absolute;
-  top: -1.25rem;
-  right: 0;
-  left: 0;
-  z-index: 1;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--color-building-lounge) 60%, var(--color-ink-strong));
-  text-align: center;
-  white-space: nowrap;
-}
-
 .chart__idle {
   align-self: center;
   font-size: 0.75rem;
@@ -1090,15 +1135,11 @@ onBeforeUnmount(() => {
   position: absolute;
   right: 0;
   left: 0;
-  border-top: 2px dashed var(--color-ink-strong);
+  border-top: 2px solid var(--color-ink-muted);
 }
 
-.chart__limit {
-  position: absolute;
-  right: 0;
-  bottom: calc(1.25rem + 2px + 5rem * var(--at));
-  left: 0;
-  border-top: 2px solid var(--color-building-control-room);
+.chart__line--rwnd {
+  border-color: var(--color-building-control-room);
 }
 
 .chart__rtt {
@@ -1107,6 +1148,12 @@ onBeforeUnmount(() => {
   line-height: 1.25rem;
   color: var(--color-ink-muted);
   text-align: center;
+  white-space: nowrap;
+}
+
+.chart__rtt--signal {
+  font-weight: 700;
+  color: color-mix(in srgb, var(--color-building-lounge) 60%, var(--color-ink-strong));
 }
 
 @keyframes grow {

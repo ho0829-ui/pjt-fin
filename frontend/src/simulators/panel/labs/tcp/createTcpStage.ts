@@ -90,16 +90,17 @@ const cellSpot = (index: number) =>
   new THREE.Vector3(
     SHELF_X + ((index % 4) - 1.5) * CELL,
     SHELF_Y + 0.07 + Math.floor(index / 4) * CELL,
-    SHELF_Z,
+    SHELF_Z + 0.17,
   );
-/** 떨어진 것이 뒹구는 바닥. 앞줄부터 채운다. */
+/** 떨어진 것이 뒹구는 바닥. 여덟을 넘으면 그 위에 쌓인다. */
 const floorSpot = (index: number, count: number, around: number) => {
   const perRow = Math.min(count, ROW);
   const column = (index % ROW) - (perRow - 1) / 2;
+  const layer = Math.floor(index / ROW);
   return new THREE.Vector3(
-    around + column * 0.92,
-    0,
-    2.5 + Math.floor(index / ROW) * 0.95 + (index % 2) * 0.16,
+    around + (column + layer * 0.4) * 0.86,
+    layer * BOX,
+    2.24 + (index % 2) * 0.14,
   );
 };
 
@@ -329,9 +330,9 @@ export function createTcpStage(
   put(block([3.1, 3.55, 0.8], shell, 0.2), SENDER_X, 2.05, consoleZ);
   put(block([3.16, 0.07, 0.86], stripe, 0.03), SENDER_X, 2.18, consoleZ);
   monitor(SENDER_X, 2.98, consoleFace + 0.02, 2.7, 1.3);
-  const senderName = text(0.42, SENDER_X, 3.3, consoleFace + 0.12);
-  const senderCwnd = text(0.62, SENDER_X, 2.93, consoleFace + 0.12);
-  const senderLeft = text(0.36, SENDER_X, 2.55, consoleFace + 0.12);
+  const senderName = text(0.44, SENDER_X, 3.33, consoleFace + 0.12);
+  const senderCwnd = text(0.68, SENDER_X, 2.96, consoleFace + 0.12);
+  const senderLeft = text(0.44, SENDER_X, 2.57, consoleFace + 0.12);
   write(senderName, "보내는 컴퓨터");
   // 상자가 나오는 문
   put(flat(block([1.26, 1.06, 0.04], cabinet, 0.018)), SENDER_X, 1.42, consoleFace + 0.01);
@@ -479,8 +480,8 @@ export function createTcpStage(
   put(block([2.56, 0.07, 1.98], stripe, 0.03), 0, 0.42, 0);
   put(block([2.56, 0.07, 1.98], stripe, 0.03), 0, 1.98, 0);
   monitor(0, 2.46, routerFace + 0.02, 2.14, 0.84);
-  const routerName = text(0.36, 0, 2.64, routerFace + 0.12);
-  const routerState = text(0.5, 0, 2.34, routerFace + 0.12);
+  const routerName = text(0.4, 0, 2.65, routerFace + 0.12);
+  const routerState = text(0.56, 0, 2.32, routerFace + 0.12);
   write(routerName, "라우터");
   // 칸 표시등이 놓이는 안쪽 판
   put(flat(block([2.12, 1.1, 0.03], seam, 0.014)), 0, 1.2, routerFace + 0.002);
@@ -523,11 +524,11 @@ export function createTcpStage(
   // 길을 막는 바리케이드. 위에서 떨어진다.
   const barrier = new THREE.Group();
   const coral = clay(bad, { roughness: 0.45 });
-  const post = block([0.36, 1.3, 1.36], coral, 0.12);
+  const post = block([0.5, 1.3, 1.36], coral, 0.12);
   post.position.y = 0.65;
   barrier.add(post);
   for (const y of [0.34, 0.94]) {
-    const band = flat(block([0.38, 0.2, 1.38], shell, 0.06));
+    const band = flat(block([0.52, 0.2, 1.38], shell, 0.06));
     band.position.y = y;
     barrier.add(band);
   }
@@ -577,8 +578,8 @@ export function createTcpStage(
   put(block([shelfW + 0.1, 1.1, 0.86], shell, 0.2), SHELF_X, headY, SHELF_Z);
   put(block([shelfW + 0.16, 0.07, 0.92], stripe, 0.03), SHELF_X, headY - 0.46, SHELF_Z);
   monitor(SHELF_X, headY + 0.05, SHELF_Z + 0.45, shelfW - 0.3, 0.84);
-  const receiverName = text(0.38, SHELF_X, headY + 0.23, SHELF_Z + 0.55);
-  const receiverState = text(0.42, SHELF_X, headY - 0.1, SHELF_Z + 0.55);
+  const receiverName = text(0.44, SHELF_X, headY + 0.24, SHELF_Z + 0.55);
+  const receiverState = text(0.52, SHELF_X, headY - 0.12, SHELF_Z + 0.55);
   write(receiverName, "받는 컴퓨터");
 
   // --- ACK 레일 ---
@@ -614,14 +615,17 @@ export function createTcpStage(
     const mesh = new THREE.Mesh(ackShape, ackSkins.ok);
     mesh.castShadow = true;
     const words = new THREE.Mesh(ackFace, decalMaterial());
-    words.position.z = 0.165;
+    words.position.set(0, 0.01, 0.165);
     mesh.add(words);
+    // 내려다보는 카메라 쪽으로 숫자를 들어 보인다.
+    mesh.rotation.x = -0.36;
     mesh.visible = false;
     return { mesh: put(mesh, 0, 0, 0), words };
   });
-  const dupSign = labelSprite(0.56);
-  dupSign.visible = false;
-  scene.add(dupSign);
+  /** 맨 앞 ACK 위의 이름표. 같은 번호가 되풀이되면 그쪽을 가리킨다. */
+  const ackSign = labelSprite(0.56);
+  ackSign.visible = false;
+  scene.add(ackSign);
 
   // --- 상자 친구들 ---
   const boxShape = roundedBox([BOX, BOX, BOX], 0.15);
@@ -784,7 +788,9 @@ export function createTcpStage(
       position.z = THREE.MathUtils.lerp(0, ground.z, smooth(drop));
       const down = drop * drop;
       position.y =
-        THREE.MathUtils.lerp(spot.y, 0, down) + bump(drop) * 0.9 + bump((k - 0.92) / 0.08) * 0.12;
+        THREE.MathUtils.lerp(spot.y, ground.y, down) +
+        bump(drop) * 0.9 +
+        bump((k - 0.92) / 0.08) * 0.12;
       tilt = (1 - drop) * 0.2 - drop * Math.PI * 2;
       mood = "angry";
       if (drop >= 1) {
@@ -796,7 +802,7 @@ export function createTcpStage(
           });
       }
     }
-    return { position, mood, scale: 1, tilt, resting: k >= 0.95 };
+    return { position, mood, scale: 1, tilt, resting: k >= 0.95 && ground.y === 0 };
   }
 
   function movePackets(now: number, dt: number, current: TcpStageView): void {
@@ -821,25 +827,30 @@ export function createTcpStage(
           : passing(packet, index, sent.length, landing(sent, lost, index), time);
       if (beat !== "arrive") {
         pose.position.y += lostIndex < 0 ? Math.abs(Math.sin(now * 5 + index * 0.7)) * 0.05 : 0;
-        pose.resting = lostIndex >= 0;
+        pose.resting &&= lostIndex >= 0;
       }
       packet.pose("road", pose, true, dt, now);
     });
 
-    // 승강장에서 차례를 기다리는 상자. 묶음이 길면 자리를 비켜 준다.
-    const waiting = current.pending.filter((seq) => !placed.has(seq));
-    const room = busy && sent.length > 4 ? 0 : DOCK_COUNT;
-    waiting.slice(0, room).forEach((seq, index) => {
+    // 승강장에서 차례를 기다리는 상자. 앞이 떠난 다음에 당겨 앉고, 묶음이 길면 자리를 비켜 준다.
+    const leaving = beat === "send" && t < 0.6;
+    const line = leaving ? current.pending.slice(0, DOCK_COUNT) : current.pending;
+    const waiting = line
+      .map((seq, index) => ({ seq, index }))
+      .filter(({ seq }) => !placed.has(seq))
+      .map(({ seq, index }, order) => ({ seq, spot: leaving ? index : order }))
+      .slice(0, busy && sent.length > 4 ? 0 : DOCK_COUNT);
+    for (const { seq, spot } of waiting) {
       placed.add(seq);
       const pose: Pose = {
-        position: dockSpot(index),
+        position: dockSpot(spot),
         mood: current.shaken < 3 ? "asleep" : "calm",
         scale: 1,
         tilt: 0,
         resting: true,
       };
       packetOf(seq).pose("dock", pose, false, dt, now);
-    });
+    }
     if (current.pending.length === 0) celebrate(current, placed, now, dt);
     for (const [seq, packet] of packets) if (!placed.has(seq)) packet.hide(dt);
   }
@@ -880,8 +891,8 @@ export function createTcpStage(
   function moveAcks({ round, beat }: TcpStageView): void {
     const acks = beat === "reply" && round ? round.acks : [];
     const wanted = round && round.lost.length > 0 ? Math.min(...round.lost.map((l) => l.seq)) : -1;
-    const repeats = acks.filter((ack) => ack === wanted).length - 1;
     let seen = 0;
+    let dup = false;
     let lead: THREE.Vector3 | null = null;
     ackCards.forEach(({ mesh, words }, index) => {
       const ack = acks[index];
@@ -905,14 +916,24 @@ export function createTcpStage(
         ACK_Z,
       );
       setMap(words.material, numbers.get(String(ack)));
-      if (again && k > 0) lead ??= mesh.position;
+      if (k > 0 && (again || !lead)) {
+        if (again && !dup) lead = null;
+        lead ??= mesh.position;
+        dup ||= again;
+      }
     });
-    dupSign.visible = lead !== null && repeats >= 3;
-    if (lead && dupSign.visible) {
-      const at = lead as THREE.Vector3;
-      setMap(dupSign.material, decals.label({ text: `ACK ${wanted} 또!`, fill: hex(bad), ink }));
-      dupSign.position.set(at.x, ACK_Y + 0.86, ACK_Z);
-    }
+    ackSign.visible = lead !== null;
+    if (!lead) return;
+    const at = lead as THREE.Vector3;
+    setMap(
+      ackSign.material,
+      decals.label(
+        dup
+          ? { text: `ACK ${wanted} 또!`, fill: hex(bad), ink }
+          : { text: "ACK", fill: hex(good), ink },
+      ),
+    );
+    ackSign.position.set(at.x, ACK_Y + 0.88, ACK_Z);
   }
 
   function greet({ beat }: TcpStageView): void {
@@ -977,8 +998,11 @@ export function createTcpStage(
     );
     const blocked = lost.some(({ why }) => why === "block") && beat !== "reply";
     const down = blocked && !(beat === "wait" && t > 0.8);
-    barrier.visible = down || barrier.position.y < 6;
-    barrier.position.y = damp(barrier.position.y, down ? ROAD_Y : 7, down ? 11 : 5, dt);
+    // 위에서 쿵 떨어지고, 치울 때는 그 자리에서 작아진다.
+    const size = damp(barrier.scale.x, down ? 1 : 0.001, down ? 40 : 9, dt);
+    barrier.scale.setScalar(size);
+    barrier.visible = size > 0.02;
+    barrier.position.y = barrier.visible ? damp(barrier.position.y, ROAD_Y, 11, dt) : ROAD_Y + 2.4;
   }
 
   function tick(current: TcpStageView, dt: number, now: number): void {
@@ -1014,8 +1038,10 @@ export function createTcpStage(
     hand.rotation.z = -turn * Math.PI * 2;
     if (waiting && turn >= 1) once("ring", () => (ringing = 1));
     ringing = damp(ringing, 0, 2.2, dt);
+    // 기다리는 동안에는 시계가 커져서 눈에 띈다.
+    clock.scale.setScalar(damp(clock.scale.x, waiting ? 1.4 : 1, 7, dt));
     clock.rotation.z = Math.sin(now * 46) * 0.16 * ringing;
-    clock.position.y = 4.32 + Math.abs(Math.sin(now * 20)) * 0.1 * ringing;
+    clock.position.y = 3.82 + clock.scale.x * 0.5 + Math.abs(Math.sin(now * 20)) * 0.1 * ringing;
     bellTint.emissiveIntensity = 0.05 + ringing * 0.9;
 
     write(senderCwnd, current.cwnd === null ? "안녕!" : `cwnd ${current.cwnd}`, hex(warm));
@@ -1043,8 +1069,9 @@ export function createTcpStage(
       view = next;
     },
     dispose() {
-      for (const { mesh } of slats) mesh.dispose();
-      sparks.mesh.dispose();
+      scene.traverse((object) => {
+        if (object instanceof THREE.InstancedMesh) object.dispose();
+      });
       for (const material of [...skins, ...Object.values(ackSkins)]) material.dispose();
       for (const geometry of [boxShape, faceShape, numberShape]) geometry.dispose();
       footprint.geometry.dispose();

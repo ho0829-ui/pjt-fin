@@ -78,6 +78,8 @@ describe("TcpLab", () => {
   it("Reno는 9 RTT 동안 1개를 잃고, 그래프에 구간과 cwnd가 남는다", async () => {
     const wrapper = mount(TcpLab);
     await get(wrapper, "tcp-player-RENO").trigger("click");
+    await until(wrapper, "ACK 4개가 돌아왔어요. 다음엔 두 배로!");
+    await until(wrapper, "ACK 8개가 돌아왔어요. 다음엔 하나만 더!");
     await until(wrapper, "9 RTT 만에 다 보냈어요. 1개 잃음");
     const chart = get(wrapper, "tcp-chart");
     expect(chart.findAll(".chart__bar strong").map((bar) => bar.text())).toEqual(
