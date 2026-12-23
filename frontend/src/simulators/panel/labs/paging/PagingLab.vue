@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { PROCESS_COLOR_TOKENS } from "@/simulators/cpu_scheduler/ui/cpuHelpers";
 import { detectDeviceQuality } from "@/three/quality";
@@ -138,7 +138,10 @@ function advance(): void {
 function evict(page: number): void {
   const slot = frames.value.indexOf(page);
   if (!choosing.value || slot < 0) return;
+  const byButton = slotsRef.value?.contains(document.activeElement);
   commit(requestPage(frames.value, wanted.value!, slot)!);
+  // 고른 자리 버튼은 곧 잠기므로, 키보드로 고르던 초점을 시작 버튼으로 옮겨 둔다.
+  if (byButton) void nextTick(() => playRef.value?.focus());
 }
 
 function reset(): void {
@@ -194,6 +197,8 @@ defineExpose({ getLabState });
 
 // --- 3D 무대. 못 열면 아래 자리 버튼만으로 같은 실험을 한다. ---
 const canvasRef = ref<HTMLCanvasElement | null>(null);
+const slotsRef = ref<HTMLElement | null>(null);
+const playRef = ref<HTMLButtonElement | null>(null);
 const stageOn = ref(false);
 let stage: PagingStageHandle | null = null;
 let unmounted = false;
@@ -275,7 +280,13 @@ const colorOf = (page: number | null) =>
           </button>
         </div>
         <div class="d-flex gap-2">
-          <button type="button" class="btn paging__play" data-testid="paging-play" @click="toggle">
+          <button
+            ref="playRef"
+            type="button"
+            class="btn paging__play"
+            data-testid="paging-play"
+            @click="toggle"
+          >
             {{ playing ? "일시정지" : finished ? "다시 하기" : "▶ 시작" }}
           </button>
           <button
@@ -320,7 +331,7 @@ const colorOf = (page: number | null) =>
 
       <div class="paging__stage sim-scene" :class="{ 'paging__stage--flat': !stageOn }">
         <canvas ref="canvasRef" class="paging__canvas" aria-hidden="true" />
-        <div class="paging__slots" role="group" aria-label="책상(RAM) 자리">
+        <div ref="slotsRef" class="paging__slots" role="group" aria-label="책상(RAM) 자리">
           <button
             v-for="(page, index) in frames"
             :key="index"
@@ -496,7 +507,7 @@ const colorOf = (page: number | null) =>
 
 .paging__stage {
   position: relative;
-  min-height: 22rem;
+  min-height: 16rem;
   overflow: hidden;
   border-radius: 1.5rem;
 }
@@ -576,6 +587,10 @@ const colorOf = (page: number | null) =>
 .paging__slot--ask {
   outline: 3px solid var(--color-building-lounge);
   outline-offset: 3px;
+}
+
+.paging__slot:focus-visible {
+  outline: 4px solid var(--color-ink-strong);
 }
 
 .paging__title {

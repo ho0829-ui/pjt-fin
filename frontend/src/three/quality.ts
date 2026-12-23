@@ -62,6 +62,19 @@ export function pickQuality(input: QualityInput): QualityTier {
   return input.isMobile ? "medium" : "high";
 }
 
+/**
+ * 벤치마크 목록보다 새로 나온 그래픽 카드의 등급. 목록에 없다고 2D로 보내면 최신 컴퓨터일수록 3D를 못 본다.
+ * 이름으로 확실히 아는 제품군만 받고, 나머지는 null(전처럼 2D)이다. 느리면 fps 모니터가 내린다.
+ */
+export function unlistedGpuTier(gpu: string | undefined): number | null {
+  if (!gpu || /swiftshader|llvmpipe|basic render|software/i.test(gpu)) return null;
+  if (/geforce rtx \d{4}|radeon rx \d{4}/i.test(gpu)) return 3;
+  // 노트북 내장 그래픽: Core Ultra, 라이젠 AI, 스냅드래곤 X
+  if (/intel(\(r\))? (arc|graphics)|radeon(\(tm\))? (\d{3}m|graphics)|adreno.* x\d/i.test(gpu))
+    return 2;
+  return null;
+}
+
 export function stepDownQuality(current: ActiveQualityTier): ActiveQualityTier | null {
   if (current === "high") return "medium";
   if (current === "medium") return "low";
@@ -200,18 +213,14 @@ export async function detectDeviceQuality(options: {
     if (result !== null && !timedOut && result.type === "WEBGL_UNSUPPORTED") {
       return { quality: "2d", tier: null, reason: "webgl-unsupported" };
     }
-    if (
-      timedOut ||
-      result === null ||
-      benchmarkLoadFailed ||
-      result.type === "FALLBACK" ||
-      result.type === "SSR"
-    ) {
+    if (timedOut || result === null || benchmarkLoadFailed || result.type === "SSR") {
       return detectFailed();
     }
+    const tier = result.type === "FALLBACK" ? unlistedGpuTier(result.gpu) : result.tier;
+    if (tier === null) return detectFailed();
 
     const entry: CachedGpuTier = {
-      tier: result.tier,
+      tier,
       isMobile: Boolean(result.isMobile),
       gpu: result.gpu,
     };
@@ -219,12 +228,12 @@ export async function detectDeviceQuality(options: {
 
     return withTierReason({
       quality: pickQuality({
-        tier: result.tier,
+        tier,
         isMobile: options.isMobile || Boolean(result.isMobile),
         webgl: true,
         userPref: options.userPref,
       }),
-      tier: result.tier,
+      tier,
       gpu: result.gpu,
     });
   } catch {

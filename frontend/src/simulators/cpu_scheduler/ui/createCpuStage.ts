@@ -212,14 +212,25 @@ class Worker {
     this.label.position.y = top + HEAD + 0.36;
   }
 
+  /** 이름표와 표정 그림은 무대가 함께 쓰므로 남겨 둔다. */
   dispose(): void {
     this.slabs.dispose();
+    this.group.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      (object.material as THREE.Material).dispose();
+    });
+    this.label.material.dispose();
   }
 }
 
 /** 맨 아래 판이 남은 비율 */
 function part0(remaining: number, count: number): number {
   return remaining - (count - 1);
+}
+
+function castNoShadow(root: THREE.Object3D): void {
+  root.traverse((o) => (o.castShadow = false));
 }
 
 class Lane {
@@ -249,8 +260,8 @@ class Lane {
       dark: string;
     },
     private readonly decals: DecalLibrary,
-    /** 뒤쪽 위에 올려 두는 줄이면 받침대를 단다. */
-    raised: boolean,
+    /** 뒤쪽 위에 올려 두는 줄이면 받침대를 달고, 아래 줄 뒤에 떨어질 그림자를 끈다. */
+    private readonly raised: boolean,
   ) {
     const add = (mesh: THREE.Object3D, x: number, y: number, z: number) => {
       mesh.position.set(x, y, z);
@@ -259,8 +270,6 @@ class Lane {
     };
     if (raised) {
       const deck = block([60, 0.36, 4.6], paint.floor, 0.1);
-      // 받침의 그림자가 아래 줄 뒤쪽에 띠로 남지 않게 한다.
-      deck.castShadow = false;
       add(deck, 0, -0.18, -0.2);
       add(block([60, 0.09, 0.05], paint.pipe, 0.02), 0, -0.12, 2.11);
     } else {
@@ -374,6 +383,7 @@ class Lane {
 
     this.sparks = new Sparks(110);
     this.group.add(this.sparks.mesh);
+    if (raised) castNoShadow(this.group);
   }
 
   /** 뒤쪽 계기판: 받침, 이음매가 있는 앞판, 안으로 들어간 화면, 양옆의 배관 */
@@ -485,6 +495,7 @@ class Lane {
         worker = new Worker(color, this.decals, this.colors.ink);
         this.workers.set(actor.id, worker);
         this.group.add(worker.group);
+        if (this.raised) castNoShadow(worker.group);
       }
       worker.update(actor, unit, dt, now, Math.min(0.5, seconds * 1.1));
     }
