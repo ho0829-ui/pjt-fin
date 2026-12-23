@@ -1101,7 +1101,7 @@ def create_demo_event(
     *,
     questions_count: int = 5,
     time_limit_sec: int = 15,
-    title: str = "CS 캠퍼스 데모 골든벨",
+    title: str = "컴원정 데모 골든벨",
     scheduled_at: datetime | None = None,
 ) -> GbEvent:
     if not (1 <= questions_count <= 30):

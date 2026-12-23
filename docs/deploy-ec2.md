@@ -131,7 +131,7 @@ GOOGLE_CLIENT_SECRET=
 ```
 
 - 빈칸으로 둔 항목은 건너뛴다. 메일을 쓰지 않으면 `MAIL_BACKEND` 줄도 지운다.
-- `MAIL_FROM`은 `CS 캠퍼스 <주소@gmail.com>`처럼 적는다. 주소는 `SMTP_USER`와 같게 한다.
+- `MAIL_FROM`은 `컴원정 <주소@gmail.com>`처럼 적는다. 주소는 `SMTP_USER`와 같게 한다.
 - `SMTP_HOST`(smtp.gmail.com)·`SMTP_PORT`(587)·`SMTP_USE_TLS`(1)는 Gmail 값이 기본이라 적지 않아도 된다. 465 포트는 지원하지 않는다.
 - 값 뒤에 설명을 붙이지 않는다. 설명은 `#`으로 시작하는 줄에 따로 적는다.
 
@@ -266,7 +266,7 @@ infra/ec2/dc.sh exec backend python manage.py shell -c "
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from apps.goldenbell.services import create_demo_event
-ev = create_demo_event(title='CS 캠퍼스 골든벨', scheduled_at=datetime(2026, 12, 24, 14, 0, tzinfo=ZoneInfo('Asia/Seoul')))
+ev = create_demo_event(title='컴원정 골든벨', scheduled_at=datetime(2026, 12, 24, 14, 0, tzinfo=ZoneInfo('Asia/Seoul')))
 print(ev.id, ev.scheduled_at)"
 ```
 

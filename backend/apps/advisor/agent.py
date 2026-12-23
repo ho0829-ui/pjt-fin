@@ -386,7 +386,7 @@ def _build_system_prompt(
     )
     way = "과제 실험의 글 카드를 읽으며" if is_panel else "시뮬레이터로 직접"
     return (
-        "당신은 CS 실험 캠퍼스의 지도교수 에이전트입니다. "
+        "당신은 CS 실험 서비스 '컴원정'의 지도교수 에이전트입니다. "
         f"학습자가 틀린 퀴즈에서 드러난 오개념을 {way} 확인하도록 재현 설정을 만들고 "
         "과제를 배정합니다.\n"
         f"- 최대 {max_steps}단계 안에 `build_simulator_config`로 설정을 검증한 뒤 "

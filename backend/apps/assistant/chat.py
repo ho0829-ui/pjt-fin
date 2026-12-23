@@ -197,7 +197,7 @@ def build_ta_messages(
         )
 
     system_prompt = (
-        "당신은 CS 실험 캠퍼스의 친절한 AI 조교입니다.\n"
+        "당신은 CS 실험 서비스 '컴원정'의 친절한 AI 조교입니다.\n"
         f"- 답변 단계 규칙: {hint_rule}\n"
         "- 안전 규칙: 컴퓨터공학·실험과 무관한 질문은 정중히 거절하세요.\n"
         f"- 경계 규칙: <<자료-{resolved_nonce}>>, <<화면-{resolved_nonce}>>, "
