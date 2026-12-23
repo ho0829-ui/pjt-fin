@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import { normalizeApiError } from "@/api/errors";
@@ -15,9 +15,15 @@ import {
 } from "@/views/S10-campus-map/goldenBellBanner";
 import GoldenBellBanner from "@/views/S10-campus-map/GoldenBellBanner.vue";
 
+import { canPlayIntro, shouldAutoPlayIntro } from "./intro/introGate";
 import { LANDING_FEATURES, SERVICE_TAGLINE } from "./landingContent";
 
+const LandingIntro = defineAsyncComponent(() => import("./intro/LandingIntro.vue"));
+
 const auth = useAuthStore();
+
+const introAvailable = canPlayIntro();
+const introOpen = ref(shouldAutoPlayIntro());
 
 const goldenBellEvents = ref<GbEvent[]>([]);
 const dismissedBannerKeys = ref<ReadonlySet<string>>(new Set());
@@ -92,6 +98,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="s01 d-flex flex-column flex-grow-1" data-testid="view-s01">
+    <LandingIntro v-if="introOpen" @done="introOpen = false" />
     <section class="s01-hero" aria-labelledby="s01-title">
       <div class="s01-hero__inner page-body d-flex flex-column justify-content-end gap-3">
         <p class="s01-hero__eyebrow small fw-semibold mb-0" data-testid="s01-eyebrow">
@@ -127,6 +134,15 @@ onBeforeUnmount(() => {
           >
             로그인
           </RouterLink>
+          <button
+            v-if="introAvailable"
+            type="button"
+            class="btn btn-lg btn-outline-light touch-btn s01-login"
+            data-testid="s01-intro-replay"
+            @click="introOpen = true"
+          >
+            ▶ 인트로 보기
+          </button>
         </div>
       </div>
     </section>
