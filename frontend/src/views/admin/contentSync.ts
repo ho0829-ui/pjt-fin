@@ -5,11 +5,23 @@ export const POLL_INTERVAL_MS = 3000;
 export const POLL_LIMIT_MS = 5 * 60_000;
 
 /** 서버의 결과 값(ok·invalid·conflict)과 화면 이름 */
-export const SYNC_STATUS: Record<string, { label: string; tag: string }> = {
+const SYNC_STATUS: Record<string, { label: string; tag: string }> = {
   ok: { label: "성공", tag: "tag--good" },
   invalid: { label: "콘텐츠 오류", tag: "tag--bad" },
   conflict: { label: "충돌", tag: "tag--bad" },
 };
+
+/** 글은 저장했지만 이어서 검색 자료를 만들다 실패한 결과. 서버는 `ok`와 실패 기록을 함께 준다. */
+const PARTIAL = { label: "일부 실패", tag: "tag--bad" };
+
+/** 최근 결과에 붙일 이름표 */
+export function lastResultTag(status: ContentSyncStatus): { label: string; tag: string } | null {
+  const last = status.last_result;
+  if (!last) return null;
+  if (last.status === "ok" && status.recent_failures.some((f) => f.message_id === last.message_id))
+    return PARTIAL;
+  return SYNC_STATUS[last.status] ?? { label: last.status, tag: "" };
+}
 
 /** 실패 기록의 영어 문구를 읽는 말로 바꾼다. 모르는 오류는 내부 문구를 그대로 내보이지 않는다. */
 export function describeFailure(reason: string): string {
@@ -36,6 +48,6 @@ export function describeOutcome(status: ContentSyncStatus, messageId: string | n
   if (!mine) return "작업은 끝났지만 결과를 찾지 못했어요. 최근 결과를 확인해 주세요.";
   if (mine.status !== "ok") return "콘텐츠에 문제가 있어 반영하지 않았어요.";
   return mine.total_changes === 0
-    ? "동기화가 끝났어요. 바뀐 내용은 없어요."
+    ? "동기화가 끝났어요. 글과 퀴즈는 바뀐 내용이 없어요."
     : `동기화가 끝났어요. ${mine.total_changes}개를 반영했어요.`;
 }

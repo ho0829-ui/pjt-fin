@@ -126,7 +126,8 @@ async function submitReview(): Promise<void> {
   try {
     const saved = await reviewSubmission(item.id, {
       status: chosen,
-      review_note: note.value.trim(),
+      // 채택한 뒤에는 작성자에게 의견을 보여 주는 화면이 없어 받지 않는다.
+      review_note: chosen === "rejected" ? note.value.trim() : "",
       expected_updated_at: item.updated_at,
     });
     if (disposed) return;
@@ -149,7 +150,9 @@ async function submitReview(): Promise<void> {
     if (disposed) return;
     const apiError = normalizeApiError(err);
     if (apiError.status === 409 || apiError.status === 404) {
-      finishReview();
+      // 409면 작성자가 고친 것일 수 있다. 같은 제출물을 다시 열 때 쓰던 의견이 남게 둔다.
+      if (apiError.status === 409) dialog.value?.close();
+      else finishReview();
       void reload();
       await showNotice(
         apiError.status === 404
@@ -322,38 +325,38 @@ onBeforeUnmount(() => {
       @confirm="submitReview"
     >
       <p class="fw-bold text-ink-strong mb-1">{{ target?.title }}</p>
-      <p class="mb-3">
+      <p :class="decision === 'accepted' ? 'mb-0' : 'mb-3'">
         {{
           decision === "accepted"
             ? "학회장에 공개되고 라운지에 토론 글이 생겨요. 되돌릴 수 없어요."
             : "작성자에게 의견이 보여요. 작성자가 고쳐서 다시 제출하기 전에는 되돌릴 수 없어요."
         }}
       </p>
-      <label for="a2-note" class="form-label fw-bold text-ink-strong">
-        의견 {{ decision === "accepted" ? "(선택)" : "" }}
-      </label>
-      <textarea
-        id="a2-note"
-        ref="noteInput"
-        v-model="note"
-        class="form-control"
-        :class="{ 'is-invalid': noteError }"
-        rows="4"
-        :maxlength="NOTE_MAX_LENGTH"
-        :disabled="saving"
-        :aria-invalid="noteError ? 'true' : undefined"
-        :aria-describedby="noteError ? 'a2-note-error' : undefined"
-        data-testid="a2-note"
-      />
-      <p
-        v-if="noteError"
-        id="a2-note-error"
-        class="invalid-feedback d-block mb-0"
-        role="alert"
-        data-testid="a2-note-error"
-      >
-        {{ noteError }}
-      </p>
+      <template v-if="decision === 'rejected'">
+        <label for="a2-note" class="form-label fw-bold text-ink-strong">의견</label>
+        <textarea
+          id="a2-note"
+          ref="noteInput"
+          v-model="note"
+          class="form-control"
+          :class="{ 'is-invalid': noteError }"
+          rows="4"
+          :maxlength="NOTE_MAX_LENGTH"
+          :disabled="saving"
+          :aria-invalid="noteError ? 'true' : undefined"
+          :aria-describedby="noteError ? 'a2-note-error' : undefined"
+          data-testid="a2-note"
+        />
+        <p
+          v-if="noteError"
+          id="a2-note-error"
+          class="invalid-feedback d-block mb-0"
+          role="alert"
+          data-testid="a2-note-error"
+        >
+          {{ noteError }}
+        </p>
+      </template>
     </AdminDialog>
   </div>
 </template>

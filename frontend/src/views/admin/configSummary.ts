@@ -24,7 +24,13 @@ function mapLabel(labels: Record<string, string>, value: unknown): string {
 }
 
 function percent(value: unknown): string {
-  return typeof value === "number" ? `${Math.round(value * 1000) / 10}%` : String(value);
+  if (typeof value !== "number") return String(value);
+  const rounded = Math.round(value * 1000) / 10;
+  // 소수 한 자리로는 0이 되는 작은 값은 앞의 두 숫자까지 보인다.
+  if (rounded === 0 && value > 0) {
+    return `${(value * 100).toLocaleString("ko-KR", { maximumSignificantDigits: 2 })}%`;
+  }
+  return `${rounded}%`;
 }
 
 function processList(value: unknown): string {
