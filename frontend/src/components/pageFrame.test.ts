@@ -1,9 +1,10 @@
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory } from "vue-router";
 
 import App from "@/App.vue";
+import HomeButton from "@/components/HomeButton.vue";
 import PageBar from "@/components/PageBar.vue";
 import { createCampusRouter } from "@/router";
 import { useAuthStore } from "@/stores/auth";
@@ -56,11 +57,40 @@ describe("모든 화면의 상단 줄", () => {
     );
   });
 
-  it("나가기 전에 묻는 연구동·실험 화면에서는 서비스 이름이 링크가 아니다", async () => {
+  it("어느 화면에서나 로고를 누르면 홈으로 간다", async () => {
     const brand = "[data-testid='app-header-brand']";
-    expect((await openApp("/lounge")).get(brand).attributes("href")).toBe("/campus");
-    expect((await openApp("/labs/os")).get(brand).element.tagName).toBe("DIV");
-    expect((await openApp("/experiments/cpu-scheduling")).get(brand).element.tagName).toBe("DIV");
+    for (const path of ["/lounge", "/labs/os", "/experiments/cpu-scheduling"]) {
+      const wrapper = await openApp(path);
+      expect(wrapper.get(brand).attributes("href"), path).toBe("/campus");
+      await wrapper.get(brand).trigger("click");
+      await flushPromises();
+      expect(wrapper.vm.$router.currentRoute.value.path, path).toBe("/campus");
+    }
+  });
+
+  it("나가기 전에 묻는 화면에서는 로고도 홈 버튼과 같은 창을 열고, 그 화면을 떠나면 묻지 않는다", async () => {
+    const wrapper = await openApp("/lounge");
+    const brand = wrapper.get("[data-testid='app-header-brand']");
+    const path = () => wrapper.vm.$router.currentRoute.value.path;
+    const original = HTMLDialogElement.prototype.showModal;
+    const showModal = vi.fn();
+    HTMLDialogElement.prototype.showModal = showModal;
+    const button = mount(HomeButton, {
+      props: { message: "진행이 저장되지 않아요." },
+      global: { plugins: [wrapper.vm.$router] },
+    });
+
+    await brand.trigger("click");
+    await flushPromises();
+    expect(showModal).toHaveBeenCalledOnce();
+    expect(path()).toBe("/lounge");
+
+    button.unmount();
+    await brand.trigger("click");
+    await flushPromises();
+    expect(showModal).toHaveBeenCalledOnce();
+    expect(path()).toBe("/campus");
+    HTMLDialogElement.prototype.showModal = original;
   });
 });
 

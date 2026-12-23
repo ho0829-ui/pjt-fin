@@ -3,6 +3,7 @@ import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
+import { homePrompt } from "@/components/homePrompt";
 import ServiceLogo from "@/components/ServiceLogo.vue";
 import { isPlaceholderTarget } from "@/router/readiness";
 import { useAuthStore } from "@/stores/auth";
@@ -13,7 +14,7 @@ withDefaults(
   defineProps<{
     /** 캠퍼스 지도에서는 서비스 이름이 화면 제목이다. */
     brandAs?: "h1" | "span";
-    /** 서비스 이름을 누르면 캠퍼스 지도로 간다. 나갈 때 묻는 화면에서는 끈다. */
+    /** 로고를 누르면 홈(캠퍼스 지도)으로 간다. 이미 홈인 지도에서는 끈다. */
     brandLink?: boolean;
   }>(),
   { brandAs: "span", brandLink: false },
@@ -31,6 +32,13 @@ const isAdmin = computed(() => auth.isAuthenticated && auth.me?.role === "admin"
 const themeLabel = computed(() =>
   time.value === "day" ? "밤 풍경으로 바꾸기" : "낮 풍경으로 바꾸기",
 );
+
+/** 나가기 전에 묻는 화면에서는 홈 버튼과 같은 창을 연다. 새 탭으로 여는 클릭은 그대로 둔다. */
+function handleBrandClick(ev: MouseEvent): void {
+  if (!homePrompt.value || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+  ev.preventDefault();
+  homePrompt.value();
+}
 
 /** 로그인·가입 화면에서는 로그인 버튼이 필요 없다. */
 const isAuthPage = computed(
@@ -52,6 +60,7 @@ const loginTarget = computed(() => {
       :to="brandLink ? '/campus' : undefined"
       class="app-header__brand d-flex align-items-center"
       data-testid="app-header-brand"
+      @click.capture="brandLink && handleBrandClick($event)"
     >
       <component :is="brandAs" class="app-header__logo mb-0" data-testid="campus-service-name">
         <ServiceLogo />

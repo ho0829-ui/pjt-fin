@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, useId } from "vue";
+import { onBeforeUnmount, ref, useId, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 
+import { homePrompt } from "./homePrompt";
+
 /** 캠퍼스 지도(홈)로 가는 버튼. 하던 일이 있는 화면에서는 한 번 묻고, 없으면 바로 간다. */
-defineProps<{
+const props = defineProps<{
   /** 나가면 지금까지 한 내용이 어떻게 되는지 알려 주는 문장. 없으면 묻지 않는다. */
   message?: string;
   /** 지금 있는 건물 색(CSS 값) */
@@ -14,6 +16,23 @@ const router = useRouter();
 const dialog = ref<HTMLDialogElement | null>(null);
 const titleId = useId();
 const messageId = useId();
+
+function ask(): void {
+  dialog.value?.showModal();
+}
+
+// 상단 로고도 이 화면에서는 같은 창으로 묻게 한다.
+watch(
+  () => Boolean(props.message),
+  (asks) => {
+    if (asks) homePrompt.value = ask;
+    else if (homePrompt.value === ask) homePrompt.value = null;
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  if (homePrompt.value === ask) homePrompt.value = null;
+});
 
 function close(): void {
   dialog.value?.close();
@@ -38,7 +57,7 @@ function handleBackdrop(ev: MouseEvent): void {
     :class="{ 'home-button--accent': accent }"
     :style="accent ? { '--home-accent': accent } : undefined"
     data-testid="home-button"
-    @click="message && dialog?.showModal()"
+    @click="message && ask()"
   >
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path
