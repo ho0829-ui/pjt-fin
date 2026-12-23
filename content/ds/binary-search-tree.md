@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [binary-search-tree, tree-traversal, balanced-search-tree]
-status: draft
+status: published
 sort_order: 4
 config:
   steps:

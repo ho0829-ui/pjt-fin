@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 1
 concepts: [stack-abstract-data-type, queue-abstract-data-type, double-ended-queue]
-status: draft
+status: published
 sort_order: 3
 config:
   steps:

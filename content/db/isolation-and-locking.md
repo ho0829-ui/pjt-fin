@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 3
 concepts: [isolation-level, two-phase-locking, multiversion-concurrency-control]
-status: draft
+status: published
 sort_order: 3
 config:
   steps:
@@ -99,7 +99,7 @@ quizzes:
 
 ## 잠금과 버전의 비용
 
-잠금 방식은 이해하기 쉽지만 읽기와 쓰기가 서로를 기다리게 하고 교착상태가 생길 수 있다. MVCC는 읽기를 막지 않는 대신 예전 버전을 저장할 공간이 필요하고, 아무도 보지 않게 된 버전을 치우는 작업이 필요하다. PostgreSQL의 `VACUUM`이 이 일을 한다. 오래 열려 있는 트랜잭션은 잠금 방식에서는 다른 트랜잭션을 오래 기다리게 하고, MVCC에서는 예전 버전을 치우지 못하게 붙잡는다. 그래서 두 방식 모두에서 트랜잭션을 짧게 유지하는 것이 좋다.
+잠금 방식은 이해하기 쉽지만 읽기와 쓰기가 서로를 기다리게 하고 교착상태가 생길 수 있다. 다중 버전 동시성 제어(MVCC)는 읽기를 막지 않는 대신 예전 버전을 저장할 공간이 필요하고, 아무도 보지 않게 된 버전을 치우는 작업이 필요하다. PostgreSQL의 `VACUUM`이 이 일을 한다. 오래 열려 있는 트랜잭션은 잠금 방식에서는 다른 트랜잭션을 오래 기다리게 하고, MVCC에서는 예전 버전을 치우지 못하게 붙잡는다. 그래서 두 방식 모두에서 트랜잭션을 짧게 유지하는 것이 좋다.
 
 ## 자주 하는 오해
 

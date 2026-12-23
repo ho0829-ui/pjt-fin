@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [foreign-key, sql-join, join-algorithm]
-status: draft
+status: published
 sort_order: 5
 config:
   steps:
@@ -91,7 +91,7 @@ quizzes:
 
 ## 조인 종류 고르기
 
-INNER JOIN은 양쪽에 짝이 있는 행만, LEFT JOIN은 왼쪽 전부를, FULL OUTER JOIN은 양쪽 전부를 남긴다. 무엇을 기준으로 빠짐없이 보고 싶은지를 먼저 정하면 고르기 쉽다. 대출한 적이 없는 회원도 목록에 있어야 한다면 회원을 왼쪽에 둔 LEFT JOIN이 맞다. 짝이 없는 행만 찾고 싶다면 LEFT JOIN 뒤에 `WHERE 대출.id IS NULL`을 붙이거나 `NOT EXISTS`를 쓴다. 조인 조건을 빠뜨리면 모든 조합이 만들어지므로 회원 1,000명과 대출 100,000건만으로도 1억 행이 생긴다.
+INNER JOIN은 양쪽에 짝이 있는 행만, LEFT JOIN은 왼쪽 전부를, FULL OUTER JOIN은 양쪽 전부를 남긴다. MySQL에는 FULL OUTER JOIN이 없어서 LEFT JOIN과 RIGHT JOIN의 결과를 `UNION`으로 합쳐 쓴다(완전히 같은 행은 하나로 줄어든다). 무엇을 기준으로 빠짐없이 보고 싶은지를 먼저 정하면 고르기 쉽다. 대출한 적이 없는 회원도 목록에 있어야 한다면 회원을 왼쪽에 둔 LEFT JOIN이 맞다. 짝이 없는 행만 찾고 싶다면 LEFT JOIN 뒤에 `WHERE 대출.id IS NULL`을 붙이거나 `NOT EXISTS`를 쓴다. 조인 조건을 빠뜨리면 모든 조합이 만들어지므로 회원 1,000명과 대출 100,000건만으로도 1억 행이 생긴다.
 
 ## 세 가지 조인 알고리즘
 

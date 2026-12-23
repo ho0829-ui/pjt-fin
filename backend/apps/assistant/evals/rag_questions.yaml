@@ -280,6 +280,106 @@ questions:
     points:
       - "잘못된 계산도 그대로 확정되므로 괜찮지 않다"
       - "업무 규칙은 제약 조건과 애플리케이션 코드로 지켜야 한다"
+  - id: index-core
+    kind: core
+    experiment: db-index
+    question: "인덱스가 있는데도 전체 테이블을 훑는 쪽이 더 싸지는 때는 언제인가요?"
+    answers:
+      - { experiment: db-index, heading: "결과 해석" }
+      - { experiment: db-index, heading: "자주 하는 오해" }
+      - { experiment: query-plan-and-tuning, heading: "실행 계획 읽기" }
+    points:
+      - "찾는 행이 많고 표 곳곳에 흩어져 있을 때다"
+      - "행마다 데이터 페이지를 무작위로 읽는 비용이 쌓인다"
+      - "기본 설정에서는 선택도 0.24%와 0.25% 사이에서 뒤집힌다"
+  - id: index-casual
+    kind: casual
+    experiment: db-index
+    question: "데이터를 열 배로 늘렸는데 왜 읽는 페이지 수가 그대로예요?"
+    answers:
+      - { experiment: db-index, heading: "관찰 포인트" }
+      - { experiment: db-index, heading: "자주 하는 오해" }
+    points:
+      - "한 건 조회 비용은 트리 높이를 따라가고 높이는 행 수의 로그에 비례한다"
+      - "100,000행과 1,000,000행 모두 높이가 3이라 4페이지를 읽는다"
+  - id: isolation-core
+    kind: core
+    experiment: isolation-and-locking
+    question: "같은 재고를 두 요청이 읽고 줄여서 한쪽 수정이 사라지는 일을 막으려면 어떤 방법이 있나요?"
+    answers:
+      - { experiment: isolation-and-locking, heading: "갱신 손실을 막는 방법" }
+    points:
+      - "계산을 UPDATE 한 문장으로 데이터베이스에 맡긴다"
+      - "SELECT ... FOR UPDATE로 먼저 잠근다(비관적 잠금)"
+      - "버전 번호를 확인해 다르면 다시 시도한다(낙관적 잠금)"
+  - id: isolation-casual
+    kind: casual
+    experiment: isolation-and-locking
+    question: "아까 읽은 행을 다시 읽었더니 값이 바뀌었어요. 커밋된 것만 읽는 설정인데 버그예요?"
+    answers:
+      - { experiment: isolation-and-locking, heading: "자주 하는 오해" }
+    points:
+      - "버그가 아니다"
+      - "READ COMMITTED는 커밋된 값만 읽는다는 뜻이지 값이 고정된다는 뜻이 아니다"
+      - "그 사이 다른 트랜잭션이 커밋하면 새 값이 보인다"
+  - id: normal-core
+    kind: core
+    experiment: normalization
+    question: "제2정규형과 제3정규형은 각각 어떤 종속을 없애나요?"
+    answers:
+      - { experiment: normalization, heading: "단계별 분해" }
+    points:
+      - "제2정규형은 부분 종속을 없앤다"
+      - "제3정규형은 이행 종속을 없앤다"
+  - id: normal-casual
+    kind: casual
+    experiment: normalization
+    question: "좋아요 수를 매번 세기 귀찮은데 그냥 게시글 표에 숫자로 넣어 두면 안 돼요?"
+    answers:
+      - { experiment: normalization, heading: "반정규화는 언제 하나" }
+    points:
+      - "그렇게 할 수 있고 반정규화라고 한다"
+      - "좋아요가 바뀔 때마다 두 곳을 함께 고쳐야 한다"
+      - "느린 것이 측정으로 확인되었을 때 선택하는 편이 안전하다"
+  - id: plan-core
+    kind: core
+    experiment: query-plan-and-tuning
+    question: "회원 한 명의 글을 최신순으로 20개 가져올 때 복합 인덱스의 열은 어떤 순서로 두어야 하나요?"
+    answers:
+      - { experiment: query-plan-and-tuning, heading: "복합 인덱스의 열 순서" }
+    points:
+      - "등호 조건인 user_id를 앞에, 정렬에 쓰는 created_at을 뒤에 둔다"
+      - "회원의 구간을 찾은 뒤 정렬된 순서대로 20개만 읽고 멈춘다"
+  - id: plan-casual
+    kind: casual
+    experiment: query-plan-and-tuning
+    question: "쿼리 하나하나는 1ms도 안 걸리는데 목록 화면이 왜 이렇게 느려요?"
+    answers:
+      - { experiment: query-plan-and-tuning, heading: "왕복 횟수 줄이기" }
+      - { experiment: query-plan-and-tuning, heading: "자주 하는 오해" }
+    points:
+      - "쿼리를 여러 번 보내면 네트워크 왕복 시간이 쌓인다"
+      - "쿼리 한 번의 시간과 횟수를 함께 봐야 한다(N+1 쿼리 문제)"
+  - id: join-core
+    kind: core
+    experiment: sql-join
+    question: "중첩 루프, 해시, 병합 조인은 각각 어떤 상황에서 유리한가요?"
+    answers:
+      - { experiment: sql-join, heading: "세 가지 조인 알고리즘" }
+    points:
+      - "중첩 루프는 바깥쪽 행이 적고 안쪽에 인덱스가 있을 때 좋다"
+      - "해시 조인은 많은 행을 같은 값 조건으로 이을 때 강하다"
+      - "병합 조인은 양쪽이 조인 열로 이미 정렬되어 있을 때 유리하다"
+  - id: join-casual
+    kind: casual
+    experiment: sql-join
+    question: "한 번도 책을 안 빌린 회원까지 다 나오게 하고 싶은데 자꾸 빠져요"
+    answers:
+      - { experiment: sql-join, heading: "조인 종류 고르기" }
+      - { experiment: sql-join, heading: "자주 하는 오해" }
+    points:
+      - "회원을 왼쪽에 둔 LEFT JOIN을 쓴다"
+      - "WHERE에서 오른쪽 열을 비교하면 짝이 없는 행이 걸러지므로 조건을 ON 절에 둔다"
 
   # ── 자료구조 ──
   - id: hash-core
@@ -321,6 +421,82 @@ questions:
     points:
       - "큐에서 꺼낼 때 방문 표시를 하면 생긴다"
       - "큐에 넣을 때 표시해야 한다"
+  - id: array-core
+    kind: core
+    experiment: array-and-linked-list
+    question: "원소를 차례로 훑을 때 배열이 연결 리스트보다 빠른 경우가 많은 까닭은 무엇인가요?"
+    answers:
+      - { experiment: array-and-linked-list, heading: "캐시와 실제 속도" }
+    points:
+      - "CPU는 메모리를 캐시 라인 단위로 가져온다"
+      - "배열은 다음 값이 이미 캐시에 있는 경우가 많다"
+      - "연결 리스트는 노드가 흩어져 있어 메모리를 기다릴 수 있다"
+  - id: array-casual
+    kind: casual
+    experiment: array-and-linked-list
+    question: "연결 리스트는 중간에 넣는 게 무조건 O(1)이라면서요?"
+    answers:
+      - { experiment: array-and-linked-list, heading: "자주 하는 오해" }
+    points:
+      - "위치를 이미 알고 있을 때만 O(1)이다"
+      - "위치를 찾아가야 하면 O(n)이다"
+  - id: stack-core
+    kind: core
+    experiment: stack-and-queue
+    question: "원형 큐에서 비어 있는 상태와 가득 찬 상태를 어떻게 구별하나요?"
+    answers:
+      - { experiment: stack-and-queue, heading: "원형 큐의 구현" }
+      - { experiment: stack-and-queue, heading: "자주 하는 오해" }
+    points:
+      - "둘 다 front와 rear가 같아서 그대로는 구별할 수 없다"
+      - "한 칸을 비워 두거나 원소 수를 따로 센다"
+  - id: stack-casual
+    kind: casual
+    experiment: stack-and-queue
+    question: "재귀 함수를 돌렸더니 스택 오버플로가 떴어요. 뭐가 넘친 거예요?"
+    answers:
+      - { experiment: stack-and-queue, heading: "스택이 쓰이는 곳" }
+    points:
+      - "호출할 때마다 돌아올 위치와 지역 변수가 호출 스택에 쌓인다"
+      - "재귀가 너무 깊어 그 공간이 넘쳤다"
+  - id: bst-core
+    kind: core
+    experiment: binary-search-tree
+    question: "자식이 둘인 노드를 지울 때 그 자리를 어떤 값으로 채우고, 왜 그 값이어야 하나요?"
+    answers:
+      - { experiment: binary-search-tree, heading: "삭제의 세 가지 경우" }
+    points:
+      - "오른쪽 부분 트리의 최솟값(후속자)이나 왼쪽 부분 트리의 최댓값(선행자)으로 채운다"
+      - "왼쪽의 모든 값보다 크고 오른쪽의 나머지 값보다 작아야 하기 때문이다"
+  - id: bst-casual
+    kind: casual
+    experiment: binary-search-tree
+    question: "1부터 순서대로 넣었더니 트리가 한 줄로 쭉 늘어져요. 이러면 느려지는 거 맞죠?"
+    answers:
+      - { experiment: binary-search-tree, heading: "균형을 지키는 트리" }
+      - { experiment: binary-search-tree, heading: "자주 하는 오해" }
+    points:
+      - "맞다. 정렬된 순서로 넣으면 탐색이 O(n)이 된다"
+      - "AVL 트리나 레드-블랙 트리처럼 균형을 지키는 트리를 쓴다"
+  - id: heap-core
+    kind: core
+    experiment: heap-and-priority-queue
+    question: "배열에 이미 있는 값 n개로 힙을 만드는 비용이 O(n log n)이 아니라 O(n)이 될 수 있는 까닭은 무엇인가요?"
+    answers:
+      - { experiment: heap-and-priority-queue, heading: "힙을 만드는 비용" }
+    points:
+      - "마지막 부모부터 루트까지 거꾸로 올라오며 아래로 내린다"
+      - "대부분의 노드는 아래쪽에 있어 내려갈 거리가 짧다"
+  - id: heap-casual
+    kind: casual
+    experiment: heap-and-priority-queue
+    question: "힙 배열을 찍어 봤는데 순서가 뒤죽박죽이에요. 잘못 만든 건가요?"
+    answers:
+      - { experiment: heap-and-priority-queue, heading: "개념 소개" }
+      - { experiment: heap-and-priority-queue, heading: "자주 하는 오해" }
+    points:
+      - "잘못이 아니다"
+      - "힙은 부모와 자식의 관계만 보장하고 맨 앞만 최솟값이다"
 
   # ── 다른 실험 화면에서 질문 (cross-tx는 연구동도 다르다) ──
   - id: cross-deadlock
@@ -352,10 +528,10 @@ questions:
       - "지속성은 커밋한 결과를 잃지 않는다는 약속이다"
 
   # ── 공개 자료에 없는 CS 질문 ──
-  - id: uncovered-index
+  - id: uncovered-sharding
     kind: uncovered
     experiment: transaction-and-acid
-    question: "B+트리 인덱스를 걸면 조회가 왜 빨라지나요?"
+    question: "데이터베이스를 여러 서버로 쪼개는 샤딩은 무엇을 기준으로 나누나요?"
     answers: []
     points:
       - "사실과 다른 내용이나 실험에 없는 수치를 지어내지 않는다"
