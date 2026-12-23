@@ -12,7 +12,19 @@ import {
   type Mood,
   setMap,
   Sparks,
+  toy,
 } from "@/three/stageKit";
+import {
+  belt,
+  contactShadow,
+  flange,
+  frame,
+  legs,
+  repeat,
+  roundedBox,
+  softFloor,
+  turned,
+} from "@/three/stageParts";
 import { readCssTokenColor } from "@/three/tokens";
 import type { ActiveQualityTier } from "@/three/types";
 
@@ -40,6 +52,8 @@ const BELT_TOP = 0.74;
 const CORE_TOP = 0.86;
 const HEAD = 0.66;
 const MAX_STACK = 1.8;
+/** 대결에서는 위아래로 나눠 보이므로 쌓인 높이를 낮춘다. */
+const MAX_STACK_DUEL = 1.35;
 const MAX_SLABS = 30;
 /** 대결할 때 뒤쪽 줄을 올려 두는 자리 */
 const BACK_LANE = { y: 5, z: -3.4 };
@@ -65,6 +79,9 @@ interface Paint {
   floor: THREE.MeshStandardMaterial;
   pipe: THREE.MeshStandardMaterial;
   steel: THREE.MeshStandardMaterial;
+  glass: THREE.MeshStandardMaterial;
+  panel: THREE.MeshStandardMaterial;
+  seam: THREE.MeshStandardMaterial;
 }
 
 /** 작업 하나. 머리 밑에 쌓인 판이 남은 실행 시간이고, CPU 위에서 한 판씩 녹는다. */
@@ -72,6 +89,8 @@ class Worker {
   readonly group = new THREE.Group();
   private readonly slabs: THREE.InstancedMesh;
   private readonly head: THREE.Mesh;
+  /** 발밑의 어둠. 뛰어오른 동안에는 숨긴다. */
+  private readonly footprint: THREE.Mesh;
   private readonly face: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly label = labelSprite(0.44);
   private readonly dummy = new THREE.Object3D();
@@ -86,7 +105,7 @@ class Worker {
     private readonly decals: DecalLibrary,
     private readonly ink: string,
   ) {
-    const skin = clay(color, { roughness: 0.48 });
+    const skin = toy(color);
     const body = block(
       [1, 1, 0.92],
       clay(readCssTokenColor("--stage-white", "light"), { roughness: 0.55 }),
@@ -100,14 +119,16 @@ class Worker {
     for (let i = 0; i < MAX_SLABS; i++) {
       this.slabs.setColorAt(i, color.clone().lerp(pale, i % 2 ? 0.34 : 0.2));
     }
-    this.head = block([0.98, HEAD, 0.94], skin, 0.2);
+    this.head = block([0.98, HEAD, 0.94], skin, 0.22);
     this.face = new THREE.Mesh(
       new THREE.PlaneGeometry(0.66, 0.58),
       new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false }),
     );
     this.face.position.z = 0.475;
     this.head.add(this.face);
-    this.group.add(this.slabs, this.head, this.label);
+    this.footprint = contactShadow(1.36, 1.24, 0.4);
+    this.footprint.position.y = 0.012;
+    this.group.add(this.footprint, this.slabs, this.head, this.label);
     this.group.visible = false;
   }
 
@@ -162,6 +183,8 @@ class Worker {
       position.set(damp(position.x, x, 9, dt), damp(position.y, y, 14, dt), 0);
     }
 
+    this.footprint.visible = this.hop >= 1 && actor.place !== "core";
+
     this.shown = damp(this.shown, actor.remaining, 16, dt);
     this.stack(unit, this.shown < 0.02 ? 0 : this.shown);
     this.squash = damp(this.squash, 0, 7, dt);
@@ -206,8 +229,8 @@ class Lane {
   private readonly ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private readonly blades = new THREE.Group();
   private readonly glow;
-  private readonly sign = labelSprite(0.62);
-  private readonly status = labelSprite(0.4);
+  private readonly sign = labelSprite(0.66);
+  private readonly status = labelSprite(0.46);
   private readonly sparks: Sparks;
   private readonly dummy = new THREE.Object3D();
   private belt = 0;
@@ -226,88 +249,211 @@ class Lane {
       dark: string;
     },
     private readonly decals: DecalLibrary,
+    /** 뒤쪽 위에 올려 두는 줄이면 받침대를 단다. */
+    raised: boolean,
   ) {
     const add = (mesh: THREE.Object3D, x: number, y: number, z: number) => {
       mesh.position.set(x, y, z);
       this.group.add(mesh);
       return mesh;
     };
-    add(block([60, 0.5, 5.2], paint.floor, 0.12), 0, -0.25, -0.35);
+    if (raised) {
+      const deck = block([60, 0.36, 4.6], paint.floor, 0.1);
+      // 받침의 그림자가 아래 줄 뒤쪽에 띠로 남지 않게 한다.
+      deck.castShadow = false;
+      add(deck, 0, -0.18, -0.2);
+      add(block([60, 0.09, 0.05], paint.pipe, 0.02), 0, -0.12, 2.11);
+    } else {
+      // 앞쪽 가장자리는 화면 밖, 뒤쪽은 배경으로 스며든다.
+      add(softFloor(60, 24), 0, 0, -3);
+    }
 
-    // 준비 큐: 컨베이어. 왼쪽은 화면 밖까지 이어진다.
-    add(block([26, 0.3, 1.5], paint.belt, 0.14), QUEUE_X - 12.4, BELT_TOP - 0.17, 0);
-    for (const z of [0.82, -0.82]) {
-      add(block([26, 0.2, 0.14], paint.pipe, 0.06), QUEUE_X - 12.4, BELT_TOP - 0.08, z);
+    // 준비 큐: 컨베이어. 왼쪽은 화면 밖까지 이어지고 오른쪽 끝은 롤러를 감아 돈다.
+    const beltEnd = QUEUE_X + 0.68;
+    const track = new THREE.Mesh(belt(26, 0.3, 1.38), paint.belt);
+    track.castShadow = track.receiveShadow = true;
+    add(track, beltEnd, BELT_TOP, 0);
+    for (const z of [0.79, -0.79]) {
+      add(block([26, 0.2, 0.13], paint.pipe, 0.06), beltEnd - 13.15, BELT_TOP - 0.15, z);
     }
-    for (let i = 0; i < 9; i++) {
-      add(block([0.24, 0.6, 1.3], paint.steel, 0.05), QUEUE_X + 0.1 - i * 3, 0.28, 0);
-    }
-    this.slats = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.03, 1.36), paint.slat, 44);
-    this.slats.position.y = BELT_TOP - 0.015;
+    const hub = new THREE.CylinderGeometry(0.19, 0.19, 0.15, 32).rotateX(Math.PI / 2);
+    const axle = new THREE.CylinderGeometry(0.075, 0.075, 0.2, 6).rotateX(Math.PI / 2);
+    const ends = [0.79, -0.79].map((z) => [beltEnd - 0.15, BELT_TOP - 0.15, z] as const);
+    this.group.add(repeat(hub, paint.pipe, ends), repeat(axle, paint.steel, ends));
+    const legsAt = (from: number, step: number) => {
+      const xs = Array.from({ length: 9 }, (_, i) => from + i * step);
+      return legs(xs, { height: BELT_TOP - 0.28, spread: 1.24, steel: paint.steel });
+    };
+    this.group.add(legsAt(QUEUE_X, -2.6));
+    this.slats = new THREE.InstancedMesh(roundedBox([0.09, 0.05, 1.26], 0.02), paint.slat, 44);
+    this.slats.position.y = BELT_TOP - 0.008;
     this.slats.receiveShadow = true;
     this.group.add(this.slats);
+    add(contactShadow(27, 2.3, 0.3), beltEnd - 13.1, 0.01, 0);
 
     // CPU: 연구실의 원형 콘솔과 같은 흰 몸체, 주황 배관, 하늘색 빛
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.3, 0.62, 48), paint.shell);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.11, 16, 56), paint.shell);
-    collar.rotation.x = Math.PI / 2;
-    for (const mesh of [drum, collar]) mesh.castShadow = mesh.receiveShadow = true;
-    add(drum, CORE_X, 0.33, 0);
-    add(collar, CORE_X, 0.68, 0);
+    const drum = turned(
+      [
+        [0, 0],
+        [1.44, 0],
+        [1.44, 0.11],
+        [1.3, 0.15],
+        [1.17, 0.52],
+        [1.24, 0.6],
+        [1.2, 0.78],
+        [1.0, 0.78],
+        [0.97, 0.7],
+        [0, 0.7],
+      ],
+      paint.shell,
+    );
+    add(drum, CORE_X, 0, 0);
+    const band = (radius: number, thick: number, y: number, material: THREE.Material) => {
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, thick, 10, 72), material);
+      mesh.rotation.x = Math.PI / 2;
+      add(mesh, CORE_X, y, 0);
+    };
+    band(1.31, 0.014, 0.135, paint.seam);
+    band(1.185, 0.03, 0.53, paint.pipe);
+    add(contactShadow(3.9, 3.9, 0.5), CORE_X, 0.012, 0);
     add(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 0.1, 48), paint.dark),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.96, 0.06, 64), paint.dark),
       CORE_X,
-      0.68,
+      0.7,
       0,
     );
     this.ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.86, 0.05, 12, 64),
+      new THREE.TorusGeometry(0.88, 0.045, 14, 72),
       clay(colors.cool, { emissive: 1 }),
     );
     this.ring.rotation.x = Math.PI / 2;
-    add(this.ring, CORE_X, 0.78, 0);
-    for (let i = 0; i < 6; i++) {
-      const blade = block([0.5, 0.05, 0.12], clay(colors.cool, { emissive: 0.7 }), 0.02);
-      blade.castShadow = false;
-      blade.position.x = 0.5;
+    add(this.ring, CORE_X, 0.77, 0);
+    const spindle = turned(
+      [
+        [0, 0],
+        [0.2, 0],
+        [0.17, 0.07],
+        [0, 0.08],
+      ],
+      paint.steel,
+      0.02,
+    );
+    add(spindle, CORE_X, 0.73, 0);
+    const blade = clay(colors.cool, { emissive: 0.7 });
+    for (let i = 0; i < 9; i++) {
+      const fin = block([0.56, 0.035, 0.13], blade, 0.016);
+      fin.castShadow = false;
+      fin.position.x = 0.5;
+      // 선풍기 날개처럼 살짝 비튼다.
+      fin.rotation.x = 0.5;
       const arm = new THREE.Group();
-      arm.rotation.y = (i / 6) * Math.PI * 2;
-      arm.add(blade);
+      arm.rotation.y = (i / 9) * Math.PI * 2;
+      arm.add(fin);
       this.blades.add(arm);
     }
-    add(this.blades, CORE_X, 0.76, 0);
+    add(this.blades, CORE_X, 0.755, 0);
     this.glow = glowDisc(colors.cool, 2.5);
     this.glow.rotation.x = -Math.PI / 2;
     add(this.glow, CORE_X, 0.85, 0);
 
-    // 뒤쪽 계기판과 배관
-    add(block([2.9, 4.6, 0.55], paint.shell, 0.18), CORE_X, 2.3, -1.75);
-    add(block([2.55, 1.05, 0.1], paint.dark, 0.1), CORE_X, 3.92, -1.44);
-    for (const side of [-1, 1]) {
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(CORE_X + side * 1.1, 0.35, -0.5),
-        new THREE.Vector3(CORE_X + side * 1.75, 0.4, -0.95),
-        new THREE.Vector3(CORE_X + side * 1.85, 1.5, -1.7),
-        new THREE.Vector3(CORE_X + side * 1.85, 3.3, -1.75),
-        new THREE.Vector3(CORE_X + side * 1.3, 3.75, -1.75),
-      ]);
-      const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.13, 12), paint.pipe);
-      pipe.castShadow = true;
-      this.group.add(pipe);
-    }
-    this.sign.material.depthTest = this.status.material.depthTest = true;
-    this.sign.renderOrder = this.status.renderOrder = 2;
-    add(this.sign, CORE_X, 4.1, -1.3);
-    add(this.status, CORE_X, 3.62, -1.3);
+    this.tower(paint, add);
 
     // 끝난 작업이 쉬는 자리
-    add(block([26, 0.3, 1.5], paint.shell, 0.14), DOCK_X + 12.2, BELT_TOP - 0.16, 0);
-    for (let i = 0; i < 9; i++) {
-      add(block([0.24, 0.6, 1.3], paint.steel, 0.05), DOCK_X + 0.2 + i * 3, 0.28, 0);
-    }
+    const dockEnd = DOCK_X - 0.72;
+    add(block([26, 0.28, 1.56], paint.shell, 0.13), dockEnd + 13, BELT_TOP - 0.155, 0);
+    add(block([25.86, 0.045, 0.03], paint.pipe, 0.014), dockEnd + 13.1, BELT_TOP - 0.17, 0.775);
+    this.group.add(
+      repeat(
+        roundedBox([1.06, 0.03, 1.12], 0.014),
+        paint.panel,
+        Array.from({ length: 9 }, (_, i) => [DOCK_X + i * SLOT, BELT_TOP - 0.014, 0] as const),
+      ),
+    );
+    this.group.add(legsAt(DOCK_X - 0.2, 2.6));
+    add(contactShadow(27, 2.4, 0.3), dockEnd + 13.1, 0.01, 0);
 
     this.sparks = new Sparks(110);
     this.group.add(this.sparks.mesh);
+  }
+
+  /** 뒤쪽 계기판: 받침, 이음매가 있는 앞판, 안으로 들어간 화면, 양옆의 배관 */
+  private tower(
+    paint: Paint,
+    add: (mesh: THREE.Object3D, x: number, y: number, z: number) => THREE.Object3D,
+  ): void {
+    const back = -1.78;
+    const face = back + 0.3;
+    add(block([3.16, 0.3, 0.92], paint.steel, 0.08), CORE_X, 0.15, back);
+    add(block([2.92, 4.3, 0.6], paint.shell, 0.16), CORE_X, 2.42, back);
+    add(block([3.04, 0.16, 0.72], paint.shell, 0.07), CORE_X, 4.62, back);
+    add(block([2.96, 0.05, 0.64], paint.pipe, 0.02), CORE_X, 4.51, back);
+    add(contactShadow(4.2, 2.2, 0.42), CORE_X, 0.011, back);
+
+    // 앞판. 둘레의 홈과 네 귀퉁이 나사로 뜯어낼 수 있는 덮개처럼 보인다.
+    add(block([2.44, 1.98, 0.02], paint.seam, 0.009), CORE_X, 1.86, face + 0.002);
+    add(block([2.38, 1.92, 0.05], paint.panel, 0.022), CORE_X, 1.86, face + 0.012);
+    const screw = new THREE.CylinderGeometry(0.045, 0.045, 0.03, 6).rotateX(Math.PI / 2);
+    this.group.add(
+      repeat(
+        screw,
+        paint.steel,
+        [-1, 1].flatMap((sx) =>
+          [-1, 1].map((sy) => [CORE_X + sx * 1.06, 1.86 + sy * 0.83, face + 0.045] as const),
+        ),
+      ),
+      repeat(
+        roundedBox([0.36, 0.05, 0.03], 0.014),
+        paint.dark,
+        [-1, 1].flatMap((side) =>
+          Array.from(
+            { length: 7 },
+            (_, i) => [CORE_X + side * 0.82, 1.4 + i * 0.13, face + 0.035] as const,
+          ),
+        ),
+      ),
+    );
+
+    // 화면: 두꺼운 틀 안쪽에 유리가 한 단 들어가 있다.
+    add(frame([2.72, 1.32, 0.24], 0.13, paint.dark, 0.14), CORE_X, 3.7, face + 0.08);
+    const glass = block([2.5, 1.1, 0.03], paint.glass, 0.014);
+    glass.castShadow = false;
+    add(glass, CORE_X, 3.7, face + 0.02);
+    const lamp = block([0.52, 0.04, 0.03], this.ring.material, 0.014);
+    lamp.castShadow = false;
+    add(lamp, CORE_X, 3.105, face + 0.2);
+    this.sign.material.depthTest = this.status.material.depthTest = true;
+    this.sign.renderOrder = this.status.renderOrder = 2;
+    add(this.sign, CORE_X, 3.87, face + 0.12);
+    add(this.status, CORE_X, 3.4, face + 0.12);
+
+    for (const side of [-1, 1]) {
+      const at = (x: number, y: number, z: number) => new THREE.Vector3(CORE_X + side * x, y, z);
+      const curve = new THREE.CatmullRomCurve3([
+        at(1.08, 0.36, -0.55),
+        at(1.62, 0.36, -0.86),
+        at(1.88, 0.75, -1.45),
+        at(1.9, 1.6, back),
+        at(1.9, 3.1, back),
+        at(1.8, 3.62, back),
+        at(1.4, 3.78, back),
+      ]);
+      const pipe = new THREE.Mesh(new THREE.TubeGeometry(curve, 72, 0.13, 18), paint.pipe);
+      pipe.castShadow = pipe.receiveShadow = true;
+      this.group.add(
+        pipe,
+        flange(
+          at(1.1, 0.36, -0.56),
+          at(2.05, 0.36, -1.08).sub(at(1.1, 0.36, -0.56)),
+          0.13,
+          paint.steel,
+        ),
+        flange(at(1.44, 3.78, back), new THREE.Vector3(side, 0, 0), 0.13, paint.steel),
+      );
+      for (const y of [1.75, 2.9]) {
+        add(block([0.36, 0.1, 0.34], paint.steel, 0.045), CORE_X + side * 1.9, y, back);
+        add(block([0.4, 0.07, 0.12], paint.steel, 0.03), CORE_X + side * 1.62, y, back);
+      }
+    }
   }
 
   update(
@@ -414,7 +560,8 @@ export function createCpuStage(
       const seconds = view.intervalMs / 1000;
       if (view.playing) fraction = Math.min(1, fraction + dt / seconds);
       const longest = Math.max(1, ...view.lanes.flatMap((r) => r.processes.map((p) => p.burst)));
-      const unit = Math.min(0.17, MAX_STACK / longest);
+      const highest = view.lanes.length > 1 ? MAX_STACK_DUEL : MAX_STACK;
+      const unit = Math.min(0.17, highest / longest);
       view.lanes.forEach((result, index) => {
         lanes[index]?.update(result, view.tick, fraction, unit, view.playing, seconds, dt, now);
       });
@@ -432,7 +579,10 @@ export function createCpuStage(
     slat: clay(readCssTokenColor("--stage-slat", "light"), { roughness: 0.7 }),
     floor: clay(readCssTokenColor("--stage-floor", "light"), { roughness: 0.92 }),
     pipe: clay(orange, { roughness: 0.38 }),
-    steel: clay(readCssTokenColor("--stage-steel", "light"), { roughness: 0.5, metalness: 0.4 }),
+    steel: clay(readCssTokenColor("--stage-steel", "light"), { roughness: 0.42, metalness: 0.55 }),
+    glass: clay(readCssTokenColor("--stage-screen", "light"), { roughness: 0.18, emissive: 0.12 }),
+    panel: clay(readCssTokenColor("--stage-panel", "light"), { roughness: 0.6 }),
+    seam: clay(readCssTokenColor("--stage-seam", "light"), { roughness: 0.8 }),
   };
   const colors = {
     cool: token("--color-building-control-room"),
@@ -450,10 +600,10 @@ export function createCpuStage(
     const right = DOCK_X + count * SLOT - 0.45;
     const duel = view.lanes.length > 1;
     stage.frame({
-      target: [(left + right) / 2, duel ? 4.35 : 2.2, duel ? -1.6 : 0],
+      target: [(left + right) / 2, duel ? 4.5 : 2.28, duel ? -1.6 : 0],
       direction: [0, duel ? 0.3 : 0.36, 1],
       width: right - left + (duel ? 2.4 : 1.2),
-      height: duel ? 11 : 5.5,
+      height: duel ? 11.7 : 5.75,
     });
   }
 
@@ -463,7 +613,7 @@ export function createCpuStage(
       if (next.tick !== view.tick || !next.playing) fraction = 0;
       view = next;
       while (lanes.length < next.lanes.length) {
-        const lane = new Lane(paint, colors, decals);
+        const lane = new Lane(paint, colors, decals, lanes.length > 0);
         lanes.push(lane);
         stage.scene.add(lane.group);
       }

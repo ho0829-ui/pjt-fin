@@ -62,12 +62,12 @@ export function createStage(canvas: HTMLCanvasElement, options: StageOptions): S
   const shadowSize = options.quality === "high" ? 2048 : 1024;
   key.shadow.mapSize.set(shadowSize, shadowSize);
   Object.assign(key.shadow.camera, {
-    left: -14,
-    right: 14,
-    top: 12,
-    bottom: -10,
+    left: -19,
+    right: 19,
+    top: 14,
+    bottom: -12,
     near: 1,
-    far: 40,
+    far: 48,
   });
   key.shadow.radius = 6;
   key.shadow.normalBias = 0.03;
@@ -194,6 +194,16 @@ export function clay(
   return material;
 }
 
+/** 장난감처럼 겉에 얇은 광택이 도는 재질. 캐릭터에 쓴다. */
+export function toy(color: THREE.ColorRepresentation): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    roughness: 0.52,
+    clearcoat: 0.5,
+    clearcoatRoughness: 0.32,
+  });
+}
+
 export function block(
   size: readonly [number, number, number],
   material: THREE.Material,
@@ -222,6 +232,15 @@ function drawFace(ctx: CanvasRenderingContext2D, mood: Mood): void {
     else {
       ctx.ellipse(x, 94, 13, mood === "bored" ? 9 : 19, 0, 0, Math.PI * 2);
       ctx.fill();
+      if (mood !== "bored") {
+        // 눈에 맺힌 빛
+        ctx.save();
+        ctx.fillStyle = "white";
+        ctx.beginPath();
+        ctx.arc(x + 4, 86, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       if (mood === "angry") {
         const inward = x < 128 ? 1 : -1;
         ctx.beginPath();

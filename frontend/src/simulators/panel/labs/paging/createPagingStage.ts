@@ -11,7 +11,9 @@ import {
   type Mood,
   setMap,
   Sparks,
+  toy,
 } from "@/three/stageKit";
+import { contactShadow, frame, legs, repeat, roundedBox, softFloor } from "@/three/stageParts";
 import { readCssTokenColor } from "@/three/tokens";
 import type { ActiveQualityTier } from "@/three/types";
 
@@ -45,6 +47,8 @@ const FLY_S = 0.62;
 class Page {
   readonly group = new THREE.Group();
   readonly body: THREE.Mesh;
+  /** 발밑의 어둠. 날아가거나 뛰는 동안에는 숨긴다. */
+  private readonly footprint: THREE.Mesh;
   private readonly face: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly label = labelSprite(0.62);
   private readonly from = new THREE.Vector3();
@@ -61,7 +65,7 @@ class Page {
     private readonly decals: DecalLibrary,
     private readonly ink: string,
   ) {
-    this.body = block([CUBE, CUBE, CUBE], clay(color, { roughness: 0.46 }), 0.2);
+    this.body = block([CUBE, CUBE, CUBE], toy(color), 0.22);
     this.body.position.y = CUBE / 2;
     this.body.userData.page = page;
     this.face = new THREE.Mesh(
@@ -77,7 +81,10 @@ class Page {
     );
     this.label.position.y = CUBE + 0.4;
     this.label.raycast = () => {};
-    this.group.add(this.body, this.label);
+    this.footprint = contactShadow(CUBE * 1.4, CUBE * 1.4, 0.42);
+    this.footprint.position.y = 0.012;
+    this.footprint.raycast = () => {};
+    this.group.add(this.footprint, this.body, this.label);
   }
 
   place(at: THREE.Vector3): void {
@@ -116,6 +123,7 @@ class Page {
       }
     }
     this.jump = Math.max(0, this.jump - dt * 2);
+    this.footprint.visible = this.fly >= 1 && this.jump === 0;
     const lift = Math.abs(Math.sin(this.jump * Math.PI * 2)) * 0.55 * this.jump;
     this.body.position.y = CUBE / 2 + lift + Math.sin(now * 2.2 + this.page) * 0.012;
     this.body.rotation.z = tremble ? Math.sin(now * 26 + this.page) * 0.045 : 0;
@@ -191,20 +199,21 @@ export function createPagingStage(
   const dark = clay(readCssTokenColor("--stage-cabinet", "light"), { roughness: 0.5 });
   const pipe = clay(orange, { roughness: 0.38 });
   const steel = clay(readCssTokenColor("--stage-steel", "light"), {
-    roughness: 0.5,
-    metalness: 0.4,
+    roughness: 0.42,
+    metalness: 0.55,
   });
-  const floor = block(
-    [60, 0.5, 13],
-    clay(readCssTokenColor("--stage-floor", "light"), { roughness: 0.92 }),
-  );
-  floor.position.set(0, -0.25, -1);
+  const panel = clay(readCssTokenColor("--stage-panel", "light"), { roughness: 0.6 });
+  const seam = clay(readCssTokenColor("--stage-seam", "light"), { roughness: 0.8 });
+  const screen = clay(readCssTokenColor("--stage-screen", "light"), { roughness: 0.35 });
+  const floor = softFloor(60, 24);
+  floor.position.z = -3;
   scene.add(floor);
 
   const furniture = new THREE.Group();
   scene.add(furniture);
   const lampLight = clay(cool, { emissive: 1 });
-  const lamp = block([1, 0.14, 0.14], lampLight, 0.06);
+  const gold = clay(token("--color-building-hall"), { roughness: 0.32, metalness: 0.55 });
+  const lamp = block([1, 0.05, 0.04], lampLight, 0.018);
   lamp.castShadow = false;
   scene.add(lamp);
 
@@ -233,54 +242,129 @@ export function createPagingStage(
       furniture.remove(child);
       child.traverse((object) => {
         const mesh = object as THREE.Mesh;
-        if (mesh.isMesh) mesh.geometry.dispose();
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
+        // 빛 웅덩이와 발밑 어둠은 물체마다 재질이 따로다. 나머지 재질은 돌려쓴다.
+        if (mesh.material instanceof THREE.ShaderMaterial) mesh.material.dispose();
       });
     }
     pads.length = 0;
 
+    const flat = (mesh: THREE.Mesh) => {
+      mesh.castShadow = false;
+      return mesh;
+    };
+
+    // 책상: 상판 앞에 금빛 단자가 늘어선 메모리 막대처럼 보인다.
     const deskWidth = frameCount * PAD_GAP + 0.7;
-    put(block([deskWidth, 0.34, 2.3], white, 0.15), 0, DESK_Y - 0.17, DESK_Z);
-    put(block([deskWidth + 0.08, 0.12, 2.38], pipe, 0.05), 0, DESK_Y - 0.36, DESK_Z);
-    for (const side of [-1, 1]) {
-      put(block([0.3, 0.72, 1.7], steel, 0.08), side * (deskWidth / 2 - 0.45), 0.34, DESK_Z);
-    }
-    put(block([2.5, 0.5, 0.1], dark, 0.08), 0, 0.42, DESK_Z + 1.1);
-    sign("책상 = RAM", 0, 0.42, DESK_Z + 1.2, 0.42);
+    const front = DESK_Z + 1.15;
+    put(block([deskWidth, 0.3, 2.3], white, 0.13), 0, DESK_Y - 0.15, DESK_Z);
+    put(block([deskWidth - 0.16, 0.16, 2.16], pipe, 0.06), 0, DESK_Y - 0.36, DESK_Z);
+    const pins = Math.round((deskWidth - 0.7) / 0.17);
+    furniture.add(
+      repeat(
+        roundedBox([0.09, 0.1, 0.03], 0.012),
+        gold,
+        Array.from(
+          { length: pins },
+          (_, i) => [(i - (pins - 1) / 2) * 0.17, DESK_Y - 0.17, front] as const,
+        ),
+      ),
+    );
+    const stand = legs(
+      [-1, 1].map((side) => side * (deskWidth / 2 - 0.42)),
+      {
+        height: DESK_Y - 0.42,
+        spread: 1.7,
+        steel,
+      },
+    );
+    put(stand, 0, 0, DESK_Z);
+    put(contactShadow(deskWidth + 1.2, 3.4, 0.42), 0, 0.012, DESK_Z);
+    put(block([2.5, 0.5, 0.1], dark, 0.08), 0, 0.42, front - 0.02);
+    put(flat(block([2.36, 0.36, 0.02], screen, 0.009)), 0, 0.42, front + 0.032);
+    sign("책상 = RAM", 0, 0.42, front + 0.08, 0.44);
     for (let i = 0; i < frameCount; i++) {
       const group = new THREE.Group();
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(0.82, 0.045, 10, 4),
-        clay(cool, { emissive: 0.9 }),
-      );
-      ring.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
-      ring.scale.setScalar(1.08);
+      const ring = frame([1.56, 1.56, 0.05], 0.075, clay(cool, { emissive: 0.9 }), 0.2);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.01;
+      ring.castShadow = false;
       const glow = glowDisc(cool, 1.25);
       glow.rotation.x = -Math.PI / 2;
       glow.position.y = 0.012;
-      group.add(ring, glow);
+      // 자리마다 살짝 파인 받침이 있고, 테두리가 그 둘레에서 빛난다.
+      const seat = flat(block([1.36, 0.03, 1.36], panel, 0.014));
+      seat.position.y = -0.016;
+      group.add(seat, ring, glow);
       const { x, z } = padAt(i, frameCount);
       put(group, x, DESK_Y + 0.02, z);
       pads.push({ group, ring, glow });
     }
 
+    // 창고: 위는 페이지가 사는 칸, 아래는 디스크 서랍
     const shelfWidth = pageCount * SHELF_GAP + 0.5;
-    put(block([shelfWidth, 5.1, 0.3], white, 0.12), 0, 2.45, SHELF_Z - 0.85);
-    put(block([shelfWidth, 0.22, 1.7], white, 0.08), 0, SHELF_Y - 0.11, SHELF_Z);
-    put(block([shelfWidth, 0.24, 1.7], pipe, 0.08), 0, 5.02, SHELF_Z);
-    put(block([shelfWidth - 0.3, 2.5, 1.5], dark, 0.1), 0, 1.62, SHELF_Z);
-    sign("창고 = 디스크", 0, 2.35, SHELF_Z + 0.85, 0.52);
-    for (let i = 0; i <= pageCount; i++) {
-      const x = (i - pageCount / 2) * SHELF_GAP;
-      put(block([0.12, 1.9, 1.55], white, 0.04), x, 3.95, SHELF_Z);
+    const columns = Array.from({ length: pageCount }, (_, i) => homeAt(i, pageCount).x);
+    const face = SHELF_Z + 0.78;
+    put(contactShadow(shelfWidth + 1.6, 3.2, 0.5), 0, 0.011, SHELF_Z);
+    put(block([shelfWidth + 0.12, 0.26, 1.76], steel, 0.07), 0, 0.13, SHELF_Z);
+    put(block([shelfWidth, 2.62, 1.6], dark, 0.12), 0, 1.58, SHELF_Z);
+    put(block([shelfWidth, 0.2, 1.74], white, 0.08), 0, SHELF_Y - 0.1, SHELF_Z);
+    put(flat(block([shelfWidth - 0.2, 0.035, 0.03], pipe, 0.014)), 0, SHELF_Y - 0.12, face + 0.09);
+    furniture.add(
+      // 서랍 앞판, 손잡이, 통풍구, 표시등
+      repeat(
+        roundedBox([SHELF_GAP - 0.14, 1.06, 0.08], 0.035),
+        screen,
+        columns.map((x) => [x, 0.9, face + 0.03] as const),
+      ),
+      repeat(
+        roundedBox([0.62, 0.07, 0.09], 0.032),
+        steel,
+        columns.map((x) => [x, 1.16, face + 0.12] as const),
+      ),
+      repeat(
+        roundedBox([0.74, 0.035, 0.02], 0.009),
+        dark,
+        columns.flatMap((x) => [0.6, 0.72, 0.84].map((y) => [x, y, face + 0.075] as const)),
+      ),
+    );
+    for (const x of columns) {
+      const light = flat(block([0.07, 0.07, 0.03], lampLight, 0.014));
+      put(light, x + 0.54, 1.16, face + 0.08);
     }
-    lamp.position.set(0, 5.24, SHELF_Z + 0.6);
+    put(flat(block([3.3, 0.6, 0.06], screen, 0.028)), 0, 2.12, face + 0.04);
+    put(frame([3.44, 0.74, 0.1], 0.07, steel, 0.1), 0, 2.12, face + 0.05);
+    sign("창고 = 디스크", 0, 2.12, face + 0.12, 0.56);
+
+    // 칸: 뒷벽은 한 단 들어가 있고, 칸막이 앞에는 둥근 테를 둘렀다.
+    put(block([shelfWidth, 2.05, 0.16], seam, 0.05), 0, 3.98, SHELF_Z - 0.78);
+    furniture.add(
+      repeat(
+        roundedBox([SHELF_GAP - 0.2, 1.72, 0.05], 0.02),
+        white,
+        columns.map((x) => [x, 3.95, SHELF_Z - 0.69] as const),
+      ),
+      repeat(
+        roundedBox([0.12, 1.96, 1.62], 0.045),
+        white,
+        Array.from(
+          { length: pageCount + 1 },
+          (_, i) => [(i - pageCount / 2) * SHELF_GAP, 3.96, SHELF_Z] as const,
+        ),
+      ),
+    );
+    put(block([shelfWidth + 0.06, 0.12, 1.78], white, 0.05), 0, 4.95, SHELF_Z);
+    put(block([shelfWidth, 0.2, 1.7], pipe, 0.08), 0, 5.1, SHELF_Z);
+    lamp.position.set(0, 4.97, SHELF_Z + 0.9);
     lamp.scale.x = shelfWidth * 0.7;
 
     stage.frame({
-      target: [0, 2.2, -0.3],
+      target: [0, 2.05, -0.3],
       direction: [0, 0.34, 1],
       width: Math.max(shelfWidth, deskWidth) + 1,
-      height: 7.1,
+      height: 7.2,
     });
   }
 
