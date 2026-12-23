@@ -3,11 +3,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { getAdvisorAssignment, type AdvisorAssignmentDetail } from "@/api/advisor";
+import { getBuilding } from "@/api/buildings";
 import { normalizeApiError, type ApiError } from "@/api/errors";
 import {
   getExperimentDetail,
   getExperimentProgress,
   getExperimentQuestions,
+  getMyProgress,
   getQuestionHint,
   putExperimentProgress,
   submitQuestionAttempt,
@@ -646,22 +648,44 @@ const sceneStartLabel = computed(() => {
 const introRatio = ref(0);
 /** 장면에 이미 보여 준 단계. 조작 단계에 다녀와도 그 뒤에 들어온 물건만 새로 보여 준다. */
 const shownRoomStage = ref(0);
-const roomStage = computed(() =>
-  roomStageFor(
-    learningProgress({
-      introRatio: introRatio.value,
-      questionCount: questions.value.length,
-      answeredCount: answeredQuestions.value.length,
-      maxStep: maxReachedStep.value,
-      completedBefore: initialProgress.value?.status === "completed",
-    }),
-  ),
-);
-// 새 실험을 열면 빈 방에서 시작하고, 전에 끝낸 실험은 처음부터 완성된 방을 보여 준다.
-watch(initialProgress, (progress) => {
-  introRatio.value = 0;
-  shownRoomStage.value = progress?.status === "completed" ? ROOM_STAGE_COUNT : 0;
+/** 이 연구동의 실험 수와, 지금 실험 말고 끝낸 수. 알 수 없으면 null이다. */
+const labProgress = ref<{ total: number; completedOthers: number } | null>(null);
+// 연구동(S12)과 같은 방이므로 같은 기준으로 센다: 끝낸 실험 수에 지금 실험의 진도를 더한다.
+const roomStage = computed(() => {
+  // 진행 기록을 못 불러오면 연구동처럼 완성된 방을 보여 준다.
+  if (!labProgress.value) return ROOM_STAGE_COUNT;
+  const current = learningProgress({
+    introRatio: introRatio.value,
+    questionCount: questions.value.length,
+    answeredCount: answeredQuestions.value.length,
+    maxStep: maxReachedStep.value,
+    completedBefore: initialProgress.value?.status === "completed",
+  });
+  return roomStageFor((labProgress.value.completedOthers + current) / labProgress.value.total);
 });
+
+async function loadLabProgress(
+  detail: ExperimentDetail,
+): Promise<{ total: number; completedOthers: number } | null> {
+  try {
+    const [building, progress] = await Promise.all([
+      getBuilding(detail.building_slug),
+      authStore.isAuthenticated ? getMyProgress(detail.building_slug) : [],
+    ]);
+    const completed = new Set(
+      progress
+        .filter(({ status }) => status === "completed")
+        .map(({ experiment_slug }) => experiment_slug),
+    );
+    const others = building.experiments.filter(({ slug }) => slug !== detail.slug);
+    return {
+      total: others.length + 1,
+      completedOthers: others.filter(({ slug }) => completed.has(slug)).length,
+    };
+  } catch {
+    return null;
+  }
+}
 
 // --- 전체 화면 학습 ---
 /** 손잡이를 눌러 오른쪽 칸을 화면 끝까지 늘렸는지. 조작 단계는 원래 화면을 다 쓴다. */
@@ -761,6 +785,8 @@ async function loadExperiment(): Promise<void> {
   lastFailedSavePayload.value = null;
   currentStep.value = 1;
   maxReachedStep.value = 1;
+  introRatio.value = 0;
+  labProgress.value = null;
 
   try {
     const detail = await getExperimentDetail(targetSlug);
@@ -793,10 +819,11 @@ async function loadExperiment(): Promise<void> {
       }
     }
 
-    const [baseQuestions, loadedProgress, assignmentOutcome] = await Promise.all([
+    const [baseQuestions, loadedProgress, assignmentOutcome, loadedLab] = await Promise.all([
       loadQuestionsPromise,
       loadProgressPromise,
       loadAssignmentPromise,
+      loadLabProgress(detail),
     ]);
     if (mySeq !== loadSeq) return;
 
@@ -822,6 +849,10 @@ async function loadExperiment(): Promise<void> {
     questions.value = assignment.value
       ? normalizeQuestionList(assignment.value.questions.slice(0, 5))
       : baseQuestions;
+
+    labProgress.value = loadedLab;
+    // 연구동에서 보던 방 그대로 시작하고, 그 뒤에 들어온 물건만 새로 보여 준다.
+    shownRoomStage.value = roomStage.value;
 
     if (authStore.isAuthenticated) {
       void sendProgressSave({ status: "in_progress" });
