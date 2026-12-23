@@ -46,10 +46,11 @@ const currentQuestion = computed<ExperimentQuestion | null>(
   () => props.questions[currentIndex.value] ?? null,
 );
 
+const answeredCount = computed(
+  () => props.questions.filter((q) => props.answers[q.id]?.answer !== undefined).length,
+);
 const allAnswered = computed(
-  () =>
-    props.questions.length > 0 &&
-    props.questions.every((q) => props.answers[q.id]?.answer !== undefined),
+  () => props.questions.length > 0 && answeredCount.value === props.questions.length,
 );
 
 const currentAnswer = computed(() =>
@@ -338,6 +339,17 @@ function goNextQuestion(): void {
       </article>
 
       <div class="step-footer justify-content-between">
+        <!-- 처음 온 사람은 직접 실험하는 칸이 왜 안 열리는지 모른다. 다 고르면 사라진다. -->
+        <p
+          v-if="!allAnswered"
+          id="quiz-next-hint"
+          class="w-100 mb-0 small text-ink-muted"
+          data-testid="quiz-next-hint"
+        >
+          문제를 모두 고르면 직접 실험하는 <strong class="text-ink">③ 조작</strong>이 열려요 ({{
+            answeredCount
+          }}/{{ questions.length }}). 틀려도 괜찮아요.
+        </p>
         <div class="d-flex gap-2">
           <button
             v-if="currentIndex > 0"
@@ -363,6 +375,7 @@ function goNextQuestion(): void {
           type="button"
           class="btn accent-btn"
           :disabled="!allAnswered"
+          :aria-describedby="allAnswered ? undefined : 'quiz-next-hint'"
           data-testid="quiz-next-btn"
           @click="emit('next')"
         >

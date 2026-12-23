@@ -492,17 +492,25 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     expect(wrapper.find("[data-testid='hint-item-3']").text()).toContain("세 번째 힌트");
     expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
 
+    // 다 고르기 전에는 ③이 왜 잠겨 있는지 알려 준다
+    expect(wrapper.get("[data-testid='quiz-next-hint']").text()).toContain("(0/2)");
+    expect(wrapper.get("[data-testid='quiz-next-btn']").attributes("disabled")).toBeDefined();
+    expect(wrapper.get("[data-testid='step-btn-3']").attributes("title")).toContain("예측 문제");
+
     // 1번 문항 답 선택 — 아직 제출하지 않는다
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    expect(wrapper.get("[data-testid='quiz-next-hint']").text()).toContain("(1/2)");
     expect(experimentsApi.submitQuestionAttempt).not.toHaveBeenCalled();
 
     // 2번 문항(OX) 답 선택
     await wrapper.find("[data-testid='quiz-next-q']").trigger("click");
     await wrapper.find("[data-testid='quiz-ox-o']").trigger("click");
     expect(experimentsApi.submitQuestionAttempt).not.toHaveBeenCalled();
+    expect(wrapper.find("[data-testid='quiz-next-hint']").exists()).toBe(false);
 
     // ③ 조작 → ④ 결과 진입 시 제출
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    expect(wrapper.get("[data-testid='step-btn-3']").attributes("title")).toBeUndefined();
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
