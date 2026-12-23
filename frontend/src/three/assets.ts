@@ -105,7 +105,7 @@ async function loadShadowMap(url: string, renderer?: THREE.WebGLRenderer): Promi
   }
 }
 
-export const CAMPUS_MODEL_URL = "/models/campus-v2.glb";
+export const CAMPUS_MODEL_URL = "/models/campus-v3.glb";
 /** 캠퍼스 모델의 재질 이름 `Bake_<아틀라스>`에 쓰이는 아틀라스 */
 export const CAMPUS_ATLASES = [
   "ground",
