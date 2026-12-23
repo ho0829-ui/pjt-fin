@@ -857,13 +857,13 @@ describe("S12 LabView", () => {
       authenticated: true,
       viewportWidth: 1440,
     });
-    document.title = "캠퍼스 지도 | CS 실험 캠퍼스";
+    document.title = "캠퍼스 지도 | 컴원정";
     wrapper.unmount();
 
     resolveDetail(makeBuilding());
     await flushPromises();
 
-    expect(document.title).toBe("캠퍼스 지도 | CS 실험 캠퍼스");
+    expect(document.title).toBe("캠퍼스 지도 | 컴원정");
     expect(experimentsApi.getMyProgress).not.toHaveBeenCalled();
   });
 

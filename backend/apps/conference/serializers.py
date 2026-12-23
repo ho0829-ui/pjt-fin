@@ -17,6 +17,7 @@ from apps.conference.models import (
     SubmissionStatus,
 )
 from apps.conference.permissions import is_active_user
+from apps.lounge.excerpt import make_excerpt
 
 
 def _reject_nul(value: str) -> str:
@@ -153,6 +154,14 @@ def serialize_live_post_id(obj: Submission) -> int | None:
     return obj.post_id
 
 
+def _abstract_excerpt(abstract: str) -> str:
+    """마크다운 기호를 뺀 설명 앞부분. 잘리면 말줄임표까지 120자다."""
+    plain = make_excerpt(abstract, len(abstract))
+    if len(plain) <= GALLERY_ABSTRACT_EXCERPT_LENGTH:
+        return plain
+    return plain[: GALLERY_ABSTRACT_EXCERPT_LENGTH - 1].rstrip() + "…"
+
+
 class SubmissionGalleryItemSerializer(serializers.ModelSerializer):
     type_key = serializers.CharField(source="type_id", read_only=True)
     abstract = serializers.SerializerMethodField()
@@ -174,7 +183,7 @@ class SubmissionGalleryItemSerializer(serializers.ModelSerializer):
         ]
 
     def get_abstract(self, obj: Submission) -> str:
-        return obj.abstract[:GALLERY_ABSTRACT_EXCERPT_LENGTH]
+        return _abstract_excerpt(obj.abstract)
 
     @extend_schema_field(ConferenceAuthorSerializer(allow_null=True))
     def get_author(self, obj: Submission) -> dict[str, str] | None:
@@ -256,7 +265,7 @@ class MySubmissionItemSerializer(serializers.ModelSerializer):
         ]
 
     def get_abstract(self, obj: Submission) -> str:
-        return obj.abstract[:GALLERY_ABSTRACT_EXCERPT_LENGTH]
+        return _abstract_excerpt(obj.abstract)
 
     @extend_schema_field(serializers.IntegerField(allow_null=True))
     def get_post_id(self, obj: Submission) -> int | None:

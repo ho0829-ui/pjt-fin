@@ -1,8 +1,8 @@
 import { createRouter, createWebHistory, type Router, type RouterHistory } from "vue-router";
 
-import { routes } from "./routes";
+import { SERVICE_NAME } from "@/brand";
 
-const APP_TITLE = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
+import { routes } from "./routes";
 
 export function createCampusRouter(history: RouterHistory = createWebHistory()): Router {
   const router = createRouter({
@@ -18,7 +18,7 @@ export function createCampusRouter(history: RouterHistory = createWebHistory()):
 
   router.afterEach((to) => {
     const pageTitle = to.meta?.title;
-    document.title = pageTitle ? `${pageTitle} | ${APP_TITLE}` : APP_TITLE;
+    document.title = pageTitle ? `${pageTitle} | ${SERVICE_NAME}` : SERVICE_NAME;
   });
 
   return router;

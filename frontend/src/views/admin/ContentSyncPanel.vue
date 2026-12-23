@@ -19,9 +19,9 @@ import { describeAdminError } from "./adminErrors";
 import {
   describeFailure,
   describeOutcome,
+  lastResultTag,
   POLL_INTERVAL_MS,
   POLL_LIMIT_MS,
-  SYNC_STATUS,
 } from "./contentSync";
 
 const status = ref<ContentSyncStatus | null>(null);
@@ -48,6 +48,7 @@ let modeSeq = 0;
 let disposed = false;
 
 const last = computed(() => status.value?.last_result ?? null);
+const lastTag = computed(() => (status.value ? lastResultTag(status.value) : null));
 const failures = computed(() => status.value?.recent_failures ?? []);
 
 async function load(): Promise<void> {
@@ -209,9 +210,7 @@ onBeforeUnmount(() => {
           class="d-flex flex-wrap align-items-center gap-2 mb-3"
           data-testid="a3-last"
         >
-          <span class="tag" :class="SYNC_STATUS[last.status]?.tag">
-            {{ SYNC_STATUS[last.status]?.label ?? last.status }}
-          </span>
+          <span class="tag" :class="lastTag?.tag">{{ lastTag?.label }}</span>
           <span class="text-ink-muted">
             {{ formatKstDateTime(last.finished_at) }} · {{ last.only ?? "전체" }}
           </span>
@@ -279,7 +278,9 @@ onBeforeUnmount(() => {
       <template v-else>
         <p class="mb-2">
           지금 AI 모드는
-          <strong data-testid="a3-mode">{{ mode === "mock" ? "목업" : "실제 AI" }}</strong>예요.
+          <strong data-testid="a3-mode">{{ mode === "mock" ? "목업" : "실제 AI" }}</strong>{{
+            mode === "mock" ? "이에요" : "예요"
+          }}.
         </p>
         <div v-if="mode === 'mock'" class="warn-box px-3 py-3" data-testid="a3-mock-warning">
           <p class="fw-bold text-ink-strong mb-1">실제 AI로 만든 검색 자료가 지워져요</p>

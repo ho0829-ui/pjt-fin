@@ -37,7 +37,14 @@ def validate_submission_config(*, type_key: str, config: Any) -> ExperimentType:
     if not isinstance(config, dict):
         raise ValidationFailed(details={"config": ["설정은 JSON 객체여야 해요."]})
 
-    encoded = json.dumps(config, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    serialized = json.dumps(config, ensure_ascii=False, separators=(",", ":"))
+    try:
+        encoded = serialized.encode("utf-8")
+    except UnicodeEncodeError:  # 짝 없는 서로게이트(`\ud800`)
+        encoded = None
+    # PostgreSQL jsonb는 NUL도 저장하지 못한다. 글자로 쓴 `\\u0000`은 괜찮으므로 `\\`를 먼저 뺀다
+    if encoded is None or "\\u0000" in serialized.replace("\\\\", ""):
+        raise ValidationFailed(details={"config": ["설정에 저장할 수 없는 글자가 있어요."]})
     if len(encoded) > CONFIG_MAX_BYTES:
         raise ValidationFailed(
             details={"config": [f"설정은 {CONFIG_MAX_BYTES:,}바이트 이하만 제출할 수 있어요."]}
@@ -117,7 +124,7 @@ def update_submission(
         if submission.status not in _EDITABLE_STATUSES:
             raise Conflict(
                 code=ErrorCode.INVALID_STATE,
-                message="검토 중이거나 반려된 제출물만 수정할 수 있어요.",
+                message="검수 중이거나 반려된 제출물만 수정할 수 있어요.",
             )
 
         if "type_key" in changes or "config" in changes:
@@ -160,7 +167,7 @@ def delete_submission(*, user: User, submission_id: int) -> None:
         if submission.status not in _EDITABLE_STATUSES:
             raise Conflict(
                 code=ErrorCode.INVALID_STATE,
-                message="검토 중이거나 반려된 제출물만 삭제할 수 있어요.",
+                message="검수 중이거나 반려된 제출물만 삭제할 수 있어요.",
             )
         submission.delete()
 
@@ -364,7 +371,7 @@ def review_submission(
         if submission.status != SubmissionStatus.REVIEWING:
             raise Conflict(
                 code=ErrorCode.INVALID_STATE,
-                message="검토 중인 제출물만 검수할 수 있어요.",
+                message="검수 중인 제출물만 검수할 수 있어요.",
             )
         if expected_updated_at is not None and submission.updated_at != expected_updated_at:
             current_iso = drf_serializers.DateTimeField().to_representation(submission.updated_at)

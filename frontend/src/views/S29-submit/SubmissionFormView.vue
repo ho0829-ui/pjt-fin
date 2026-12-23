@@ -90,10 +90,9 @@ function baseConfig(key: SubmissionTypeKey): Record<string, unknown> {
 const config = computed(() =>
   typeKey.value ? (configs.value[typeKey.value] ?? baseConfig(typeKey.value)) : null,
 );
-const configChanged = computed(() =>
-  Object.entries(configs.value).some(
-    ([key, value]) => configKey(value) !== configKey(baseConfig(key as SubmissionTypeKey)),
-  ),
+/** 내는 것은 고른 종류의 설정뿐이라 다른 종류에서 만진 값은 세지 않는다. */
+const configChanged = computed(
+  () => typeKey.value !== null && configKey(config.value) !== configKey(baseConfig(typeKey.value)),
 );
 const changed = computed(
   () =>

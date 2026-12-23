@@ -24,6 +24,9 @@ const mismatch = computed(
   () => result.value !== null && webMode.value !== null && result.value.ai_mode !== webMode.value,
 );
 
+/** 점검에서 본 AI 서버의 모드가 웹 서버의 설정보다 정확하다. */
+const usesMock = computed(() => (result.value?.ai_mode ?? webMode.value) === "mock");
+
 function tagOf(item: AiCheckItem): { label: string; tag: string } {
   if (item.skipped) return { label: "건너뜀", tag: "" };
   return item.ok ? { label: "정상", tag: "tag--good" } : { label: "실패", tag: "tag--bad" };
@@ -80,7 +83,13 @@ onBeforeUnmount(() => {
           >
             {{ checking ? "점검하는 중…" : result || checkError ? "다시 점검하기" : "점검하기" }}
           </button>
-          <span class="small text-ink-muted">실제 AI를 최대 5번 불러요. 1분까지 걸려요.</span>
+          <span class="small text-ink-muted" data-testid="a4-cost">
+            {{
+              usesMock
+                ? "AI 서버도 목업이면 가짜 응답으로 점검해요. 1분까지 걸려요."
+                : "실제 AI를 최대 5번 불러요. 1분까지 걸려요."
+            }}
+          </span>
         </div>
       </div>
     </Panel>

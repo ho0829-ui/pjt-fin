@@ -197,6 +197,28 @@ describe("S29 학회 제출", () => {
     expect(router.currentRoute.value.path).toBe("/conference/7");
   });
 
+  it("고르지 않은 종류의 설정만 만졌으면 바꾼 것이 없다고 본다", async () => {
+    api.getSubmission.mockResolvedValue(makeSubmission({ status: "rejected" }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { wrapper, router } = await mountS29("/conference/submit?edit=7");
+    await at(wrapper, "quantum-input").setValue(7);
+    await pick(wrapper, "hash_table");
+    await at(wrapper, "ht-capacity-input").setValue(16);
+    await pick(wrapper, "cpu_scheduler");
+
+    // 고른 종류의 설정을 만졌으면 바꾼 것이다
+    await router.push("/conference");
+    expect(confirm).toHaveBeenCalledTimes(1);
+
+    await at(wrapper, "quantum-input").setValue(1);
+    await send(wrapper);
+    expect(at(wrapper, "s29-form-error").text()).toBe("바꾼 내용이 없어요.");
+    expect(api.updateSubmission).not.toHaveBeenCalled();
+    await router.push("/conference");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.path).toBe("/conference");
+  });
+
   it("채택된 것·남의 것·없는 것은 폼 대신 이유를 보여 준다", async () => {
     api.getSubmission.mockResolvedValueOnce(makeSubmission());
     const accepted = await mountS29("/conference/submit?edit=7");

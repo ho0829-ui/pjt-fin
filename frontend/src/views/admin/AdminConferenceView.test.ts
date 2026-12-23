@@ -6,6 +6,7 @@ import { deferred, apiError } from "@/views/S22-lounge/loungeTestUtils";
 
 import AdminConferenceView from "./AdminConferenceView.vue";
 import { makeSubmission, mountAdmin } from "./adminTestUtils";
+import { summarizeConfig } from "./configSummary";
 
 vi.mock("@/api/admin", async (original) => ({
   ...(await original<typeof import("@/api/admin")>()),
@@ -93,6 +94,67 @@ describe("A2 학회 검수", () => {
     pending.resolve(makeSubmission({ status: "rejected" }));
     await flushPromises();
     expect(wrapper.find("[data-testid='a2-item-5']").exists()).toBe(false);
+  });
+
+  it("채택 창에는 의견 칸이 없고, 반려하려던 의견을 채택에 싣지 않는다", async () => {
+    reviewMock.mockResolvedValue(makeSubmission({ status: "accepted", post_id: 77 }));
+    const { wrapper } = await mountAdmin(AdminConferenceView, "/admin/conference");
+    await wrapper.get("[data-testid='a2-reject-5']").trigger("click");
+    await wrapper.get("[data-testid='a2-note']").setValue("근거가 필요해요.");
+    await wrapper.get("[data-testid='admin-dialog-cancel']").trigger("click");
+
+    await wrapper.get("[data-testid='a2-accept-5']").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("[data-testid='a2-note']").exists()).toBe(false);
+    await wrapper.get("dialog form").trigger("submit");
+    await flushPromises();
+    expect(reviewMock).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({ status: "accepted", review_note: "" }),
+    );
+  });
+
+  it("작성자가 고쳐서 409가 나도 쓰던 의견을 남기고, 새 updated_at으로 다시 보낸다", async () => {
+    reviewMock.mockRejectedValueOnce(
+      apiError(409, "INVALID_STATE", "검수하는 동안 내용이 바뀌었어요. 다시 확인해 주세요."),
+    );
+    const { wrapper } = await mountAdmin(AdminConferenceView, "/admin/conference");
+    const other = makeSubmission({ id: 6 });
+    listMock.mockResolvedValue(
+      page(makeSubmission({ updated_at: "2026-12-22T04:00:00.000001Z" }), other),
+    );
+    await wrapper.get("[data-testid='a2-reject-5']").trigger("click");
+    await wrapper.get("[data-testid='a2-note']").setValue("근거가 필요해요.");
+    await wrapper.get("dialog form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.get<HTMLDialogElement>("dialog").element.open).toBe(false);
+
+    const note = () => wrapper.get<HTMLTextAreaElement>("[data-testid='a2-note']").element.value;
+    await wrapper.get("[data-testid='a2-reject-5']").trigger("click");
+    expect(note()).toBe("근거가 필요해요.");
+    reviewMock.mockResolvedValue(makeSubmission({ status: "rejected" }));
+    await wrapper.get("dialog form").trigger("submit");
+    await flushPromises();
+    expect(reviewMock).toHaveBeenLastCalledWith(5, {
+      status: "rejected",
+      review_note: "근거가 필요해요.",
+      expected_updated_at: "2026-12-22T04:00:00.000001Z",
+    });
+    // 다른 제출물에는 따라가지 않는다.
+    await wrapper.get("[data-testid='a2-reject-6']").trigger("click");
+    expect(note()).toBe("");
+  });
+
+  it("아주 작은 결과 비율을 0%로 보이지 않는다", () => {
+    const ratio = (selectivity: number) =>
+      summarizeConfig("db_index", { query: "range", selectivity }).find(
+        (row) => row.label === "결과 비율",
+      )?.value;
+    expect(ratio(0.0001)).toBe("0.01%");
+    expect(ratio(0.00049)).toBe("0.049%");
+    expect(ratio(0.0005)).toBe("0.1%");
+    expect(ratio(0.256)).toBe("25.6%");
+    expect(summarizeConfig("url_journey", { packet_loss: 0 })[0]?.value).toBe("0%");
   });
 
   it("이미 처리된 제출물(409)이면 이유를 알리고 목록을 새로 읽는다", async () => {

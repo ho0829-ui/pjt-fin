@@ -1,0 +1,207 @@
+# EC2 한 대에 올리는 운영 스택 (발표용).
+# 로컬 개발은 루트 docker-compose.yml을 쓴다. 이 파일은 infra/ec2/dc.sh로만 부른다.
+#   infra/ec2/dc.sh up -d --build
+# 값은 저장소 밖의 .env.production에서 온다 (infra/ec2/env.example 참고).
+name: campus-prod
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+# 바깥 주소는 SITE_ADDRESS 하나로 정한다. DOMAIN은 로컬 시험처럼 포트가 붙을 때만 따로 준다.
+x-backend-env: &backend-env
+  DJANGO_SETTINGS_MODULE: config.settings.prod
+  DJANGO_DEBUG: "0"
+  DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD가 비어 있습니다}@postgres:5432/campus
+  REDIS_URL: redis://redis:6379/0
+  AI_PROXY_URL: http://ai-proxy:8001
+  DJANGO_ALLOWED_HOSTS: ${SITE_ADDRESS:?SITE_ADDRESS가 비어 있습니다}
+  DOMAIN: ${DOMAIN:-https://${SITE_ADDRESS}}
+  # 비워 두면 백엔드가 DOMAIN으로 만든다. 로컬용 localhost 값이 섞여 들어오지 않게 여기서 비운다.
+  GOOGLE_REDIRECT_URI: ""
+  # 앞에 있는 프록시는 Caddy 하나다. Caddy는 손님이 보낸 X-Forwarded-For를 버리고 접속 IP를 새로 적는다.
+  TRUSTED_PROXY_HOPS: "1"
+  AUTH_TEST_TOKEN_ENABLED: "0"
+  # LLM 키는 ai-proxy만 갖는다.
+  LLM_API_KEY: ""
+
+x-backend: &backend
+  <<: *service
+  image: ${COMPOSE_PROJECT_NAME}-backend:local
+  build:
+    context: ../..
+    dockerfile: backend/Dockerfile
+  init: true
+  env_file:
+    - ${CAMPUS_ENV_FILE:?infra/ec2/dc.sh로 실행하세요}
+  environment: *backend-env
+
+services:
+  postgres:
+    <<: *service
+    image: pgvector/pgvector:pg16
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      # 요청이 끝난 연결도 1분쯤 남는다. 기본값 100이면 30명이 화면을 여러 번 같이 열 때 바닥나 500이 난다.
+      - -c
+      - max_connections=300
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: campus
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: 1g
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d campus"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    # Celery 큐와 골든벨 상태가 함께 있으므로 메모리가 차도 키를 지우지 않는다.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ai-proxy:
+    <<: *service
+    image: ${COMPOSE_PROJECT_NAME}-ai-proxy:local
+    build:
+      context: ../../ai-proxy
+      dockerfile: Dockerfile
+    init: true
+    # 필요한 값만 넘긴다 (DB 비밀번호·Django 키는 넘기지 않는다).
+    environment:
+      ENV: prod
+      REDIS_URL: redis://redis:6379/0
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SERVICE_TZ: ${SERVICE_TZ:-Asia/Seoul}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN이 비어 있습니다}
+      LLM_MODE: ${LLM_MODE:?LLM_MODE가 비어 있습니다}
+      LLM_MOCK_SCENARIO: ${LLM_MOCK_SCENARIO:-ok}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-none}
+      LLM_REASONING_HEADROOM_TOKENS: ${LLM_REASONING_HEADROOM_TOKENS:-1024}
+      EMBED_MODEL: ${EMBED_MODEL:-}
+      EMBED_DIM: ${EMBED_DIM:-1536}
+      AI_DAILY_BUDGET_TOKENS: ${AI_DAILY_BUDGET_TOKENS:-}
+    mem_limit: 384m
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  migrate:
+    <<: *backend
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    # 한 번 돌고 끝나는 작업이라 다시 켜지 않는다.
+    restart: "no"
+    mem_limit: 512m
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    command: ["python", "-m", "config.daphne_server", "--access-log", "/dev/null", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
+    stop_grace_period: 20s
+    mem_limit: 1536m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-proxy:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  celery-worker:
+    <<: *backend
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "4"]
+    stop_grace_period: 60s
+    mem_limit: 1g
+    healthcheck:
+      # 점검할 때마다 Django를 새로 띄우므로 자주 하지 않는다.
+      test: ["CMD-SHELL", "celery -A config inspect ping --timeout 5"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      ai-proxy:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # 두 개 이상 띄우지 않는다 (예약 작업이 겹쳐 돈다).
+  celery-beat:
+    <<: *backend
+    command: ["celery", "-A", "config", "beat", "-l", "info"]
+    mem_limit: 384m
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    <<: *service
+    image: ${COMPOSE_PROJECT_NAME}-web:local
+    build:
+      context: ../..
+      dockerfile: infra/ec2/web.Dockerfile
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+      ACME_OPTION: ${ACME_EMAIL:+email ${ACME_EMAIL}}
+    ports:
+      - "${WEB_HTTP_BIND:-80}:80"
+      - "${WEB_HTTPS_BIND:-443}:443"
+    volumes:
+      # 인증서가 들어 있다. 지우면 다시 발급받아야 하고, 자주 지우면 발급 한도에 걸린다.
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # 백엔드가 늦게 떠도 첫 화면과 인증서 발급은 먼저 되게 한다.
+    depends_on:
+      backend:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

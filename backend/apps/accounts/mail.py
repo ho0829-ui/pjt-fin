@@ -9,6 +9,8 @@ from django.core.mail import EmailMultiAlternatives
 
 from apps.accounts.web import site_url
 
+# 화면의 이름(frontend/src/brand.ts)과 같아야 한다.
+SERVICE_NAME = "컴원정"
 VERIFY_EMAIL_PATH = "/auth/verify-email"
 RESET_PASSWORD_PATH = "/auth/password"
 
@@ -42,7 +44,7 @@ def _render_html(title: str, body: str, link: str, button: str, footer: str) -> 
 def build_verification_mail(to: str, nickname: str, token: str) -> MailMessage:
     hours = int(getattr(settings, "EMAIL_VERIFY_TTL_HOURS", 24))
     link = verify_email_link(token)
-    title = "CS 캠퍼스 이메일 인증"
+    title = "이메일 인증"
     body = f"{nickname} 연구원님, 아래 버튼을 눌러 이메일을 인증해 주세요."
     footer = (
         f"링크는 {hours}시간 동안 한 번만 쓸 수 있어요. "
@@ -50,7 +52,7 @@ def build_verification_mail(to: str, nickname: str, token: str) -> MailMessage:
     )
     return MailMessage(
         to=to,
-        subject=f"[CS 캠퍼스] {title}",
+        subject=f"[{SERVICE_NAME}] {title}",
         text=f"{body}\n\n{link}\n\n{footer}\n",
         html=_render_html(title, body, link, "이메일 인증하기", footer),
     )
@@ -59,14 +61,14 @@ def build_verification_mail(to: str, nickname: str, token: str) -> MailMessage:
 def build_password_reset_mail(to: str, nickname: str, token: str) -> MailMessage:
     minutes = max(1, int(getattr(settings, "PASSWORD_RESET_TIMEOUT", 3600)) // 60)
     link = password_reset_link(token)
-    title = "CS 캠퍼스 비밀번호 재설정"
+    title = "비밀번호 재설정"
     body = f"{nickname} 연구원님, 아래 버튼을 눌러 새 비밀번호를 정해 주세요."
     footer = (
         f"링크는 {minutes}분 동안 한 번만 쓸 수 있어요. 요청하지 않았다면 이 메일을 무시하세요."
     )
     return MailMessage(
         to=to,
-        subject=f"[CS 캠퍼스] {title}",
+        subject=f"[{SERVICE_NAME}] {title}",
         text=f"{body}\n\n{link}\n\n{footer}\n",
         html=_render_html(title, body, link, "비밀번호 재설정하기", footer),
     )

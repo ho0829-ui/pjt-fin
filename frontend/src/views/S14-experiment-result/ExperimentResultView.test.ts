@@ -560,13 +560,13 @@ describe("S14 ExperimentResultView", () => {
       handoff: null,
     });
 
-    document.title = "캠퍼스 지도 | CS 실험 캠퍼스";
+    document.title = "캠퍼스 지도 | 컴원정";
     wrapper.unmount();
 
     resolveDetail(makeExperiment());
     await flushPromises();
 
-    expect(document.title).toBe("캠퍼스 지도 | CS 실험 캠퍼스");
+    expect(document.title).toBe("캠퍼스 지도 | 컴원정");
     expect(experimentsApi.getMyAttempts).not.toHaveBeenCalled();
   });
 

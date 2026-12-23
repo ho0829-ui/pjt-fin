@@ -51,7 +51,7 @@
 | S28 | 학회 제출물 상세·실행 (v2) 🖥📱 | `/conference/:id` | 실험 설정 설명(마크다운), 제출한 설정으로 시뮬레이터 바로 실행(바꾼 값은 저장하지 않음, 제출한 설정으로 되돌리기), 좋아요, 연결된 라운지 토론 이동. 작성자에게는 검수 상태·의견과 수정(→ S29)·삭제(채택 전만). 미채택 글을 남이 열면 404 안내 | `GET·DELETE /submissions/{id}`, `POST·DELETE /submissions/{id}/like` | **F1303** | B |
 | S29 | 학회 제출 (v2) 🖥 | `/conference/submit`, `?edit=<id>` | 실험 타입 선택 + 설정(`config`) 편집·미리보기 → 제목·설명 → 제출(→ S28 검수 중 안내). 로그인 필요. 수정은 검수 중·반려된 내 제출물만, 고치면 다시 검수 중 | `POST /submissions`, `GET·PATCH /submissions/{id}` | **F1303** | B |
 | S30 | 연구원 프로필·팔로우 (v2) 🖥📱 | `/researchers/:nickname` | 연구원 진행도 요약, 작성 글, 채택 제출물, 팔로우/언팔로우 | `GET /researchers/{nickname}`, `GET /posts?author={nickname}`, `POST·DELETE /researchers/{nickname}/follow` | **F1303** | B |
-| S24 | 관제실 🖥 | `/control-room` | 실시간 서비스 지표, ASGI/Celery 서버 수, 캐시 끄기 시연 | `GET /control-room/metrics`, `PUT /control-room/cache` | F1317 | A |
+| S24 | 관제실 🖥 | `/control-room` | 실시간 서비스 지표(5초마다, 화면을 연 뒤의 p95·적중률·초당 요청 그래프), ASGI/Celery 서버 수, 요청 30번 보내 응답 시간 재기(공개), 캐시 끄기 시연(admin + 시연 환경) | `GET /control-room/metrics`, `PUT /control-room/cache` | F1317 | A |
 | S25 | 공사 부지 🖥📱 | `/campus/sites/:slug` | 모의 면접장·컴퓨터구조 연구동 예정 소개 | `GET /campus/map` | F1319 | B |
 
 ## E. 골든벨 (7개)
