@@ -191,7 +191,7 @@
 
 **`SemanticCache` (`ta_semcache`)**: id PK, experiment_id FK, hint_level, question(공백 정리한 질문 원문), question_embedding `vector(1536)`, answer, sources jsonb(`[{experiment_slug, heading}]`), embed_model, hit_count, created_at, expires_at(7일)
 - 인덱스: `question_embedding` HNSW(cosine), `(experiment_id, hint_level)`.
-- 적중 조건: 같은 `experiment_id`·`hint_level`·`embed_model`, `expires_at > now()`, `created_at >= experiments.updated_at`, cosine 유사도 ≥ 0.95. 적중 시 `hit_count` + 1. 만료 행 주기 삭제는 Celery beat 작업.
+- 적중 조건: 같은 `experiment_id`·`hint_level`·`embed_model`, `expires_at > now()`, `created_at >= experiments.updated_at`, cosine 유사도 ≥ 0.95, 같은 질문(비교 규칙은 `06-ai.md` §4). 적중 시 `hit_count` + 1. 만료 행 주기 삭제는 Celery beat 작업.
 
 **`Conversation` (`ta_conversations`, v2)**: id `uuid` PK(외부 노출 식별자 예외 — D53), user_id FK → `users`, experiment_id FK NULL → `experiments`(단말기 T2 실험 밖 질문)
 - 인덱스: `(user_id, created_at DESC)`. 대화 1개 = 사용자 1명 + 실험 1개(다른 실험으로 이어 쓰면 400 — D43).
