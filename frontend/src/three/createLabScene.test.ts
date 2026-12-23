@@ -543,6 +543,41 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       handle.dispose();
     });
 
+    it("실험을 맡은 물체가 아직 없으면 가운데 콘솔이 대신하고, 물체를 미리 보여 주지 않는다", async () => {
+      const states: string[] = [];
+      const onSelect = vi.fn();
+      const canvas = makeCanvas();
+      const { model } = makeModel();
+      const handle = createLabScene(canvas, {
+        theme: "engine_room",
+        quality: "high",
+        benches: makeBenches(3),
+        prefersReducedMotion: true,
+        focusSlug: "exp-3",
+        spots: [{ id: "start", benchSlug: "exp-3" }],
+        roomStages: { stages: [{ label: "연구원", nodes: ["Researcher2"] }], stage: 0 },
+        loadModel: () => Promise.resolve(model),
+        onModelState: (s) => states.push(s),
+        onSelect,
+      });
+      await vi.waitFor(() => expect(states).toContain("ready"));
+      rafCallback?.(1000);
+      const person = model.getObjectByName("INT_OS_Researcher2")!;
+      expect(person.visible).toBe(false);
+      const camera = rendererInstances[0]!.lastCamera as THREE.PerspectiveCamera;
+      camera.updateMatrixWorld();
+      click(canvas, new THREE.Vector3(-0.8, 1, -0.1), camera);
+      expect(onSelect).toHaveBeenLastCalledWith("start");
+
+      // 끝내면 들어오고, 다가갔던 카메라는 방 전체가 보이게 물러난다
+      const focusedFov = camera.fov;
+      handle.setRoomStage(1);
+      rafCallback?.(2000);
+      expect(person.visible).toBe(true);
+      expect(camera.fov).toBeGreaterThan(focusedFov);
+      handle.dispose();
+    });
+
     it.each([
       ["불러오기 실패", () => Promise.reject(new Error("404"))],
       ["콘솔 노드 없음", () => Promise.resolve(makeModel("Other").model)],

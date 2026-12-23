@@ -31,7 +31,6 @@ import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/to
 
 import AssignmentBanner from "./AssignmentBanner.vue";
 import { extractValidLastState, resolveStartState } from "./configPriority";
-import { learningProgress } from "./learningProgress";
 import ExperimentIntroStep from "./ExperimentIntroStep.vue";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
 import ExperimentResultStep from "./ExperimentResultStep.vue";
@@ -644,24 +643,18 @@ const sceneStartLabel = computed(() => {
   return questions.value.length > 0 ? "예측 퀴즈 풀기 →" : "실험 시작하기 →";
 });
 
-// --- 진도에 따라 채워지는 연구실 ---
-const introRatio = ref(0);
+// --- 실험을 끝낼 때마다 채워지는 연구실 ---
 /** 장면에 이미 보여 준 단계. 조작 단계에 다녀와도 그 뒤에 들어온 물건만 새로 보여 준다. */
 const shownRoomStage = ref(0);
 /** 이 연구동의 실험 수와, 지금 실험 말고 끝낸 수. 알 수 없으면 null이다. */
 const labProgress = ref<{ total: number; completedOthers: number } | null>(null);
-// 연구동(S12)과 같은 방이므로 같은 기준으로 센다: 끝낸 실험 수에 지금 실험의 진도를 더한다.
+// 연구동(S12)과 같은 방이므로 같은 기준으로 센다. 하는 도중에는 그대로 있다가 완료가 저장되면 물건이 들어온다.
 const roomStage = computed(() => {
   // 진행 기록을 못 불러오면 연구동처럼 완성된 방을 보여 준다.
   if (!labProgress.value) return ROOM_STAGE_COUNT;
-  const current = learningProgress({
-    introRatio: introRatio.value,
-    questionCount: questions.value.length,
-    answeredCount: answeredQuestions.value.length,
-    maxStep: maxReachedStep.value,
-    completedBefore: initialProgress.value?.status === "completed",
-  });
-  return roomStageFor((labProgress.value.completedOthers + current) / labProgress.value.total);
+  const { completedOthers, total } = labProgress.value;
+  const done = [initialProgress.value?.status, currentProgressStatus.value].includes("completed");
+  return roomStageFor((completedOthers + (done ? 1 : 0)) / total);
 });
 
 async function loadLabProgress(
@@ -785,7 +778,6 @@ async function loadExperiment(): Promise<void> {
   lastFailedSavePayload.value = null;
   currentStep.value = 1;
   maxReachedStep.value = 1;
-  introRatio.value = 0;
   labProgress.value = null;
 
   try {
@@ -1062,7 +1054,6 @@ defineExpose({
             :experiment="experiment"
             :has-questions="questions.length > 0"
             :wide="isPanelWide"
-            @read="introRatio = Math.max(introRatio, $event)"
             @next="goToStep(2)"
             @skip-to-operate="goToStep(3)"
           />
