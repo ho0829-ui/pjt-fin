@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { layoutBenches, MAX_BENCH_SLOTS, MIN_BENCH_DISTANCE } from "./layout";
+import {
+  assignModelNodes,
+  layoutBenches,
+  MAX_BENCH_SLOTS,
+  MIN_BENCH_DISTANCE,
+  MODEL_BENCH_NODES,
+  MODEL_CAMERA,
+  MODEL_FLAGSHIP_NODE,
+  modelCameraFov,
+} from "./layout";
 
 function minPairwiseDistance(points: Array<{ x: number; z: number }>): number {
   let min = Number.POSITIVE_INFINITY;
@@ -59,5 +68,37 @@ describe("layoutBenches", () => {
     expect(noFlagship).toHaveLength(12);
     expect(noFlagship.every((p) => !p.isFlagship && p.scale === 1)).toBe(true);
     expect(minPairwiseDistance(noFlagship)).toBeGreaterThanOrEqual(MIN_BENCH_DISTANCE);
+  });
+});
+
+describe("assignModelNodes", () => {
+  const benches = (n: number, flagship = 0) =>
+    Array.from({ length: n }, (_, i) => ({ slug: `e${i}`, is_flagship: i === flagship }));
+
+  it("대표는 콘솔, 나머지는 목록 순서대로 연구원 3명과 방 안의 물체가 맡는다", () => {
+    const result = assignModelNodes(benches(6, 1)).map((r) => [r.bench.slug, r.node]);
+    expect(result).toEqual([
+      ["e1", MODEL_FLAGSHIP_NODE],
+      ["e0", "Researcher1"],
+      ["e2", "Researcher2"],
+      ["e3", "Researcher3"],
+      ["e4", "Whiteboard"],
+      ["e5", "Terminal"],
+    ]);
+  });
+
+  it("대표가 없으면 콘솔을 비우고, 물체보다 많은 실험은 빼며, 0개면 비어 있다", () => {
+    const result = assignModelNodes(benches(12, -1));
+    expect(result.map((r) => r.node)).toEqual([...MODEL_BENCH_NODES]);
+    expect(assignModelNodes([])).toEqual([]);
+  });
+});
+
+describe("modelCameraFov", () => {
+  it("좁은 화면에서는 세로 화각을 넓혀 가로 범위를 유지한다", () => {
+    const horizontal = (aspect: number) =>
+      2 * Math.atan(Math.tan((modelCameraFov(aspect) * Math.PI) / 360) * aspect);
+    expect(horizontal(1)).toBeCloseTo(horizontal(MODEL_CAMERA.referenceAspect), 5);
+    expect(modelCameraFov(3)).toBeCloseTo(modelCameraFov(MODEL_CAMERA.referenceAspect), 5);
   });
 });

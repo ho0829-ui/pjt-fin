@@ -120,32 +120,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "acid"
-      ],
-      "prerequisite": [
-        "database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "acid"
-      ],
-      "prerequisite": [
-        "database-transaction"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "active-data-structure"
       ],
       "prerequisite": [
@@ -822,32 +796,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "b-plus-tree"
-      ],
-      "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "b-plus-tree"
-      ],
-      "prerequisite": [
-        "database-index"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "b-tree"
       ],
       "prerequisite": [
@@ -1030,32 +978,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "binary-search-tree"
-      ],
-      "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "binary-search-tree"
-      ],
-      "prerequisite": [
-        "data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "bisection-software-engineering"
       ],
       "prerequisite": [
@@ -1134,19 +1056,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "boycecodd-normal-form"
-      ],
-      "prerequisite": [
-        "database-normalization"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "branch-predictor"
       ],
       "prerequisite": [
@@ -1164,45 +1073,6 @@
       ],
       "prerequisite": [
         "instruction-pipelining"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "breadth-first-search"
-      ],
-      "prerequisite": [
-        "algorithm"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "breadth-first-search"
-      ],
-      "prerequisite": [
-        "best-worst-and-average-case"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "breadth-first-search"
-      ],
-      "prerequisite": [
-        "queue-abstract-data-type"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -2603,45 +2473,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "database-index"
-      ],
-      "prerequisite": [
-        "column-database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "database-index"
-      ],
-      "prerequisite": [
-        "data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "database-index"
-      ],
-      "prerequisite": [
-        "row-database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "database-machine"
       ],
       "prerequisite": [
@@ -2695,71 +2526,6 @@
     "fields": {
       "concept": [
         "database-model"
-      ],
-      "prerequisite": [
-        "database-management-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "database-normalization"
-      ],
-      "prerequisite": [
-        "data-warehouse"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "database-normalization"
-      ],
-      "prerequisite": [
-        "relational-database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "database-normalization"
-      ],
-      "prerequisite": [
-        "relational-model"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "database-transaction"
-      ],
-      "prerequisite": [
-        "database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "database-transaction"
       ],
       "prerequisite": [
         "database-management-system"
@@ -2893,45 +2659,6 @@
       ],
       "prerequisite": [
         "compiler"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "depth-first-search"
-      ],
-      "prerequisite": [
-        "best-worst-and-average-case"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "depth-first-search"
-      ],
-      "prerequisite": [
-        "breadth-first-search"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "depth-first-search"
-      ],
-      "prerequisite": [
-        "graph-abstract-data-type"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3387,45 +3114,6 @@
       ],
       "prerequisite": [
         "microsoft-windows"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "double-ended-queue"
-      ],
-      "prerequisite": [
-        "data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "double-ended-queue"
-      ],
-      "prerequisite": [
-        "queue-abstract-data-type"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "double-ended-queue"
-      ],
-      "prerequisite": [
-        "stack-abstract-data-type"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -3981,45 +3669,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "foreign-key"
-      ],
-      "prerequisite": [
-        "column-database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "foreign-key"
-      ],
-      "prerequisite": [
-        "relation-database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "foreign-key"
-      ],
-      "prerequisite": [
-        "relational-database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "formal-language"
       ],
       "prerequisite": [
@@ -4358,19 +4007,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "graph-abstract-data-type"
-      ],
-      "prerequisite": [
-        "data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "grid-computing"
       ],
       "prerequisite": [
@@ -4427,45 +4063,6 @@
       ],
       "prerequisite": [
         "operating-system"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "hash-table"
-      ],
-      "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "hash-table"
-      ],
-      "prerequisite": [
-        "data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "hash-table"
-      ],
-      "prerequisite": [
-        "time-complexity"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -6152,19 +5749,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "linked-list"
-      ],
-      "prerequisite": [
-        "data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "linker-computing"
       ],
       "prerequisite": [
@@ -7365,32 +6949,6 @@
       ],
       "prerequisite": [
         "packet-switching"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "multiversion-concurrency-control"
-      ],
-      "prerequisite": [
-        "concurrency-control"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "multiversion-concurrency-control"
-      ],
-      "prerequisite": [
-        "database-management-system"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"
@@ -9116,45 +8674,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "priority-queue"
-      ],
-      "prerequisite": [
-        "linked-list"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "priority-queue"
-      ],
-      "prerequisite": [
-        "queue-abstract-data-type"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "priority-queue"
-      ],
-      "prerequisite": [
-        "stack-abstract-data-type"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "probably-approximately-correct-learning"
       ],
       "prerequisite": [
@@ -9481,45 +9000,6 @@
     "fields": {
       "concept": [
         "quantum-machine-learning"
-      ],
-      "prerequisite": [
-        "time-complexity"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "queue-abstract-data-type"
-      ],
-      "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "queue-abstract-data-type"
-      ],
-      "prerequisite": [
-        "data-structure"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "queue-abstract-data-type"
       ],
       "prerequisite": [
         "time-complexity"
@@ -10793,19 +10273,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "stack-abstract-data-type"
-      ],
-      "prerequisite": [
-        "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "static-variable"
       ],
       "prerequisite": [
@@ -11430,19 +10897,6 @@
     "model": "labs.conceptprerequisite",
     "fields": {
       "concept": [
-        "time-complexity"
-      ],
-      "prerequisite": [
-        "computational-complexity-theory"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
         "time-sharing"
       ],
       "prerequisite": [
@@ -11876,45 +11330,6 @@
       ],
       "prerequisite": [
         "computer-science"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "two-phase-locking"
-      ],
-      "prerequisite": [
-        "concurrency-control"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "two-phase-locking"
-      ],
-      "prerequisite": [
-        "database"
-      ],
-      "created_at": "2026-12-18T00:00:00Z",
-      "updated_at": "2026-12-18T00:00:00Z"
-    }
-  },
-  {
-    "model": "labs.conceptprerequisite",
-    "fields": {
-      "concept": [
-        "two-phase-locking"
-      ],
-      "prerequisite": [
-        "database-transaction"
       ],
       "created_at": "2026-12-18T00:00:00Z",
       "updated_at": "2026-12-18T00:00:00Z"

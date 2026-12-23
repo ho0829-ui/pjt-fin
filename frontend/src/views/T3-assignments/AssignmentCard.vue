@@ -25,6 +25,13 @@ const emit = defineEmits<{
 }>();
 
 const titleId = computed(() => `t3-assignment-${props.item.id}-title`);
+const misconceptionId = computed(() => `t3-assignment-${props.item.id}-misconception`);
+const startLabel = computed(() => (props.item.status === "done" ? "다시 실험하기" : "과제 시작"));
+/** 카드마다 버튼 이름이 같지 않도록 보이는 문구 뒤에 실험 제목을 붙인다(보이는 문구로 시작). */
+const startAriaLabel = computed(() => `${startLabel.value} · ${props.item.experiment_title}`);
+const completeAriaLabel = computed(() => `완료로 표시 · ${props.item.experiment_title}`);
+/** 같은 실험의 과제가 둘 이상일 때 오개념으로 구분한다. */
+const describedBy = computed(() => (props.item.misconception ? misconceptionId.value : undefined));
 const due = computed(() => formatDueLabel(props.item.due_at, props.item.status, props.nowMs));
 const statusLabel = computed(
   () => ASSIGNMENT_STATUS_LABELS[props.item.status] ?? props.item.status,
@@ -55,11 +62,11 @@ function onComplete(): void {
     :data-status="item.status"
   >
     <div class="d-flex align-items-start justify-content-between gap-2">
-      <h3 :id="titleId" class="h6 mb-0 text-ink-strong t3-card__title">
+      <h4 :id="titleId" class="h6 mb-0 text-ink-strong t3-card__title">
         {{ item.experiment_title }}
-      </h3>
+      </h4>
       <span
-        class="badge t3-status flex-shrink-0"
+        class="tag t3-status flex-shrink-0"
         :class="`t3-status--${item.status}`"
         :data-testid="`t3-status-${item.id}`"
       >
@@ -69,6 +76,7 @@ function onComplete(): void {
 
     <p
       v-if="item.misconception"
+      :id="misconceptionId"
       class="small mb-0 t3-misconception p-2"
       :data-testid="`t3-misconception-${item.id}`"
     >
@@ -104,9 +112,11 @@ function onComplete(): void {
       <RouterLink
         :to="startLink"
         class="btn btn-sm t3-start touch-btn"
+        :aria-label="startAriaLabel"
+        :aria-describedby="describedBy"
         :data-testid="`t3-start-${item.id}`"
       >
-        {{ item.status === "done" ? "다시 실험하기" : "과제 시작" }}
+        {{ startLabel }}
       </RouterLink>
       <button
         v-if="canComplete"
@@ -114,6 +124,8 @@ function onComplete(): void {
         class="btn btn-sm btn-outline-light touch-btn"
         :disabled="pending"
         :aria-busy="pending ? 'true' : undefined"
+        :aria-label="completeAriaLabel"
+        :aria-describedby="describedBy"
         :data-testid="`t3-complete-${item.id}`"
         @click="onComplete"
       >
@@ -126,57 +138,64 @@ function onComplete(): void {
 <style scoped>
 .t3-card {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-left: 3px solid var(--t3-accent, var(--color-building-os));
-  border-radius: var(--panel-radius-sm);
+  border-radius: var(--ios-radius);
 }
 
 .t3-card__title {
+  font-weight: 700;
   word-break: keep-all;
 }
 
 .t3-misconception {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--color-base);
+  border-radius: 10px;
 }
 
 .t3-status {
-  font-weight: 600;
-  border: 1px solid var(--color-line);
-  background-color: var(--color-device);
-  color: var(--color-ink-muted);
+  white-space: nowrap;
 }
 
 .t3-status--assigned {
-  border-color: var(--t3-accent, var(--color-building-os));
-  color: var(--color-ink-strong);
+  --tag: var(--t3-accent, var(--color-building-os));
 }
 
 .t3-status--done {
-  border-color: var(--color-live);
-  color: var(--color-ink-strong);
+  --tag: var(--color-live);
 }
 
 .t3-due--urgent {
-  color: var(--color-building-hall);
+  color: color-mix(
+    in srgb,
+    var(--color-building-hall) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
 }
 
 .t3-card__error {
-  color: var(--color-building-lounge);
+  color: color-mix(
+    in srgb,
+    var(--color-building-lounge) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
 }
 
 .t3-start {
   background-color: var(--t3-accent, var(--color-building-os));
   border-color: var(--t3-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 
 .t3-start:hover,
 .t3-start:focus-visible {
-  color: var(--color-base);
+  color: var(--color-on-accent);
   opacity: 0.9;
+}
+
+/* 완료 뒤 포커스가 이 링크로 오므로 위치가 분명히 보이게 한다. */
+.t3-start:focus-visible {
+  outline: 2px solid var(--color-ink-strong);
+  outline-offset: 2px;
 }
 
 .touch-btn {

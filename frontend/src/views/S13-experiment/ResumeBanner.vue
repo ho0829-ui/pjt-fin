@@ -7,7 +7,7 @@ defineEmits<{
 
 <template>
   <div
-    class="resume-banner p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
+    class="tint-box p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
     role="region"
     aria-label="이어하기 선택"
     data-testid="resume-banner"
@@ -37,16 +37,10 @@ defineEmits<{
 </template>
 
 <style scoped>
-.resume-banner {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 </style>

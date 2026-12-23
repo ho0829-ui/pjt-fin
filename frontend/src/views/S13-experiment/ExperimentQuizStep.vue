@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 
+import InlineText from "@/components/markdown/InlineText.vue";
 import { EmptyState } from "@/components/states";
 
 import {
@@ -30,7 +31,6 @@ const emit = defineEmits<{
   "update:currentQuestionId": [questionId: number | null];
   requestHint: [question: ExperimentQuestion];
   next: [];
-  skip: [];
 }>();
 
 const OX_OPTIONS = [
@@ -46,10 +46,11 @@ const currentQuestion = computed<ExperimentQuestion | null>(
   () => props.questions[currentIndex.value] ?? null,
 );
 
+const answeredCount = computed(
+  () => props.questions.filter((q) => props.answers[q.id]?.answer !== undefined).length,
+);
 const allAnswered = computed(
-  () =>
-    props.questions.length > 0 &&
-    props.questions.every((q) => props.answers[q.id]?.answer !== undefined),
+  () => props.questions.length > 0 && answeredCount.value === props.questions.length,
 );
 
 const currentAnswer = computed(() =>
@@ -173,20 +174,20 @@ function goNextQuestion(): void {
 </script>
 
 <template>
-  <section class="d-flex flex-column gap-4" data-testid="step-predict">
+  <section class="step-flow" data-testid="step-predict">
     <EmptyState
       v-if="questions.length === 0"
-      title="이 실험은 예측 퀴즈가 없어요"
-      description="바로 조작 단계로 넘어가 실험을 시작할 수 있어요."
+      title="이 실험은 문제가 없어요"
+      description="바로 결과를 확인할 수 있어요."
     >
       <template #action>
         <button
           type="button"
           class="btn accent-btn"
           data-testid="skip-empty-quiz-btn"
-          @click="emit('skip')"
+          @click="emit('next')"
         >
-          ③ 조작 단계로 건너뛰기 →
+          ④ 결과 확인하기 →
         </button>
       </template>
     </EmptyState>
@@ -194,14 +195,14 @@ function goNextQuestion(): void {
     <template v-else-if="currentQuestion">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <div class="d-flex align-items-center gap-2">
-          <span class="badge bg-surface-card text-ink border font-mono" data-testid="quiz-progress">
+          <span class="tag quiz-count" data-testid="quiz-progress">
             {{ currentIndex + 1 }} / {{ questions.length }}
           </span>
           <span class="small text-ink-muted" data-testid="quiz-mode-notice">
             {{
               locked
                 ? "채점이 완료되어 답을 바꿀 수 없어요. 내 답과 해설을 확인하세요."
-                : "예측한 답은 ③ 조작을 마친 뒤 ④ 결과에서 채점돼요."
+                : "고른 답은 ④ 결과에서 한꺼번에 채점돼요."
             }}
           </span>
         </div>
@@ -224,11 +225,10 @@ function goNextQuestion(): void {
         </div>
       </div>
 
-      <article
-        class="quiz-card p-4 d-flex flex-column gap-3"
-        :data-testid="`quiz-card-${currentQuestion.id}`"
-      >
-        <h2 class="h5 text-ink-strong mb-0" data-testid="quiz-body">{{ currentQuestion.body }}</h2>
+      <article class="d-flex flex-column gap-4" :data-testid="`quiz-card-${currentQuestion.id}`">
+        <h2 class="step-title mb-0" data-testid="quiz-body">
+          <InlineText :text="currentQuestion.body" />
+        </h2>
 
         <div
           v-if="currentQuestion.kind === 'ox'"
@@ -241,7 +241,7 @@ function goNextQuestion(): void {
             :key="opt.key"
             type="button"
             role="radio"
-            class="btn choice-btn"
+            class="btn choice-btn choice-btn--ox"
             :class="{ 'choice-btn-selected': currentAnswer?.answer === opt.value }"
             :aria-checked="currentAnswer?.answer === opt.value"
             :tabindex="getRadioTabIndex(OX_VALUES, oIdx)"
@@ -269,13 +269,14 @@ function goNextQuestion(): void {
             @click="selectAnswer(currentQuestion, choice)"
             @keydown="handleRadioKeydown($event, currentQuestion, currentQuestion.choices, cIdx)"
           >
-            {{ choice }}
+            <span class="choice-btn__no" aria-hidden="true">{{ cIdx + 1 }}</span>
+            <InlineText :text="choice" />
           </button>
         </div>
 
         <div
           v-if="locked && currentAttemptResult"
-          class="graded-summary p-3 d-flex flex-column gap-1 small"
+          class="tint-box p-3 d-flex flex-column gap-1 small"
           data-testid="quiz-readonly-result"
         >
           <div class="d-flex align-items-center gap-2">
@@ -283,13 +284,16 @@ function goNextQuestion(): void {
               {{ currentAttemptResult.is_correct ? "정답" : "오답" }}
             </strong>
             <span class="text-ink-muted">
-              정답: {{ formatAnswerLabel(currentQuestion.kind, currentAttemptResult.answer) }}
+              정답:
+              <InlineText
+                :text="formatAnswerLabel(currentQuestion.kind, currentAttemptResult.answer)"
+              />
             </span>
           </div>
-          <p class="mb-0 text-ink">{{ currentAttemptResult.explanation }}</p>
+          <p class="mb-0 text-ink"><InlineText :text="currentAttemptResult.explanation" /></p>
         </div>
 
-        <div class="border-top border-line pt-3 d-flex flex-column gap-2">
+        <div class="d-flex flex-column gap-2">
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
             <span class="small text-ink-subtle" data-testid="hint-level-indicator">
               힌트 {{ currentHintState.maxViewedLevel }} / 3
@@ -329,17 +333,28 @@ function goNextQuestion(): void {
             <li
               v-for="item in currentHintState.hints"
               :key="item.level"
-              class="hint-box p-3 small"
+              class="tint-box p-3"
               :data-testid="`hint-item-${item.level}`"
             >
               <strong class="d-block text-ink-strong mb-1">힌트 {{ item.level }}단계</strong>
-              <span class="text-ink">{{ item.hint }}</span>
+              <InlineText class="text-ink" :text="item.hint" />
             </li>
           </ol>
         </div>
       </article>
 
-      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div class="step-footer justify-content-between">
+        <!-- 처음 온 사람은 결과 칸이 왜 안 열리는지 모른다. 다 고르면 사라진다. -->
+        <p
+          v-if="!allAnswered"
+          id="quiz-next-hint"
+          class="w-100 mb-0 small text-ink-muted"
+          data-testid="quiz-next-hint"
+        >
+          문제를 모두 고르면 <strong class="text-ink">④ 결과</strong>에서 채점돼요 ({{
+            answeredCount
+          }}/{{ questions.length }}). 틀려도 괜찮아요.
+        </p>
         <div class="d-flex gap-2">
           <button
             v-if="currentIndex > 0"
@@ -365,10 +380,11 @@ function goNextQuestion(): void {
           type="button"
           class="btn accent-btn"
           :disabled="!allAnswered"
+          :aria-describedby="allAnswered ? undefined : 'quiz-next-hint'"
           data-testid="quiz-next-btn"
           @click="emit('next')"
         >
-          ③ 조작 단계로 →
+          ④ 결과 확인하기 →
         </button>
       </div>
     </template>
@@ -376,64 +392,79 @@ function goNextQuestion(): void {
 </template>
 
 <style scoped>
-.quiz-card {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+.quiz-count {
+  --tag: var(--exp-accent, var(--color-building-os));
+
+  font-size: 0.875rem;
 }
 
 .choice-btn {
-  border: 1px solid var(--color-line);
-  background-color: var(--color-device);
+  gap: 0.875rem;
+  padding: 0.875rem 1.125rem;
   color: var(--color-ink);
-  padding: 0.75rem 1rem;
+  font-size: 1.0625rem;
+  background-color: var(--fill);
+  border: 0;
+  border-radius: 1.125rem;
 }
 
 .choice-btn:hover {
-  border-color: var(--exp-accent, var(--color-building-os));
   color: var(--color-ink-strong);
+  background-color: var(--fill-strong);
 }
 
-.choice-btn-selected {
-  background-color: color-mix(
-    in srgb,
-    var(--exp-accent, var(--color-building-os)) 20%,
-    transparent
-  );
-  border-color: var(--exp-accent, var(--color-building-os));
+.choice-btn__no {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
   color: var(--color-ink-strong);
-  font-weight: 600;
+  font-weight: 800;
+  background-color: var(--color-card);
+  border-radius: 0.625rem;
 }
 
-.hint-box,
-.graded-summary {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+.choice-btn--ox {
+  flex: 1 1 8rem;
+  min-height: 7rem;
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.choice-btn-selected,
+.choice-btn-selected:hover,
+.choice-btn-selected:disabled {
+  color: var(--color-on-accent);
+  font-weight: 700;
+  background-color: var(--exp-accent, var(--color-building-os));
 }
 
 .quiz-dot {
-  border: 1px solid var(--color-line);
-  background-color: var(--color-device);
   color: var(--color-ink-muted);
+  background-color: var(--fill);
+  border: 0;
 }
 
 .quiz-dot-answered {
-  border-color: var(--exp-accent, var(--color-building-os));
   color: var(--color-ink-strong);
+  background-color: color-mix(
+    in srgb,
+    var(--exp-accent, var(--color-building-os)) 24%,
+    transparent
+  );
 }
 
 .quiz-dot-active {
-  background-color: var(--exp-accent, var(--color-building-os));
-  border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
+  background-color: var(--exp-accent, var(--color-building-os));
 }
 
 .accent-btn {
   background-color: var(--exp-accent, var(--color-building-os));
   border-color: var(--exp-accent, var(--color-building-os));
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 </style>

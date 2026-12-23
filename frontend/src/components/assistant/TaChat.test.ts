@@ -487,6 +487,27 @@ describe("TaChat — 입력·접근 제한", () => {
     wrapper.unmount();
   });
 
+  it("제한이 없는 사용자(관리자)에게는 남은 횟수 대신 제한 없음을 보여 주고 막지 않는다", async () => {
+    vi.mocked(assistantApi.getAiUsage).mockResolvedValue({
+      used_today: 35,
+      daily_limit: 30,
+      remaining: 0,
+      unlimited: true,
+      ai_mode: "live",
+      budget_exceeded: true,
+    });
+    const { wrapper } = await mountChat();
+    expect(wrapper.find("[data-testid='ta-usage']").text()).toBe("질문 수 제한 없음");
+    expect(wrapper.find("[data-testid='ta-out-of-questions']").exists()).toBe(false);
+
+    await ask(wrapper, "왜 RR이 SJF보다 느려?");
+    expect(requests).toHaveLength(1);
+    expect(wrapper.find("[data-testid='ta-message-assistant']").attributes("data-status")).toBe(
+      "done",
+    );
+    wrapper.unmount();
+  });
+
   it("남은 횟수가 0이면 기본 힌트만 나온다고 알려 준다", async () => {
     usageRemaining = 0;
     const { wrapper } = await mountChat();
@@ -531,6 +552,91 @@ describe("TaChat — 검수 반영(#70)", () => {
     expect(answer.find("[data-testid='markdown-view'] a").attributes("href")).toBe(
       "https://example.com",
     );
+    wrapper.unmount();
+  });
+
+  it("조사가 붙은 굵은 글씨도 **가 남지 않고, 외부 링크는 새 창 속성을 유지한다", async () => {
+    responder = () =>
+      okStream(
+        "**호위 효과(convoy effect)**는 긴 작업 뒤에 짧은 작업이 밀리는 현상이에요. [참고](https://example.com)",
+      );
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "FCFS가 왜 느려?");
+
+    const view = wrapper.find("[data-testid='ta-message-assistant'] [data-testid='markdown-view']");
+    expect(view.find("strong").text()).toBe("호위 효과(convoy effect)");
+    expect(view.text()).toBe(
+      "호위 효과(convoy effect)는 긴 작업 뒤에 짧은 작업이 밀리는 현상이에요. 참고",
+    );
+    expect(view.find("a").attributes("target")).toBe("_blank");
+    expect(view.find("a").attributes("rel")).toBe("noopener noreferrer");
+    wrapper.unmount();
+  });
+
+  it("스트리밍 중에도 굵은 글씨로 그리고, 이미지·HTML 조각은 요청을 만들지 않으며, 끝나면 라이브 영역에 새로 붙는다", async () => {
+    let sse: ControlledSse | null = null;
+    responder = (req) => {
+      sse = controlledSseResponse(req.signal);
+      return sse.response;
+    };
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "FCFS가 왜 느려?");
+    const streaming = () => wrapper.find("[data-testid='ta-streaming-text']");
+
+    sse!.push(sseEvent("meta", { conversation_id: "c", cache_hit: false }));
+    sse!.push(sseEvent("token", { text: "**호위 효과(convoy" }));
+    await vi.waitFor(() => expect(streaming().exists()).toBe(true));
+    expect(streaming().find("strong").text()).toBe("호위 효과(convoy");
+    expect(streaming().text()).not.toContain("*");
+    expect(streaming().find(".ta-caret").attributes("aria-hidden")).toBe("true");
+    // 토큰마다 새로 그리는 동안 글 전체를 되풀이해 읽지 않게 한다.
+    expect(streaming().attributes("aria-live")).toBe("off");
+
+    sse!.push(
+      sseEvent("token", {
+        text: " effect)**는 ![추적](http://evil.example/p.png) <img src=http://evil.example/q.png> 끝",
+      }),
+    );
+    await vi.waitFor(() => expect(streaming().text()).toContain("끝"));
+    expect(streaming().find("strong").text()).toBe("호위 효과(convoy effect)");
+    expect(streaming().find("img").exists()).toBe(false);
+    expect(streaming().html()).not.toContain("p.png");
+    const streamedText = streaming().text();
+    const streamedNode = streaming().find("p").element;
+
+    sse!.push(sseEvent("done", { tokens_in: 0, tokens_out: 0 }));
+    sse!.close();
+    const answer = wrapper.find("[data-testid='ta-message-assistant']");
+    await vi.waitFor(() => expect(answer.attributes("data-status")).toBe("done"));
+    expect(streaming().exists()).toBe(false);
+    expect(answer.find(".ta-caret").exists()).toBe(false);
+    const final = answer.find("[data-testid='markdown-view']");
+    expect(final.text()).toBe(streamedText);
+    expect(final.find("p").element).not.toBe(streamedNode);
+    expect(final.element.closest("[aria-live]")!.getAttribute("aria-live")).toBe("polite");
+    wrapper.unmount();
+  });
+
+  it("굵은 글씨 중간에 멈추면 저장된 원문은 바꾸지 않고 받은 데까지만 남긴다", async () => {
+    let sse: ControlledSse | null = null;
+    responder = (req) => {
+      sse = controlledSseResponse(req.signal);
+      return sse.response;
+    };
+    const { wrapper } = await mountChat();
+    await ask(wrapper, "질문");
+    sse!.push(sseEvent("meta", { conversation_id: "c", cache_hit: false }));
+    sse!.push(sseEvent("token", { text: "답은 **호위" }));
+    await vi.waitFor(() =>
+      expect(wrapper.find("[data-testid='ta-streaming-text'] strong").exists()).toBe(true),
+    );
+    await wrapper.find("[data-testid='ta-stop']").trigger("click");
+    await flushPromises();
+
+    const answer = wrapper.find("[data-testid='ta-message-assistant']");
+    expect(answer.attributes("data-status")).toBe("aborted");
+    expect(answer.find("[data-testid='markdown-view']").text()).toBe("답은 **호위");
+    expect(answer.find(".ta-caret").exists()).toBe(false);
     wrapper.unmount();
   });
 

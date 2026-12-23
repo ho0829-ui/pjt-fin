@@ -1,4 +1,4 @@
-"""Tests for all 4 mock scenarios (ok, slow, error, budget_exceeded) across endpoints."""
+"""Tests for the mock scenarios (ok, slow, error, stream_error, budget_exceeded)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from httpx import AsyncClient
 from app import main as main_mod
 from app.budget import ai_budget_key
 from app.config import get_settings, reset_settings_cache
-from app.llm import MockLLMClient
+from app.llm import MockLLMClient, estimate_tokens
 from app.redis_store import get_async_redis
 
 
@@ -188,3 +188,104 @@ async def test_mock_budget_exceeded_returns_429_without_touching_redis(
         json={"texts": ["chunk"], "purpose": "content"},
     )
     assert r_content.status_code == 200
+
+
+async def test_mock_stream_error_scenario_breaks_stream_after_tokens(
+    api_client: AsyncClient,
+    proxy_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("LLM_MOCK_SCENARIO", "stream_error")
+    reset_settings_cache()
+    cfg = get_settings()
+    assert cfg.llm_mock_scenario == "stream_error"
+    redis = get_async_redis(cfg)
+    headers = {"X-Internal-Token": proxy_env["token"]}
+
+    # Query embedding (RAG search) and single-shot chat (advisor) still succeed.
+    r_embed = await api_client.post(
+        "/internal/embed", headers=headers, json={"texts": ["질문"], "purpose": "query"}
+    )
+    assert r_embed.status_code == 200
+    r_chat = await api_client.post(
+        "/internal/chat",
+        headers=headers,
+        json={"messages": [{"role": "user", "content": "hi"}], "max_tokens": 64},
+    )
+    assert r_chat.status_code == 200
+    budget_before = int(await redis.get(ai_budget_key(settings=cfg)) or 0)
+
+    reply = "가나다라마바사아자차카타파하" * 3  # 42 chars -> 7 chunks of 6
+    with caplog.at_level(logging.INFO, logger="app.main"):
+        resp = await api_client.post(
+            "/internal/chat/stream",
+            headers=headers,
+            json={
+                "messages": [{"role": "user", "content": "hi"}],
+                "max_tokens": 128,
+                "mock_reply": reply,
+            },
+        )
+    # The stream starts normally (HTTP 200 SSE), so the failure is mid-answer, not pre-stream.
+    assert resp.status_code == 200
+    events = parse_sse(resp.text)
+    names = [name for name, _ in events]
+    assert names[0] == "meta"
+    assert names.count("token") == 3
+    assert names[-1] == "error"
+    assert "done" not in names
+    assert events[-1][1]["code"] == "AI_UNAVAILABLE"
+    assert "끊겼" in events[-1][1]["message"]
+    tokens = "".join(data["text"] for name, data in events if name == "token")
+    assert tokens == reply[:18]
+
+    # Partial usage settled (input + received output, not the reserved max_tokens), and the call
+    # is logged as an error.
+    used = int(await redis.get(ai_budget_key(settings=cfg)) or 0) - budget_before
+    assert used == estimate_tokens("hi") + estimate_tokens(reply[:18])
+    assert 0 < used < 50
+    records = [r for r in caplog.records if getattr(r, "route", None) == "/internal/chat/stream"]
+    assert [getattr(r, "result", None) for r in records] == ["error"]
+
+
+async def test_mock_without_mock_reply_never_echoes_prompt(
+    api_client: AsyncClient,
+    proxy_env: dict[str, str],
+) -> None:
+    """Django in live mode sends no mock_reply; the assembled prompt must not reach the answer."""
+    headers = {"X-Internal-Token": proxy_env["token"]}
+    replies: set[str] = set()
+    for prompt in ("<<자료-abc123>>\n내부 자료 센티넬\n<</자료-abc123>>", "다른 질문", " "):
+        body = {"messages": [{"role": "user", "content": prompt}], "max_tokens": 128}
+        r_chat = await api_client.post("/internal/chat", headers=headers, json=body)
+        assert r_chat.status_code == 200
+        replies.add(r_chat.json()["content"])
+        r_stream = await api_client.post("/internal/chat/stream", headers=headers, json=body)
+        assert r_stream.status_code == 200
+        events = parse_sse(r_stream.text)
+        assert events[-1][0] == "done"
+        replies.add("".join(data["text"] for name, data in events if name == "token"))
+    assert len(replies) == 1  # one fixed sentence whatever the prompt is
+    reply = replies.pop()
+    assert reply.startswith("[목업 응답]")
+    assert not any(part in reply for part in ("<<", "자료-", "센티넬", "질문"))
+
+
+async def test_mock_stream_error_client_unit_yields_then_raises() -> None:
+    from app.errors import AIUnavailableError
+
+    client = MockLLMClient(scenario="stream_error", ok_chunk_delay_sec=0)
+    got: list[str] = []
+    with pytest.raises(AIUnavailableError):
+        async for chunk in client.stream_chat(
+            [{"role": "user", "content": "x"}], mock_reply="a" * 60
+        ):
+            assert not chunk.done
+            got.append(chunk.text)
+    assert got == ["aaaaaa"] * 3
+
+    # Empty reply: nothing to send, so it fails before the first chunk (pre-stream 503 path).
+    with pytest.raises(AIUnavailableError):
+        async for _ in client.stream_chat([{"role": "user", "content": "x"}], mock_reply=""):
+            pass

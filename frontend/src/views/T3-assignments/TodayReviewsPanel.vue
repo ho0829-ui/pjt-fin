@@ -47,12 +47,8 @@ onBeforeUnmount(() => {
 <template>
   <section class="t3-reviews p-3" aria-labelledby="t3-reviews-title" data-testid="t3-reviews">
     <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-      <h2 id="t3-reviews-title" class="h6 mb-0 text-ink-strong">오늘 복습할 개념</h2>
-      <span
-        v-if="!loading && !failed"
-        class="badge t3-reviews__count font-mono"
-        data-testid="t3-reviews-total"
-      >
+      <h3 id="t3-reviews-title" class="h6 mb-0 text-ink-strong">오늘 복습할 개념</h3>
+      <span v-if="!loading && !failed" class="tag" data-testid="t3-reviews-total">
         {{ total }}개
       </span>
     </div>
@@ -71,7 +67,7 @@ onBeforeUnmount(() => {
       class="d-flex align-items-center justify-content-between gap-2"
       data-testid="t3-reviews-error"
     >
-      <p class="small text-ink-muted mb-0">복습 일정을 불러오지 못했어요.</p>
+      <p class="small text-ink-muted mb-0" role="status">복습 일정을 불러오지 못했어요.</p>
       <button
         type="button"
         class="btn btn-link btn-sm p-0 text-ink-strong"
@@ -117,23 +113,21 @@ onBeforeUnmount(() => {
 <style scoped>
 .t3-reviews {
   background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-}
-
-.t3-reviews__count {
-  background-color: var(--color-device);
-  border: 1px solid var(--color-line);
-  color: var(--color-ink-strong);
+  border-radius: var(--ios-radius);
 }
 
 .t3-reviews__overdue {
-  color: var(--color-building-hall);
+  color: color-mix(
+    in srgb,
+    var(--color-building-hall) var(--accent-text-mix),
+    var(--color-ink-strong)
+  );
   font-weight: 600;
 }
 
 .t3-reviews__link {
-  color: var(--color-ink-strong);
+  color: var(--ios-tint);
+  text-decoration: none;
   min-height: var(--touch-min);
   display: inline-flex;
   align-items: center;

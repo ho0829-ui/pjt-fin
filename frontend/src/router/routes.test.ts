@@ -205,7 +205,7 @@ describe("routing & terminal frame behavior", () => {
         };
       }
       return {
-        data: { data: { events: [] }, meta: {} },
+        data: { data: { events: [], concepts: [] }, meta: {} },
         status: 200,
         statusText: "OK",
         headers: {},
@@ -227,7 +227,8 @@ describe("routing & terminal frame behavior", () => {
       await flushPromises();
 
       const shellBeforeOpen = wrapper.find("[data-testid='campus-shell']").element;
-      const openLink = wrapper.find("a[href='/campus/terminal/home']").element as HTMLElement;
+      // 단말기 버튼의 대상은 준비된 첫 단말기 화면이라 바뀔 수 있으므로 href가 아닌 testid로 찾는다.
+      const openLink = wrapper.find("[data-testid='open-terminal-btn']").element as HTMLElement;
       openLink.focus();
       expect(document.activeElement).toBe(openLink);
 
@@ -241,14 +242,14 @@ describe("routing & terminal frame behavior", () => {
       expect(document.activeElement).toBe(frame.element);
       expect(wrapper.find("[data-testid='campus-map']").exists()).toBe(true);
       expect(wrapper.find("[data-testid='building-pin']").exists()).toBe(true);
-      expect(wrapper.text()).toContain("T1");
+      expect(wrapper.find("[data-testid='view-t1']").exists()).toBe(true);
       expect(wrapper.text()).toContain("단말기 홈");
 
       // Tab switch keeps the same S10 shell node
       await router.push("/campus/terminal/metro");
       await flushPromises();
       expect(wrapper.find("[data-testid='campus-shell']").element).toBe(shellBeforeOpen);
-      expect(wrapper.text()).toContain("T4");
+      expect(wrapper.find("[data-testid='view-t4']").exists()).toBe(true);
 
       // IME composing ESC must not close terminal
       const imeEsc = new KeyboardEvent("keydown", { key: "Escape", isComposing: true });
@@ -308,6 +309,7 @@ describe("routing & terminal frame behavior", () => {
     expect(wrapper.find("[data-testid='ai-fallback-hint']").text()).toContain(
       "준비 큐 순서를 먼저 살펴보세요.",
     );
+    expect(wrapper.find("[data-testid='ai-fallback-hint']").text()).toContain("기본 힌트");
 
     // With in-app back history (/campus -> E02), 돌아가기 calls router.back() to return to /campus
     const backSpy = vi.spyOn(router, "back");

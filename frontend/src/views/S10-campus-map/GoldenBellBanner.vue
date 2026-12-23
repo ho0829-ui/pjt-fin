@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
+import { computed } from "vue";
+import { RouterLink, useRouter } from "vue-router";
 
-import type { GoldenBellBannerModel } from "./goldenBellBanner";
+import { placeholderCheckFor } from "@/router/readiness";
+
+import { GOLDEN_BELL_SCREEN_NOT_READY, type GoldenBellBannerModel } from "./goldenBellBanner";
 
 interface Props {
   banner: GoldenBellBannerModel;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
+const isPlaceholder = placeholderCheckFor(useRouter());
+
+/** 진행 중 배너의 입장 화면(G1)이 아직 자리표시면 입장 버튼 대신 안내만 보인다. */
+const canEnter = computed(() => props.banner.kind === "live" && !isPlaceholder(props.banner.to));
 
 const emit = defineEmits<{
   dismiss: [];
@@ -16,7 +23,7 @@ const emit = defineEmits<{
 
 <template>
   <aside
-    class="gb-banner panel px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+    class="gb-banner panel px-4 py-3 d-flex flex-wrap align-items-center justify-content-between gap-2"
     :class="`gb-banner--${banner.kind}`"
     role="region"
     aria-label="골든벨 안내"
@@ -41,8 +48,15 @@ const emit = defineEmits<{
     </div>
 
     <div class="d-flex align-items-center gap-2">
+      <span
+        v-if="banner.kind === 'live' && !canEnter"
+        class="small text-ink-muted"
+        data-testid="golden-bell-not-ready"
+      >
+        {{ GOLDEN_BELL_SCREEN_NOT_READY }}
+      </span>
       <RouterLink
-        v-if="banner.kind === 'live'"
+        v-else-if="banner.kind === 'live'"
         :to="banner.to"
         class="btn btn-sm gb-banner__cta px-3"
         data-testid="golden-bell-enter"
@@ -64,15 +78,8 @@ const emit = defineEmits<{
 
 <style scoped>
 .gb-banner {
-  border-color: var(--color-building-hall);
-  background-color: var(--panel-bg);
+  background-color: color-mix(in srgb, var(--color-building-hall) 26%, var(--color-card));
 }
-
-.gb-banner--live,
-.gb-banner--starting {
-  border-width: 1.5px;
-}
-
 .gb-banner__dot {
   width: 0.6rem;
   height: 0.6rem;
@@ -92,13 +99,13 @@ const emit = defineEmits<{
 .gb-banner__cta {
   background-color: var(--color-building-hall);
   border-color: var(--color-building-hall);
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 
 .gb-banner__cta:hover {
   opacity: 0.9;
-  color: var(--color-base);
+  color: var(--color-on-accent);
 }
 
 @keyframes gb-live-pulse {

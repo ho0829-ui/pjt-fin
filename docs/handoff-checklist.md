@@ -100,8 +100,8 @@
      fixtures/videos.json \
      fixtures/community.json
    ```
-   - 2026-12-22 슬롯 1 확인: `Installed 2437 object(s) from 4 fixture(s)`(개념 600 + 출처 600, 선후 관계 970, 영상 86, 커뮤니티 181).
-   - **`sync_content` 뒤인 이유**: `concept_links.json`(3개)·`videos.json`(33개)이 `sync_content`가 만드는 실험 연계 개념(`origin=content`)을 자연 키 `slug`로 참조한다. `community.json`의 학회 제출물은 `sync_content`가 만드는 실험 타입(`experiment_types`)을 참조한다(#62).
+   - 2026-12-23 임시 DB 확인: `Installed 2618 object(s) from 4 fixture(s)`(개념 579 + 출처 579, 선후 관계 925, 영상 354, 커뮤니티 181).
+   - **`sync_content` 뒤인 이유**: `concept_links.json`(58개)·`videos.json`(71개)이 `sync_content`가 만드는 실험 연계 개념(`origin=content`)을 자연 키 `slug`로 참조한다. `community.json`의 학회 제출물은 `sync_content`가 만드는 실험 타입(`experiment_types`)을 참조한다(#62).
    - **`community.json`은 새 DB에 한 번만 적재한다** (#62 변경 요청). 다시 적재해도 행이 늘지는 않는다(사용자는 이메일 자연 키, 나머지는 pk `9001~`). 대신 샘플 행이 fixture 값으로 덮여 글·제출물의 `like_count`·`comment_count`가 되돌아가고, 그 사이 생긴 실제 좋아요·댓글 행과 어긋난다. 슬롯 1에서 좋아요 1개를 누른 뒤 다시 적재하자 `like_count` 1, 실제 좋아요 2가 됐다.
    - 샘플 사용자도 fixture로 넣는다. `loaddata`는 행마다 저장하므로(`bulk_create` 아님) `role`·`is_staff` DB 제약이 그대로 적용된다(#62).
    - `FIXTURE_DIRS` 설정이 없으므로 `fixtures/…` 경로를 그대로 쓴다.
@@ -111,7 +111,7 @@
    uv run python manage.py embed_content
    ```
    - **`loaddata` 뒤인 이유**: `embed_content`는 실험 청크와 함께 `collected` 개념 요약 청크(도서관 검색용, D57)도 조정한다. 개념 fixture보다 먼저 돌리면 개념 청크가 0개로 끝나고, 다시 돌려야 한다.
-   - 2026-12-22 슬롯 1 확인(mock): `[EMBED] model=mock dim=1536 experiments=12 concepts=600 … created=655`.
+   - 2026-12-22 슬롯 1 확인(live): `[EMBED] model=text-embedding-3-large dim=1536 experiments=15 concepts=579 … created=649`, 약 14초. 공개 실험이 24개면 모두 694개다(2026-12-23 메인 DB: `kept=649 created=45`).
    - 지금 임베딩 모델(`mock` ↔ live)과 다른 청크는 지우고 다시 만든다. mock으로 돌린 DB를 live로 시연하려면 live 설정으로 다시 실행한다.
 4. 시연 준비(계정·지도교수 과제·골든벨 배너)는 [`docs/demo-scenario.md`](demo-scenario.md) 2절을 따른다.
 
@@ -150,7 +150,7 @@
 | pgvector | 차원 변경 불가, HNSW 메모리 | GMS 임베딩 모델·차원 먼저 확정 후 인덱스 생성 |
 | JWT / OAuth | Refresh 탈취, state 누락 | `simplejwt` Access 전용 + Redis 불투명 refresh 회전(10초 유예·재사용 전 세션 폐기) + `Origin` 검사 + PKCE `oauth_state` 쿠키·Redis 검증 (D58) |
 | 시간대 | KST·UTC 혼용 | DB·API는 UTC, 날짜 경계는 `apps.common.time.service_date()`(KST) |
-| 3D·큰 파일 | 거대한 glb·원본 영상 커밋 | Draco·KTX2 압축, `.blend`·원본 영상은 저장소 밖 |
+| 3D·큰 파일 | 거대한 glb·원본 영상 커밋 | Draco·KTX2로 압축한 웹용 모델만 `frontend/public/models/`에 커밋(이 폴더만 pre-commit 1MB 제한 예외). `.blend`·압축 전 원본·영상은 저장소 밖 |
 | AI | 프롬프트 인젝션, 비용 폭주 | nonce 경계, Django 분당 제한·일일 한도 + `ai-proxy` 일일 예산 가드 (D52) |
 | 실데이터 500+ | 저작권·출처 누락 | 실제 출처(위키백과 등) `ConceptSource`에 URL·라이선스 저장 |
 

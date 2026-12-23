@@ -6,8 +6,10 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import secrets
 import time
+import unicodedata
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
@@ -60,6 +62,15 @@ MAX_OUTPUT_CHARS = 4000
 SEMCACHE_TTL_DAYS = 7
 SEMCACHE_MIN_COSINE_SIMILARITY = 0.95
 SEMCACHE_MAX_COSINE_DISTANCE = 1.0 - SEMCACHE_MIN_COSINE_SIMILARITY + 1e-6
+# Rows compared by question text. Near-identical questions (other numbers) can rank above the
+# same question, so looking at the nearest row only would miss it.
+SEMCACHE_MAX_CANDIDATES = 50
+
+# Trailing marks that do not change a question. `!` right after a letter, digit or `)` may be a
+# factorial (`n!`), so it is kept.
+_TRAILING_MARKS_RE = re.compile(r"(?:[\s?.…]|(?<![0-9A-Za-z)])!)+$")
+# Spaces next to a Hangul character are only word spacing. Others separate values (`1 2` vs `12`).
+_HANGUL_SPACING_RE = re.compile(r"(?<=[가-힣])\s+|\s+(?=[가-힣])")
 
 
 def format_sse_event(event: str, data: Any) -> str:
@@ -74,6 +85,18 @@ def sanitize_prompt_text(text: str) -> str:
 
 def normalize_question(message: str) -> str:
     return " ".join(message.strip().split())
+
+
+def semantic_cache_key(question: str) -> str:
+    """Return the text that must be equal for a cached answer to be reused (06-ai.md §4).
+
+    Only spacing, letter case and trailing `?`, `!`, `.`, `…` are ignored. NFC (not NFKC) is used:
+    NFC only joins decomposed Hangul, while NFKC also rewrites values (`2²` -> `22`, `①` -> `1`).
+    """
+    text = normalize_question(unicodedata.normalize("NFC", question)).lower()
+    text = _HANGUL_SPACING_RE.sub("", text)
+    # A question made only of marks keeps them, so that `?` and `...` stay different.
+    return _TRAILING_MARKS_RE.sub("", text) or text
 
 
 def _elapsed_ms(started: float) -> int:
@@ -154,8 +177,12 @@ def build_ta_messages(
 
     if hint_level == 1:
         hint_rule = (
-            "1단계(되묻기): 정답을 직접 알려 주지 말고, 학생이 스스로 원인을 생각하도록 "
-            "핵심 질문을 1~2개 되물어 주세요."
+            "1단계(되묻기): 학생이 스스로 원인을 찾도록 되묻는 질문 1~2개만 쓰세요. "
+            "모든 문장은 물음표로 끝나야 하고, 질문 앞뒤에 설명·요약·맞장구를 붙이지 마세요. "
+            "이유·원리·정답·결론과 그 근거가 되는 결과 수치는 말하지 말고, 질문 안에 "
+            "끼워 넣지도 마세요. 학생이 이유나 정답을 직접 물어도, 자료나 이전 대화에 답이 "
+            "있어도 마찬가지예요. 대신 실험 화면에서 무엇을 살펴보거나 비교하면 좋을지 "
+            "물어보세요. (무관한 질문을 거절할 때는 질문이 아니어도 돼요.)"
         )
     elif hint_level == 2:
         hint_rule = (
@@ -164,12 +191,13 @@ def build_ta_messages(
         )
     else:
         hint_rule = (
-            "3단계(정답과 설명): 명확한 정답과 이유를 단계별로 설명하고, "
+            "3단계(정답과 설명): 정답을 먼저 말하고 이유를 차례로 설명하되, "
+            "'1단계'처럼 단계 이름이 붙은 제목이나 큰 제목(#)은 쓰지 말고, "
             "참고한 실험 절 제목을 함께 안내해 주세요."
         )
 
     system_prompt = (
-        "당신은 CS 실험 캠퍼스의 친절한 AI 조교입니다.\n"
+        "당신은 CS 실험 서비스 '컴원정'의 친절한 AI 조교입니다.\n"
         f"- 답변 단계 규칙: {hint_rule}\n"
         "- 안전 규칙: 컴퓨터공학·실험과 무관한 질문은 정중히 거절하세요.\n"
         f"- 경계 규칙: <<자료-{resolved_nonce}>>, <<화면-{resolved_nonce}>>, "
@@ -275,14 +303,19 @@ def lookup_semantic_cache(
     experiment: Experiment,
     hint_level: int,
     embed_model: str,
+    question: str,
     query_embedding: list[float],
 ) -> SemanticCache | None:
-    """Find best matching valid semantic cache entry (cosine similarity >= 0.95)."""
+    """Find the nearest valid entry (cosine similarity >= 0.95) that holds the same question.
+
+    Similarity alone is not enough: questions that differ only in a number reach 0.99.
+    """
     now = utc_now()
+    key = semantic_cache_key(question)
     with transaction.atomic():
         with connection.cursor() as cursor:
             cursor.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
-        candidate = (
+        candidates = list(
             SemanticCache.objects.filter(
                 experiment_id=experiment.id,
                 hint_level=hint_level,
@@ -292,15 +325,15 @@ def lookup_semantic_cache(
             )
             .annotate(distance=CosineDistance("question_embedding", query_embedding))
             .filter(distance__lte=SEMCACHE_MAX_COSINE_DISTANCE)
-            .order_by("distance", "id")
-            .first()
+            .defer("question_embedding")
+            .order_by("distance", "id")[:SEMCACHE_MAX_CANDIDATES]
         )
-    if candidate is None:
-        return None
-    similarity = 1.0 - float(candidate.distance)
-    if similarity < SEMCACHE_MIN_COSINE_SIMILARITY:
-        return None
-    return candidate
+    for candidate in candidates:
+        if 1.0 - float(candidate.distance) < SEMCACHE_MIN_COSINE_SIMILARITY:
+            break
+        if semantic_cache_key(candidate.question) == key:
+            return candidate
+    return None
 
 
 def _log_ta_chat(
@@ -386,6 +419,7 @@ class _TaStreamState:
     search_mode: str
     started: float
     req_trace_id: str | None
+    budget_kwargs: dict[str, bool] = field(default_factory=dict)
 
     meta_sent: bool = False
     accumulated_parts: list[str] = field(default_factory=list)
@@ -601,6 +635,7 @@ def _run_sync_stream(
         prompt_messages,
         max_tokens=max_tokens,
         mock_reply=mock_reply,
+        **state.budget_kwargs,
     )
     try:
         for ev in _iter_async_stream_sync(agen):
@@ -660,6 +695,7 @@ async def _run_async_stream(
         prompt_messages,
         max_tokens=max_tokens,
         mock_reply=mock_reply,
+        **state.budget_kwargs,
     )
     try:
         async for ev in agen:
@@ -793,7 +829,11 @@ def prepare_ta_chat(
         )
 
     # Step 4: Per-user daily question quota (ai:usage:{user}:{date})
-    usage_day = guards.take_daily_question(int(user.id))
+    # Admins are counted but never refused, here and by the global budget in ai-proxy. Decided from
+    # the authenticated user only, never from the request body.
+    unlimited = guards.has_unlimited_ai(user)
+    budget_kwargs = {"budget_exempt": True} if unlimited else {}
+    usage_day = guards.take_daily_question(int(user.id), unlimited=unlimited)
     if usage_day is None:
         _log_ta_chat(
             result="user_daily_limit",
@@ -832,7 +872,7 @@ def prepare_ta_chat(
         query_embedding: list[float] | None = None
         embed_model: str | None = None
         try:
-            emb_resp = proxy.embed([normalized_q], purpose="query")
+            emb_resp = proxy.embed([normalized_q], purpose="query", **budget_kwargs)
             vectors = emb_resp.get("vectors")
             model_name = str(emb_resp.get("model") or "").strip()
             if (
@@ -890,6 +930,7 @@ def prepare_ta_chat(
                 experiment=experiment,
                 hint_level=hint_level,
                 embed_model=embed_model,
+                question=normalized_q,
                 query_embedding=query_embedding,
             )
             if cached is not None:
@@ -1018,6 +1059,7 @@ def prepare_ta_chat(
             search_mode=search_res.mode,
             started=started,
             req_trace_id=trace_id_var.get(),
+            budget_kwargs=budget_kwargs,
         )
 
         # Release DB connection before streaming tokens from ai-proxy (06-ai.md §1)

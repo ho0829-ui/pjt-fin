@@ -12,7 +12,7 @@ declare module "vue-router" {
   }
 }
 
-const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
+export const placeholderView = () => import("@/components/ScreenPlaceholder.vue");
 const loginView = () => import("@/views/S02-login/LoginView.vue");
 const signupView = () => import("@/views/S03-signup/SignupView.vue");
 const verifyEmailView = () => import("@/views/S04-verify-email/VerifyEmailView.vue");
@@ -84,7 +84,7 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "home",
             name: "T1",
-            component: placeholderView,
+            component: () => import("@/views/T1-home/TerminalHomeView.vue"),
             meta: { screenIds: ["T1"], title: "단말기 홈", owner: "B", layout: "terminal" },
           },
           {
@@ -102,25 +102,25 @@ export const routes: RouteRecordRaw[] = [
           {
             path: "metro",
             name: "T4",
-            component: placeholderView,
+            component: () => import("@/views/T4-metro/MetroView.vue"),
             meta: { screenIds: ["T4"], title: "학습 노선도", owner: "B", layout: "terminal" },
           },
           {
             path: "my-lab",
             name: "T5",
-            component: placeholderView,
+            component: () => import("@/views/T5-my-lab/MyLabSummaryView.vue"),
             meta: { screenIds: ["T5"], title: "내 연구실 요약", owner: "B", layout: "terminal" },
           },
           {
             path: "settings",
             name: "T6",
-            component: placeholderView,
+            component: () => import("@/views/T6-settings/SettingsView.vue"),
             meta: { screenIds: ["T6"], title: "설정", owner: "B", layout: "terminal" },
           },
           {
             path: "onboarding",
             name: "T7",
-            component: placeholderView,
+            component: () => import("@/views/T7-onboarding/InterestOnboardingView.vue"),
             meta: { screenIds: ["T7"], title: "관심사 문답", owner: "B", layout: "terminal" },
           },
         ],
@@ -167,13 +167,13 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/library",
     name: "S21",
-    component: placeholderView,
+    component: () => import("@/views/S21-library/LibraryView.vue"),
     meta: { screenIds: ["S21"], title: "도서관", owner: "A", layout: "default" },
   },
   {
     path: "/library/docs/:slug",
     name: "S21-docs",
-    component: placeholderView,
+    component: () => import("@/views/S21-library/LibraryDocView.vue"),
     meta: { screenIds: ["S21"], title: "도서관 문서", owner: "A", layout: "default" },
   },
   {
@@ -209,25 +209,25 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/conference/submit",
     name: "S29",
-    component: placeholderView,
+    component: () => import("@/views/S29-submit/SubmissionFormView.vue"),
     meta: { screenIds: ["S29"], title: "학회 제출", owner: "B", layout: "default" },
   },
   {
     path: "/conference/:id",
     name: "S28",
-    component: placeholderView,
+    component: () => import("@/views/S28-submission/SubmissionDetailView.vue"),
     meta: { screenIds: ["S28"], title: "학회 제출물 상세·실행", owner: "B", layout: "default" },
   },
   {
     path: "/researchers/:nickname",
     name: "S30",
-    component: placeholderView,
+    component: () => import("@/views/S30-researcher/ResearcherProfileView.vue"),
     meta: { screenIds: ["S30"], title: "연구원 프로필·팔로우", owner: "B", layout: "default" },
   },
   {
     path: "/control-room",
     name: "S24",
-    component: placeholderView,
+    component: () => import("@/views/S24-control-room/ControlRoomView.vue"),
     meta: { screenIds: ["S24"], title: "관제실", owner: "A", layout: "default" },
   },
   {
@@ -257,28 +257,29 @@ export const routes: RouteRecordRaw[] = [
   },
 
   // F. 관리자 (4개)
+  { path: "/admin", redirect: "/admin/conference" },
   {
     path: "/admin/golden-bell",
     name: "A1",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminGoldenBellView.vue"),
     meta: { screenIds: ["A1"], title: "골든벨 회차 관리", owner: "A", layout: "default" },
   },
   {
     path: "/admin/conference",
     name: "A2",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminConferenceView.vue"),
     meta: { screenIds: ["A2"], title: "학회 검수", owner: "B", layout: "default" },
   },
   {
     path: "/admin/content",
     name: "A3",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminContentView.vue"),
     meta: { screenIds: ["A3"], title: "콘텐츠·데이터 동기화", owner: "A", layout: "default" },
   },
   {
     path: "/admin/ai",
     name: "A4",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminAiView.vue"),
     meta: { screenIds: ["A4"], title: "AI 연결 상태", owner: "A", layout: "default" },
   },
 

@@ -120,6 +120,8 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
       return inFlightRefresh;
     }
 
+    // 기다리는 사이 새로 로그인하면 토큰이 바뀐다. 그때 실패는 앞 세션의 것이므로 새 세션을 지우지 않는다.
+    const tokenAtStart = authBridge.getAccessToken();
     const controller = new AbortController();
     let timedOut = false;
     let timerId: ReturnType<typeof setTimeout> | undefined;
@@ -140,7 +142,13 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
       }
     });
 
+    // 서버는 refresh 토큰을 요청마다 교체한다. 응답이 오기 전에 새로고침해 요청이 끊기면 새 쿠키를
+    // 받지 못하고, 다음에 옛 토큰을 보내 재사용으로 판정돼 모든 세션이 끊긴다. keepalive fetch는
+    // 페이지를 떠나도 끝까지 가므로 브라우저가 새 쿠키를 저장한다(XHR에는 이 옵션이 없다).
+    const injectedAdapter = client.defaults.adapter;
     const postPromise = client.post<ApiEnvelope<AuthSession>>(REFRESH_PATH, undefined, {
+      adapter: typeof injectedAdapter === "function" ? injectedAdapter : "fetch",
+      fetchOptions: { keepalive: true },
       _skipAuthRefresh: true,
       timeout: refreshTimeoutMs,
       signal: controller.signal,
@@ -162,7 +170,7 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
             })
           : normalizeApiError(err);
 
-        if (apiError.code !== "CANCELED") {
+        if (apiError.code !== "CANCELED" && authBridge.getAccessToken() === tokenAtStart) {
           authBridge.clear();
         }
         throw apiError;
@@ -246,7 +254,7 @@ export function createApiClient(options: CreateApiClientOptions = {}): ApiClient
           if (normalizedRefresh.code === "CANCELED") {
             throw normalizedRefresh;
           }
-          authBridge.clear();
+          // 세션은 refreshSession이 이미 정리했다.
           throw apiError;
         }
         nextAccessToken = session.access_token;

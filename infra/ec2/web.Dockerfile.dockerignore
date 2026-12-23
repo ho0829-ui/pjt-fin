@@ -1,0 +1,11 @@
+# web.Dockerfile 전용. 루트 .dockerignore는 백엔드 이미지용이라 frontend를 뺀다.
+*
+!frontend
+!infra/ec2/Caddyfile
+**/node_modules
+**/dist
+**/.vite
+**/.env
+**/.env.*
+**/*.log
+**/.DS_Store

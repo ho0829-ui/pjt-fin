@@ -88,8 +88,13 @@ const lastAssistantId = computed(() => {
   return last && last.role === "assistant" ? last.localId : null;
 });
 
-const outOfQuestions = computed(() => usage.value !== null && usage.value.remaining <= 0);
+const unlimited = computed(() => usage.value?.unlimited === true);
+const outOfQuestions = computed(
+  () => usage.value !== null && !unlimited.value && usage.value.remaining <= 0,
+);
 
+/** 실험 화면 패널은 자리가 좁아 이만큼 길어졌을 때부터 글자 수를 보인다. */
+const COUNTER_FROM = 1500;
 /** 맨 아래에서 이 거리(px) 안이면 "맨 아래에 있음"으로 본다. */
 const NEAR_BOTTOM_PX = 48;
 /** 사용자가 맨 아래 근처에 있으면 true. 위로 올려 읽는 중이면 토큰이 와도 끌어내리지 않는다. */
@@ -113,6 +118,21 @@ function onScroll(): void {
   lastScrollTop = el.scrollTop;
 }
 
+/** 답이 끝나면 답의 첫 줄부터 보이게 한다. 다 보이는 짧은 답이면 맨 아래 그대로다. */
+function showAnswerStart(): void {
+  const el = scrollerRef.value;
+  const answer = el?.querySelector<HTMLElement>(".ta-message-item:last-child");
+  if (!el || !answer) return;
+  const top = answer.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+  el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, top - 4);
+  lastScrollTop = el.scrollTop;
+}
+
+function showLatest(): void {
+  if (messages.value.at(-1)?.status === "done") showAnswerStart();
+  else scrollToBottom();
+}
+
 /** 새 질문을 보낼 때는 어디에 있든 맨 아래로 내린다. */
 function forceFollowBottom(): void {
   followBottom = true;
@@ -120,14 +140,21 @@ function forceFollowBottom(): void {
 }
 
 // 새 메시지·토큰·끝난 뒤 출처/오류 안내가 붙을 때, 맨 아래 근처에 있으면 따라 내린다.
+// 중간 오류의 "다시 시도" 버튼은 오류 안내보다 한 박자 늦게(`sending`이 false가 될 때) 나타난다.
 watch(
   () => {
     const last = messages.value[messages.value.length - 1];
-    return [messages.value.length, last?.content.length ?? 0, last?.status, last?.sources.length];
+    return [
+      messages.value.length,
+      last?.content.length ?? 0,
+      last?.status,
+      last?.sources.length,
+      sending.value,
+    ];
   },
   async () => {
     await nextTick();
-    if (followBottom) scrollToBottom();
+    if (followBottom) showLatest();
   },
 );
 
@@ -161,7 +188,7 @@ function startNewConversation(): void {
 onMounted(() => {
   if (props.conversationId) void chat.loadConversation(props.conversationId);
   // 다시 마운트된 패널(보관된 대화)은 마지막 답부터 보이게 한다.
-  else if (messages.value.length > 0) void nextTick(scrollToBottom);
+  else if (messages.value.length > 0) void nextTick(showLatest);
 });
 
 defineExpose({ chat });
@@ -178,13 +205,17 @@ defineExpose({ chat });
           :class="{ 'text-ink-strong fw-semibold': outOfQuestions }"
           data-testid="ta-usage"
         >
-          오늘 남은 질문 {{ usage.remaining }} / {{ usage.daily_limit }}
+          {{
+            unlimited
+              ? "질문 수 제한 없음"
+              : `오늘 남은 질문 ${usage.remaining} / ${usage.daily_limit}`
+          }}
         </span>
       </div>
       <button
         v-if="access === 'ok'"
         type="button"
-        class="btn btn-sm btn-outline-secondary"
+        class="btn btn-sm btn-outline-light"
         :disabled="messages.length === 0 && activeConversationId === null && !requestError"
         data-testid="ta-new-conversation"
         @click="startNewConversation"
@@ -244,6 +275,7 @@ defineExpose({ chat });
         <TaMessageBubble
           v-for="message in messages"
           :key="message.localId"
+          class="ta-message-item"
           :message="message"
           :can-retry="message.localId === lastAssistantId && !sending"
           @retry="onRetry"
@@ -275,26 +307,36 @@ defineExpose({ chat });
 
       <HintLevelPicker v-model="hintLevel" :disabled="sending" />
 
-      <form class="d-flex flex-column gap-1" data-testid="ta-form" @submit.prevent="onSubmit">
+      <form
+        :class="variant === 'page' ? 'ta-composer' : 'ta-form'"
+        data-testid="ta-form"
+        @submit.prevent="onSubmit"
+      >
         <label :for="inputId" class="visually-hidden">조교에게 질문</label>
         <textarea
           :id="inputId"
           ref="inputRef"
           v-model="draft"
           class="form-control ta-input"
-          rows="2"
-          placeholder="질문을 입력하세요 (Enter 보내기, Shift+Enter 줄바꿈)"
+          :rows="variant === 'page' ? 1 : 2"
+          :placeholder="
+            variant === 'page' ? '질문을 입력하세요' : '질문을 입력하세요 (Enter로 보내기)'
+          "
           :aria-invalid="draftTooLong ? 'true' : 'false'"
           :aria-describedby="counterId"
           :disabled="historyLoading"
           data-testid="ta-input"
           @keydown="onKeydown"
         />
-        <div class="d-flex align-items-center justify-content-between gap-2">
+        <div class="ta-composer-bar d-flex align-items-center justify-content-between gap-2">
           <span
             :id="counterId"
             class="small font-mono"
-            :class="draftTooLong ? 'text-ink-strong fw-semibold' : 'text-ink-subtle'"
+            :class="
+              draftTooLong
+                ? 'text-ink-strong fw-semibold'
+                : ['text-ink-subtle', { 'ta-counter-idle': draftLength < COUNTER_FROM }]
+            "
             data-testid="ta-counter"
           >
             {{ draftLength }} / {{ TA_MESSAGE_MAX_CHARS }}
@@ -312,11 +354,16 @@ defineExpose({ chat });
             </button>
             <button
               type="submit"
-              class="btn btn-sm btn-light"
+              class="btn btn-sm btn-light ta-send"
               :disabled="!canSend"
               data-testid="ta-send"
             >
-              {{ sending ? "답변 중…" : "보내기" }}
+              <svg v-if="variant === 'page'" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 19V5M5.500 11.500 12 5l6.500 6.500" />
+              </svg>
+              <span :class="{ 'visually-hidden': variant === 'page' }">
+                {{ sending ? "답변 중…" : "보내기" }}
+              </span>
             </button>
           </div>
         </div>
@@ -346,17 +393,15 @@ defineExpose({ chat });
 
 .ta-request-error,
 .ta-notice {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  background-color: var(--fill);
+  border-radius: 1rem;
 }
 
 .ta-input {
   resize: vertical;
   min-height: 3.25rem;
   max-height: 10rem;
-  background-color: var(--color-device);
-  border-color: var(--color-line);
+  background-color: var(--fill);
   color: var(--color-ink-strong);
 }
 
@@ -364,7 +409,106 @@ defineExpose({ chat });
   color: var(--color-ink-subtle);
 }
 
+/* 실험 화면 패널: 보내기 단추를 입력 칸 옆에 두어 대화가 보이는 자리를 넓힌다. */
+.ta-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.5rem;
+  align-items: end;
+}
+
+.ta-form .ta-composer-bar {
+  display: contents !important;
+}
+
+.ta-form [data-testid="ta-counter"] {
+  grid-column: 1 / -1;
+  order: 1;
+}
+
+.ta-form .ta-counter-idle {
+  display: none;
+}
+
 .ta-chat-page {
   flex: 1 1 auto;
+}
+
+/* 단말기(T2): iOS 메시지 앱의 말풍선과 입력 칸 */
+.ta-chat-page .ta-empty {
+  margin: auto;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.ta-chat-page :deep(.ta-bubble) {
+  max-width: 85%;
+  padding: 0.55rem 0.85rem;
+  border: 0;
+  border-radius: 1.2rem;
+}
+
+.ta-chat-page :deep(.ta-bubble-assistant) {
+  align-self: flex-start !important;
+  background-color: var(--ios-fill);
+  border-bottom-left-radius: 0.35rem;
+}
+
+.ta-chat-page :deep(.ta-bubble-user) {
+  background-color: var(--ios-tint-fill);
+  border-bottom-right-radius: 0.35rem;
+}
+
+.ta-chat-page :deep(.ta-bubble-user .ta-plain),
+.ta-chat-page :deep(.ta-bubble-user .ta-bubble-meta) {
+  color: var(--ios-on-tint);
+}
+
+.ta-composer {
+  position: relative;
+}
+
+.ta-composer .ta-input {
+  min-height: 2.75rem;
+  max-height: 7rem;
+  padding: 0.6rem 3.25rem 0.6rem 1rem;
+  resize: none;
+  background-color: var(--color-card);
+  border-color: var(--color-line);
+  border-radius: 1.4rem;
+  field-sizing: content;
+}
+
+.ta-composer-bar {
+  min-height: 1.4rem;
+  padding-left: 1rem;
+}
+
+/* 누르는 칸은 44px이고 보이는 동그라미만 작다. */
+.ta-composer .ta-send {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0;
+  background: none;
+}
+
+.ta-send svg {
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0.35rem;
+  color: var(--ios-on-tint);
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  background-color: var(--ios-tint-fill);
+  border-radius: 50%;
+}
+
+.ta-send:disabled svg {
+  color: var(--ios-label-2);
+  background-color: var(--ios-fill);
 }
 </style>

@@ -1,7 +1,23 @@
 import * as THREE from "three";
 
-import { cameraRigForBenchCount, layoutBenches, MAX_BENCH_SLOTS, type CameraRig } from "./layout";
+import { assertBakedTextures, ROOM_SHADOW_MAP } from "./assets";
+import { disposeObject3D } from "./dispose";
+import {
+  assignModelNodes,
+  cameraRigForBenchCount,
+  isModelNode,
+  layoutBenches,
+  MAX_BENCH_SLOTS,
+  MODEL_BENCH_NODES,
+  MODEL_CAMERA,
+  MODEL_FLAGSHIP_NODE,
+  MODEL_FOCUS,
+  modelCameraFov,
+  type CameraRig,
+} from "./layout";
 import { LOW_QUALITY_FPS_CAP } from "./quality";
+import { applyRoomShadows } from "./roomShadows";
+import { createRoomStages, type RoomStages } from "./roomStages";
 import { buildThemeSkin } from "./themes";
 import { readCssTokenColor } from "./tokens";
 import type {
@@ -10,6 +26,8 @@ import type {
   LabBenchInput,
   LabSceneHandle,
   LabSceneOptions,
+  LabSceneSpot,
+  LabSceneSpotPosition,
   LabSceneStats,
 } from "./types";
 
@@ -32,34 +50,35 @@ const LOW_FPS_INTERVAL_MS = 1000 / LOW_QUALITY_FPS_CAP;
 const LOW_FPS_TOLERANCE_MS = 1;
 const LOOK_AT_Y = 0.75;
 const LOOK_AT_Z = -0.9;
+const RING_INNER_RADIUS = 0.76;
+/** 방 모델 바닥 한 변의 절반(m). */
+const ROOM_HALF = 5.7;
+
+/** 실험을 맡는 모델 물체. center·top은 진행 표시, floor·radius는 바닥 강조 링 위치. */
+interface ModelSlot {
+  object: THREE.Object3D;
+  center: THREE.Vector3;
+  top: number;
+  floor: { x: number; z: number };
+  radius: number;
+}
+
+/** 완료 체크 모양: 기울어진 막대 두 개(기준점은 짧은 막대 높이). */
+const CHECK_BARS = [
+  { x: -0.07, y: 0, angle: -0.78, length: 0.18 },
+  { x: 0.06, y: 0.05, angle: 0.72, length: 0.32 },
+].map(({ x, y, angle, length }) =>
+  new THREE.Matrix4()
+    .makeTranslation(x, y, 0)
+    .multiply(new THREE.Matrix4().makeRotationZ(angle))
+    .multiply(new THREE.Matrix4().makeScale(length, 0.055, 0.055)),
+);
 
 function resolveDpr(quality: ActiveQualityTier): number {
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   if (quality === "high") return Math.min(dpr, 2);
   if (quality === "medium") return Math.min(dpr, 1.5);
   return 1;
-}
-
-function disposeObject3D(root: THREE.Object3D): void {
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) {
-      geometries.add(mesh.geometry);
-    }
-    if (mesh.material) {
-      if (Array.isArray(mesh.material)) {
-        for (const mat of mesh.material) materials.add(mat);
-      } else {
-        materials.add(mesh.material);
-      }
-    }
-  });
-
-  for (const geo of geometries) geo.dispose();
-  for (const mat of materials) mat.dispose();
 }
 
 export function createLabScene(
@@ -86,6 +105,14 @@ export function createLabScene(
   const themeOutput = themeBuilder(options.theme);
   scene.background = themeOutput.floorColor.clone().multiplyScalar(0.65);
   scene.fog = new THREE.Fog(scene.background, 16, 30);
+
+  // 방 모델: 받는 동안에는 그리지 않고, 실패하면 아래의 기본 도형 연구실을 그대로 쓴다.
+  let disposed = false;
+  let modelLoading = Boolean(options.loadModel);
+  let modelSlots: Map<string, ModelSlot> | null = null;
+  let roomStages: RoomStages | null = null;
+  let roomShadowMap: THREE.Texture | null = null;
+  let wantedStage = options.roomStages?.stage ?? 0;
 
   const width = canvas.clientWidth || canvas.width || 960;
   const height = canvas.clientHeight || canvas.height || 540;
@@ -183,7 +210,7 @@ export function createLabScene(
   const deviceColor = readCssTokenColor("--color-device", "dark");
   const lineColor = readCssTokenColor("--color-line", "dark");
 
-  const selectionRingGeo = new THREE.RingGeometry(0.76, 0.94, 32);
+  const selectionRingGeo = new THREE.RingGeometry(RING_INNER_RADIUS, 0.94, 48);
   selectionRingGeo.rotateX(-Math.PI / 2);
   const selectionRingMat = new THREE.MeshStandardMaterial({
     color: inkStrongColor,
@@ -197,11 +224,78 @@ export function createLabScene(
   selectionRing.visible = false;
   scene.add(selectionRing);
 
+  // 0이면 방 전체, 1이면 focusSlug 실험대로 다가간 구도
+  let focusAmount = 0;
+  const focusPoint = new THREE.Vector3();
+  let hasFocus = false;
+
+  function modelFov(): number {
+    return (
+      modelCameraFov(camera.aspect) * THREE.MathUtils.lerp(1, MODEL_FOCUS.fovScale, focusAmount)
+    );
+  }
+
+  function updateCameraFov(): void {
+    const fov = modelSlots ? modelFov() : cameraRig.fov;
+    if (fov === camera.fov) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+
+  let latestBenches: LabBenchInput[] = options.benches;
   let activeBenches: LabBenchInput[] = [];
   let activePlacements: BenchPlacement[] = [];
   let raycastTargets: THREE.Object3D[] = [];
   let highlightedSlug: string | null = options.highlightedSlug ?? null;
   let hoveredSlug: string | null = null;
+  let spots: LabSceneSpot[] | undefined = options.spots;
+  let assignedSlots = new Map<string, ModelSlot>();
+  /** 누를 수 있는 물체의 이름표 자리와 바닥 강조 링 */
+  let spotAnchors: {
+    id: string;
+    top: THREE.Vector3;
+    floor: { x: number; z: number };
+    scale: number;
+  }[] = [];
+
+  /** 실험을 맡은 물체. 아직 방에 들어오지 않았으면 늘 있는 가운데 콘솔이 대신한다. */
+  function presentSlot(slug: string): ModelSlot | undefined {
+    const slot = assignedSlots.get(slug);
+    return slot && !slot.object.visible ? modelSlots?.get(MODEL_FLAGSHIP_NODE) : slot;
+  }
+
+  /** 누를 수 있는 물체만 남긴다. 방 모델이 없으면 실험대만 누를 수 있다. */
+  function applySpots(): void {
+    spotAnchors = [];
+    if (!spots) return;
+    if (modelSlots) {
+      for (const slot of modelSlots.values()) delete slot.object.userData.benchSlug;
+      raycastTargets = [];
+    }
+    for (const spot of spots) {
+      const slot = spot.node ? modelSlots?.get(spot.node) : presentSlot(spot.benchSlug ?? "");
+      if (slot) {
+        slot.object.userData.benchSlug = spot.id;
+        raycastTargets.push(slot.object);
+        spotAnchors.push({
+          id: spot.id,
+          top: new THREE.Vector3(slot.center.x, slot.top + 0.25, slot.center.z),
+          floor: slot.floor,
+          scale: slot.radius / RING_INNER_RADIUS,
+        });
+        continue;
+      }
+      const placement = activePlacements[activeBenches.findIndex((b) => b.slug === spot.benchSlug)];
+      if (!modelSlots && placement) {
+        spotAnchors.push({
+          id: spot.id,
+          top: new THREE.Vector3(placement.x, 1.6 * placement.scale, placement.z),
+          floor: placement,
+          scale: placement.scale,
+        });
+      }
+    }
+  }
 
   function updateHighlightRing(): void {
     const targetSlug = highlightedSlug ?? hoveredSlug;
@@ -209,9 +303,19 @@ export function createLabScene(
       selectionRing.visible = false;
       return;
     }
+    if (spots) {
+      const anchor = spotAnchors.find(({ id }) => id === targetSlug);
+      selectionRing.visible = Boolean(anchor);
+      if (!anchor) return;
+      selectionRing.position.set(anchor.floor.x, 0.03, anchor.floor.z);
+      selectionRing.scale.setScalar(anchor.scale * 1.08);
+      selectionRingMat.emissiveIntensity = 1.15;
+      return;
+    }
     const idx = activeBenches.findIndex((b) => b.slug === targetSlug);
     const placement = idx >= 0 ? activePlacements[idx] : undefined;
-    if (!placement) {
+    // 아직 들어오지 않은 물체의 빈자리에는 링을 두르지 않는다.
+    if (!placement || assignedSlots.get(targetSlug)?.object.visible === false) {
       selectionRing.visible = false;
       return;
     }
@@ -225,6 +329,7 @@ export function createLabScene(
   let benchOverflowWarned = false;
 
   function rebuildBenches(nextBenches: LabBenchInput[]): void {
+    latestBenches = nextBenches;
     // 기존 실험대 지오메트리·머티리얼 해제
     disposeObject3D(benchGroup);
     benchGroup.clear();
@@ -238,21 +343,42 @@ export function createLabScene(
         );
       }
     }
-    const clamped = nextBenches.slice(0, MAX_BENCH_SLOTS);
+    // 모델 방에서는 받침 상자를 만들지 않고 모델 물체가 실험을 맡는다.
+    const assigned = modelSlots
+      ? assignModelNodes(nextBenches).flatMap(({ bench, node }) => {
+          const slot = modelSlots?.get(node);
+          return slot ? [{ bench, slot }] : [];
+        })
+      : null;
+    const clamped = assigned
+      ? assigned.map(({ bench }) => bench)
+      : nextBenches.slice(0, MAX_BENCH_SLOTS);
     activeBenches = clamped;
     const flagshipIdx = clamped.findIndex((b) => Boolean(b.is_flagship));
-    const placements = layoutBenches(clamped.length, flagshipIdx);
+    const placements: BenchPlacement[] = assigned
+      ? assigned.map(({ bench, slot }, index) => ({
+          index,
+          ...slot.floor,
+          rotationY: MODEL_CAMERA.azimuth,
+          scale: slot.radius / RING_INNER_RADIUS,
+          isFlagship: Boolean(bench.is_flagship),
+        }))
+      : layoutBenches(clamped.length, flagshipIdx);
     activePlacements = placements;
 
     // 실험대 수에 맞춰 카메라 거리·FOV를 정한다(위치는 다음 프레임의 applyCameraTransform에서 반영).
-    const nextRig = cameraRigForBenchCount(clamped.length);
-    if (nextRig.fov !== cameraRig.fov) {
-      camera.fov = nextRig.fov;
-      camera.updateProjectionMatrix();
+    cameraRig = cameraRigForBenchCount(clamped.length);
+    updateCameraFov();
+
+    for (const slot of modelSlots?.values() ?? []) delete slot.object.userData.benchSlug;
+    for (const { bench, slot } of assigned ?? []) {
+      slot.object.userData.benchSlug = bench.slug;
+      raycastTargets.push(slot.object);
     }
-    cameraRig = nextRig;
+    assignedSlots = new Map((assigned ?? []).map(({ bench, slot }) => [bench.slug, slot]));
 
     if (clamped.length === 0) {
+      applySpots();
       updateHighlightRing();
       return;
     }
@@ -267,7 +393,11 @@ export function createLabScene(
       roughness: 0.6,
       metalness: 0.25,
     });
-    const pedestalMesh = new THREE.InstancedMesh(pedestalGeo, pedestalMat, clamped.length);
+    const pedestalMesh = new THREE.InstancedMesh(
+      pedestalGeo,
+      pedestalMat,
+      assigned ? 0 : clamped.length,
+    );
     pedestalMesh.castShadow = quality === "high";
     pedestalMesh.receiveShadow = true;
     const pedestalSlugs: string[] = [];
@@ -298,12 +428,18 @@ export function createLabScene(
       const bench = clamped[i]!;
       const p = placements[i]!;
 
+      // 방 모델에서는 물건이 들어온 것이 곧 완료 표시라 물체 위에 따로 띄우지 않는다. 자세한 상태는 목록이 보여 준다.
+      if (assigned) continue;
+
       dummy.position.set(p.x, 0.425 * p.scale, p.z);
       dummy.rotation.set(0, p.rotationY, 0);
       dummy.scale.setScalar(p.scale);
       dummy.updateMatrix();
-      pedestalMesh.setMatrixAt(i, dummy.matrix);
-      pedestalMesh.setColorAt(i, p.isFlagship ? flagshipBaseColor : normalBaseColor);
+      pedestalMesh.setMatrixAt(pedestalSlugs.length, dummy.matrix);
+      pedestalMesh.setColorAt(
+        pedestalSlugs.length,
+        p.isFlagship ? flagshipBaseColor : normalBaseColor,
+      );
       pedestalSlugs.push(bench.slug);
 
       if (p.isFlagship) {
@@ -349,17 +485,10 @@ export function createLabScene(
 
       // 진행 상태 표시 (색 + 모양 차별화)
       if (bench.status === "completed") {
-        // 체크 모양(두 개의 기울어진 막대)
-        const shortBar = new THREE.Matrix4()
-          .makeTranslation(-0.07, 0.64, 0.22)
-          .multiply(new THREE.Matrix4().makeRotationZ(-0.78))
-          .multiply(new THREE.Matrix4().makeScale(0.18, 0.055, 0.055));
-        const longBar = new THREE.Matrix4()
-          .makeTranslation(0.06, 0.69, 0.22)
-          .multiply(new THREE.Matrix4().makeRotationZ(0.72))
-          .multiply(new THREE.Matrix4().makeScale(0.32, 0.055, 0.055));
-        completedMatrices.push(benchMatrix.clone().multiply(shortBar));
-        completedMatrices.push(benchMatrix.clone().multiply(longBar));
+        localMatrix.makeTranslation(0, 0.64, 0.22);
+        for (const bar of CHECK_BARS) {
+          completedMatrices.push(benchMatrix.clone().multiply(localMatrix).multiply(bar));
+        }
       } else if (bench.status === "in_progress") {
         localMatrix.makeTranslation(0.38, 0.12, 0.26);
         inProgressMatrices.push(benchMatrix.clone().multiply(localMatrix));
@@ -373,8 +502,13 @@ export function createLabScene(
     if (pedestalMesh.instanceColor) pedestalMesh.instanceColor.needsUpdate = true;
     pedestalMesh.computeBoundingSphere();
     pedestalMesh.userData.instanceSlugs = pedestalSlugs;
-    benchGroup.add(pedestalMesh);
-    raycastTargets.push(pedestalMesh);
+    if (assigned) {
+      pedestalGeo.dispose();
+      pedestalMat.dispose();
+    } else {
+      benchGroup.add(pedestalMesh);
+      raycastTargets.push(pedestalMesh);
+    }
 
     // 대표 실험대 발광 테두리
     if (flagshipPlacement) {
@@ -460,6 +594,7 @@ export function createLabScene(
       notStartedMatrices,
     );
 
+    applySpots();
     updateHighlightRing();
   }
 
@@ -475,6 +610,21 @@ export function createLabScene(
   let movedDistance = 0;
 
   function applyCameraTransform(): void {
+    if (modelSlots) {
+      const yaw = MODEL_CAMERA.azimuth + currentYaw;
+      camera.position.set(
+        Math.sin(yaw) * MODEL_CAMERA.radius,
+        MODEL_CAMERA.height,
+        Math.cos(yaw) * MODEL_CAMERA.radius,
+      );
+      const pull = MODEL_FOCUS.pull * focusAmount;
+      camera.lookAt(
+        focusPoint.x * pull,
+        THREE.MathUtils.lerp(MODEL_CAMERA.lookAtY, focusPoint.y, pull),
+        focusPoint.z * pull,
+      );
+      return;
+    }
     camera.position.set(
       Math.sin(currentYaw) * cameraRig.radius,
       cameraRig.height,
@@ -488,16 +638,27 @@ export function createLabScene(
   const pointerNdc = new THREE.Vector2();
 
   function pickBenchSlug(clientX: number, clientY: number): string | null {
+    if (modelLoading) return null;
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
     pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointerNdc, camera);
-    const hits = raycaster.intersectObjects(raycastTargets, false);
+    // 아직 방에 들어오지 않은 물체는 누를 수 없다(raycaster는 visible을 보지 않는다).
+    const hits = raycaster.intersectObjects(
+      raycastTargets.filter(({ visible }) => visible),
+      true,
+    );
     const first = hits[0];
-    if (!first || first.instanceId === undefined) return null;
+    if (!first) return null;
+    if (first.instanceId === undefined) {
+      let obj: THREE.Object3D | null = first.object;
+      while (obj && !obj.userData.benchSlug) obj = obj.parent;
+      return (obj?.userData.benchSlug as string | undefined) ?? null;
+    }
     const slugs = first.object.userData.instanceSlugs as string[] | undefined;
-    return slugs?.[first.instanceId] ?? null;
+    const slug = slugs?.[first.instanceId] ?? null;
+    return spots ? (spots.find((spot) => spot.benchSlug === slug)?.id ?? null) : slug;
   }
 
   function handlePointerDown(ev: PointerEvent): void {
@@ -513,7 +674,8 @@ export function createLabScene(
       const dx = ev.clientX - dragLastX;
       dragLastX = ev.clientX;
       movedDistance = Math.hypot(ev.clientX - dragStartX, ev.clientY - dragStartY);
-      targetYaw = Math.max(-YAW_LIMIT, Math.min(YAW_LIMIT, targetYaw - dx * DRAG_SENSITIVITY));
+      const yawLimit = modelSlots ? MODEL_CAMERA.yawLimit : YAW_LIMIT;
+      targetYaw = Math.max(-yawLimit, Math.min(yawLimit, targetYaw - dx * DRAG_SENSITIVITY));
       if (reducedMotion) {
         currentYaw = targetYaw;
       }
@@ -535,8 +697,10 @@ export function createLabScene(
     if (movedDistance < CLICK_DRAG_THRESHOLD_PX) {
       const hitSlug = pickBenchSlug(ev.clientX, ev.clientY);
       if (hitSlug) {
-        highlightedSlug = hitSlug;
-        updateHighlightRing();
+        if (!spots) {
+          highlightedSlug = hitSlug;
+          updateHighlightRing();
+        }
         options.onSelect?.(hitSlug);
       }
     }
@@ -562,6 +726,7 @@ export function createLabScene(
     const nextH = canvas.clientHeight || 540;
     if (nextW <= 0 || nextH <= 0) return;
     camera.aspect = nextW / nextH;
+    if (modelSlots) camera.fov = modelFov();
     camera.updateProjectionMatrix();
     renderer.setSize(nextW, nextH, false);
   }
@@ -582,7 +747,6 @@ export function createLabScene(
   }
 
   // 렌더 루프 + fps 계산
-  let disposed = false;
   let rafId = 0;
   let lastRenderTime = 0;
   let fpsWindowStart = performance.now();
@@ -598,9 +762,37 @@ export function createLabScene(
     };
   }
 
+  const spotPoint = new THREE.Vector3();
+  let lastSpots = "";
+
+  /** 이름표가 물체를 따라가게 화면 좌표를 알린다. 1px도 안 움직였으면 알리지 않는다. */
+  function reportSpots(): void {
+    if (!spots || !options.onSpotsMove) return;
+    camera.updateMatrixWorld();
+    const positions: LabSceneSpotPosition[] = [];
+    for (const { id, top } of spotAnchors) {
+      spotPoint.copy(top).project(camera);
+      if (Math.abs(spotPoint.x) > 1 || Math.abs(spotPoint.y) > 1) continue;
+      positions.push({
+        id,
+        x: Math.round(((spotPoint.x + 1) / 2) * canvas.clientWidth),
+        y: Math.round(((1 - spotPoint.y) / 2) * canvas.clientHeight),
+      });
+    }
+    const key = positions.map(({ id, x, y }) => `${id}:${x},${y}`).join("|");
+    if (key === lastSpots) return;
+    lastSpots = key;
+    options.onSpotsMove(positions);
+  }
+
   function tick(now: number): void {
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
+    // 받는 동안의 프레임은 fps 측정에도 넣지 않는다(품질이 잘못 내려가는 것을 막는다).
+    if (modelLoading) {
+      fpsWindowStart = now;
+      return;
+    }
 
     if (quality === "low") {
       // 고정 간격 누적: 남은 시간을 다음 프레임으로 넘겨 60Hz에서도 30fps를 유지한다.
@@ -618,9 +810,18 @@ export function createLabScene(
     } else {
       currentYaw += (targetYaw - currentYaw) * 0.12;
     }
+    const focusGoal = hasFocus ? 1 : 0;
+    if (focusAmount !== focusGoal) {
+      const rest = focusGoal - focusAmount;
+      focusAmount =
+        reducedMotion || Math.abs(rest) < 0.001 ? focusGoal : focusAmount + rest * 0.045;
+      updateCameraFov();
+    }
     applyCameraTransform();
+    roomStages?.update(now);
 
     renderer.render(scene, camera);
+    reportSpots();
 
     fpsFrames += 1;
     const elapsed = now - fpsWindowStart;
@@ -634,6 +835,126 @@ export function createLabScene(
 
   rafId = requestAnimationFrame(tick);
 
+  function applyRoomModel(model: THREE.Group): void {
+    const findNode = (role: string) =>
+      model.children.find((child) => isModelNode(child.name, role));
+    try {
+      if (!findNode(MODEL_FLAGSHIP_NODE)) {
+        throw new Error(`방 모델에 ${MODEL_FLAGSHIP_NODE} 노드가 없습니다.`);
+      }
+      assertBakedTextures(model);
+    } catch (err) {
+      disposeObject3D(model);
+      throw err;
+    }
+
+    // 조명이 텍스처에 구워져 있으므로 톤 매핑과 안개를 다시 입히지 않는다.
+    model.traverse((obj) => {
+      const material = (obj as THREE.Mesh).material;
+      if (!material) return;
+      for (const mat of Array.isArray(material) ? material : [material]) {
+        mat.toneMapped = false;
+        (mat as THREE.MeshBasicMaterial).fog = false;
+      }
+    });
+    const shadowMap = model.userData[ROOM_SHADOW_MAP] as THREE.Texture | undefined;
+    let shadowAmounts: number[] | null = null;
+    if (shadowMap) {
+      roomShadowMap = shadowMap;
+      // 재질이 둘 이상인 방은 벽 모델이 여러 메시로 나뉘므로 재질 이름으로 찾는다.
+      model.traverse((object) => {
+        const { material } = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+        if (material?.name === "Bake_shell") {
+          shadowAmounts = applyRoomShadows(material, shadowMap);
+        }
+      });
+    }
+    scene.fog = null;
+    // 모델 둘레는 화면 바탕과 같은 색으로 이어지게 한다.
+    const light = document.documentElement.dataset.bsTheme === "light";
+    scene.background = light
+      ? readCssTokenColor("--color-base", "light", "light")
+      : readCssTokenColor("--color-base");
+
+    // 남은 조명은 진행 표시와 강조 링만 비춘다. 테마 색 조명 대신 구워 둔 방과 어울리는 중립색을 쓴다.
+    hemiLight.color.copy(inkStrongColor);
+    hemiLight.groundColor.copy(inkStrongColor).multiplyScalar(0.5);
+    keyLight.color.copy(inkStrongColor);
+    scene.remove(accentLight);
+
+    for (const group of [roomGroup, themeOutput.group]) {
+      scene.remove(group);
+      disposeObject3D(group);
+    }
+    scene.add(model);
+
+    model.updateMatrixWorld(true);
+    modelSlots = new Map();
+    for (const name of [MODEL_FLAGSHIP_NODE, ...MODEL_BENCH_NODES]) {
+      const object = findNode(name);
+      if (!object) continue;
+      const box = new THREE.Box3().setFromObject(object);
+      const center = box.getCenter(new THREE.Vector3());
+      const isConsole = name === MODEL_FLAGSHIP_NODE;
+      const half = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2;
+      const radius = isConsole ? half : THREE.MathUtils.clamp(half, 0.5, 0.8);
+      // 벽에 걸린 물체는 링이 벽에 묻히지 않게 바로 앞 바닥으로 당긴다.
+      const inside = (v: number) =>
+        THREE.MathUtils.clamp(v, -ROOM_HALF + radius * 1.4, ROOM_HALF - radius * 1.4);
+      modelSlots.set(name, {
+        object,
+        center,
+        top: box.max.y,
+        floor: { x: inside(center.x), z: inside(center.z) },
+        radius,
+      });
+    }
+
+    rebuildBenches(latestBenches);
+    if (options.roomStages) {
+      roomStages = createRoomStages(model, options.roomStages.stages, {
+        reducedMotion,
+        shadowAmounts,
+      });
+      roomStages.jumpTo(options.roomStages.stage);
+      // 방을 잠깐 보여 준 뒤에 새 물건을 들여온다.
+      roomStages.setStage(wantedStage, performance.now() + 600);
+      applySpots();
+      updateHighlightRing();
+    }
+    // 새 물건이 들어올 때는 다가가지 않고 방 전체를 보여 준다.
+    const arriving = options.roomStages && wantedStage > options.roomStages.stage;
+    const focused = options.focusSlug && !arriving ? presentSlot(options.focusSlug) : undefined;
+    if (focused) {
+      focusPoint.copy(focused.center);
+      hasFocus = true;
+    }
+    applyCameraTransform();
+  }
+
+  if (options.loadModel) {
+    options.onModelState?.("loading");
+    options
+      .loadModel(renderer)
+      .then((model) => {
+        if (disposed) {
+          if (model) disposeObject3D(model);
+          return;
+        }
+        if (model) applyRoomModel(model);
+        modelLoading = false;
+        options.onModelState?.(model ? "ready" : "fallback");
+      })
+      .catch((err: unknown) => {
+        if (disposed) return;
+        if (import.meta.env?.DEV) {
+          console.warn("[S12] 방 모델을 불러오지 못해 기본 도형으로 표시합니다.", err);
+        }
+        modelLoading = false;
+        options.onModelState?.("fallback");
+      });
+  }
+
   return {
     setBenches(nextBenches: LabBenchInput[]): void {
       if (disposed) return;
@@ -643,6 +964,20 @@ export function createLabScene(
       if (disposed) return;
       highlightedSlug = nextSlug;
       updateHighlightRing();
+    },
+    setSpots(nextSpots: LabSceneSpot[]): void {
+      if (disposed) return;
+      spots = nextSpots;
+      hoveredSlug = null;
+      applySpots();
+      updateHighlightRing();
+    },
+    setRoomStage(stage: number): void {
+      if (disposed) return;
+      // 새 물건이 화면 밖에서 들어오지 않게 방 전체가 보이도록 물러난다.
+      if (stage > wantedStage) hasFocus = false;
+      wantedStage = stage;
+      roomStages?.setStage(stage, performance.now());
     },
     setQuality(nextQuality: ActiveQualityTier): void {
       if (disposed) return;
@@ -675,6 +1010,7 @@ export function createLabScene(
       }
 
       disposeObject3D(scene);
+      roomShadowMap?.dispose();
       renderer.forceContextLoss();
       renderer.dispose();
     },

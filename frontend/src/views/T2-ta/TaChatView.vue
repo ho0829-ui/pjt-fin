@@ -37,9 +37,16 @@ const activeSlug = ref<string | null>(experimentSlug.value);
 
 <template>
   <section class="t2-view d-flex flex-column gap-2" data-testid="view-t2">
-    <header class="d-flex flex-column gap-1">
-      <h1 class="h6 text-ink-strong mb-0">조교 채팅</h1>
-      <p class="small text-ink-muted mb-0" data-testid="t2-context">
+    <header class="t2-contact">
+      <span class="t2-avatar" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M12 3v3M7.500 6h9A3.500 3.500 0 0 1 20 9.500v5a3.500 3.500 0 0 1-3.500 3.500h-9A3.500 3.500 0 0 1 4 14.500v-5A3.500 3.500 0 0 1 7.500 6ZM9 10.500v2M15 10.500v2M8 21h8"
+          />
+        </svg>
+      </span>
+      <h1 class="t2-contact__name">조교 채팅</h1>
+      <p class="t2-contact__note" data-testid="t2-context">
         <template v-if="activeSlug">
           실험
           <RouterLink :to="`/experiments/${activeSlug}`" class="font-mono t2-context-link">
@@ -70,12 +77,55 @@ const activeSlug = ref<string | null>(experimentSlug.value);
   height: 100%;
 }
 
+/* 메시지 앱처럼 상대 얼굴과 이름을 위 가운데에 둔다. */
+.t2-contact {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.t2-avatar {
+  display: grid;
+  place-items: center;
+  width: 3.1rem;
+  height: 3.1rem;
+  color: var(--color-on-accent);
+  background: linear-gradient(
+    color-mix(in srgb, var(--color-building-control-room) 55%, white),
+    var(--color-building-control-room)
+  );
+  border-radius: 50%;
+}
+
+.t2-avatar svg {
+  width: 62%;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.t2-contact__name {
+  margin: 0.3rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.t2-contact__note {
+  margin: 0.15rem 0 0;
+  color: var(--color-ink-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
 .t2-chat {
   flex: 1 1 auto;
   min-height: 0;
 }
 
 .t2-context-link {
-  color: var(--color-ink-strong);
+  color: var(--ios-tint);
 }
 </style>

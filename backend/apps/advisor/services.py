@@ -27,7 +27,8 @@ from apps.advisor.models import (
     AssignmentStatus,
     ReviewSchedule,
 )
-from apps.assistant.guards import is_budget_exceeded
+from apps.advisor.reasons import build_misconception_reason
+from apps.assistant.guards import has_unlimited_ai, is_budget_exceeded
 from apps.common.exceptions import ApiError, ErrorCode, NotFound
 from apps.common.redis import get_redis, rkey
 from apps.common.tasks import record_dlq
@@ -50,7 +51,6 @@ REVIEWED_CLAIM_TTL_SEC = 10 * 60
 REVIEWED_TTL_SEC = 2 * 24 * 60 * 60
 DAILY_RUNS_TTL_SEC = 2 * 24 * 60 * 60
 MISCONCEPTION_DUE_DAYS = 3
-CHOSEN_ANSWER_MAX_CHARS = 50
 
 ASSIGNMENT_DETAIL_QUESTIONS_LIMIT = 5
 TODAY_REVIEWS_LIMIT = 100
@@ -58,12 +58,14 @@ REVIEW_EXPERIMENTS_LIMIT = 3
 REVIEW_QUESTIONS_LIMIT = 3
 
 # Atomic take: INCR; set 2-day TTL if new; undo and refuse if count > limit.
+# A negative limit counts the run but never refuses it (admins).
 _TAKE_DAILY_RUN_SCRIPT = """
 local count = redis.call('INCR', KEYS[1])
 if redis.call('TTL', KEYS[1]) < 0 then
   redis.call('EXPIRE', KEYS[1], ARGV[2])
 end
-if count > tonumber(ARGV[1]) then
+local limit = tonumber(ARGV[1])
+if limit >= 0 and count > limit then
   count = redis.call('DECR', KEYS[1])
   return {0, count}
 end
@@ -111,10 +113,16 @@ def take_daily_run(
     *,
     limit: int | None = None,
     day: date | None = None,
+    unlimited: bool = False,
 ) -> date | None:
-    """Atomically reserve 1 daily advisor assignment run slot (KST service date)."""
+    """Atomically reserve 1 daily advisor assignment run slot (KST service date).
+
+    ``unlimited`` still counts the run but never refuses it.
+    """
     resolved_limit = int(settings.ADVISOR_USER_DAILY_RUNS) if limit is None else int(limit)
-    if resolved_limit <= 0:
+    if unlimited:
+        resolved_limit = -1
+    elif resolved_limit <= 0:
         return None
     target_day = service_date() if day is None else day
     allowed, _count = get_redis().eval(
@@ -150,36 +158,6 @@ def due_at_for_days(days: int, now: datetime | None = None) -> datetime:
     """End (23:59:59 KST) of the ``days``-th KST service day (today = 1st day)."""
     today = service_date(utc_now() if now is None else now)
     return kst_midnight(today + timedelta(days=days)) - timedelta(seconds=1)
-
-
-def _format_answer_label(answer: Any) -> str | None:
-    if isinstance(answer, bool):
-        return "O" if answer else "X"
-    if isinstance(answer, str) and answer.strip():
-        text = " ".join(answer.split())
-        if len(text) > CHOSEN_ANSWER_MAX_CHARS:
-            return text[:CHOSEN_ANSWER_MAX_CHARS] + "…"
-        return text
-    return None
-
-
-def build_misconception_reason(
-    question_key: str,
-    answer: Any,
-    misconception_text: str | None,
-) -> str:
-    """Build banner text for an assignment (always includes misconception text when present)."""
-    label = _format_answer_label(answer)
-    if label:
-        head = f"{question_key}에서 '{label}'을(를) 골랐어요."
-    else:
-        head = f"{question_key}를 틀렸어요."
-    if misconception_text:
-        return (
-            f"{head} '{misconception_text}'라고 생각했다면, "
-            "이 설정으로 시뮬레이터를 직접 돌려 보며 정말 그런지 확인해 봐요."
-        )
-    return f"{head} 이 설정으로 시뮬레이터를 직접 돌려 보며 동작을 확인해 봐요."
 
 
 def _question_concept_ids(question: Question) -> list[int]:
@@ -537,65 +515,26 @@ def run_for_attempt(
         else None
     )
 
-    assigned_misc_ids = set(
-        Assignment.objects.filter(
+    # Duplicate pre-check before touching budget, daily runs or the LLM. On the LLM path the model
+    # writes the misconception itself, so there is no id to compare: one active LLM assignment
+    # per experiment.
+    if _has_active_duplicate(
+        user_id=user.id,
+        experiment_id=experiment.id,
+        misconception_id=linked_misc.id if linked_misc else None,
+    ):
+        run = _record_run(
             user_id=user.id,
-            experiment_id=experiment.id,
-            status=AssignmentStatus.ASSIGNED,
-            misconception_id__isnull=False,
-        ).values_list("misconception_id", flat=True)
-    )
-
-    # Duplicate pre-check before touching budget or daily runs.
-    if linked_misc is not None:
-        if linked_misc.id in assigned_misc_ids:
-            run = _record_run(
-                user_id=user.id,
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                steps=steps,
-            )
-            return AttemptRunResult(
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                agent_run_id=run.id,
-                reviews_updated=reviews_updated,
-            )
-        available_misconceptions = [linked_misc]
-    else:
-        available_misconceptions = [
-            m for m in parsed_misconceptions if m.id not in assigned_misc_ids
-        ]
-        if parsed_misconceptions and not available_misconceptions:
-            run = _record_run(
-                user_id=user.id,
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                steps=steps,
-            )
-            return AttemptRunResult(
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                agent_run_id=run.id,
-                reviews_updated=reviews_updated,
-            )
-        if not parsed_misconceptions and _has_active_duplicate(
-            user_id=user.id,
-            experiment_id=experiment.id,
-            misconception_id=None,
-        ):
-            run = _record_run(
-                user_id=user.id,
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                steps=steps,
-            )
-            return AttemptRunResult(
-                status=AgentRunStatus.SKIPPED,
-                reason="duplicate",
-                agent_run_id=run.id,
-                reviews_updated=reviews_updated,
-            )
+            status=AgentRunStatus.SKIPPED,
+            reason="duplicate",
+            steps=steps,
+        )
+        return AttemptRunResult(
+            status=AgentRunStatus.SKIPPED,
+            reason="duplicate",
+            agent_run_id=run.id,
+            reviews_updated=reviews_updated,
+        )
 
     steps.add(
         "get_wrong_answers",
@@ -622,7 +561,8 @@ def run_for_attempt(
         )
 
     today = service_date()
-    if is_budget_exceeded(day=today):
+    unlimited = has_unlimited_ai(user)
+    if is_budget_exceeded(day=today, exempt=unlimited):
         run = _record_run(
             user_id=user.id,
             status=AgentRunStatus.SKIPPED,
@@ -636,7 +576,7 @@ def run_for_attempt(
             reviews_updated=reviews_updated,
         )
 
-    taken_day = take_daily_run(user.id, day=today)
+    taken_day = take_daily_run(user.id, day=today, unlimited=unlimited)
     if taken_day is None:
         run = _record_run(
             user_id=user.id,
@@ -705,7 +645,7 @@ def run_for_attempt(
                 experiment_id=experiment.id,
                 misconception_id=linked_misc.id,
                 misconception_text=linked_misc.text,
-                reason=build_misconception_reason(question.key, attempt.answer, linked_misc.text),
+                reason=build_misconception_reason(attempt.answer, final_config, base_config),
                 simulator_config=final_config,
                 steps=steps,
                 reviews_updated=reviews_updated,
@@ -719,7 +659,10 @@ def run_for_attempt(
             experiment=experiment,
             config_schema=config_schema,
             concept_ids=concept_ids,
-            available_misconceptions=available_misconceptions,
+            # Never offer the experiment's registered misconceptions: this question has none linked,
+            # and a model given the list picks one even when it does not fit the answer.
+            available_misconceptions=[],
+            budget_exempt=unlimited,
         )
         try:
             outcome = agent.run_agent_loop(ctx, steps)

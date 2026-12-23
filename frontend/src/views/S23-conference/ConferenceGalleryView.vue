@@ -11,6 +11,8 @@ import {
   type SubmissionTypeKey,
 } from "@/api/conference";
 import { normalizeApiError, type ApiError } from "@/api/errors";
+import BuildingScene from "@/components/BuildingScene.vue";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
@@ -162,28 +164,23 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="conference-page min-vh-100 py-4" data-testid="view-s23">
-    <div class="container-xl d-flex flex-column gap-4">
-      <header class="d-flex flex-wrap align-items-end justify-content-between gap-3">
-        <div>
-          <p class="small text-ink-muted mb-1">연구원들이 공유한 실험 설정</p>
-          <h1 class="h3 mb-0 page-title">학회장</h1>
-        </div>
-        <button
-          type="button"
-          class="btn btn-sm touch-btn submit-btn"
-          data-testid="s23-submit"
-          @click="goSubmit"
-        >
-          실험 설정 제출하기
-        </button>
-      </header>
+  <div class="page-shell accent-conference" data-testid="view-s23">
+    <PageBar
+      title="학회장"
+      eyebrow="연구원들이 공유한 실험 설정"
+      accent="var(--color-building-conference)"
+    >
+      <button type="button" class="btn btn-light" data-testid="s23-submit" @click="goSubmit">
+        실험 설정 제출하기
+      </button>
+    </PageBar>
 
+    <BuildingScene place="conference" />
+    <div class="page-body page-body--scene d-flex flex-column gap-4">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-        <div class="d-flex flex-wrap gap-2" role="group" aria-label="실험 타입 필터">
+        <div class="segment" role="group" aria-label="실험 타입 필터">
           <button
             type="button"
-            class="btn btn-sm touch-btn chip"
             :class="typeKey === null ? 'is-active' : ''"
             :aria-pressed="typeKey === null"
             data-testid="s23-filter-all"
@@ -195,7 +192,6 @@ onBeforeUnmount(() => {
             v-for="f in TYPE_FILTERS"
             :key="f.key"
             type="button"
-            class="btn btn-sm touch-btn chip"
             :class="typeKey === f.key ? 'is-active' : ''"
             :aria-pressed="typeKey === f.key"
             :data-testid="`s23-filter-${f.key}`"
@@ -204,10 +200,9 @@ onBeforeUnmount(() => {
             {{ f.label }}
           </button>
         </div>
-        <div class="btn-group" role="group" aria-label="정렬">
+        <div class="segment segment--sub" role="group" aria-label="정렬">
           <button
             type="button"
-            class="btn btn-sm touch-btn chip"
             :class="sort === 'latest' ? 'is-active' : ''"
             :aria-pressed="sort === 'latest'"
             data-testid="s23-sort-latest"
@@ -217,7 +212,6 @@ onBeforeUnmount(() => {
           </button>
           <button
             type="button"
-            class="btn btn-sm touch-btn chip"
             :class="sort === 'likes' ? 'is-active' : ''"
             :aria-pressed="sort === 'likes'"
             data-testid="s23-sort-likes"
@@ -248,7 +242,7 @@ onBeforeUnmount(() => {
           <template #action>
             <button
               type="button"
-              class="btn btn-sm touch-btn submit-btn"
+              class="btn btn-light"
               data-testid="s23-empty-submit"
               @click="goSubmit"
             >
@@ -259,15 +253,15 @@ onBeforeUnmount(() => {
       </Panel>
 
       <template v-else>
-        <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3" data-testid="s23-grid">
-          <div v-for="item in items" :key="item.id" class="col">
+        <ul class="pic-grid" data-testid="s23-grid">
+          <li v-for="item in items" :key="item.id">
             <SubmissionCard
               :item="item"
               :like-pending="pendingLikes.has(item.id)"
               @toggle-like="toggleLike"
             />
-          </div>
-        </div>
+          </li>
+        </ul>
 
         <div class="d-flex flex-column align-items-center gap-2">
           <p
@@ -281,7 +275,7 @@ onBeforeUnmount(() => {
           <button
             v-if="nextCursor"
             type="button"
-            class="btn btn-outline-light btn-sm touch-btn"
+            class="btn btn-outline-light"
             :disabled="loadingMore"
             data-testid="s23-more"
             @click="loadMore"
@@ -303,7 +297,7 @@ onBeforeUnmount(() => {
       <RouterLink
         v-if="notice.loginRedirect"
         :to="loginLink(notice.loginRedirect)"
-        class="btn btn-outline-light btn-sm touch-btn"
+        class="btn btn-outline-light"
         data-testid="s23-login-link"
       >
         로그인
@@ -313,28 +307,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.page-title {
-  font-family: var(--font-heading);
-  color: var(--color-ink-strong);
-}
-
-.submit-btn {
-  color: var(--color-base);
-  background-color: var(--color-building-conference);
-  border: 1px solid var(--color-building-conference);
-}
-
-.chip {
-  color: var(--color-ink);
-  border: 1px solid var(--color-line);
-}
-
-.chip.is-active {
-  color: var(--color-ink-strong);
-  border-color: var(--color-building-conference);
-  box-shadow: inset 0 0 0 1px var(--color-building-conference);
-}
-
 .s23-notice {
   position: fixed;
   left: 50%;

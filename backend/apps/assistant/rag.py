@@ -21,6 +21,9 @@ logger = logging.getLogger(__name__)
 
 RRF_K = 60
 BRANCH_TOP_K = 20
+# The focus list has no relevance cut-off in hybrid mode, so a longer list would let the current
+# experiment fill all top results even when the question is about another experiment.
+FOCUS_TOP_K = 3
 TRGM_WORD_SIMILARITY_THRESHOLD = 0.2
 DEFAULT_SEARCH_LIMIT = 5
 MAX_SEARCH_LIMIT = 20
@@ -100,22 +103,28 @@ def _scoped_queryset(
     )
 
 
-def _resolve_building_slug(
+def _resolve_scope(
     *,
     building_slug: str | None,
     experiment_slug: str | None,
-) -> str | None:
-    if building_slug is not None:
-        return building_slug
+) -> tuple[str | None, int | None]:
+    """Return ``(building_slug, focus_experiment_id)`` for the search scope.
+
+    The focus experiment is the published experiment named by ``experiment_slug`` (the TA's
+    current experiment); its chunks get an extra RRF list so they reach the top results more
+    easily. Without an experiment context there is no focus list and ranking is unchanged.
+    """
     if experiment_slug is None:
-        return None
+        return building_slug, None
     exp = (
         Experiment.objects.select_related("building")
         .filter(slug=experiment_slug, status=ExperimentStatus.PUBLISHED)
         .only("id", "building__slug")
         .first()
     )
-    return exp.building.slug if exp is not None else None
+    if exp is None:
+        return building_slug, None
+    return (building_slug if building_slug is not None else exp.building.slug), exp.id
 
 
 def _to_hit(chunk: RagChunk, score: float) -> SearchHit:
@@ -159,6 +168,9 @@ def search(
     """Run hybrid (pgvector + pg_trgm + RRF) or keyword-only search over `rag_chunks`.
 
     - TA RAG passes `include_concepts=False` (published experiment chunks only).
+    - With `experiment_slug` (TA's current experiment), that experiment's best `FOCUS_TOP_K`
+      chunks form a third RRF list (same k) on top of the vector and trigram lists, so they
+      reach the top `limit` more easily. Without it the result is the plain two-list RRF.
     - Library search passes `include_concepts=True` (published experiments + collected concepts).
     - Falls back to `mode="keyword"` (trigram only) in mock mode, on embedding failure, or
       when the global daily AI budget is exceeded.
@@ -175,7 +187,7 @@ def search(
             budget_exceeded=False,
         )
 
-    resolved_building = _resolve_building_slug(
+    resolved_building, focus_experiment_id = _resolve_scope(
         building_slug=building_slug,
         experiment_slug=experiment_slug,
     )
@@ -238,6 +250,7 @@ def search(
 
     vector_chunks: list[RagChunk] = []
     trigram_chunks: list[RagChunk] = []
+    focus_chunks: list[RagChunk] = []
 
     with transaction.atomic():
         with connection.cursor() as cursor:
@@ -261,6 +274,23 @@ def search(
             .order_by("-trgm_sim", "id")[:BRANCH_TOP_K]
         )
 
+        if focus_experiment_id is not None:
+            # Third RRF list: the current experiment's chunks only, ranked the same way as the
+            # main branch of this mode (vector distance when hybrid, trigram otherwise).
+            focus_qs = base_qs.filter(experiment_id=focus_experiment_id)
+            if mode == "hybrid" and resolved_embedding is not None and resolved_model:
+                focus_chunks = list(
+                    focus_qs.filter(embed_model=resolved_model)
+                    .annotate(distance=CosineDistance("embedding", resolved_embedding))
+                    .order_by("distance", "id")[:FOCUS_TOP_K]
+                )
+            else:
+                focus_chunks = list(
+                    focus_qs.filter(content__word_similar=clean_query)
+                    .annotate(trgm_sim=_WordSimilarity(Value(clean_query), F("content")))
+                    .order_by("-trgm_sim", "id")[:FOCUS_TOP_K]
+                )
+
     rrf_scores: dict[int, float] = {}
     chunks_by_id: dict[int, RagChunk] = {}
 
@@ -269,6 +299,10 @@ def search(
         rrf_scores[chunk.id] = rrf_scores.get(chunk.id, 0.0) + 1.0 / (RRF_K + rank)
 
     for rank, chunk in enumerate(trigram_chunks, start=1):
+        chunks_by_id[chunk.id] = chunk
+        rrf_scores[chunk.id] = rrf_scores.get(chunk.id, 0.0) + 1.0 / (RRF_K + rank)
+
+    for rank, chunk in enumerate(focus_chunks, start=1):
         chunks_by_id[chunk.id] = chunk
         rrf_scores[chunk.id] = rrf_scores.get(chunk.id, 0.0) + 1.0 / (RRF_K + rank)
 

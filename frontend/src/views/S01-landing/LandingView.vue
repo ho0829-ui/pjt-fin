@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink } from "vue-router";
 
 import { normalizeApiError } from "@/api/errors";
 import { getGoldenBellEvents, type GbEvent } from "@/api/goldenBell";
-import aerialUrl from "@/assets/campus/aerial-v1.webp";
+import BuildingScene from "@/components/BuildingScene.vue";
+import ServiceLogo from "@/components/ServiceLogo.vue";
 import { useAuthStore } from "@/stores/auth";
 import { buildingColorVar } from "@/styles/tokens";
 import {
@@ -14,9 +15,15 @@ import {
 } from "@/views/S10-campus-map/goldenBellBanner";
 import GoldenBellBanner from "@/views/S10-campus-map/GoldenBellBanner.vue";
 
-import { LANDING_FEATURES, SERVICE_NAME, SERVICE_TAGLINE } from "./landingContent";
+import { canPlayIntro, shouldAutoPlayIntro } from "./intro/introGate";
+import { LANDING_FEATURES, SERVICE_TAGLINE } from "./landingContent";
+
+const LandingIntro = defineAsyncComponent(() => import("./intro/LandingIntro.vue"));
 
 const auth = useAuthStore();
+
+const introAvailable = canPlayIntro();
+const introOpen = ref(shouldAutoPlayIntro());
 
 const goldenBellEvents = ref<GbEvent[]>([]);
 const dismissedBannerKeys = ref<ReadonlySet<string>>(new Set());
@@ -29,8 +36,6 @@ const activeBanner = computed(() => {
   if (!banner || dismissedBannerKeys.value.has(goldenBellBannerKey(banner))) return null;
   return banner;
 });
-
-const heroStyle = { "--s01-aerial": `url(${aerialUrl})` };
 
 function featureStyle(accent: (typeof LANDING_FEATURES)[number]["accent"]) {
   return { "--s01-accent": buildingColorVar(accent) };
@@ -93,58 +98,60 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="s01 d-flex flex-column flex-grow-1" data-testid="view-s01">
-    <section class="s01-hero" :style="heroStyle" aria-labelledby="s01-title">
-      <div class="container-xl s01-hero__inner d-flex flex-column justify-content-end gap-3">
-        <p class="s01-hero__eyebrow small fw-semibold mb-0">
+    <LandingIntro v-if="introOpen" @done="introOpen = false" />
+    <section class="s01-hero" aria-labelledby="s01-title">
+      <div class="s01-hero__inner page-body d-flex flex-column justify-content-end gap-3">
+        <p class="s01-hero__eyebrow small fw-semibold mb-0" data-testid="s01-eyebrow">
           <span class="s01-hero__dot" aria-hidden="true" />
           AI 기반 인터랙티브 CS 실험 캠퍼스
         </p>
         <h1 id="s01-title" class="s01-hero__title mb-0" data-testid="s01-service-name">
-          {{ SERVICE_NAME }}
+          <ServiceLogo class="s01-hero__logo" />
         </h1>
         <p class="s01-hero__tagline mb-0" data-testid="s01-tagline">{{ SERVICE_TAGLINE }}</p>
 
         <div class="d-flex flex-wrap gap-2 mt-2" data-testid="s01-actions">
-          <template v-if="auth.initialized && auth.isAuthenticated">
-            <RouterLink
-              to="/campus"
-              class="btn btn-lg s01-cta touch-btn"
-              data-testid="s01-go-campus"
-            >
-              캠퍼스로 가기
-            </RouterLink>
-          </template>
-          <template v-else>
-            <RouterLink to="/campus" class="btn btn-lg s01-cta touch-btn" data-testid="s01-explore">
-              캠퍼스 둘러보기
-            </RouterLink>
-            <!-- 세션 복구가 끝나기 전에는 같은 크기의 자리만 둔다(깜빡임 방지) -->
-            <span
-              v-if="!auth.initialized"
-              class="btn btn-lg btn-outline-light touch-btn invisible"
-              aria-hidden="true"
-              data-testid="s01-auth-placeholder"
-            >
-              로그인
-            </span>
-            <RouterLink
-              v-else
-              to="/login"
-              class="btn btn-lg btn-outline-light touch-btn s01-login"
-              data-testid="s01-login"
-            >
-              로그인
-            </RouterLink>
-          </template>
+          <!--
+            캠퍼스 링크는 로그인 여부와 상관없이 같으므로 세션 복구를 기다리지 않고 같은 문구로 둔다.
+            로그인 버튼만 복구가 끝날 때까지 같은 크기의 숨은 자리로 둔다(떴다 사라지지 않게).
+          -->
+          <RouterLink to="/campus" class="btn btn-lg s01-cta touch-btn" data-testid="s01-go-campus">
+            캠퍼스로 가기
+          </RouterLink>
+          <span
+            v-if="!auth.initialized"
+            class="btn btn-lg btn-outline-light touch-btn invisible"
+            aria-hidden="true"
+            data-testid="s01-auth-placeholder"
+          >
+            로그인
+          </span>
+          <RouterLink
+            v-else-if="!auth.isAuthenticated"
+            to="/login"
+            class="btn btn-lg btn-outline-light touch-btn s01-login"
+            data-testid="s01-login"
+          >
+            로그인
+          </RouterLink>
+          <button
+            v-if="introAvailable"
+            type="button"
+            class="btn btn-lg btn-outline-light touch-btn s01-login"
+            data-testid="s01-intro-replay"
+            @click="introOpen = true"
+          >
+            ▶ 인트로 보기
+          </button>
         </div>
       </div>
     </section>
 
-    <div class="container-xl d-flex flex-column gap-4 py-4 py-md-5">
+    <div class="page-body d-flex flex-column gap-4">
       <GoldenBellBanner v-if="activeBanner" :banner="activeBanner" @dismiss="dismissBanner" />
 
       <section aria-labelledby="s01-features-title" data-testid="s01-features">
-        <h2 id="s01-features-title" class="h4 text-ink-strong mb-3">연구원이 하는 일</h2>
+        <h2 id="s01-features-title" class="section-title mb-3">연구원이 하는 일</h2>
         <ul class="row g-3 list-unstyled mb-0">
           <li
             v-for="feature in LANDING_FEATURES"
@@ -152,24 +159,28 @@ onBeforeUnmount(() => {
             class="col-12 col-sm-6 col-lg-3"
           >
             <article
-              class="s01-feature h-100 p-3 p-md-4 d-flex flex-column gap-2"
+              class="s01-feature"
               :style="featureStyle(feature.accent)"
               :aria-labelledby="`s01-feature-${feature.key}-title`"
               :data-testid="`s01-feature-${feature.key}`"
             >
-              <span class="s01-feature__bar" aria-hidden="true" />
-              <h3 :id="`s01-feature-${feature.key}-title`" class="h6 mb-0 text-ink-strong">
-                {{ feature.title }}
-              </h3>
-              <p class="small text-ink mb-0 flex-grow-1">{{ feature.description }}</p>
-              <RouterLink
-                v-if="feature.to"
-                :to="feature.to"
-                class="s01-feature__link small fw-semibold align-self-start"
-                :data-testid="`s01-feature-link-${feature.key}`"
-              >
-                {{ feature.linkLabel }} →
-              </RouterLink>
+              <div class="s01-feature__picture">
+                <BuildingScene :place="feature.accent" variant="card" />
+              </div>
+              <div class="s01-feature__body">
+                <h3 :id="`s01-feature-${feature.key}-title`" class="feed__title">
+                  {{ feature.title }}
+                </h3>
+                <p class="text-ink mb-0 flex-grow-1">{{ feature.description }}</p>
+                <RouterLink
+                  v-if="feature.to"
+                  :to="feature.to"
+                  class="s01-feature__link stretched-link"
+                  :data-testid="`s01-feature-link-${feature.key}`"
+                >
+                  {{ feature.linkLabel }}
+                </RouterLink>
+              </div>
             </article>
           </li>
         </ul>
@@ -185,18 +196,33 @@ onBeforeUnmount(() => {
 
 .s01-hero {
   position: relative;
-  min-height: min(78vh, 680px);
+  /* 아래 소개 카드가 첫 화면에 함께 보일 만큼만 남긴다. */
+  min-height: max(30rem, calc(100dvh - 24rem));
   background-image:
     linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--color-base) 35%, transparent) 0%,
-      color-mix(in srgb, var(--color-base) 55%, transparent) 45%,
-      var(--color-base) 100%
+      90deg,
+      color-mix(in srgb, var(--color-base) 94%, transparent) 0%,
+      color-mix(in srgb, var(--color-base) 82%, transparent) 32%,
+      transparent 68%
     ),
-    var(--s01-aerial);
+    var(--campus-poster);
   background-size: cover;
   background-position: center;
   display: flex;
+}
+
+/* 좁은 화면에서는 글자가 폭을 다 쓰므로 아래쪽을 덮는다. */
+@media (max-width: 767.98px) {
+  .s01-hero {
+    background-image:
+      linear-gradient(
+        0deg,
+        color-mix(in srgb, var(--color-base) 96%, transparent) 0%,
+        color-mix(in srgb, var(--color-base) 88%, transparent) 42%,
+        transparent 66%
+      ),
+      var(--campus-poster);
+  }
 }
 
 .s01-hero__inner {
@@ -204,11 +230,16 @@ onBeforeUnmount(() => {
   padding-bottom: 3rem;
 }
 
+/* 조감도의 밝은 부분 위에서도 대비가 4.5 이상이 되도록 어두운 바탕을 깐다. */
 .s01-hero__eyebrow {
-  color: var(--color-ink);
+  color: var(--color-ink-strong);
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--color-base) 80%, transparent);
 }
 
 .s01-hero__dot {
@@ -226,6 +257,11 @@ onBeforeUnmount(() => {
   color: var(--color-ink-strong);
 }
 
+/* 캠퍼스 그림 위라서 글자색을 진하게 쓴다. */
+.s01-hero__title .s01-hero__logo {
+  color: var(--color-ink-strong);
+}
+
 .s01-hero__tagline {
   max-width: 36rem;
   font-size: clamp(1.05rem, 2.4vw, 1.3rem);
@@ -236,13 +272,13 @@ onBeforeUnmount(() => {
 .s01-cta {
   background-color: var(--color-building-hall);
   border-color: var(--color-building-hall);
-  color: var(--color-base);
+  color: var(--color-on-accent);
   font-weight: 700;
 }
 
 .s01-cta:hover,
 .s01-cta:focus-visible {
-  color: var(--color-base);
+  color: var(--color-on-accent);
   opacity: 0.9;
 }
 
@@ -252,32 +288,47 @@ onBeforeUnmount(() => {
 
 .s01-feature {
   position: relative;
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   overflow: hidden;
-}
-
-.s01-feature__bar {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  background-color: var(--s01-accent);
-}
-
-.s01-feature h3 {
   word-break: keep-all;
+  background-color: var(--color-card);
+  border-radius: 1.5rem;
+  box-shadow: var(--card-shadow);
 }
 
-.s01-feature p {
-  word-break: keep-all;
+.s01-feature__picture {
+  height: 11rem;
+}
+
+.s01-feature__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.25rem;
+}
+
+.s01-feature__body p {
+  font-size: 0.9375rem;
 }
 
 .s01-feature__link {
-  color: var(--color-ink-strong);
+  display: grid;
+  place-items: center;
   min-height: var(--touch-min);
-  display: inline-flex;
-  align-items: center;
+  margin-top: 0.5rem;
+  color: var(--color-ink-strong);
+  font-weight: 700;
+  text-decoration: none;
+  background-color: color-mix(in srgb, var(--s01-accent) 20%, transparent);
+  border-radius: 0.875rem;
+}
+
+.s01-feature__link:hover {
+  color: var(--color-on-accent);
+  background-color: var(--s01-accent);
 }
 
 .touch-btn {

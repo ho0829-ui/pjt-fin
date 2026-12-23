@@ -6,6 +6,7 @@ import pytest
 
 from apps.accounts.models import UserRole
 from apps.conference.models import Submission, SubmissionLike, SubmissionStatus
+from apps.conference.services import validate_submission_config
 from apps.conference.tests.conftest import auth_headers, guest_headers
 
 pytestmark = pytest.mark.django_db
@@ -188,6 +189,46 @@ def test_create_submission_config_size_limit_4097_bytes(
     )
     assert big_res.status_code == 400
     assert "config" in big_res.json()["error"]["details"]
+
+
+@pytest.mark.parametrize(
+    "config", [{"url": "a\ud800"}, {"a\ud800": 1}, {"list": [{"x": "\udfff"}]}, {"url": "a\x00"}]
+)
+def test_unstorable_text_in_config_is_400(
+    api_client, make_user, make_experiment_type, config: dict
+) -> None:
+    user = make_user("unicode1")
+    make_experiment_type("url_journey", schema={"type": "object"})
+    submission = Submission.objects.create(
+        user=user,
+        title="원래 제목",
+        abstract="초록",
+        type_id="url_journey",
+        config={},
+        status=SubmissionStatus.REVIEWING,
+    )
+    payload = {"title": "제목", "abstract": "초록", "type_key": "url_journey", "config": config}
+    # JSON 본문에는 짝 없는 서로게이트가 `\\ud800`처럼 이스케이프돼 들어온다
+    body = json.dumps(payload)
+    created = api_client.post(
+        "/api/v1/submissions", body, content_type="application/json", **auth_headers(user)
+    )
+    updated = api_client.patch(
+        f"/api/v1/submissions/{submission.id}",
+        body,
+        content_type="application/json",
+        **auth_headers(user),
+    )
+    for res in (created, updated):
+        assert res.status_code == 400
+        assert res.json()["error"]["code"] == "VALIDATION_FAILED"
+        assert list(res.json()["error"]["details"]) == ["config"]
+    assert Submission.objects.count() == 1
+
+
+def test_escaped_nul_written_as_text_is_accepted(make_experiment_type) -> None:
+    make_experiment_type("url_journey", schema={"type": "object"})
+    validate_submission_config(type_key="url_journey", config={"url": r"a\u0000", "b": "\\"})
 
 
 def test_create_submission_auth_method_media_and_rate_limit(

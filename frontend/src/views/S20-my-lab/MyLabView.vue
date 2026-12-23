@@ -4,6 +4,8 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { normalizeApiError, type ApiError } from "@/api/errors";
 import { getMyLabSummary, type MyLabSummary } from "@/api/myLab";
+import BuildingScene from "@/components/BuildingScene.vue";
+import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { ErrorState, LoadingState } from "@/components/states";
 import { useAuthStore } from "@/stores/auth";
@@ -89,51 +91,50 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="my-lab-page min-vh-100 py-4" data-testid="view-s20">
-    <div class="container-xl d-flex flex-column gap-4">
-      <header>
-        <p class="small text-ink-muted mb-1">나의 실험 기록과 활동</p>
-        <h1 class="h3 mb-0 page-title">내 연구실</h1>
-      </header>
+  <div class="page-shell accent-my-lab" data-testid="view-s20">
+    <PageBar
+      title="내 연구실"
+      eyebrow="나의 실험 기록과 활동"
+      accent="var(--color-building-my-lab)"
+    />
 
-      <Panel v-if="!authChecked" accent="my-lab">
+    <BuildingScene place="my-lab" />
+    <div class="page-body page-body--scene d-flex flex-column gap-4">
+      <Panel v-if="!authChecked">
         <LoadingState label="로그인 상태를 확인하는 중…" />
       </Panel>
 
-      <Panel v-else-if="!authStore.isAuthenticated" accent="my-lab" data-testid="s20-anonymous">
-        <p class="fw-semibold text-ink-strong mb-1">로그인하면 내 연구실을 볼 수 있어요</p>
-        <p class="small text-ink-muted mb-3">
+      <Panel v-else-if="!authStore.isAuthenticated" data-testid="s20-anonymous">
+        <h2 class="section-title mb-1">로그인하면 내 연구실을 볼 수 있어요</h2>
+        <p class="text-ink-muted mb-4">
           진행도, 풀이 기록, 게시글과 팔로우 목록을 한곳에서 확인해요.
         </p>
         <div class="d-flex flex-wrap gap-2">
-          <RouterLink
-            :to="loginLink"
-            class="btn btn-sm touch-btn login-btn"
-            data-testid="s20-login"
-          >
+          <RouterLink :to="loginLink" class="btn btn-light px-4" data-testid="s20-login">
             로그인
           </RouterLink>
-          <RouterLink to="/campus" class="btn btn-outline-light btn-sm touch-btn"
-            >캠퍼스 둘러보기</RouterLink
-          >
+          <RouterLink to="/campus" class="btn btn-outline-light">캠퍼스 둘러보기</RouterLink>
         </div>
       </Panel>
 
       <template v-else>
-        <Panel accent="my-lab" as="section" aria-label="내 연구실 요약">
-          <LoadingState v-if="summaryLoading" label="요약을 불러오는 중…" variant="skeleton" />
-          <ErrorState
-            v-else-if="summaryError"
-            :error="summaryError"
-            title="요약을 불러오지 못했어요"
-            data-testid="s20-summary-error"
-            @retry="loadSummary"
-          />
+        <section aria-label="내 연구실 요약">
+          <Panel v-if="summaryLoading">
+            <LoadingState label="요약을 불러오는 중…" variant="skeleton" />
+          </Panel>
+          <Panel v-else-if="summaryError">
+            <ErrorState
+              :error="summaryError"
+              title="요약을 불러오지 못했어요"
+              data-testid="s20-summary-error"
+              @retry="loadSummary"
+            />
+          </Panel>
           <SummaryPanel v-else-if="summary" :summary="summary" />
-        </Panel>
+        </section>
 
         <Panel as="section">
-          <div class="tabs d-flex flex-nowrap gap-1 mb-4" role="tablist" aria-label="내 연구실 탭">
+          <div class="segment mb-4" role="tablist" aria-label="내 연구실 탭">
             <button
               v-for="(tab, index) in MY_LAB_TABS"
               :id="`s20-tab-${tab.key}`"
@@ -141,7 +142,6 @@ onBeforeUnmount(() => {
               ref="tabButtons"
               type="button"
               role="tab"
-              class="btn btn-sm touch-btn tab"
               :class="activeTab === tab.key ? 'is-active' : ''"
               :aria-selected="activeTab === tab.key"
               :aria-controls="`s20-tabpanel-${tab.key}`"
@@ -186,34 +186,3 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
-
-<style scoped>
-.page-title {
-  font-family: var(--font-heading);
-  color: var(--color-ink-strong);
-}
-
-.login-btn {
-  color: var(--color-base);
-  background-color: var(--color-building-my-lab);
-  border: 1px solid var(--color-building-my-lab);
-}
-
-.tabs {
-  overflow-x: auto;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.tab {
-  color: var(--color-ink-muted);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  white-space: nowrap;
-}
-
-.tab.is-active {
-  color: var(--color-ink-strong);
-  border-bottom-color: var(--color-building-my-lab);
-}
-</style>

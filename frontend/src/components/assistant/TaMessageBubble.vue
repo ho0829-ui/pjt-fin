@@ -32,12 +32,12 @@ const isBudget = computed(
 const isUnavailable = computed(() => props.message.status === "error" && !isBudget.value);
 
 /**
- * 같은 실험·소제목 출처는 한 번만 보여 준다.
+ * 같은 실험·소제목 출처는 한 번만 보여 주고, 같은 실험끼리 모아 실험 이름을 끝에 한 번만 적는다.
  * slug 형식이 맞을 때만 실험 링크를 만들고, 아니면 제목만 보여 준다(서버 DB·의미 캐시 값도 검사).
  */
 const uniqueSources = computed(() => {
   const seen = new Set<string>();
-  return props.message.sources
+  const items = props.message.sources
     .filter((s) => {
       const key = `${s.experiment_slug}\u0000${s.heading}`;
       if (seen.has(key)) return false;
@@ -49,6 +49,11 @@ const uniqueSources = computed(() => {
       heading: s.heading,
       slug: isExperimentSlug(s.experiment_slug) ? s.experiment_slug : null,
     }));
+  const slugs = [...new Set(items.map(({ slug }) => slug))];
+  return slugs.flatMap((slug) => {
+    const group = items.filter((item) => item.slug === slug);
+    return group.map((item, i) => ({ ...item, endsGroup: i === group.length - 1 }));
+  });
 });
 
 const budgetLink = computed(() => ({
@@ -80,7 +85,7 @@ const budgetLink = computed(() => ({
       <span class="ta-bubble-meta">조교{{ hintLabel ? ` · ${hintLabel}` : "" }}</span>
       <span
         v-if="message.cacheHit"
-        class="badge rounded-pill border border-line text-ink-subtle fw-normal"
+        class="tag"
         title="같은 질문에 대한 저장된 답을 다시 보여 줘요"
         data-testid="ta-cache-hit"
       >
@@ -107,13 +112,17 @@ const budgetLink = computed(() => ({
         <span class="spinner-border spinner-border-sm" aria-hidden="true" />
         조교가 답을 준비하고 있어요…
       </p>
-      <p
+      <!--
+        토큰마다 DOM을 새로 그리므로 스트리밍 중에는 라이브 영역에서 뺀다(글 전체를 되풀이해 읽지 않게).
+        끝나면 아래 TaMarkdown이 새로 붙어 대화 영역(aria-live)이 답을 한 번 읽는다.
+      -->
+      <div
         v-else-if="message.status === 'streaming'"
-        class="mb-0 ta-plain"
+        aria-live="off"
         data-testid="ta-streaming-text"
       >
-        {{ message.content }}<span class="ta-caret" aria-hidden="true" />
-      </p>
+        <TaMarkdown :source="message.content" streaming />
+      </div>
       <TaMarkdown v-else-if="message.content !== ''" :source="message.content" />
 
       <p
@@ -158,13 +167,20 @@ const budgetLink = computed(() => ({
       data-testid="ta-sources"
     >
       <p class="ta-bubble-meta mb-1">출처</p>
-      <ul class="list-unstyled small mb-0 d-flex flex-column gap-1">
-        <li v-for="source in uniqueSources" :key="source.key" data-testid="ta-source">
+      <ul class="ta-source-list list-unstyled small mb-0">
+        <li
+          v-for="source in uniqueSources"
+          :key="source.key"
+          :class="{ 'ta-source-end': source.endsGroup }"
+          data-testid="ta-source"
+        >
           <template v-if="source.slug">
             <RouterLink :to="`/experiments/${source.slug}`" class="ta-source-link">
               {{ source.heading }}
             </RouterLink>
-            <span class="text-ink-subtle font-mono"> · {{ source.slug }}</span>
+            <span v-if="source.endsGroup" class="text-ink-subtle font-mono">
+              · {{ source.slug }}
+            </span>
           </template>
           <span v-else class="text-ink">{{ source.heading }}</span>
         </li>
@@ -175,7 +191,7 @@ const budgetLink = computed(() => ({
 
 <style scoped>
 .ta-bubble {
-  border-radius: var(--panel-radius-sm);
+  border-radius: 1.125rem;
   padding: 0.6rem 0.8rem;
   max-width: 100%;
   word-break: keep-all;
@@ -184,13 +200,13 @@ const budgetLink = computed(() => ({
 
 .ta-bubble-user {
   max-width: 88%;
-  background-color: color-mix(in srgb, var(--color-ink-strong) 10%, var(--color-card));
-  border: 1px solid var(--color-line);
+  background-color: color-mix(in srgb, var(--exp-accent, var(--accent)) 26%, var(--color-card));
+  border-bottom-right-radius: 0.375rem;
 }
 
 .ta-bubble-assistant {
-  background-color: var(--color-card);
-  border: 1px solid var(--color-line);
+  background-color: var(--fill);
+  border-bottom-left-radius: 0.375rem;
 }
 
 .ta-bubble-meta {
@@ -208,32 +224,24 @@ const budgetLink = computed(() => ({
   color: var(--color-ink);
 }
 
-.ta-caret {
-  display: inline-block;
-  width: 0.45em;
-  height: 1em;
-  margin-left: 2px;
-  vertical-align: text-bottom;
-  background-color: var(--color-ink-muted);
-  animation: ta-blink 1s steps(1) infinite;
-}
-
-@keyframes ta-blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ta-caret {
-    animation: none;
-  }
-}
-
 .ta-error {
-  border: 1px solid var(--color-line);
-  border-radius: var(--panel-radius-sm);
-  background-color: var(--color-device);
+  border-radius: 1rem;
+  background-color: var(--fill);
+}
+
+/* 답이 출처에 밀려나지 않게 한 실험의 출처는 옆으로 잇는다. */
+.ta-source-list li {
+  display: inline;
+  margin-right: 0.625rem;
+}
+
+.ta-source-list .ta-source-end {
+  margin-right: 0;
+}
+
+.ta-source-list .ta-source-end:not(:last-child)::after {
+  white-space: pre;
+  content: "\A";
 }
 
 /* 건물 색(--exp-accent)은 자료구조 보라에서 4.30:1이라 밝은 글자 + 밑줄로 둔다. */

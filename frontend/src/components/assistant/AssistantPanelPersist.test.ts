@@ -53,6 +53,7 @@ const SheetHost = defineComponent({
       open.value
         ? h(AssistantPanel, {
             experimentSlug: props.slug,
+            experimentTitle: "CPU 스케줄링 실험실",
             simulatorState: null,
             currentQuestionId: null,
           })

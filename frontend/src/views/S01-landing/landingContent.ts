@@ -1,7 +1,5 @@
 import type { BuildingSlug } from "@/styles/tokens";
 
-export const SERVICE_NAME: string = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
-
 export const SERVICE_TAGLINE =
   "신입 연구원이 되어 캠퍼스 연구동에서 시뮬레이터로 CS를 실험하며 배워요";
 

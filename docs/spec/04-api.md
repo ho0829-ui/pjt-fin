@@ -64,8 +64,8 @@
 > `django-allauth`·`dj-rest-auth` 없이 자체 DRF 뷰를 끝 슬래시 없는 명세 경로에 직접 매핑한다(D54·D58).
 > - **토큰·세션(D58)**:
 >   - **Access JWT**: `djangorestframework-simplejwt`(HS256, `JWT_SECRET`, 기본 15분 `JWT_ACCESS_TTL_MIN`). `AuthSession` 본문에는 refresh를 포함하지 않는다.
->   - **Refresh 세션**: 불투명 토큰 `{sid}.{secret}`. 서버는 secret의 SHA-256만 Redis `auth:refresh:{sid}`(Hash)에, 사용자 활성 목록은 `auth:sessions:{user_id}`(Set, 14일 슬라이딩)에 저장한다. Lua로 원자 회전하며 **10초 동시 refresh 유예** 안 재사용은 새 access만 발급, 유예 밖 재사용은 탈취로 보고 해당 사용자의 모든 세션을 폐기한 뒤 `401 AUTH_REQUIRED`를 반환한다.
->   - **쿠키·Origin**: HttpOnly 쿠키 `refresh_token`(`Path=/api/v1/auth`, `SameSite=Lax`, prod만 `Secure`). `POST /auth/token/refresh`·`/auth/logout`은 `Origin` 헤더를 `DOMAIN` + `CORS_ALLOWED_ORIGINS`와 비교하며 없거나 목록 밖이면 `403 FORBIDDEN`. `POST /auth/login`·`/auth/signup`·`/auth/google` 및 `GET /auth/google/start`는 `Origin`이 있으면 허용 목록을 검사하며 목록 밖이면 `403 FORBIDDEN`. refresh 실패 응답에는 쿠키 삭제 `Set-Cookie`를 포함한다.
+>   - **Refresh 세션**: 불투명 토큰 `{sid}.{secret}`. 서버는 secret의 SHA-256만 Redis `auth:refresh:{sid}`(Hash)에, 사용자 활성 목록은 `auth:sessions:{user_id}`(Set, 14일 슬라이딩)에 저장한다. Lua로 원자 회전하며 **10초 동시 refresh 유예** 안 재사용은 새 access만 발급, 유예 밖 재사용은 탈취로 보고 해당 사용자의 모든 세션을 폐기한 뒤 `401 AUTH_REQUIRED`를 반환한다. 로그아웃·로그인·회원가입 때 함께 온 이전 토큰(최근 3개)은 재사용으로 보지 않고 그 세션 하나만 폐기한다.
+>   - **쿠키·Origin**: HttpOnly 쿠키 `refresh_token`(`Path=/api/v1/auth`, `SameSite=Lax`, prod만 `Secure`). `POST /auth/token/refresh`·`/auth/logout`은 `Origin` 헤더를 `DOMAIN` + `CORS_ALLOWED_ORIGINS`와 비교하며 없거나 목록 밖이면 `403 FORBIDDEN`. `POST /auth/login`·`/auth/signup`·`/auth/google` 및 `GET /auth/google/start`는 `Origin`이 있으면 허용 목록을 검사하며 목록 밖이면 `403 FORBIDDEN`. refresh 실패 응답에는 요청에 쿠키가 있었을 때만 쿠키 삭제 `Set-Cookie`를 포함한다(쿠키 없이 보낸 요청의 늦은 401이 그사이 로그인한 새 쿠키를 지우지 않게).
 >   - **메일 토큰·발송**: 이메일 인증(`EmailVerificationTokenGenerator`, 24시간, 1회용)과 비밀번호 재설정(Django 기본 생성기, 1시간)은 `{uidb64}.{token}` 서명 토큰을 `?token=` 링크(`{DOMAIN}/auth/verify-email?token=`, `{DOMAIN}/auth/password?token=`)로 보내며, Celery 작업 `accounts.send_email`·`accounts.dispatch_auth_email`(resend·reset)을 `transaction.on_commit`으로 발행한다(D56).
 > - **F-AUTH 필수 유지 보안 규칙**: 쿠키 refresh에 `Origin` 검사, 로그인 이메일별 5회 실패 시 15분 `423 ACCOUNT_LOCKED`, IP·이메일 요청 수 제한(`03-database.md` `rl:*`), 계정 존재 여부를 드러내지 않는 `202` 응답, 비밀번호 재설정 시 기존 refresh 세션 전부 폐기·잠금 해제.
 > - **입력·응답·프록시 규칙(v1 계승)**:
@@ -77,8 +77,8 @@
 |---|---|---|---|
 | POST | `/auth/signup` | 이메일·비밀번호·닉네임 가입 → `201 AuthSession` + `refresh_token` 쿠키 + 인증 메일. 이메일 중복 `409 EMAIL_TAKEN`, 닉네임 중복 `409 NICKNAME_TAKEN`. IP당 1분 20회 | 공개 |
 | POST | `/auth/login` | 이메일·비밀번호 로그인 → `200 AuthSession` + `refresh_token` 쿠키. 미인증 계정도 로그인 가능. 이메일별 5회 실패 시 15분 `423 ACCOUNT_LOCKED`. IP당 1분 30회 | 공개 |
-| POST | `/auth/logout` | 세션/refresh 폐기·쿠키 삭제 → `204` (`Origin` 검사, 멱등). Redis 등 의존성 장애 시 `503`(쿠키 유지, 재시도 가능) | 쿠키 |
-| POST | `/auth/token/refresh` | Access 토큰 갱신·Refresh 회전 → `200 AuthSession` (`Origin` 검사, 10초 유예, 유예 밖 재사용 전 세션 폐기, 실패 시 쿠키 삭제) | 쿠키 |
+| POST | `/auth/logout` | 세션/refresh 폐기·쿠키 삭제 → `204` (`Origin` 검사, 멱등). 최근 교체된 토큰(최대 3개)이 와도 유예와 상관없이 그 세션을 폐기하고, 모르는 값은 무시한다. Redis 등 의존성 장애 시 `503`(쿠키 유지, 재시도 가능) | 쿠키 |
+| POST | `/auth/token/refresh` | Access 토큰 갱신·Refresh 회전 → `200 AuthSession` (`Origin` 검사, 10초 유예, 유예 밖 재사용 전 세션 폐기, 쿠키를 보냈는데 실패하면 쿠키 삭제) | 쿠키 |
 | POST | `/auth/verify-email` | 이메일 인증 완료 (`{token}` 1회용) → `200 {user}` | 공개 |
 | POST | `/auth/verify-email/resend` | 인증 메일 재발송 → 항상 `202` (계정 존재 여부 무관). IP당 1분 5회 + 주소당 1분 1회 | 공개 |
 | POST | `/auth/password/reset` | 비밀번호 재설정 메일 요청 → 항상 `202` (계정 존재 여부 무관). IP당 1분 5회 + 주소당 1분 1회 | 공개 |
@@ -126,7 +126,7 @@
 |---|---|---|---|
 | POST | `/ta/chat` | 조교 질문, **SSE 스트리밍**. 분당 제한(`rl:ai_chat:{user}`)·일일 한도(`ai:usage`)·RAG 검색·의미 캐시·대화 저장은 Django, LLM 스트리밍·일일 토큰 예산은 `ai-proxy` | 로그인 + 이메일 인증 |
 | GET | `/ta/conversations/{id}` | 본인 대화 기록 최근 200개(메시지별 `cache_hit`, 토큰·지연 미노출). 남의 대화·없는 id 404 | 로그인 (게스트 403) |
-| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded`(이메일 미인증 로그인 사용자도 조회 200, 게스트 403 `GUEST_NOT_ALLOWED`, 비로그인 401 — D61) | 로그인 (게스트 403) |
+| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded`·`unlimited`(활성 관리자면 `true`: 하루 질문 수와 전체 예산으로 막지 않고 `remaining`은 항상 1 이상)(이메일 미인증 로그인 사용자도 조회 200, 게스트 403 `GUEST_NOT_ALLOWED`, 비로그인 401 — D61) | 로그인 (게스트 403) |
 
 요청 (`POST /api/v1/ta/chat`):
 ```json
@@ -161,6 +161,16 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 | GET | `/library/search?q=&building_slug=&limit=` | 하이브리드 검색(Django `assistant` 검색 모듈 직접 호출 — published 실험 청크 + `collected` 개념 summary 청크 대상, 질문 임베딩만 `ai-proxy` 호출 — D57). `q` 1~100자, `limit` 기본 10·최대 20. `mode` = `hybrid`/`keyword`(목업·임베딩 실패·예산 초과 시 `keyword`). IP당 1분 `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN`(기본 30) | 공개 |
 | GET | `/library/docs` | 문서 색인: 건물별 published 실험 목록(S21) | 완전 공개·캐시 |
 | GET | `/library/docs/{slug}` | 문서 = published 실험 읽기 화면(본문·출처·개념·관련 강의 영상). draft·없는 slug 404 | 완전 공개·캐시 |
+
+- **`/library/search` 응답**: `{query, mode, results[]}`(커서 없음, 순위 순). `query`는 공백을 정리한 검색어. 결과 항목은 `{kind, title, building_slug|null, heading|null, snippet, score, doc_slug|null, concept_slug|null, source_url|null, license|null}`이며 모든 키가 항상 있다.
+  - `kind=doc`: published 실험 문서의 한 절. `title`은 실험 제목, `heading`은 절 제목, `doc_slug`는 `/library/docs/{slug}`의 slug. `concept_slug`·`source_url`·`license`는 null. 한 문서의 절은 순위가 높은 것부터 최대 2개만 준다. 그래서 결과가 `limit`보다 적을 수 있다.
+  - `kind=concept`: 위키백과 개념 요약. `title`은 개념 이름, `concept_slug`는 `/concepts/{slug}`의 slug. `source_url`·`license`가 **항상 있고 화면에 표시해야 한다**(CC BY-SA). 둘 중 하나라도 없는 개념은 결과에서 뺀다. `heading`·`doc_slug`는 null.
+  - `snippet`은 200자 이하 한 줄 글자다(마크다운 기호 제거, HTML 아님). 검색어가 뒤쪽에 있으면 그 둘레를 보여 주고 잘린 쪽에 `…`를 붙인다. `score`는 같은 검색 안의 RRF 점수로 백분율이 아니다.
+  - `building_slug`는 건물에 속한 실험·개념만 남긴다. 모르는 slug는 빈 결과(200), 빈 값·잘못된 형식·반복은 400.
+  - 요청 제한은 로그인 여부와 무관하게 IP 기준이며 검증·임베딩보다 먼저 센다(400도 1회). 응답은 `X-RateLimit-Remaining`·`Cache-Control: no-store`, 초과는 429 + `Retry-After`.
+- **`/library/docs` 응답**: `{buildings: [{slug, name, color, docs: [{slug, title, type_key, difficulty, is_flagship}]}]}`. published 실험이 있는 건물만 `sort_order`, `slug` 순, 문서도 `sort_order`, `slug` 순.
+- **`/library/docs/{slug}` 응답**: `{slug, title, building_slug, building_name, type_key, difficulty, content, sources[{title, url, license|null}], concepts[{id, slug, name}], videos[{youtube_id, title, channel, published_at|null}], updated_at}`. `content`는 마크다운 원문. `videos`는 연결된 개념의 영상을 중복 없이 최대 6개. 시뮬레이터 설정·오개념·퀴즈는 넣지 않는다.
+- 실험을 draft로 되돌리면 검색에서는 바로 빠진다. 문서 두 API는 관리자 화면·`sync_content`로 바꾸면 커밋 직후 캐시를 비우고, DB를 직접 바꾼 경우나 그 순간 만들던 응답은 최대 `PUBLIC_CACHE_TTL_SEC`(기본 60초) 뒤에 사라진다.
 
 ### 라운지 (`lounge` · v2 · F1303 · D54)
 > 글·댓글 작성은 사용자당 분당 10회(`rl:community_write:{user_id}`) 제한. 본문은 원문 저장, 프론트는 마크다운 렌더 후 DOMPurify로 정화한다.
@@ -201,7 +211,7 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 |---|---|---|---|
 | GET | `/control-room/metrics` | 요약 지표(S24): ASGI·Celery 서버 수, 요청 수·p95·5xx, 접속자(캠퍼스·골든벨), 캐시 상태·적중률, AI 모드·오늘 토큰, 작업 대기·DLQ. 5초 캐시. Prometheus 미연결 시 `source=redis_only` | 공개 |
 | PUT | `/control-room/cache` | `{cache_enabled, duration_sec 10~120(기본 30)}` → 공개 GET 응답 캐시 끄기(Redis `control:cache_off`). 검사 순서: 인증(401) → admin(403) → `CONTROL_ROOM_DEMO=1`(아니면 403 `demo_only`). 변경 시 `metrics` 캐시도 삭제 | admin + 시연 환경 |
-- **(D64)** `metrics` 응답: `{generated_at, source:"redis_only", servers{asgi, celery_workers}, traffic{window_sec:60, requests, rps, p95_ms, error_rate}, realtime{campus_online, golden_bell_online}, cache{enabled, disabled_until, hit_rate, toggle_available}, ai{mode, tokens_today, budget_tokens}, queues{pending, dlq{task:n}, dlq_total}|null, golden_bell{live_event_id, online, answers_per_sec, servers}}` — 읽지 못한 값은 null. `p95_ms`는 히스토그램 구간 상한값이며 10000ms 초과 구간(`le:inf`)에 걸리면 하한값 `10000`을 반환한다. `cache` 응답: `{enabled, disabled_until, changed_at}`. `cache_enabled`는 JSON boolean만(문자열·숫자 400).
+- **(D64)** `metrics` 응답: `{generated_at, source:"redis_only", servers{asgi, celery_workers}, traffic{window_sec:60, requests, rps, p95_ms, error_rate}, realtime{campus_online, golden_bell_online}, cache{enabled, disabled_until, hit_rate, toggle_available}, ai{mode, tokens_today, budget_tokens}, queues{pending, dlq{task:n}, dlq_total}|null, golden_bell{live_event_id, online, answers_per_sec, servers}}` — 읽지 못한 값은 null. `p95_ms`는 히스토그램 구간 상한값이며 10000ms 초과 구간(`le:inf`)에 걸리면 하한값 `10000`을 반환한다. `error_rate`는 `requests` 중 5xx 비율이며, 응답 전에 클라이언트가 끊은 요청은 접근 로그에 499로 남기고 `requests`에만 센다(5xx와 `p95_ms`에는 넣지 않는다). `cache` 응답: `{enabled, disabled_until, changed_at}`. `cache_enabled`는 JSON boolean만(문자열·숫자 400).
 - `control:cache_off` 대상(D45·D54 allow-list **9개**): `/campus/map`, `/buildings/{slug}`, `/experiments/{slug}`, `/experiments/{slug}/questions`, `/concepts`, `/concepts/{slug}`, `/concepts/{slug}/videos`, `/library/docs`, `/library/docs/{slug}`.
 
 ### 관리자 (`role=admin`)
@@ -240,10 +250,10 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 | 메서드 | 내부 경로 | 호출자 | 요청 / 응답 계약 |
 |---|---|---|---|
-| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?}`. 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms, reasoning_tokens}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). Django 연결 끊김 시 GMS 요청·스트림을 즉시 닫는다: 첫 토큰 전이면 첫 청크 대기를 연결 상태 확인(0.1초 간격)과 경합시켜 취소하고 입력 추정치로 정산, 첫 토큰 후면 상위 스트림을 닫고 입력 추정치 + 받은 출력으로 정산(정리·정산·`result=disconnected` 로그는 취소에서 보호되어 항상 실행). 첫 토큰 전 예산 정산: 상류 거부·연결 실패·5xx는 전액 환불, 타임아웃은 입력 추정치 유지. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
-| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?, reasoning_effort?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms, reasoning_tokens}`. `tools` OpenAI 형식 그대로 전달, `reasoning_effort`(`none`\|`low`\|`medium`\|`high`\|`xhigh`, 생략 시 `LLM_REASONING_EFFORT`)로 지도교수가 호출별 덮어쓰기(목업은 무시), 일일 예산 예약·정산 포함 |
+| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?, budget_exempt?}`(`budget_exempt`: 기본 `false`. Django가 활성 관리자 요청일 때만 `true`로 보낸다. 전체 예산이 차도 거절하지 않고 토큰은 그대로 더한다. 공개 API 입력에서 오지 않는다). 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms, reasoning_tokens}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). Django 연결 끊김 시 GMS 요청·스트림을 즉시 닫는다: 첫 토큰 전이면 첫 청크 대기를 연결 상태 확인(0.1초 간격)과 경합시켜 취소하고 입력 추정치로 정산, 첫 토큰 후면 상위 스트림을 닫고 입력 추정치 + 받은 출력으로 정산(정리·정산·`result=disconnected` 로그는 취소에서 보호되어 항상 실행). 첫 토큰 전 예산 정산: 상류 거부·연결 실패·5xx는 전액 환불, 타임아웃은 입력 추정치 유지. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
+| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?, reasoning_effort?, budget_exempt?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms, reasoning_tokens}`. `tools` OpenAI 형식 그대로 전달, `reasoning_effort`(`none`\|`low`\|`medium`\|`high`\|`xhigh`, 생략 시 `LLM_REASONING_EFFORT`)로 지도교수가 호출별 덮어쓰기(목업은 무시), 일일 예산 예약·정산 포함 |
 | GET | `/internal/embed` | Django `assistant`·`library` / Celery | `{model, dim, ai_mode}` (목업 모드 모델명 `mock` — D36) |
-| POST | `/internal/embed` | Django `assistant`·`library` / Celery | 요청 `{texts: string[], purpose: "content" \| "query"}` (상한 64개·각 4,000자·합계 100,000자, 초과 400) → `{vectors, model, dim, tokens}`. `purpose=content`는 예산 제외, `purpose=query`만 예산 검사·예약·정산. live 차원 불일치 시 503 `AI_UNAVAILABLE`(`details.reason=dimension_mismatch`, `expected_dimensions`, `actual_dimensions`) |
+| POST | `/internal/embed` | Django `assistant`·`library` / Celery | 요청 `{texts: string[], purpose: "content" \| "query", budget_exempt?}` (상한 64개·각 4,000자·합계 100,000자, 초과 400) → `{vectors, model, dim, tokens}`. `purpose=content`는 예산 제외, `purpose=query`만 예산 검사·예약·정산. live 차원 불일치 시 503 `AI_UNAVAILABLE`(`details.reason=dimension_mismatch`, `expected_dimensions`, `actual_dimensions`) |
 | GET | `/internal/llm-check` | Django `admin/ai/check` | `{ok, ai_mode, checked_at, checks: [{name, ok, latency_ms, detail, skipped, expected_dimensions, actual_dimensions, reasoning_tokens, reason}]}` — GMS 5항목(`config`·`connection`·`chat`·`streaming`·`embedding`) 점검, 비밀값·URL 비노출 |
 | GET | `/health` | 내부 헬스체크 | `{status: "ok", llm_mode, internal_token_configured}` (토큰 불필요, 비밀값 없음) |
 

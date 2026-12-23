@@ -1,0 +1,115 @@
+# EC2 웹 서버: HTTPS, 정적 파일(Vue 빌드), /api·/ws 전달.
+# SITE_ADDRESS가 바깥 도메인이면 Caddy가 인증서를 자동으로 받는다. localhost면 자체 인증서를 쓴다.
+{
+	admin off
+	# "email <주소>" 또는 빈 줄. 이메일이 있어야 Let's Encrypt가 실패할 때 ZeroSSL로 넘어간다.
+	{$ACME_OPTION}
+	servers {
+		# 보안 그룹은 TCP 80·443만 연다. HTTP/3(UDP)은 알리지 않는다.
+		protocols h1 h2
+		# 본문을 15초 안에 다 보내지 않는 요청은 끊는다. 답을 보내는 시간(조교 SSE)과 WebSocket에는 걸리지 않는다.
+		timeouts {
+			read_body 15s
+		}
+	}
+}
+
+# 정적 파일 공통 설정. 인자는 Cache-Control 값이다.
+(static) {
+	header {
+		Cache-Control {args[0]}
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	encode zstd gzip
+	file_server
+}
+
+# 컨테이너 안에서만 쓰는 상태 확인용 (포트를 밖으로 열지 않는다)
+http://127.0.0.1:8081 {
+	respond /healthz 200
+}
+
+{$SITE_ADDRESS} {
+	root * /srv
+
+	# 관리자 페이지는 밖에서 열지 않는다. 서버에서 셸로만 다룬다.
+	@blocked path /django-admin /django-admin/*
+	handle @blocked {
+		respond "Not Found" 404
+	}
+
+	# 비밀번호 확인(Argon2)은 한 번에 메모리를 약 100MB 쓴다. 여러 명이 동시에 가입하면 백엔드가
+	# 메모리 한도를 넘어 죽는다(20명 동시 가입으로 확인). 4개씩 처리하고 나머지는 기다리게 한다.
+	@password path /api/v1/auth/login /api/v1/auth/signup /api/v1/auth/password/*
+	handle @password {
+		reverse_proxy backend:8000 {
+			lb_try_duration 10s
+			# 본문을 다 받은 뒤에 백엔드 자리를 잡는다. 느린 연결 몇 개가 4자리를 붙잡고 있지 못하게 한다.
+			request_buffers 64KiB
+			transport http {
+				max_conns_per_host 4
+			}
+		}
+	}
+
+	handle /api/* {
+		# SSE(text/event-stream)는 압축하지 않는다. 압축하면 글자가 모였다가 나올 수 있다.
+		encode zstd gzip {
+			match {
+				header Content-Type application/json*
+			}
+		}
+		reverse_proxy backend:8000 {
+			# 받은 조각을 바로 내보낸다 (조교 답이 조금씩 보이게).
+			flush_interval -1
+			# 백엔드를 다시 켜는 몇 초 동안은 연결될 때까지 기다린다.
+			lb_try_duration 10s
+		}
+	}
+
+	handle /ws/* {
+		reverse_proxy backend:8000
+	}
+
+	# 파일 이름에 내용 해시가 붙는다. 내용이 바뀌면 이름도 바뀐다.
+	@hashed {
+		path /assets/*
+		file
+	}
+	handle @hashed {
+		import static "public, max-age=31536000, immutable"
+	}
+
+	# 3D 모델·텍스처. 내용이 바뀌면 이름의 버전(-v1, -v2)을 올린다.
+	@models {
+		path *.glb *.ktx2
+		file
+	}
+	handle @models {
+		import static "public, max-age=2592000"
+	}
+
+	# 이름에 버전이 없는 파일 (3D 디코더, GPU 등급표)
+	@unversioned {
+		path /decoders/* /detect-gpu/*
+		file
+	}
+	handle @unversioned {
+		import static "public, max-age=86400"
+	}
+
+	# 없는 파일은 index.html 대신 404를 준다. 화면이 HTML을 스크립트나 모델로 읽지 않게 한다.
+	@missing path /assets/* /models/* /decoders/* /detect-gpu/*
+	handle @missing {
+		header Cache-Control "no-store"
+		respond "Not Found" 404
+	}
+
+	# 나머지 주소는 모두 Vue 앱이 처리한다.
+	handle {
+		try_files {path} /index.html
+		import static "no-cache"
+	}
+}

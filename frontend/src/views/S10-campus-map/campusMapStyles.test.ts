@@ -34,20 +34,21 @@ describe("S10 style guards", () => {
   it("reserves mobile bottom space larger than the fixed terminal button (Minor 1)", () => {
     const css = styleBlock(read("CampusMapView.vue"));
 
-    const fab = rule(css, ".campus-terminal-fab");
-    const fabBottom = fab.match(/bottom:\s*calc\(([\d.]+)rem \+ env\(safe-area-inset-bottom\)\)/);
-    expect(fabBottom, "fab bottom").not.toBeNull();
+    // 단말기 버튼은 화면 아래에 붙어 윗부분만 내민 휴대폰이라 높이가 곧 가리는 크기다.
+    expect(rule(css, ".campus-terminal-fab")).toMatch(/bottom:\s*0;/);
+    const phoneHeight = rule(css, ".campus-phone").match(
+      /height:\s*calc\(([\d.]+)rem \+ env\(safe-area-inset-bottom\)\)/,
+    );
+    expect(phoneHeight, "phone button height").not.toBeNull();
 
     const viewport = rule(mobileBlocks(css), ".campus-map-viewport");
     const padding = viewport.match(
-      /padding-bottom:\s*calc\(var\(--touch-min\) \+ ([\d.]+)rem \+ env\(safe-area-inset-bottom\)\)/,
+      /padding-bottom:\s*calc\(([\d.]+)rem \+ env\(safe-area-inset-bottom\)\)/,
     );
     expect(padding, "mobile viewport padding-bottom").not.toBeNull();
 
-    // 버튼이 차지하는 높이(bottom + --touch-min)보다 최소 1rem 더 여백을 둔다
-    const fabBottomRem = Number(fabBottom![1]);
-    const paddingExtraRem = Number(padding![1]);
-    expect(paddingExtraRem - fabBottomRem).toBeGreaterThanOrEqual(1);
+    // 버튼이 차지하는 높이보다 최소 1rem 더 여백을 둔다
+    expect(Number(padding![1]) - Number(phoneHeight![1])).toBeGreaterThanOrEqual(1);
   });
 
   it("gives the terminal button a visible focus outline (Nit 4)", () => {
