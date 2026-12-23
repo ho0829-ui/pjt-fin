@@ -110,6 +110,29 @@ describe("A4 AI 연결 상태", () => {
     expect(wrapper.find("[data-testid='a4-mock']").exists()).toBe(true);
   });
 
+  it("목업이면 실제 AI를 부른다고 하지 않는다", async () => {
+    const live = await mountAdmin(AdminAiView, "/admin/ai");
+    expect(live.wrapper.get("[data-testid='a4-cost']").text()).toContain("실제 AI를 최대 5번");
+    live.wrapper.unmount();
+
+    vi.mocked(getAiUsage).mockResolvedValue({
+      used_today: 0,
+      daily_limit: 30,
+      remaining: 30,
+      ai_mode: "mock",
+      budget_exceeded: false,
+    });
+    checkMock.mockResolvedValue(checkResult({ ai_mode: "live" }));
+    const { wrapper } = await mountAdmin(AdminAiView, "/admin/ai");
+    expect(wrapper.get("[data-testid='a4-cost']").text()).toContain("가짜 응답");
+    expect(wrapper.get("[data-testid='a4-cost']").text()).not.toContain("실제 AI");
+
+    // 웹 서버만 목업이고 AI 서버는 실제 AI였다면 다시 알린다.
+    await wrapper.get("[data-testid='a4-check']").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[data-testid='a4-cost']").text()).toContain("실제 AI를 최대 5번");
+  });
+
   it("503이면 이유와 다시 시도를 보이고 화면은 그대로 쓴다", async () => {
     checkMock.mockRejectedValueOnce(apiError(503, "AI_UNAVAILABLE", "AI 서버가 꺼져 있어요."));
     const { wrapper } = await mountAdmin(AdminAiView, "/admin/ai");
