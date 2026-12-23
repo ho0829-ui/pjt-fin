@@ -32,12 +32,12 @@ const isBudget = computed(
 const isUnavailable = computed(() => props.message.status === "error" && !isBudget.value);
 
 /**
- * 같은 실험·소제목 출처는 한 번만 보여 준다.
+ * 같은 실험·소제목 출처는 한 번만 보여 주고, 같은 실험끼리 모아 실험 이름을 끝에 한 번만 적는다.
  * slug 형식이 맞을 때만 실험 링크를 만들고, 아니면 제목만 보여 준다(서버 DB·의미 캐시 값도 검사).
  */
 const uniqueSources = computed(() => {
   const seen = new Set<string>();
-  return props.message.sources
+  const items = props.message.sources
     .filter((s) => {
       const key = `${s.experiment_slug}\u0000${s.heading}`;
       if (seen.has(key)) return false;
@@ -49,6 +49,11 @@ const uniqueSources = computed(() => {
       heading: s.heading,
       slug: isExperimentSlug(s.experiment_slug) ? s.experiment_slug : null,
     }));
+  const slugs = [...new Set(items.map(({ slug }) => slug))];
+  return slugs.flatMap((slug) => {
+    const group = items.filter((item) => item.slug === slug);
+    return group.map((item, i) => ({ ...item, endsGroup: i === group.length - 1 }));
+  });
 });
 
 const budgetLink = computed(() => ({
@@ -162,13 +167,20 @@ const budgetLink = computed(() => ({
       data-testid="ta-sources"
     >
       <p class="ta-bubble-meta mb-1">출처</p>
-      <ul class="list-unstyled small mb-0 d-flex flex-column gap-1">
-        <li v-for="source in uniqueSources" :key="source.key" data-testid="ta-source">
+      <ul class="ta-source-list list-unstyled small mb-0">
+        <li
+          v-for="source in uniqueSources"
+          :key="source.key"
+          :class="{ 'ta-source-end': source.endsGroup }"
+          data-testid="ta-source"
+        >
           <template v-if="source.slug">
             <RouterLink :to="`/experiments/${source.slug}`" class="ta-source-link">
               {{ source.heading }}
             </RouterLink>
-            <span class="text-ink-subtle font-mono"> · {{ source.slug }}</span>
+            <span v-if="source.endsGroup" class="text-ink-subtle font-mono">
+              · {{ source.slug }}
+            </span>
           </template>
           <span v-else class="text-ink">{{ source.heading }}</span>
         </li>
@@ -215,6 +227,21 @@ const budgetLink = computed(() => ({
 .ta-error {
   border-radius: 1rem;
   background-color: var(--fill);
+}
+
+/* 답이 출처에 밀려나지 않게 한 실험의 출처는 옆으로 잇는다. */
+.ta-source-list li {
+  display: inline;
+  margin-right: 0.625rem;
+}
+
+.ta-source-list .ta-source-end {
+  margin-right: 0;
+}
+
+.ta-source-list .ta-source-end:not(:last-child)::after {
+  white-space: pre;
+  content: "\A";
 }
 
 /* 건물 색(--exp-accent)은 자료구조 보라에서 4.30:1이라 밝은 글자 + 밑줄로 둔다. */
