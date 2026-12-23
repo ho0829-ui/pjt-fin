@@ -18,6 +18,7 @@ from apps.conference.models import Follow, Submission, SubmissionLike, Submissio
 from apps.conference.services import validate_submission_config
 from apps.labs.models import ExperimentType
 from apps.lounge.models import Comment, Post, PostCategory, PostLike
+from apps.lounge.simulator_state import validate_simulator_state
 
 FIXTURE_PATH = Path(__file__).resolve().parents[3] / "fixtures" / "community.json"
 SUBMISSION_TYPE_KEYS = ("cpu_scheduler", "url_journey", "db_index", "hash_table")
@@ -79,6 +80,21 @@ def test_submissions_are_valid_and_linked_to_conference_posts(loaded_community: 
         assert sub.like_count == SubmissionLike.objects.filter(submission=sub).count()
     assert len({s.post_id for s in Submission.objects.all()}) == 5
     assert set(Submission.objects.values_list("type_id", flat=True)) == set(SUBMISSION_TYPE_KEYS)
+
+
+@pytest.mark.django_db
+def test_sample_posts_attach_runnable_experiments(loaded_community: None) -> None:
+    posts = list(Post.objects.exclude(simulator_state=None))
+    assert posts
+    for post in posts:
+        state = post.simulator_state
+        assert validate_simulator_state(state) == []
+        validate_submission_config(type_key=state["type"], config=state["config"])
+
+
+def test_sample_comments_are_all_different() -> None:
+    bodies = [it["fields"]["body"] for it in _raw_fixture() if it["model"] == "lounge.comment"]
+    assert len(set(bodies)) == len(bodies)
 
 
 @pytest.mark.django_db

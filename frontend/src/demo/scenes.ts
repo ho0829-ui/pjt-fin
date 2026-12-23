@@ -48,6 +48,7 @@ const TERMINAL = "/campus/terminal/assignments";
 const FULL_ROOM = 8;
 const LOUNGE_SEARCH = "퀀텀";
 const LOUNGE_POST = "RR 퀀텀은 어떻게";
+const LOUNGE_POST_ID = 9007;
 const LABS = [
   { slot: "lab-1", name: "운영체제" },
   { slot: "lab-2", name: "네트워크" },
@@ -465,7 +466,23 @@ export const DEMO_BEATS: readonly DemoBeat[] = [
       });
       await ctx.sleep(1200);
       await ctx.click(post!);
-      await ctx.waitFor("view-s26");
+      const shared = await ctx.waitFor("shared-cpu");
+      await ctx.sleep(500);
+      shared.scrollIntoView({ block: "center", behavior: "smooth" });
+    },
+  },
+  {
+    scene: "글 속 실험",
+    async run(ctx) {
+      if (!find("shared-cpu")) await visit(ctx, `/lounge/posts/${LOUNGE_POST_ID}`, "shared-cpu");
+      (await ctx.waitFor("shared-cpu")).scrollIntoView({ block: "center" });
+      await ctx.sleep(400);
+      const quantum = (await ctx.waitFor("shared-quantum")) as HTMLInputElement;
+      for (const value of [2, 3]) {
+        quantum.value = String(value);
+        quantum.dispatchEvent(new Event("input", { bubbles: true }));
+        await ctx.sleep(350);
+      }
     },
   },
   {

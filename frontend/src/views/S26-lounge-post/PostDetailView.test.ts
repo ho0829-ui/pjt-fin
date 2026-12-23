@@ -93,22 +93,28 @@ describe("S26 PostDetailView", () => {
     expect((window as unknown as Record<string, unknown>).__s26Pwned).toBeUndefined();
   });
 
-  it("첨부 시뮬레이터 상태를 요약하고 실험 slug가 있으면 '이 실험 열기'를 보여 준다", async () => {
+  it("글 안에서 돌릴 수 없는 첨부는 요약과 '이 실험 열기'로 보여 준다", async () => {
     api.getPost.mockResolvedValue(
       makePost({
-        simulator_state: {
-          type: "cpu_scheduler",
-          config: { algorithm: "RR", quantum: 2 },
-          t: 7,
-          experiment_slug: "cpu-scheduling",
-        },
+        simulator_state: { type: "hash_table", config: {}, step: 0, experiment_slug: "hash-table" },
       }),
     );
     const { wrapper } = await mountS26();
-    expect(wrapper.find("[data-testid='sim-preview-summary']").text()).toBe("RR · 퀀텀 2 · t=7");
+    expect(wrapper.find("[data-testid='sim-preview-type']").text()).toBe("해시 테이블");
     expect(wrapper.find("[data-testid='sim-preview-open']").attributes("href")).toBe(
-      "/experiments/cpu-scheduling",
+      "/experiments/hash-table",
     );
+  });
+
+  it("CPU 실험 첨부는 글 안에서 바로 돌린다", async () => {
+    api.getPost.mockResolvedValue(
+      makePost({
+        simulator_state: { type: "cpu_scheduler", config: { algorithm: "RR", quantum: 2 }, t: 7 },
+      }),
+    );
+    const { wrapper } = await mountS26();
+    expect(wrapper.find("[data-testid='shared-cpu']").text()).toContain("RR · 퀀텀 2");
+    expect(wrapper.find("[data-testid='sim-preview']").exists()).toBe(false);
   });
 
   it("관련 실험 추천을 context=post로 부른다", async () => {
