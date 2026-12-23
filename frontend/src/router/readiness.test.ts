@@ -121,8 +121,8 @@ describe("isPlaceholderTarget — 한 번 방문한 뒤에도(지연 로드 후)
     // 지금 routes에서 자리표시인 최상위·단말기 경로를 하나씩 고른다(main 상태에 기대지 않게 표에서 찾는다).
     const placeholderPaths = flat(routes)
       .filter((r) => (r as { component?: unknown }).component === placeholderView)
-      .map((r) => r.path)
-      .filter((path) => !path.includes(":"))
+      // `:eventId` 같은 매개변수는 견본 값으로 채워 실제로 들어갈 수 있는 주소로 만든다.
+      .map((r) => r.path.replace(/:\w+/g, "1"))
       .map((path) => (path.startsWith("/") ? path : `/campus/terminal/${path}`));
     expect(placeholderPaths.length).toBeGreaterThan(0);
 

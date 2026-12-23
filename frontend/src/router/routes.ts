@@ -209,13 +209,13 @@ export const routes: RouteRecordRaw[] = [
   {
     path: "/conference/submit",
     name: "S29",
-    component: placeholderView,
+    component: () => import("@/views/S29-submit/SubmissionFormView.vue"),
     meta: { screenIds: ["S29"], title: "학회 제출", owner: "B", layout: "default" },
   },
   {
     path: "/conference/:id",
     name: "S28",
-    component: placeholderView,
+    component: () => import("@/views/S28-submission/SubmissionDetailView.vue"),
     meta: { screenIds: ["S28"], title: "학회 제출물 상세·실행", owner: "B", layout: "default" },
   },
   {
@@ -257,28 +257,29 @@ export const routes: RouteRecordRaw[] = [
   },
 
   // F. 관리자 (4개)
+  { path: "/admin", redirect: "/admin/conference" },
   {
     path: "/admin/golden-bell",
     name: "A1",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminGoldenBellView.vue"),
     meta: { screenIds: ["A1"], title: "골든벨 회차 관리", owner: "A", layout: "default" },
   },
   {
     path: "/admin/conference",
     name: "A2",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminConferenceView.vue"),
     meta: { screenIds: ["A2"], title: "학회 검수", owner: "B", layout: "default" },
   },
   {
     path: "/admin/content",
     name: "A3",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminContentView.vue"),
     meta: { screenIds: ["A3"], title: "콘텐츠·데이터 동기화", owner: "A", layout: "default" },
   },
   {
     path: "/admin/ai",
     name: "A4",
-    component: placeholderView,
+    component: () => import("@/views/admin/AdminAiView.vue"),
     meta: { screenIds: ["A4"], title: "AI 연결 상태", owner: "A", layout: "default" },
   },
 

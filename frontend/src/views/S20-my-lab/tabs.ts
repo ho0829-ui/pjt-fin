@@ -30,7 +30,7 @@ export function buildingColor(slug: string): string {
 
 export const SUBMISSION_STATUS_LABEL: Record<SubmissionStatus, string> = {
   draft: "작성 중",
-  reviewing: "검토 중",
+  reviewing: "검수 중",
   accepted: "채택",
   rejected: "반려",
 };
