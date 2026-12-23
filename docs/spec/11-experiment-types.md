@@ -53,7 +53,7 @@
 | `index` | enum | `none`, `btree` | `none` | |
 | `query` | enum | `point`, `range` | `point` | `WHERE id = ?` / `BETWEEN` |
 | `selectivity` | number | 0.0001~1 | 0.01 | `range`에서 결과 비율 |
-| `fanout` | int | 4~200 | 100 | B+트리 노드당 자식 수 |
+| `fanout` | int | 4~200 | 100 | B+트리 노드당 키 수 |
 | `rows_per_page` | int | 10~200 | 100 | 페이지당 행 수 |
 - 결과: 읽은 페이지 수(`pages_read`), 트리 높이, 상대 소요 시간
 - 상태: `t`, `visited_pages`, `path`

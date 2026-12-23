@@ -33,6 +33,13 @@ class AiUsageSerializer(serializers.Serializer):
     used_today = serializers.IntegerField(min_value=0)
     daily_limit = serializers.IntegerField(min_value=0)
     remaining = serializers.IntegerField(min_value=0)
+    unlimited = serializers.BooleanField(
+        required=False,
+        help_text=(
+            "하루 질문 수와 전체 예산 때문에 거절되지 않는 사용자(관리자)인지. "
+            "true면 `remaining`은 줄지 않으며 화면에 쓰지 않는다."
+        ),
+    )
     ai_mode = serializers.ChoiceField(choices=["mock", "live"])
     budget_exceeded = serializers.BooleanField()
 

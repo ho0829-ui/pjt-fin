@@ -4,13 +4,15 @@ export type ExperimentStep = 1 | 2 | 3 | 4;
 interface StepDef {
   step: ExperimentStep;
   label: string;
+  /** 아직 열리지 않았을 때 마우스를 올리면 보이는 안내 */
+  lockedHint?: string;
 }
 
 const STEPS: StepDef[] = [
   { step: 1, label: "설명" },
   { step: 2, label: "예측" },
-  { step: 3, label: "조작" },
-  { step: 4, label: "결과" },
+  { step: 3, label: "조작", lockedHint: "② 예측 문제를 모두 고르고 아래 버튼을 누르면 열려요" },
+  { step: 4, label: "결과", lockedHint: "③ 조작까지 하면 열려요" },
 ];
 
 const props = defineProps<{
@@ -46,6 +48,7 @@ function handleClick(step: ExperimentStep): void {
         'step-pill-locked': item.step > maxReachedStep,
       }"
       :disabled="item.step > maxReachedStep"
+      :title="item.step > maxReachedStep ? item.lockedHint : undefined"
       :aria-current="item.step === currentStep ? 'step' : undefined"
       :data-testid="`step-btn-${item.step}`"
       @click="handleClick(item.step)"

@@ -111,7 +111,7 @@
    uv run python manage.py embed_content
    ```
    - **`loaddata` 뒤인 이유**: `embed_content`는 실험 청크와 함께 `collected` 개념 요약 청크(도서관 검색용, D57)도 조정한다. 개념 fixture보다 먼저 돌리면 개념 청크가 0개로 끝나고, 다시 돌려야 한다.
-   - 2026-12-22 슬롯 1 확인(mock): `[EMBED] model=mock dim=1536 experiments=12 concepts=600 … created=655`.
+   - 2026-12-22 슬롯 1 확인(live): `[EMBED] model=text-embedding-3-large dim=1536 experiments=15 concepts=579 … created=649`, 약 14초. 공개 실험이 24개면 모두 694개다(2026-12-23 메인 DB: `kept=649 created=45`).
    - 지금 임베딩 모델(`mock` ↔ live)과 다른 청크는 지우고 다시 만든다. mock으로 돌린 DB를 live로 시연하려면 live 설정으로 다시 실행한다.
 4. 시연 준비(계정·지도교수 과제·골든벨 배너)는 [`docs/demo-scenario.md`](demo-scenario.md) 2절을 따른다.
 
