@@ -58,7 +58,7 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 
 | 번호 | 요구사항 | 상태 | 근거 |
 |---|---|---|---|
-| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, 원칙 점검 결과 (8절) |
+| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, 커밋 화면과 원칙 점검 결과 (8절) |
 | NF1302 | API Key 관리 | ✅ | `.env`(`.env.example`만 커밋), GMS 키는 `ai-proxy/` 안에서만 사용, Vue는 공개 값만 `VITE_`, gitleaks(CI·pre-commit) |
 | NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,858개(아래 표). 퀴즈는 목표 200개 중 72개 |
 | NF1304 | 페이지 다양성 | ✅ | 화면 43개 중 34개 구현. 남은 9개는 다음 업데이트로 미뤘다 |
@@ -85,20 +85,12 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 
 ## 3. 데이터베이스 ERD
 
-- 전체 관계도(34개 테이블)와 필드: [`docs/spec/03-database-erd.md`](docs/spec/03-database-erd.md). 아래는 실제 Django 모델 기준 핵심 관계다(`created_at`·`updated_at` 생략).
+- 전체 관계도(34개 테이블)와 필드: [`docs/spec/03-database-erd.md`](docs/spec/03-database-erd.md). 아래는 실제 Django 모델 기준 핵심 관계를 분야별로 나눈 것이다. `USER`와 `EXPERIMENT`는 여러 그림에 함께 나오는 같은 테이블이다.
+
+**학습 콘텐츠**
 
 ```mermaid
 erDiagram
-    USER ||--o{ EXPERIMENT_PROGRESS : "진행"
-    USER ||--o{ QUIZ_ATTEMPT : "풀이"
-    USER ||--o| INTEREST_PROFILE : "T7 관심사"
-    USER ||--o{ RECOMMENDATION_LOG : "노출·클릭"
-    USER ||--o{ FOLLOW : "팔로우"
-    USER ||--o{ POST : "작성"
-    USER ||--o{ SUBMISSION : "제출"
-    USER ||--o{ TA_CONVERSATION : "조교 대화"
-    USER ||--o{ ASSIGNMENT : "지도교수 과제"
-    USER ||--o{ REVIEW_SCHEDULE : "SM-2 복습"
     BUILDING ||--o{ EXPERIMENT : "연구동"
     BUILDING |o--o{ CONCEPT : "분류"
     EXPERIMENT_TYPE ||--o{ EXPERIMENT : "설정 형식"
@@ -107,18 +99,52 @@ erDiagram
     CONCEPT ||--o{ CONCEPT_PREREQUISITE : "선행 개념"
     CONCEPT ||--o{ CONCEPT_SOURCE : "출처·라이선스"
     CONCEPT ||--o{ VIDEO : "강의 영상"
+```
+
+**학습 기록과 추천**
+
+```mermaid
+erDiagram
+    USER ||--o{ EXPERIMENT_PROGRESS : "진행"
+    USER ||--o{ QUIZ_ATTEMPT : "풀이"
+    USER ||--o| INTEREST_PROFILE : "T7 관심사"
+    USER ||--o{ RECOMMENDATION_LOG : "노출·클릭"
     EXPERIMENT ||--o{ QUESTION : "문제"
     QUESTION ||--o{ QUIZ_ATTEMPT : ""
     EXPERIMENT ||--o{ EXPERIMENT_PROGRESS : ""
     EXPERIMENT ||--o{ ITEM_SIMILARITY : "협업 필터링"
     EXPERIMENT ||--o{ RECOMMENDATION_LOG : "추천 실험"
+```
+
+**AI 조교와 지도교수**
+
+```mermaid
+erDiagram
+    USER ||--o{ TA_CONVERSATION : "조교 대화"
+    USER ||--o{ ASSIGNMENT : "지도교수 과제"
+    USER ||--o{ REVIEW_SCHEDULE : "SM-2 복습"
     EXPERIMENT ||--o{ RAG_CHUNK : "RAG 청크"
     TA_CONVERSATION ||--o{ TA_MESSAGE : ""
     EXPERIMENT ||--o{ ASSIGNMENT : "재현 실험"
+```
+
+**커뮤니티**
+
+```mermaid
+erDiagram
+    USER ||--o{ FOLLOW : "팔로우"
+    USER ||--o{ POST : "작성"
+    USER ||--o{ SUBMISSION : "제출"
     POST ||--o{ COMMENT : "댓글·대댓글"
     POST ||--o{ POST_LIKE : ""
     POST |o--o{ SUBMISSION : "채택 시 토론 글"
     SUBMISSION ||--o{ SUBMISSION_LIKE : ""
+```
+
+**골든벨**
+
+```mermaid
+erDiagram
     GB_EVENT ||--o{ GB_QUESTION : "스냅샷"
     GB_EVENT ||--o{ GB_PARTICIPANT : "회원·게스트"
     GB_PARTICIPANT ||--o{ GB_ANSWER : ""
@@ -282,6 +308,10 @@ cd frontend && pnpm install && pnpm dev
 | `content/…` | 실험 콘텐츠 초안·검수 | `content/publish-os-network` |
 | `data/…` | 수집 데이터 fixture | `data/videos-fixture` |
 | `chore/…` | 설정·선행 작업 | `chore/F-BASE-b-prereqs` |
+
+**커밋 화면** (GitLab `13-pjt` 커밋 목록, 12/23)
+
+![GitLab 커밋 목록](docs/images/readme/gitlab-commits.png)
 
 **원칙을 지켰는지 점검** (12/23, #149까지 GitHub `main` 커밋 143개)
 
