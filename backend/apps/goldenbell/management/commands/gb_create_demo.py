@@ -25,7 +25,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--title",
             type=str,
-            default="CS 캠퍼스 데모 골든벨",
+            default="컴원정 데모 골든벨",
             help="Event title (max 100 chars).",
         )
         parser.add_argument(

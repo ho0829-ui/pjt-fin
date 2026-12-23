@@ -3,7 +3,7 @@
 > v1(FastAPI 4서비스 + React 19) 문서는 [`docs/v1/spec/00-overview.md`](../v1/spec/00-overview.md)에 보관되어 있다. v2 전환 결정은 D46~D50을 본다.
 
 ## 한 줄 주제
-**AI 기반 인터랙티브 CS 실험 캠퍼스**
+**컴원정** (컴퓨터 원리의 정석) — AI 기반 인터랙티브 CS 실험 캠퍼스
 시뮬레이터로 직접 실험하고, AI 조교·지도교수와 맞춤형 실험 추천이 이해를 이끄는 CS 학습 플랫폼.
 Django 5.2 + DRF, Vue 3 SPA, FastAPI AI 프록시, Django Channels·Celery 기반으로 대규모 실시간 트래픽과 SSAFY 13회차 관통 필수 요구사항을 함께 충족한다.
 
