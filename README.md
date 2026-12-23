@@ -5,6 +5,7 @@
 SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 2026-12-10 ~ 12-24
 
 - **서비스**: <https://comwonjeong.duckdns.org>
+- **개발 저장소**: <https://github.com/ho0829-ui/pjt-fin> (PR·리뷰·CI 기록). 제출은 GitLab `13-pjt`
 - **기술**: Django 5.2 + DRF, Vue 3 SPA, Bootstrap 5.3, Axios, Three.js, PostgreSQL(pgvector), Redis, Celery, Django Channels. FastAPI는 AI 호출을 대신하는 내부 프록시로만 쓴다.
 - 상태 표기: ✅ 구현 · 🟡 일부 구현 · ⏸ 보류 (GitHub `main`, 2026-12-23 기준)
 
@@ -25,7 +26,7 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 | 최재호 | 공용 뼈대·CI·배포, 인증, AI 조교·지도교수·`ai-proxy/`, 추천·실험·퀴즈 API, 실험 화면과 3D 실험 무대, 인트로, 라운지, 도서관, 관제실, 관리자, 수집 데이터 |
 | 최기영 | 명세와 작업 지시서, 캠퍼스 지도·연구동 4곳의 3D 모델, 완료한 만큼 채워지는 연구실, 서비스 이름·로고, 학회장 갤러리, 연구원 프로필, 관심사 문답, 내 연구실, `db_index`·`hash_table` 시뮬레이터, 커뮤니티 샘플 데이터 |
 
-- 병합한 PR(12/23): 최재호 108개, 최기영 31개. 사람별 작업 일지는 [`docs/worklog/`](docs/worklog/)에 있다.
+- 병합한 PR(12/23): 최재호 110개 이상, 최기영 31개. 사람별 작업 일지는 [`docs/worklog/`](docs/worklog/)에 있다.
 
 ## 2. 목표 서비스 및 실제 구현 정도
 
@@ -35,7 +36,7 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 |---|---|---|---|
 | F1301 | 실험 추천 | ✅ | `recommendations` 앱 4신호·콜드 스타트·클릭 로그(#55·#57), S14 다음 실험(#58), T7 관심사 문답(#66), S26 관련 실험(#71), T1 오늘의 추천(#99·#112) |
 | F1302 | 외부 API 활용 | ✅ | GMS(`ai-proxy/` #42), Google OAuth PKCE(#35·S06 #53), YouTube Data API v3(영상 354개 #61·#104·#122), MediaWiki API(개념 579개 #46) |
-| F1303 | 연구원 커뮤니티 | ✅ | 라운지 목록·상세·작성(#44·#71), 학회장 갤러리·상세·제출(#56·#63·#118), 연구원 프로필·팔로우(#64), 관리자 검수(#119), 샘플(#62). 라운지 태그는 보류 |
+| F1303 | 연구원 커뮤니티 | ✅ | 라운지 목록·상세·작성(#44·#71), 학회장 갤러리·상세·제출(#56·#63·#118), 연구원 프로필·팔로우(#64), 관리자 검수(#119), 샘플(#62), 글 안에서 바로 돌려 보는 CPU 실험(#148). 라운지 태그는 보류 |
 | F1304 | RESTful 원칙 | ✅ | `/api/v1/` 리소스 URL, `http_method_names` 제한, `{data, meta}`·`{error}` 통일, 커서 페이지네이션 (5절) |
 | F1305 | 서비스 배포 (선택) | ✅ | AWS EC2 1대에 Docker Compose로 배포, HTTPS(#126). <https://comwonjeong.duckdns.org> (7절) |
 | F1306 | 회원·인증 | ✅ | 가입·이메일 인증·비밀번호 재설정·Google·refresh 회전(#35), S02~S06(#53), T6 설정(#99), 골든벨 게스트 토큰(백엔드) |
@@ -43,7 +44,7 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 | F1308 | 3D 연구실 | 🟡 | 연구동 4곳의 3D 방 모델(#89·#105), 완료한 실험 수만큼 물건이 채워지는 8단계 연구실(#132·#137), 품질 단계·2D 대체(#59) |
 | F1309 | 실험·시뮬레이터 | ✅ | 실험 24개 모두 공개(연구동마다 6개). S13 설명→실험→문제→결과(#54·#139). 시뮬레이터 화면 5종 `cpu_scheduler`·`url_journey`(#82)·`db_index`·`hash_table`(#91)·`panel`. CPU 스케줄링·페이지 교체·그래프 탐색·TCP는 3D 실험 무대(#139~#141) |
 | F1310 | 퀴즈·학습 기록 | ✅ | 채점·힌트 단계·진행도 API(#47), `/me/progress`·`/me/lab`(#67), T4 학습 노선도(#99) |
-| F1311 | AI 조교 | ✅ | RAG·힌트 3단계·SSE·예산 초과 정적 힌트(#50), T2·S13 조교 패널(#70), 조교 평가 질문과 `eval_rag` 명령(#110) |
+| F1311 | AI 조교 | ✅ | RAG·힌트 3단계·SSE·예산 초과 정적 힌트(#50), T2·S13 조교 패널(#70), 대화처럼 이어지는 답변(#147), 검색 정확도 측정 `eval_rag`(#110): 질문 51개 중 96%에서 상위 5개 안에 정답 자료 |
 | F1312 | 지도교수 | ✅ | 오개념 과제·SM-2 복습(#49), T3 과제함·오늘 복습(#72) |
 | F1313 | CS 골든벨 | 🟡 | 백엔드: Lua 즉시 채점·Channels WS·Celery 확정(#36·#40). A1 회차 관리 화면(#119). 진행 화면은 다음 업데이트 |
 | F1314 | 연구원 단말기 | ✅ | T1 홈·T4 학습 노선도·T5 내 연구실 요약·T6 설정(#99), T2 조교(#70), T3 과제함(#72), T7 관심사 문답(#66) |
@@ -57,7 +58,7 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 
 | 번호 | 요구사항 | 상태 | 근거 |
 |---|---|---|---|
-| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, 제출은 GitLab `13-pjt` (8절) |
+| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, 원칙 점검 결과 (8절) |
 | NF1302 | API Key 관리 | ✅ | `.env`(`.env.example`만 커밋), GMS 키는 `ai-proxy/` 안에서만 사용, Vue는 공개 값만 `VITE_`, gitleaks(CI·pre-commit) |
 | NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,858개(아래 표). 퀴즈는 목표 200개 중 72개 |
 | NF1304 | 페이지 다양성 | ✅ | 화면 43개 중 34개 구현. 남은 9개는 다음 업데이트로 미뤘다 |
@@ -65,7 +66,7 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 | NF1306 | 대규모 동시 접속 | 🟡 | k6 스크립트 [`loadtest/k6/golden_bell.js`](loadtest/k6/golden_bell.js), Channels Redis 레이어·IP 상한·드레이닝(#37). [`browse.js`](loadtest/k6/browse.js)로 배포 서버(EC2 1대)에서 동시 200명까지 실패 0건. 응답 p95는 50명 124ms, 100명 230ms, 200명 1.2초([기록](docs/perf/2026-12-23.md)). 골든벨 부하는 재지 않음 |
 | NF1307 | 인증·남용 방지 | ✅ | refresh 회전·재사용 감지, 요청 제한(로그인·퀴즈·AI·골든벨·커뮤니티 쓰기·추천 클릭), CORS·Origin 검사, WS `OriginValidator`, DOMPurify |
 | NF1308 | AI 예산 | ✅ | 일일 토큰 예산(`ai-proxy`), 사용자 일일 30회·분당 10회, 의미 캐시, 목업 모드 (6절) |
-| NF1309 | 테스트·CI | ✅ | [`ci.yml`](.github/workflows/ci.yml) 필수 체크: ruff·pytest(백엔드·`ai-proxy`), 마이그레이션 검사, OpenAPI 스키마 검증, ESLint·타입·Vitest·빌드(프런트), gitleaks, Docker 빌드 |
+| NF1309 | 테스트·CI | ✅ | [`ci.yml`](https://github.com/ho0829-ui/pjt-fin/blob/main/.github/workflows/ci.yml) 필수 체크: ruff·pytest(백엔드·`ai-proxy`), 마이그레이션 검사, OpenAPI 스키마 검증, ESLint·타입·Vitest·빌드(프런트), gitleaks, Docker 빌드 |
 | NF1310 | 상태 처리 | 🟡 | 공용 Loading/Empty/Error·AI 상태 컴포넌트(#51). 구현된 화면에만 적용 |
 | NF1311 | 모바일 3D | ✅ | S12 기기 성능별 품질 단계 + fps 하향 + 2D 대체(#59) |
 
@@ -174,17 +175,15 @@ erDiagram
 
    ![실험 결과와 다음 실험 추천](docs/images/readme/s14-result.jpg)
 
-5. **AI 조교** — 실험 화면 옆 패널과 단말기에서 질문한다. 힌트는 되묻기 → 개념 힌트 → 정답 3단계이고, 답은 SSE로 흘러나오며 출처 실험이 붙는다. (T2·S13 패널, #70)
+5. **AI 조교** — 실험 화면 옆 패널과 단말기에서 질문한다. 힌트는 되묻기 → 개념 힌트 → 정답 3단계이고, 답은 SSE로 흘러나오며 출처 실험이 붙는다. (T2·S13 패널, #70·#147)
 
    ![AI 조교](docs/images/readme/t2-ta.jpg)
-
-   (로컬 목업 모드에서 찍은 화면이다. 배포 서버는 실제 AI로 답한다.)
 
 6. **지도교수 과제** — 퀴즈를 틀리면 오개념을 재현하는 설정으로 실험 과제가 배정되고, 과제함에서 S13(`?assignment={id}`)으로 연다. 맞히든 틀리든 SM-2 복습 일정이 갱신된다. (T3, #72)
 
    ![지도교수 과제함](docs/images/readme/t3-assignments.jpg)
 
-7. **연구원 커뮤니티** — 라운지에서 S13 화면 상태를 첨부해 질문하고, 댓글·채택·관련 실험 추천을 본다(S22·S26·S27, #71). 학회장에서는 직접 만든 실험 설정을 제출하고 다른 사람의 설정을 바로 돌려 본다(S23·S28·S29, #63·#118). 연구원 프로필에서 팔로우한다(S30, #64).
+7. **연구원 커뮤니티** — 라운지에서 S13 화면 상태를 첨부해 질문하고, 댓글·채택·관련 실험 추천을 본다(S22·S26·S27, #71). CPU 스케줄링 글에서는 글쓴이의 설정과 내 설정을 그 자리에서 겨뤄 본다(#148). 학회장에서는 직접 만든 실험 설정을 제출하고 다른 사람의 설정을 바로 돌려 본다(S23·S28·S29, #63·#118). 연구원 프로필에서 팔로우한다(S30, #64).
 
    ![라운지 글](docs/images/readme/s26-lounge.jpg)
 
@@ -216,7 +215,16 @@ erDiagram
 | `ai-proxy/` (내부 전용 FastAPI) | GMS 호출을 대신하고 **일일 토큰 예산**을 예약·정산(초과 시 `AI_BUDGET_EXCEEDED`). **목업 모드**(`LLM_MODE=mock`)와 실패 시나리오로 키 없이도 화면·가드를 같은 흐름으로 확인. DB 접근 없음, `X-Internal-Token` 필수 |
 | Django 가드 | 이메일 인증 사용자만, 사용자 **분당 10회**·**하루 30회**(실패 시 1회 환불, 관리자는 하루 제한 없음), 질문 2,000자·화면 상태 4KB·이력 6개 상한. 자료·화면 상태·질문을 요청별 무작위 **nonce 구분자**로 감싸 프롬프트 주입을 막는다. 예산 초과·장애 시 정적 힌트로 대체 |
 
-**개발 과정의 AI 활용** ([`AGENTS.md`](AGENTS.md), [`docs/spec/09-conventions.md`](docs/spec/09-conventions.md))
+**조교 검색 정확도** (2026-12-23, 공개 실험 24개·질문 51개, `eval_rag` 명령)
+
+| 방식 | 1위가 정답 자료 | 5위 안에 정답 자료 |
+|---|---|---|
+| 벡터 + 키워드(RRF) | 78% | **96%** |
+| 키워드만 | 39% | 39% |
+
+- 검색만 잰 값이다. 답변의 품질은 사람이 읽고 판단했다.
+
+**개발 과정의 AI 활용** ([`AGENTS.md`](https://github.com/ho0829-ui/pjt-fin/blob/main/AGENTS.md), [`docs/spec/09-conventions.md`](docs/spec/09-conventions.md))
 - **사람이 범위를 정한다**: 조장이 기능·화면마다 작업 지시서(`[작업]·[명세]·[범위]·[완료 기준]·[금지]`)를 쓴다. 에이전트는 `[범위]` 경로만 고치고, 범위 밖은 "변경 요청"으로 보고한다.
 - **구현과 검수를 나눈다**: 구현 에이전트(Antigravity·Claude Code)가 작업마다 독립 worktree·DB·포트에서 구현한다. 별도 세션의 검수 에이전트(Claude)가 PR을 리뷰한다.
 - **사람이 병합한다**: 조장이 변경 파일을 [`docs/ownership.md`](docs/ownership.md)와 대조하고, 테스트 삭제·skip 여부와 비밀값(gitleaks)을 확인한 뒤 CI 통과 PR만 Squash 병합한다.
@@ -261,10 +269,10 @@ cd frontend && pnpm install && pnpm dev
 | 항목 | 규칙 ([`docs/spec/09-conventions.md`](docs/spec/09-conventions.md)) |
 |---|---|
 | 흐름 | **GitHub Flow**. GitHub `ho0829-ui/pjt-fin`에서 개발·PR·CI·리뷰 |
-| 제출 | 조장이 GitHub `main`을 커밋 기록 그대로 GitLab `13-pjt`에 올린다 |
+| 제출 | 조장이 GitHub `main`의 커밋 기록을 그대로 GitLab `13-pjt`의 `master`에 올린다. 실행·평가에 필요 없는 파일(예전 v1 코드, CI 설정, 에이전트 규칙)은 제출본에서 뺐다 |
 | 커밋 | Conventional Commits(`feat:` `fix:` `docs:` `refactor:` `test:` `chore:`), 테스트가 통과하는 의미 단위, `git add -A` 금지 |
 | PR | 하나의 PR = 하나의 화면 또는 기능. 무엇을·왜·관련 ID·테스트 방법·스크린샷 |
-| 병합 | `main` ruleset: PR 필수, 승인 1명, CI 필수, force push·삭제 금지, **Squash 병합** |
+| 병합 | `main` ruleset: PR 필수, 승인 1명, CI 필수, force push·삭제 금지, **Squash 병합**. 최종 병합은 조장이 한다 |
 
 | 브랜치 접두사 | 용도 | 예 |
 |---|---|---|
@@ -274,6 +282,15 @@ cd frontend && pnpm install && pnpm dev
 | `content/…` | 실험 콘텐츠 초안·검수 | `content/publish-os-network` |
 | `data/…` | 수집 데이터 fixture | `data/videos-fixture` |
 | `chore/…` | 설정·선행 작업 | `chore/F-BASE-b-prereqs` |
+
+**원칙을 지켰는지 점검** (12/23, #149까지 GitHub `main` 커밋 143개)
+
+| 원칙 | 결과 |
+|---|---|
+| PR로만 병합 | 처음 명세를 올린 커밋 1개를 뺀 142개가 모두 PR 번호를 달고 있다 |
+| 커밋 형식 | 143개 모두 `종류: 설명` 형식. 규칙에 없던 `data`·`content`·`ci`도 9개 썼다 |
+| CI 통과 후 병합 | 필수 체크라서 통과해야 합칠 수 있다 |
+| 승인 1명 | **그대로 지키지 못했다.** GitHub 승인 버튼은 거의 쓰지 않았다. 리뷰는 PR 댓글과 별도 검수로 하고, 조장이 관리자 권한으로 병합했다 |
 
 **트러블슈팅 기록**
 
@@ -319,4 +336,4 @@ cd frontend && pnpm install && pnpm dev
 - 기획 초안과 작업 지시서: [`docs/planning/`](docs/planning/) · 디자인 시안: [`docs/design/`](docs/design/)
 - 처음 기획(v1): [`docs/v1/`](docs/v1/)
 - 배포: [`docs/deploy-ec2.md`](docs/deploy-ec2.md) · 성능 측정: [`docs/perf/`](docs/perf/) · 작업 일지: [`docs/worklog/`](docs/worklog/)
-- 개발 규칙: [`AGENTS.md`](AGENTS.md) · [`CLAUDE.md`](CLAUDE.md)
+- 개발 규칙: [`AGENTS.md`](https://github.com/ho0829-ui/pjt-fin/blob/main/AGENTS.md) · [`CLAUDE.md`](https://github.com/ho0829-ui/pjt-fin/blob/main/CLAUDE.md)
