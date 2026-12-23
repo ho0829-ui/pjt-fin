@@ -501,6 +501,48 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       expect(textureDispose).toHaveBeenCalledTimes(1);
     });
 
+    it("아직 방에 들어오지 않은 연구원의 빈자리는 눌러도 선택되지 않고, 방 안에는 완료 표시를 띄우지 않는다", async () => {
+      const onSelect = vi.fn();
+      const states: string[] = [];
+      const canvas = makeCanvas();
+      const benches = makeBenches(3).map((bench) => ({
+        ...bench,
+        status: bench.slug === "exp-3" ? ("completed" as const) : ("not_started" as const),
+      }));
+      const handle = createLabScene(canvas, {
+        theme: "engine_room",
+        quality: "high",
+        benches,
+        prefersReducedMotion: true,
+        roomStages: { stages: [{ label: "연구원", nodes: ["Researcher2"] }], stage: 0 },
+        loadModel: () => Promise.resolve(makeModel().model),
+        onModelState: (s) => states.push(s),
+        onSelect,
+      });
+      await vi.waitFor(() => expect(states).toContain("ready"));
+      rafCallback?.(1000);
+      const camera = rendererInstances[0]!.lastCamera as THREE.PerspectiveCamera;
+      camera.updateMatrixWorld();
+
+      const countInstances = () => {
+        let count = 0;
+        (rendererInstances[0]!.lastScene as THREE.Scene).traverse((obj) => {
+          if (obj instanceof THREE.InstancedMesh) count += obj.count;
+        });
+        return count;
+      };
+      const withCompleted = countInstances();
+      click(canvas, new THREE.Vector3(2.4, 1, 4), camera);
+      expect(onSelect).not.toHaveBeenCalled();
+      handle.setRoomStage(1);
+      expect(countInstances()).toBe(withCompleted);
+      handle.setBenches(makeBenches(3).map((b) => ({ ...b, status: "not_started" as const })));
+      expect(countInstances()).toBe(withCompleted);
+      click(canvas, new THREE.Vector3(2.4, 1, 4), camera);
+      expect(onSelect).toHaveBeenLastCalledWith("exp-3");
+      handle.dispose();
+    });
+
     it.each([
       ["불러오기 실패", () => Promise.reject(new Error("404"))],
       ["콘솔 노드 없음", () => Promise.resolve(makeModel("Other").model)],

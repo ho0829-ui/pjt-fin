@@ -19,7 +19,8 @@ import {
   type FpsMonitor,
   type QualityReason,
 } from "@/three/quality";
-import type { ActiveQualityTier, LabBenchInput } from "@/three/types";
+import { ROOM_STAGES, roomStageFor } from "@/three/roomStageData";
+import type { ActiveQualityTier, LabBenchInput, LabSceneOptions } from "@/three/types";
 
 import LabExperimentInfoCard from "./LabExperimentInfoCard.vue";
 import LabExperimentList2D from "./LabExperimentList2D.vue";
@@ -110,6 +111,21 @@ const completedCount = computed(() => {
 });
 
 const showProgress = computed(() => authStore.isAuthenticated && progressAvailable.value);
+const loginLink = computed(() => ({ path: "/login", query: { redirect: route.fullPath } }));
+
+/**
+ * 완료한 실험 수만큼 방에 물건이 들어온다. 비로그인은 기록이 없으므로 빈 방에서 시작한다.
+ * 진행 기록을 불러오지 못했을 때는 한 일이 사라진 것처럼 보이지 않게 완성된 방을 보여 준다.
+ */
+const roomStages = computed<LabSceneOptions["roomStages"]>(() => {
+  const theme = building.value?.theme;
+  if (!hasLabModel(theme) || experiments.value.length === 0) return undefined;
+  if (authStore.isAuthenticated && !progressAvailable.value) return undefined;
+  return {
+    stages: ROOM_STAGES[theme],
+    stage: roomStageFor(completedCount.value / experiments.value.length),
+  };
+});
 
 function fallback2DMessage(reason: QualityReason | undefined): string {
   if (reason === "webgl-unsupported") {
@@ -466,6 +482,9 @@ onBeforeUnmount(() => {
         </template>
 
         <template v-else-if="viewMode === '2d'">
+          <p v-if="!authStore.isAuthenticated" class="progress-hint" data-testid="lab-login-hint">
+            <RouterLink :to="loginLink">로그인</RouterLink>하면 완료한 실험이 표시돼요.
+          </p>
           <LabExperimentList2D
             :experiments="experiments"
             :progress-by-slug="progressBySlug"
@@ -483,6 +502,7 @@ onBeforeUnmount(() => {
                 :theme="building.theme"
                 :benches="labBenches"
                 :highlighted-slug="selectedSlug"
+                :room-stages="roomStages"
                 :quality="activeQuality"
                 @select="selectExperiment"
                 @frame="handleSceneFrame"
@@ -517,6 +537,22 @@ onBeforeUnmount(() => {
                   {{ sideListOpen ? "접기" : "펼치기" }}
                 </button>
               </div>
+
+              <p
+                v-if="!authStore.isAuthenticated"
+                class="progress-hint progress-hint--side"
+                data-testid="lab-login-hint"
+              >
+                <RouterLink :to="loginLink">로그인</RouterLink>하면 완료한 실험이 표시되고, 하나씩
+                끝낼 때마다 연구실이 채워져요.
+              </p>
+              <p
+                v-else-if="showProgress && roomStages && completedCount < experiments.length"
+                class="progress-hint progress-hint--side"
+                data-testid="lab-room-hint"
+              >
+                실험을 하나씩 끝낼 때마다 연구실이 채워져요.
+              </p>
 
               <ul
                 class="side-list"
@@ -658,6 +694,23 @@ onBeforeUnmount(() => {
   color: var(--color-ink-strong);
   font-size: 1.25rem;
   font-weight: 800;
+}
+
+.progress-hint {
+  margin: 0;
+  color: var(--color-ink-muted);
+  font-size: 0.875rem;
+  word-break: keep-all;
+}
+
+.progress-hint--side {
+  margin-bottom: 0.75rem;
+  padding: 0 0.625rem;
+}
+
+.progress-hint a {
+  color: var(--color-ink-strong);
+  font-weight: 700;
 }
 
 .side-list {
