@@ -106,7 +106,7 @@ onMounted(() => {
     </div>
 
     <div v-if="answeredQuestions.length === 0" class="soft-box p-3" data-testid="result-no-quiz">
-      <p class="mb-0 text-ink">예측 퀴즈 없이 실험 조작을 마쳤어요.</p>
+      <p class="mb-0 text-ink">실험을 마쳤어요. 이 실험은 문제가 없어요.</p>
     </div>
 
     <div v-else class="d-flex flex-column gap-3" data-testid="result-attempts">
@@ -130,7 +130,7 @@ onMounted(() => {
         </div>
 
         <p class="small text-ink-muted mb-0">
-          내 예측:
+          내 답:
           <strong class="text-ink-strong">
             <InlineText :text="formatAnswerLabel(q.kind, answers[q.id]?.answer)" />
           </strong>

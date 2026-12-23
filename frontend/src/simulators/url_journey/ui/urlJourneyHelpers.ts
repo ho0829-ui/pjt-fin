@@ -203,7 +203,7 @@ export interface CompareVariant {
   patch: Partial<UrlJourneyConfig>;
 }
 
-/** 지금 설정에서 한 가지만 바꿔 보는 비교 후보 (예측 퀴즈 q1·q2와 같은 축) */
+/** 지금 설정에서 한 가지만 바꿔 보는 비교 후보 (문제 q1·q2와 같은 축) */
 export function compareVariants(config: UrlJourneyConfig): CompareVariant[] {
   const variants: CompareVariant[] = [
     {

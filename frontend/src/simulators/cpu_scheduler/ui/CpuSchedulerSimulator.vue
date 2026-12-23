@@ -44,12 +44,10 @@ const props = withDefaults(
   defineProps<{
     initialConfig?: SimulatorConfigInput<"cpu_scheduler">;
     initialTick?: number;
-    predictionSummary?: string | null;
   }>(),
   {
     initialConfig: undefined,
     initialTick: 0,
-    predictionSummary: null,
   },
 );
 
@@ -811,14 +809,7 @@ defineExpose({
           </div>
         </div>
 
-        <div v-if="predictionSummary" class="col-12 col-md-4">
-          <div class="summary-card p-3 h-100">
-            <span class="small text-ink-muted d-block mb-1">내 예측 (② 단계)</span>
-            <strong class="text-ink-strong">{{ predictionSummary }}</strong>
-          </div>
-        </div>
-
-        <div :class="predictionSummary ? 'col-12 col-md-4' : 'col-12 col-md-8'">
+        <div class="col-12 col-md-8">
           <div
             class="summary-card p-3 h-100 d-flex flex-column gap-2"
             data-testid="cpu-compare-box"

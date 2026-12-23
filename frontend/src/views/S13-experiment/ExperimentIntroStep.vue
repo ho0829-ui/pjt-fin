@@ -7,14 +7,12 @@ import IntroSectionBody from "./IntroSectionBody.vue";
 
 const props = defineProps<{
   experiment: ExperimentDetail;
-  hasQuestions: boolean;
   /** 전체 화면으로 학습하는 중. 접어 둔 문장까지 모두 편다. */
   wide?: boolean;
 }>();
 
 const emit = defineEmits<{
   next: [];
-  skipToOperate: [];
 }>();
 
 const sections = computed(() => splitIntroSections(props.experiment.content ?? ""));
@@ -128,22 +126,13 @@ function isSafeHttpUrl(url: string): boolean {
         ←
       </button>
       <button
-        v-if="!hasQuestions"
-        type="button"
-        class="btn btn-outline-light"
-        data-testid="intro-skip-to-operate"
-        @click="emit('skipToOperate')"
-      >
-        ③ 조작으로 →
-      </button>
-      <button
         type="button"
         class="btn ms-auto"
         :class="nextSection ? 'btn-outline-light' : 'accent-btn'"
         data-testid="intro-next-btn"
         @click="emit('next')"
       >
-        {{ hasQuestions ? "② 예측 퀴즈로 →" : "② 예측 단계 →" }}
+        ② 실험하기 →
       </button>
       <button
         v-if="nextSection"
