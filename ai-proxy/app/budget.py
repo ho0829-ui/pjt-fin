@@ -79,9 +79,11 @@ async def reserve_budget(
     amount: int,
     *,
     day: date | None = None,
+    exempt: bool = False,
 ) -> BudgetReservation | None:
     """Atomically reserve ``amount`` estimated tokens; return ``None`` if daily budget reached.
 
+    ``exempt`` (admin requests) still adds to the total but is never refused by the limit.
     In mock ``budget_exceeded`` scenario, returns ``None`` without touching Redis (D61 §1.7).
     """
     if is_mock_budget_exceeded(settings):
@@ -89,7 +91,9 @@ async def reserve_budget(
 
     target_day = service_date(settings=settings) if day is None else day
     key = ai_budget_key(target_day, settings=settings)
-    limit = -1 if settings.ai_daily_budget_tokens is None else settings.ai_daily_budget_tokens
+    limit = settings.ai_daily_budget_tokens
+    if limit is None or exempt:
+        limit = -1
     reserve_amt = max(0, int(amount))
 
     total = await redis.eval(

@@ -126,7 +126,7 @@
 |---|---|---|---|
 | POST | `/ta/chat` | 조교 질문, **SSE 스트리밍**. 분당 제한(`rl:ai_chat:{user}`)·일일 한도(`ai:usage`)·RAG 검색·의미 캐시·대화 저장은 Django, LLM 스트리밍·일일 토큰 예산은 `ai-proxy` | 로그인 + 이메일 인증 |
 | GET | `/ta/conversations/{id}` | 본인 대화 기록 최근 200개(메시지별 `cache_hit`, 토큰·지연 미노출). 남의 대화·없는 id 404 | 로그인 (게스트 403) |
-| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded`(이메일 미인증 로그인 사용자도 조회 200, 게스트 403 `GUEST_NOT_ALLOWED`, 비로그인 401 — D61) | 로그인 (게스트 403) |
+| GET | `/me/ai-usage` | 오늘 사용량(`used_today`)·일일 한도(`daily_limit` = `AI_USER_DAILY_LIMIT`, 기본 30, KST)·남은 횟수(`remaining`)·`ai_mode`(`mock`/`live`)·`budget_exceeded`·`unlimited`(활성 관리자면 `true`: 하루 질문 수와 전체 예산으로 막지 않고 `remaining`은 항상 1 이상)(이메일 미인증 로그인 사용자도 조회 200, 게스트 403 `GUEST_NOT_ALLOWED`, 비로그인 401 — D61) | 로그인 (게스트 403) |
 
 요청 (`POST /api/v1/ta/chat`):
 ```json
@@ -250,10 +250,10 @@ event: error   data: {"code":"AI_BUDGET_EXCEEDED","fallback_hint":"..."}
 
 | 메서드 | 내부 경로 | 호출자 | 요청 / 응답 계약 |
 |---|---|---|---|
-| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?}`. 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms, reasoning_tokens}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). Django 연결 끊김 시 GMS 요청·스트림을 즉시 닫는다: 첫 토큰 전이면 첫 청크 대기를 연결 상태 확인(0.1초 간격)과 경합시켜 취소하고 입력 추정치로 정산, 첫 토큰 후면 상위 스트림을 닫고 입력 추정치 + 받은 출력으로 정산(정리·정산·`result=disconnected` 로그는 취소에서 보호되어 항상 실행). 첫 토큰 전 예산 정산: 상류 거부·연결 실패·5xx는 전액 환불, 타임아웃은 입력 추정치 유지. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
-| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?, reasoning_effort?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms, reasoning_tokens}`. `tools` OpenAI 형식 그대로 전달, `reasoning_effort`(`none`\|`low`\|`medium`\|`high`\|`xhigh`, 생략 시 `LLM_REASONING_EFFORT`)로 지도교수가 호출별 덮어쓰기(목업은 무시), 일일 예산 예약·정산 포함 |
+| POST | `/internal/chat/stream` | Django `assistant` | 요청 `{messages: [{role, content}], max_tokens, temperature?, mock_reply?, budget_exempt?}`(`budget_exempt`: 기본 `false`. Django가 활성 관리자 요청일 때만 `true`로 보낸다. 전체 예산이 차도 거절하지 않고 토큰은 그대로 더한다. 공개 API 입력에서 오지 않는다). 응답 `text/event-stream`: `meta {model, ai_mode}` → `token {text}`… → `done {tokens_in, tokens_out, model, first_token_ms, latency_ms, reasoning_tokens}` (스트림 중 장애 시 `error {code: "AI_UNAVAILABLE", message}` 1건 후 종료). Django 연결 끊김 시 GMS 요청·스트림을 즉시 닫는다: 첫 토큰 전이면 첫 청크 대기를 연결 상태 확인(0.1초 간격)과 경합시켜 취소하고 입력 추정치로 정산, 첫 토큰 후면 상위 스트림을 닫고 입력 추정치 + 받은 출력으로 정산(정리·정산·`result=disconnected` 로그는 취소에서 보호되어 항상 실행). 첫 토큰 전 예산 정산: 상류 거부·연결 실패·5xx는 전액 환불, 타임아웃은 입력 추정치 유지. 일일 예산 예약·정산 및 목업 4종(`ok`/`slow`/`error`/`budget_exceeded`) 처리 |
+| POST | `/internal/chat` | Celery `advisor` | 요청 `{messages, max_tokens, temperature?, tools?, tool_choice?, response_format?, reasoning_effort?, budget_exempt?}` → `{content, tool_calls, tokens_in, tokens_out, model, latency_ms, reasoning_tokens}`. `tools` OpenAI 형식 그대로 전달, `reasoning_effort`(`none`\|`low`\|`medium`\|`high`\|`xhigh`, 생략 시 `LLM_REASONING_EFFORT`)로 지도교수가 호출별 덮어쓰기(목업은 무시), 일일 예산 예약·정산 포함 |
 | GET | `/internal/embed` | Django `assistant`·`library` / Celery | `{model, dim, ai_mode}` (목업 모드 모델명 `mock` — D36) |
-| POST | `/internal/embed` | Django `assistant`·`library` / Celery | 요청 `{texts: string[], purpose: "content" \| "query"}` (상한 64개·각 4,000자·합계 100,000자, 초과 400) → `{vectors, model, dim, tokens}`. `purpose=content`는 예산 제외, `purpose=query`만 예산 검사·예약·정산. live 차원 불일치 시 503 `AI_UNAVAILABLE`(`details.reason=dimension_mismatch`, `expected_dimensions`, `actual_dimensions`) |
+| POST | `/internal/embed` | Django `assistant`·`library` / Celery | 요청 `{texts: string[], purpose: "content" \| "query", budget_exempt?}` (상한 64개·각 4,000자·합계 100,000자, 초과 400) → `{vectors, model, dim, tokens}`. `purpose=content`는 예산 제외, `purpose=query`만 예산 검사·예약·정산. live 차원 불일치 시 503 `AI_UNAVAILABLE`(`details.reason=dimension_mismatch`, `expected_dimensions`, `actual_dimensions`) |
 | GET | `/internal/llm-check` | Django `admin/ai/check` | `{ok, ai_mode, checked_at, checks: [{name, ok, latency_ms, detail, skipped, expected_dimensions, actual_dimensions, reasoning_tokens, reason}]}` — GMS 5항목(`config`·`connection`·`chat`·`streaming`·`embedding`) 점검, 비밀값·URL 비노출 |
 | GET | `/health` | 내부 헬스체크 | `{status: "ok", llm_mode, internal_token_configured}` (토큰 불필요, 비밀값 없음) |
 

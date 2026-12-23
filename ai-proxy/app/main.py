@@ -147,6 +147,11 @@ def _pre_answer_settlement(exc: BaseException, est_in: int) -> int:
     return 0
 
 
+def _budget_kwargs(body: StreamChatRequest | ChatRequest | EmbedRequest) -> dict[str, bool]:
+    """Extra ``reserve_budget`` arguments: only admin requests carry the exemption."""
+    return {"exempt": True} if body.budget_exempt else {}
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="CS Campus AI Proxy",
@@ -258,7 +263,9 @@ def create_app() -> FastAPI:
             if body.purpose == "query":
                 try:
                     redis = get_async_redis(cfg)
-                    reservation = await reserve_budget(redis, cfg, est_tokens)
+                    reservation = await reserve_budget(
+                        redis, cfg, est_tokens, **_budget_kwargs(body)
+                    )
                 except RedisError as exc:
                     logger.warning("ai-proxy redis unavailable on embed (%s)", type(exc).__name__)
                     raise AIUnavailableError(reason="upstream_error") from None
@@ -350,7 +357,7 @@ def create_app() -> FastAPI:
             )
             try:
                 redis = get_async_redis(cfg)
-                reservation = await reserve_budget(redis, cfg, est_tokens)
+                reservation = await reserve_budget(redis, cfg, est_tokens, **_budget_kwargs(body))
             except RedisError as exc:
                 logger.warning("ai-proxy redis unavailable on chat (%s)", type(exc).__name__)
                 raise AIUnavailableError(reason="upstream_error") from None
@@ -458,6 +465,7 @@ def create_app() -> FastAPI:
                     redis,
                     cfg,
                     est_in + body.max_tokens + client.completion_headroom(),
+                    **_budget_kwargs(body),
                 )
             except RedisError as exc:
                 logger.warning("ai-proxy redis unavailable on stream (%s)", type(exc).__name__)

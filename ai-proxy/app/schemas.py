@@ -4,8 +4,17 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+)
 
+# ``budget_exempt`` in the requests below: Django sets it for admins only. Tokens are still counted,
+# but the daily budget does not refuse the call.
 ReasoningEffortField = Literal["none", "low", "medium", "high", "xhigh"]
 
 EMBED_MAX_TEXTS = 64
@@ -38,6 +47,7 @@ class StreamChatRequest(BaseModel):
     max_tokens: int = Field(default=512, ge=1, le=MAX_TOKENS_CAP)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     mock_reply: str | None = Field(default=None, max_length=8_000)
+    budget_exempt: StrictBool = False
 
 
 class ChatRequest(BaseModel):
@@ -53,6 +63,7 @@ class ChatRequest(BaseModel):
     response_format: dict[str, Any] | None = None
     # Optional per-call override of LLM_REASONING_EFFORT (advisor); ignored in mock mode.
     reasoning_effort: ReasoningEffortField | None = None
+    budget_exempt: StrictBool = False
 
     @field_validator("messages")
     @classmethod
@@ -85,6 +96,7 @@ class EmbedRequest(BaseModel):
 
     texts: list[EmbedText] = Field(min_length=1, max_length=EMBED_MAX_TEXTS)
     purpose: Literal["content", "query"] = "content"
+    budget_exempt: StrictBool = False
 
     @field_validator("texts")
     @classmethod
