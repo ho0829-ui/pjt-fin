@@ -140,6 +140,9 @@ function sendMessage(round: TcpRound): string {
     return `${round.cwnd}개를 보내고 싶지만, 받는 쪽 선반이 ${rwnd.value}칸이라 ${count}개만 보내요`;
   }
   const again = rounds.value.at(-1)?.lost[0];
+  if (again && count < Math.min(round.cwnd, pending.value.length)) {
+    return `잃은 ${again.seq}번부터 다시! 선반 자리가 모자라 ${count}개만 보내요`;
+  }
   if (again) return `잃은 ${again.seq}번부터 다시, ${count}개를 보내요`;
   return count === 1 ? "먼저 1개만 보내 봐요" : `${count}개를 한꺼번에 보내요`;
 }
@@ -148,9 +151,8 @@ function arriveMessage({ sent, lost }: TcpRound): string {
   const why = lost[0]?.why;
   if (!why) return `${sent.length}개 모두 도착했어요`;
   if (why === "block") return `길이 막혀서 ${lost.length}개가 모두 떨어졌어요`;
-  if (lost.some((loss) => loss.why === "router")) {
-    return `라우터가 꽉 찼어요! ${lost.length}개가 넘쳐서 떨어졌어요`;
-  }
+  const spilled = lost.filter((loss) => loss.why === "router").length;
+  if (spilled > 0) return `라우터가 꽉 찼어요! ${spilled}개가 넘쳐서 떨어졌어요`;
   return `${lost[0]!.seq}번이 가다가 떨어졌어요`;
 }
 
@@ -292,7 +294,10 @@ function choose(cwnd: number): void {
 }
 
 function choosePlayer(next: Player): void {
+  // 미리 골라 둔 방해는 누가 보내든 다음 묶음에 일어난다.
+  const trouble = armed.value;
   rewind();
+  armed.value = trouble;
   player.value = next;
   toggle();
 }
@@ -578,13 +583,13 @@ onBeforeUnmount(() => {
 
       <figure class="chart" data-testid="tcp-chart">
         <figcaption class="chart__caption">
-          <span class="chart__name">RTT마다 보낸 개수 (cwnd)</span>
+          <span class="chart__name">RTT마다 cwnd (진한 만큼 보냈어요)</span>
           <span v-if="player === 'RENO'" class="chart__key chart__key--ssthresh">ssthresh</span>
           <span v-if="rwnd < MAX_WINDOW" class="chart__key chart__key--rwnd">rwnd {{ rwnd }}</span>
           <span class="chart__key chart__key--lost">잃음</span>
           <span class="chart__note">RTT 한 번을 한 걸음으로 줄인 모형이에요</span>
         </figcaption>
-        <ol ref="plotRef" class="chart__plot" aria-label="RTT마다 보낸 개수">
+        <ol ref="plotRef" class="chart__plot" aria-label="RTT마다 cwnd와 보낸 개수">
           <li
             v-for="(column, index) in columns"
             :key="index"
@@ -1283,5 +1288,16 @@ onBeforeUnmount(() => {
   color: var(--color-on-accent);
   background-color: var(--color-building-hall);
   border-radius: 1rem;
+}
+
+/* 노트북처럼 낮은 창에서도 무대와 그래프가 한 화면에 들어오게 한다. */
+@media (min-width: 768px) and (max-height: 800px) {
+  .tcp__stage:not(.tcp__stage--flat) {
+    min-height: 16.5rem;
+  }
+
+  .chart__area {
+    height: 4.25rem;
+  }
 }
 </style>

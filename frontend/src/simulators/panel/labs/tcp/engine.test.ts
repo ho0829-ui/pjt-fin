@@ -83,6 +83,15 @@ describe("TCP Reno 엔진", () => {
     expect(blocked[4]).toMatchObject({ ssthresh: 4, phase: "slow-start" });
   });
 
+  it("앞 번호를 잃으면 확인받지 못한 범위가 rwnd를 넘지 않게 보낸다", () => {
+    const small = { slots: 12, rwnd: 4 };
+    const rounds = renoWith({ 3: "drop" }, 6, small);
+    expect(rounds[3]).toMatchObject({ sent: [8, 9, 10, 11], signal: "dup-ack" });
+    // 9~11이 선반에서 8을 기다리므로 빈칸은 8의 자리뿐이다.
+    expect(rounds[4]).toMatchObject({ cwnd: 4, sent: [8], acks: [12] });
+    expect(rounds[5]!.sent).toEqual([12, 13, 14, 15]);
+  });
+
   it("하나만 잃어도 뒤따라 도착한 것이 3개가 안 되면 타임아웃이다", () => {
     expect(sendRound([], NARROW, mine(4), "drop").signal).toBe("dup-ack");
     expect(sendRound([], NARROW, mine(3), "drop").signal).toBe("timeout");

@@ -74,7 +74,10 @@ export function sendRound(
   trouble: TcpTrouble | null = null,
 ): TcpRound {
   const pending = pendingPackets(rounds);
-  const sent = pending.slice(0, Math.min(window.cwnd, route.rwnd));
+  // 앞 번호를 잃으면 뒤따라온 것이 선반에서 기다리므로, 그 앞 번호부터 rwnd칸까지만 보낼 수 있다.
+  const sent = pending
+    .filter((seq) => seq < pending[0]! + route.rwnd)
+    .slice(0, Math.min(window.cwnd, route.rwnd));
   const hit = trouble === "block" ? sent : trouble === "drop" ? sent.slice(0, 1) : [];
   const reached = sent.filter((seq) => !hit.includes(seq));
   const spilled = overflow(reached, route.slots);

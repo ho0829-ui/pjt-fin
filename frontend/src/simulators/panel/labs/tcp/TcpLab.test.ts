@@ -105,6 +105,25 @@ describe("TcpLab", () => {
     wrapper.unmount();
   });
 
+  it("작은 선반에서 앞 번호를 잃으면 빈칸만큼만 다시 보내는 까닭을 알려 준다", async () => {
+    const wrapper = mount(TcpLab);
+    await get(wrapper, "tcp-rwnd-4").trigger("click");
+    await get(wrapper, "tcp-player-RENO").trigger("click");
+    await until(wrapper, "4개를 한꺼번에");
+    await get(wrapper, "tcp-trouble-drop").trigger("click");
+    await until(wrapper, "잃은 8번부터 다시! 선반 자리가 모자라 1개만 보내요");
+    wrapper.unmount();
+  });
+
+  it("방해를 먼저 고르고 Reno에 맡겨도 방해가 그대로 일어난다", async () => {
+    const wrapper = mount(TcpLab);
+    await get(wrapper, "tcp-trouble-block").trigger("click");
+    await get(wrapper, "tcp-player-RENO").trigger("click");
+    expect(get(wrapper, "tcp-trouble-block").attributes("aria-pressed")).toBe("true");
+    await until(wrapper, "길이 막혀서 1개가");
+    wrapper.unmount();
+  });
+
   it("길을 막으면 타임아웃이 나고 Reno는 cwnd 1부터 다시 시작한다", async () => {
     const wrapper = mount(TcpLab);
     await get(wrapper, "tcp-player-RENO").trigger("click");

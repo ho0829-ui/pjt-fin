@@ -72,6 +72,8 @@ const ACK_FROM = 5.35;
 const ACK_TO = -6.05;
 const DOCK_COUNT = 3;
 const MAX_ACKS = 16;
+/** 도착하는 장면에서 줄을 떠나 라우터 문에 닿을 때까지의 몫 */
+const WALK = 0.26;
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const smooth = (k: number) => k * k * (3 - 2 * k);
@@ -715,26 +717,34 @@ export function createTcpStage(
 
   const bump = (k: number) => Math.sin(clamp01(k) * Math.PI);
 
-  /** 위에 얹힌 상자는 아래 상자가 떠나면 내려앉는다. */
-  function settled(index: number, count: number, time: number): THREE.Vector3 {
+  /** 라우터 문으로 걸어가는 상자의 x. 문을 지난 뒤에도 그대로 나아간다고 보고 잰다. */
+  function walkX(index: number, count: number, time: number): number {
+    const k = staggered(time, index, count, 0.5);
+    return THREE.MathUtils.lerp(queueSpot(index).x, -DOOR_X + 0.35, (k / WALK) ** 1.4);
+  }
+
+  /** 위에 얹힌 상자는 아래층의 마지막 상자가 다 지나간 뒤에 내려앉는다. */
+  function settled(index: number, count: number, time: number, x?: number): THREE.Vector3 {
     const spot = queueSpot(index);
     if (index >= ROW) {
-      const gone = staggered(time, index - ROW, count, 0.5);
-      spot.y = THREE.MathUtils.lerp(spot.y, ROAD_Y, smooth(clamp01(gone * 5)));
+      const gap = walkX(ROW - 1, count, time) - (x ?? spot.x);
+      spot.y = THREE.MathUtils.lerp(spot.y, ROAD_Y, smooth(clamp01(gap / BOX - 1)));
     }
     return spot;
   }
 
   function passing(packet: Packet, index: number, count: number, cell: number, time: number): Pose {
     const k = staggered(time, index, count, 0.5);
-    const spot = settled(index, count, time);
     const target = cellSpot(cell);
-    const position = spot.clone();
+    const position =
+      k < WALK
+        ? settled(index, count, time, walkX(index, count, time))
+        : new THREE.Vector3(-DOOR_X + 0.35, ROAD_Y, 0);
     const exit = DOOR_X + 0.2;
     const end = SHELF_X - 2.5;
     let scale = 1;
     let mood: Mood = "calm";
-    if (k < 0.26) position.x = THREE.MathUtils.lerp(spot.x, -DOOR_X + 0.35, (k / 0.26) ** 1.4);
+    if (k < WALK) position.x = walkX(index, count, time);
     else if (k < 0.38) scale = 0;
     else if (k < 0.6) {
       position.set(THREE.MathUtils.lerp(exit - 0.5, end, (k - 0.38) / 0.22), ROAD_Y, 0);
@@ -1047,7 +1057,7 @@ export function createTcpStage(
     write(senderCwnd, current.cwnd === null ? "안녕!" : `cwnd ${current.cwnd}`, hex(warm));
     write(
       senderLeft,
-      waiting ? "ACK를 기다려요" : `남은 ${current.pending.length}개`,
+      waiting ? "ACK를 기다려요" : `남은 ${current.total - current.arrived}개`,
       waiting ? hex(bad) : paper,
     );
     write(
