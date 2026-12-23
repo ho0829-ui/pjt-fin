@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import { SIMULATORS, type SimulatorConfigInput } from "@/simulators";
 import type {
@@ -18,6 +18,9 @@ import {
   ganttUpTo,
   processColorVar,
 } from "./cpuHelpers";
+import { cpuLaneAt, injectProcess } from "./cpuStageModel";
+
+const CpuStage3D = defineAsyncComponent(() => import("./CpuStage3D.vue"));
 
 export interface CpuSimulatorMetrics {
   avg_wait: number;
@@ -30,6 +33,12 @@ const SPEED_OPTIONS = [
   { label: "1x", intervalMs: 450 },
   { label: "2x", intervalMs: 200 },
 ] as const;
+
+/** 폭이 좁으면 무대가 너무 작아져 평면 그림이 더 잘 보인다. */
+const stageAllowed =
+  typeof ResizeObserver !== "undefined" &&
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(min-width: 768px)").matches;
 
 const props = withDefaults(
   defineProps<{
@@ -59,6 +68,8 @@ const processRowKeys = ref<number[]>(formConfig.value.processes.map(() => nextRo
 const currentTick = ref(Math.max(0, Math.trunc(props.initialTick)));
 const playing = ref(false);
 const speedIndex = ref(1);
+/** 3D 무대를 못 여는 기기에서는 평면 그림을 쓴다. */
+const stageFailed = ref(false);
 const compareAlgorithm = ref<CpuAlgorithm | null>(null);
 const prefersReducedMotion = ref(
   typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -172,6 +183,97 @@ const compareResult = computed<CpuSchedulerResult | null>(() => {
   }
 });
 
+// --- 3D 무대 ---
+const use3D = computed(() => !prefersReducedMotion.value && !stageFailed.value && stageAllowed);
+const stageLanes = computed(() =>
+  [simulationResult.value, compareResult.value].filter((r) => r !== null),
+);
+/** 줄마다 지금까지 쌓인 기다림. 막대 길이로 견준다. */
+const waitBars = computed(() => {
+  const bars = stageLanes.value.map((result) => ({
+    algorithm: result.config.algorithm,
+    wait: cpuLaneAt(result, currentTick.value).totalWait,
+    average: result.avg_wait,
+  }));
+  const full = Math.max(1, ...stageLanes.value.map((r) => r.avg_wait * r.processes.length));
+  return bars.map((bar) => ({ ...bar, percent: Math.min(100, (bar.wait / full) * 100) }));
+});
+const duelResult = computed(() => {
+  const [mine, other] = waitBars.value;
+  if (!isFinished.value || !mine || !other) return null;
+  const gap = Math.abs(mine.average - other.average);
+  if (gap < 0.005) return "무승부! 평균 대기 시간이 같아요";
+  const winner = mine.average < other.average ? mine : other;
+  return `${winner.algorithm} 승! 평균 ${gap.toFixed(2)}만큼 덜 기다렸어요`;
+});
+
+const THROW_SIZES = [
+  { label: "짧은 작업", burst: 2 },
+  { label: "보통 작업", burst: 6 },
+  { label: "긴 작업", burst: 12 },
+] as const;
+/** [도착, 실행 시간]. 알고리즘에 따라 결과가 크게 갈리는 상황들이다. */
+const SCENARIOS = [
+  {
+    key: "together",
+    label: "한꺼번에 도착",
+    jobs: [
+      [0, 12],
+      [0, 2],
+      [0, 4],
+      [0, 1],
+    ],
+  },
+  {
+    key: "long-first",
+    label: "긴 작업이 먼저",
+    jobs: [
+      [0, 14],
+      [1, 3],
+      [2, 1],
+      [3, 1],
+    ],
+  },
+  {
+    key: "equal",
+    label: "길이가 똑같이",
+    jobs: [
+      [0, 5],
+      [0, 5],
+      [0, 5],
+      [0, 5],
+    ],
+  },
+] as const;
+
+function applyScenario(jobs: readonly (readonly [number, number])[]): void {
+  stopPlayback();
+  formConfig.value = {
+    ...formConfig.value,
+    processes: jobs.map(([arrival, burst], index) => ({ id: `P${index + 1}`, arrival, burst })),
+  };
+  processRowKeys.value = jobs.map(() => nextRowKey++);
+  currentTick.value = 0;
+  emitActivity();
+  togglePlay();
+}
+
+const canThrow = computed(
+  () =>
+    simulationResult.value !== null &&
+    injectProcess(formConfig.value, currentTick.value, makespan.value, 1) !== null,
+);
+
+/** 돌아가는 도중에 작업을 던져 넣는다. 지나간 장면은 그대로 두고 이어서 돌린다. */
+function throwProcess(burst: number): void {
+  const next = injectProcess(formConfig.value, currentTick.value, makespan.value, burst);
+  if (!next) return;
+  formConfig.value = next;
+  processRowKeys.value = [...processRowKeys.value, nextRowKey++];
+  emitActivity();
+  if (!playing.value) togglePlay();
+}
+
 function emitActivity(): void {
   emit("activity", {
     tick: currentTick.value,
@@ -241,6 +343,14 @@ function resetPlayback(): void {
   stopPlayback();
   currentTick.value = 0;
   emitActivity();
+}
+
+/** 대결은 두 줄을 처음부터 나란히 돌려야 견줄 수 있다. */
+function toggleDuel(algo: CpuAlgorithm): void {
+  compareAlgorithm.value = compareAlgorithm.value === algo ? null : algo;
+  if (!compareAlgorithm.value) return;
+  resetPlayback();
+  togglePlay();
 }
 
 function selectAlgorithm(algo: CpuAlgorithm): void {
@@ -501,8 +611,56 @@ defineExpose({
         {{ validationError }}
       </p>
 
+      <div
+        v-if="use3D && simulationResult"
+        class="stage-box sim-scene"
+        :class="{ 'stage-box--duel': stageLanes.length > 1 }"
+        data-testid="cpu-stage"
+      >
+        <CpuStage3D
+          :lanes="stageLanes"
+          :tick="currentTick"
+          :playing="playing"
+          :interval-ms="SPEED_OPTIONS[speedIndex]?.intervalMs ?? 450"
+          @unavailable="stageFailed = true"
+        />
+
+        <div class="stage-hud stage-hud--waits">
+          <span class="stage-hud__title">지금까지 기다린 시간</span>
+          <div v-for="bar in waitBars" :key="bar.algorithm" class="wait-bar">
+            <span class="wait-bar__name">{{ bar.algorithm }}</span>
+            <span class="wait-bar__track">
+              <span class="wait-bar__fill" :style="{ width: `${bar.percent}%` }" />
+            </span>
+            <strong class="wait-bar__value font-mono">{{ bar.wait }}</strong>
+          </div>
+        </div>
+
+        <div class="stage-hud stage-hud--duel">
+          <span class="stage-hud__title">대결 상대</span>
+          <button
+            v-for="cand in compareCandidates"
+            :key="cand"
+            type="button"
+            class="stage-chip"
+            :class="{ 'stage-chip--on': compareAlgorithm === cand }"
+            :aria-pressed="compareAlgorithm === cand"
+            :data-testid="`duel-btn-${cand}`"
+            @click="toggleDuel(cand)"
+          >
+            {{ cand }}
+          </button>
+        </div>
+
+        <Transition name="stage-pop">
+          <p v-if="duelResult" class="stage-result" role="status" data-testid="cpu-duel-result">
+            {{ duelResult }}
+          </p>
+        </Transition>
+      </div>
+
       <!-- 장면: 준비 큐(컨베이어) → CPU 코어 + 시각/문맥 교환 -->
-      <div v-if="simulationResult" class="scene-box sim-scene p-4" data-testid="cpu-scene">
+      <div v-else-if="simulationResult" class="scene-box sim-scene p-4" data-testid="cpu-scene">
         <div class="cpu-stage row g-3 align-items-center">
           <div class="col-12 col-lg-6">
             <div class="small text-ink-muted mb-2">준비 큐 (컨베이어)</div>
@@ -587,7 +745,11 @@ defineExpose({
       </div>
 
       <!-- 간트 차트 -->
-      <div v-if="simulationResult" class="d-flex flex-column gap-2" data-testid="cpu-gantt">
+      <div
+        v-if="simulationResult && !(use3D && compareResult)"
+        class="d-flex flex-column gap-2"
+        data-testid="cpu-gantt"
+      >
         <span class="small text-ink-muted">간트 차트</span>
         <div
           class="gantt-bar d-flex"
@@ -624,8 +786,8 @@ defineExpose({
         </div>
       </div>
 
-      <!-- 요약 카드 + 비교 대상 -->
-      <div v-if="simulationResult" class="row g-3">
+      <!-- 요약 카드 + 비교 대상. 3D 무대에서는 같은 내용을 무대 위에서 보여 준다. -->
+      <div v-if="simulationResult && !use3D" class="row g-3">
         <div class="col-12 col-md-4">
           <div class="summary-card p-3 h-100">
             <span class="small text-ink-muted d-block mb-1">평균 대기 시간</span>
@@ -690,7 +852,7 @@ defineExpose({
 
       <!-- 완료 시 프로세스별 결과 표 -->
       <div
-        v-if="simulationResult && isFinished"
+        v-if="simulationResult && isFinished && !use3D"
         class="table-responsive"
         data-testid="cpu-result-table"
       >
@@ -722,89 +884,174 @@ defineExpose({
     </div>
 
     <div class="sim-side">
-      <!-- 프로세스 편집 표 (데스크톱: 4열 행, 모바일 <576px: 카드형 스택) -->
-      <div class="process-editor p-3 d-flex flex-column gap-2" data-testid="cpu-process-editor">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <span class="small text-ink-muted">프로세스 목록 (1~8개 · 도착 0~50 · 실행 1~30)</span>
-          <button
-            type="button"
-            class="btn btn-outline-light btn-sm"
-            :disabled="formConfig.processes.length >= 8"
-            data-testid="add-process-btn"
-            @click="addProcess"
-          >
-            + 프로세스 추가
-          </button>
-        </div>
+      <template v-if="use3D">
+        <section class="lab-tools" aria-labelledby="cpu-scenario-title">
+          <h3 id="cpu-scenario-title" class="lab-tools__title">상황 고르기</h3>
+          <div class="lab-tools__grid">
+            <button
+              v-for="scenario in SCENARIOS"
+              :key="scenario.key"
+              type="button"
+              class="scenario-btn"
+              :data-testid="`scenario-${scenario.key}`"
+              @click="applyScenario(scenario.jobs)"
+            >
+              <span class="scenario-btn__bars" aria-hidden="true">
+                <span
+                  v-for="([, burst], idx) in scenario.jobs"
+                  :key="idx"
+                  :style="{ height: `${burst * 7}%`, backgroundColor: processColorVar(idx) }"
+                />
+              </span>
+              {{ scenario.label }}
+            </button>
+          </div>
+        </section>
 
-        <div class="proc-grid-header small text-ink-subtle" aria-hidden="true">
-          <span>ID</span>
-          <span>도착 시각 (0~50)</span>
-          <span>실행 시간 (1~30)</span>
-          <span class="text-end">관리</span>
-        </div>
+        <section class="lab-tools" aria-labelledby="cpu-throw-title">
+          <h3 id="cpu-throw-title" class="lab-tools__title">작업 던져 넣기</h3>
+          <div class="lab-tools__grid">
+            <button
+              v-for="size in THROW_SIZES"
+              :key="size.burst"
+              type="button"
+              class="scenario-btn"
+              :disabled="!canThrow"
+              :aria-label="`${size.label} 넣기 (실행 시간 ${size.burst})`"
+              :data-testid="`throw-btn-${size.burst}`"
+              @click="throwProcess(size.burst)"
+            >
+              <span class="throw-stack" aria-hidden="true">
+                <span class="throw-stack__work" :style="{ height: `${size.burst * 0.17}rem` }" />
+              </span>
+              {{ size.label }}
+            </button>
+          </div>
+        </section>
 
-        <div class="d-flex flex-column gap-2">
-          <div
-            v-for="(proc, idx) in formConfig.processes"
-            :key="processRowKeys[idx]"
-            class="proc-row"
-            :data-testid="`proc-row-${idx}`"
-          >
-            <label class="proc-field mb-0">
-              <span class="proc-field-label small text-ink-subtle">ID</span>
+        <section class="lab-tools" aria-labelledby="cpu-jobs-title">
+          <h3 id="cpu-jobs-title" class="lab-tools__title">작업 길이 바꾸기</h3>
+          <ul class="job-list">
+            <li
+              v-for="(proc, idx) in formConfig.processes"
+              :key="processRowKeys[idx]"
+              class="job"
+              :style="{ '--proc-color': processColorVar(idx) }"
+            >
+              <strong class="job__name font-mono">{{ proc.id }}</strong>
               <input
-                type="text"
-                :value="proc.id"
-                class="form-control form-control-sm font-mono proc-input"
-                :aria-label="`프로세스 ${proc.id} ID`"
-                :data-testid="`proc-id-${idx}`"
-                @input="updateProcessField(idx, 'id', $event)"
-              />
-            </label>
-            <label class="proc-field mb-0">
-              <span class="proc-field-label small text-ink-subtle">도착 (0~50)</span>
-              <input
-                type="number"
-                min="0"
-                max="50"
-                step="1"
-                :value="proc.arrival"
-                class="form-control form-control-sm font-mono proc-input"
-                :aria-label="`프로세스 ${proc.id} 도착 (0~50)`"
-                :data-testid="`proc-arrival-${idx}`"
-                @input="updateProcessField(idx, 'arrival', $event)"
-              />
-            </label>
-            <label class="proc-field mb-0">
-              <span class="proc-field-label small text-ink-subtle">실행 (1~30)</span>
-              <input
-                type="number"
+                type="range"
                 min="1"
-                max="30"
-                step="1"
+                max="20"
                 :value="proc.burst"
-                class="form-control form-control-sm font-mono proc-input"
-                :aria-label="`프로세스 ${proc.id} 실행 (1~30)`"
-                :data-testid="`proc-burst-${idx}`"
+                class="job__range"
+                :style="{ '--fill': `${((Math.min(proc.burst, 20) - 1) / 19) * 100}%` }"
+                :aria-label="`${proc.id} 실행 시간`"
+                :data-testid="`job-range-${idx}`"
                 @input="updateProcessField(idx, 'burst', $event)"
               />
-            </label>
-            <div class="proc-action">
+              <span class="job__value font-mono">{{ proc.burst }}</span>
               <button
                 type="button"
-                class="btn btn-outline-light btn-sm proc-remove-btn"
-                :aria-label="`${proc.id} 삭제`"
+                class="job__remove"
                 :disabled="formConfig.processes.length <= 1"
-                :data-testid="`remove-proc-${idx}`"
+                :aria-label="`${proc.id} 빼기`"
                 @click="removeProcess(idx)"
               >
-                삭제
+                ×
               </button>
+            </li>
+          </ul>
+        </section>
+      </template>
+
+      <component :is="use3D ? 'details' : 'div'">
+        <summary v-if="use3D" class="numbers-toggle">숫자로 자세히 고치기</summary>
+        <!-- 프로세스 편집 표 (데스크톱: 4열 행, 모바일 <576px: 카드형 스택) -->
+        <div class="process-editor p-3 d-flex flex-column gap-2" data-testid="cpu-process-editor">
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span class="small text-ink-muted">프로세스 목록 (1~8개 · 도착 0~50 · 실행 1~30)</span>
+            <button
+              type="button"
+              class="btn btn-outline-light btn-sm"
+              :disabled="formConfig.processes.length >= 8"
+              data-testid="add-process-btn"
+              @click="addProcess"
+            >
+              + 프로세스 추가
+            </button>
+          </div>
+
+          <div class="proc-grid-header small text-ink-subtle" aria-hidden="true">
+            <span>ID</span>
+            <span>도착 시각 (0~50)</span>
+            <span>실행 시간 (1~30)</span>
+            <span class="text-end">관리</span>
+          </div>
+
+          <div class="d-flex flex-column gap-2">
+            <div
+              v-for="(proc, idx) in formConfig.processes"
+              :key="processRowKeys[idx]"
+              class="proc-row"
+              :style="{ '--proc-color': processColorVar(idx) }"
+              :data-testid="`proc-row-${idx}`"
+            >
+              <label class="proc-field mb-0">
+                <span class="proc-field-label small text-ink-subtle">ID</span>
+                <input
+                  type="text"
+                  :value="proc.id"
+                  class="form-control form-control-sm font-mono proc-input"
+                  :aria-label="`프로세스 ${proc.id} ID`"
+                  :data-testid="`proc-id-${idx}`"
+                  @input="updateProcessField(idx, 'id', $event)"
+                />
+              </label>
+              <label class="proc-field mb-0">
+                <span class="proc-field-label small text-ink-subtle">도착 (0~50)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  step="1"
+                  :value="proc.arrival"
+                  class="form-control form-control-sm font-mono proc-input"
+                  :aria-label="`프로세스 ${proc.id} 도착 (0~50)`"
+                  :data-testid="`proc-arrival-${idx}`"
+                  @input="updateProcessField(idx, 'arrival', $event)"
+                />
+              </label>
+              <label class="proc-field mb-0">
+                <span class="proc-field-label small text-ink-subtle">실행 (1~30)</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="30"
+                  step="1"
+                  :value="proc.burst"
+                  class="form-control form-control-sm font-mono proc-input"
+                  :aria-label="`프로세스 ${proc.id} 실행 (1~30)`"
+                  :data-testid="`proc-burst-${idx}`"
+                  @input="updateProcessField(idx, 'burst', $event)"
+                />
+              </label>
+              <div class="proc-action">
+                <button
+                  type="button"
+                  class="btn btn-outline-light btn-sm proc-remove-btn"
+                  :aria-label="`${proc.id} 삭제`"
+                  :disabled="formConfig.processes.length <= 1"
+                  :data-testid="`remove-proc-${idx}`"
+                  @click="removeProcess(idx)"
+                >
+                  삭제
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </component>
     </div>
   </div>
 </template>
@@ -1111,5 +1358,268 @@ defineExpose({
     justify-content: center !important;
     gap: 2rem !important;
   }
+}
+.stage-box {
+  position: relative;
+  min-height: 25rem;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: radial-gradient(
+    120% 90% at 50% 20%,
+    color-mix(in srgb, var(--color-building-os) 10%, var(--color-card)),
+    color-mix(in srgb, var(--color-building-os) 26%, var(--color-device))
+  );
+}
+
+.stage-hud {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.625rem 0.75rem;
+  background-color: color-mix(in srgb, var(--color-card) 82%, transparent);
+  border-radius: 1.125rem;
+  backdrop-filter: blur(10px);
+}
+
+.stage-hud__title {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+
+.stage-hud--waits {
+  top: 0.875rem;
+  left: 0.875rem;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(17rem, 40%);
+}
+
+.stage-hud--duel {
+  top: 0.875rem;
+  right: 0.875rem;
+}
+
+.wait-bar {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) 1.75rem;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.wait-bar__track {
+  height: 0.75rem;
+  overflow: hidden;
+  background-color: var(--color-line);
+  border-radius: 999px;
+}
+
+.wait-bar__fill {
+  display: block;
+  height: 100%;
+  background-color: var(--color-building-lounge);
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}
+
+.wait-bar__value {
+  text-align: right;
+}
+
+.stage-chip {
+  min-height: 2.5rem;
+  padding: 0 0.875rem;
+  font-weight: 700;
+  color: var(--color-ink-strong);
+  white-space: nowrap;
+  background-color: var(--color-card);
+  border: 0;
+  border-radius: 0.875rem;
+}
+
+.stage-chip--on {
+  color: var(--color-on-accent);
+  background-color: var(--color-building-os);
+}
+
+.lab-tools {
+  padding: 1rem;
+}
+
+.lab-tools__title {
+  margin-bottom: 0.625rem;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.lab-tools__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.scenario-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0.75rem 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-ink-strong);
+  word-break: keep-all;
+  background-color: color-mix(in srgb, var(--color-building-os) 12%, var(--color-card));
+  border: 0;
+  border-radius: 1rem;
+  transition: transform 0.15s ease;
+}
+
+.scenario-btn:hover:not(:disabled) {
+  transform: translateY(-3px);
+}
+
+.scenario-btn:disabled {
+  opacity: 0.45;
+}
+
+.scenario-btn__bars {
+  display: flex;
+  gap: 0.2rem;
+  align-items: flex-end;
+  height: 2.5rem;
+}
+
+.scenario-btn__bars > span {
+  width: 0.55rem;
+  min-height: 0.25rem;
+  border-radius: 0.2rem;
+}
+
+/* 작업의 길이를 글자 대신 쌓인 높이로 보인다. 머리는 3D 무대의 캐릭터와 같은 모양이다. */
+.throw-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 3rem;
+}
+
+.throw-stack::before {
+  width: 1.5rem;
+  height: 0.95rem;
+  content: "";
+  background:
+    radial-gradient(circle at 33% 48%, var(--color-on-accent) 0 0.09rem, transparent 0.11rem),
+    radial-gradient(circle at 67% 48%, var(--color-on-accent) 0 0.09rem, transparent 0.11rem),
+    var(--color-building-os);
+  border-radius: 0.35rem;
+}
+
+.throw-stack__work {
+  width: 1.4rem;
+  background: repeating-linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--color-building-os) 55%, white) 0 0.14rem,
+    var(--color-card) 0.14rem 0.17rem
+  );
+}
+
+.job-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.job {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 1.5rem 2.25rem;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.job__range {
+  width: 100%;
+  height: 1.25rem;
+  appearance: none;
+  background: linear-gradient(90deg, var(--proc-color) var(--fill), var(--color-line) var(--fill));
+  border-radius: 999px;
+}
+
+.job__range::-webkit-slider-thumb {
+  width: 1.5rem;
+  height: 1.5rem;
+  appearance: none;
+  background-color: white;
+  border: 0.3rem solid var(--proc-color);
+  border-radius: 0.5rem;
+}
+
+.job__range::-moz-range-thumb {
+  width: 1rem;
+  height: 1rem;
+  background-color: white;
+  border: 0.3rem solid var(--proc-color);
+  border-radius: 0.5rem;
+}
+
+.job__value {
+  font-weight: 700;
+  text-align: right;
+}
+
+.job__remove {
+  height: 2.25rem;
+  font-size: 1.25rem;
+  color: var(--color-ink-muted);
+  background: none;
+  border: 0;
+}
+
+.numbers-toggle {
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+
+.stage-result {
+  position: absolute;
+  top: 1rem;
+  left: 50%;
+  z-index: 2;
+  padding: 0.75rem 1.5rem;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--color-on-accent);
+  white-space: nowrap;
+  background-color: var(--color-building-hall);
+  border-radius: 999px;
+  box-shadow: var(--card-shadow);
+  transform: translateX(-50%);
+}
+
+.stage-pop-enter-active {
+  transition:
+    transform 0.45s cubic-bezier(0.2, 1.6, 0.4, 1),
+    opacity 0.2s ease;
+}
+
+.stage-pop-enter-from {
+  opacity: 0;
+  transform: translateX(-50%) scale(0.6);
+}
+
+.proc-row {
+  border-left: 0.35rem solid var(--proc-color);
+  border-radius: 0.5rem;
 }
 </style>

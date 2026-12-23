@@ -7,6 +7,7 @@ import type { PanelConfig } from "@/simulators/config.generated";
 import CpuSchedulerSimulator from "@/simulators/cpu_scheduler/ui/CpuSchedulerSimulator.vue";
 import DbIndexSimulator from "@/simulators/db_index/ui/DbIndexSimulator.vue";
 import HashTableSimulator from "@/simulators/hash_table/ui/HashTableSimulator.vue";
+import { panelLabFor } from "@/simulators/panel/labs";
 import PanelSimulator from "@/simulators/panel/ui/PanelSimulator.vue";
 import type { SimulatorState } from "@/simulators/simulatorState";
 import UrlJourneySimulator from "@/simulators/url_journey/ui/UrlJourneySimulator.vue";
@@ -21,12 +22,15 @@ export interface SimulatorMetrics {
 const props = withDefaults(
   defineProps<{
     typeKey: string;
+    /** 직접 조작하는 무대가 있는 단계 카드 실험을 찾는 데 쓴다. */
+    slug?: string;
     config: unknown;
     initialTick?: number;
     initialPanelStep?: number;
     predictionSummary?: string | null;
   }>(),
   {
+    slug: undefined,
     initialTick: 0,
     initialPanelStep: 0,
     predictionSummary: null,
@@ -44,6 +48,8 @@ const cpuRef = ref<InstanceType<typeof CpuSchedulerSimulator> | null>(null);
 const urlJourneyRef = ref<InstanceType<typeof UrlJourneySimulator> | null>(null);
 const dbIndexRef = ref<InstanceType<typeof DbIndexSimulator> | null>(null);
 const hashTableRef = ref<InstanceType<typeof HashTableSimulator> | null>(null);
+
+const panelLab = computed(() => (props.typeKey === "panel" ? panelLabFor(props.slug) : null));
 
 const panelConfig = computed<PanelConfig>(() => {
   const raw = props.config as Partial<PanelConfig> | null | undefined;
@@ -107,8 +113,20 @@ defineExpose({
 
 <template>
   <div data-testid="simulator-host">
+    <component :is="panelLab" v-if="panelLab" @activity="emit('activity')">
+      <details class="panel-cards" :open="initialPanelStep > 0">
+        <summary>설명 카드 보기</summary>
+        <PanelSimulator
+          ref="panelRef"
+          :config="panelConfig"
+          :initial-step="initialPanelStep"
+          @state-change="handlePanelStateChange"
+        />
+      </details>
+    </component>
+
     <PanelSimulator
-      v-if="typeKey === 'panel'"
+      v-else-if="typeKey === 'panel'"
       ref="panelRef"
       :config="panelConfig"
       :initial-step="initialPanelStep"
@@ -163,3 +181,12 @@ defineExpose({
     />
   </div>
 </template>
+
+<style scoped>
+.panel-cards > summary {
+  margin-bottom: 0.75rem;
+  font-weight: 600;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+</style>

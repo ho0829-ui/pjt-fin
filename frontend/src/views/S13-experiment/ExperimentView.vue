@@ -22,6 +22,7 @@ import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
+import { panelLabFor } from "@/simulators/panel/labs";
 import SimulatorHost from "@/simulators/SimulatorHost.vue";
 import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
 import { useAuthStore } from "@/stores/auth";
@@ -883,7 +884,9 @@ watch(
 /** 시뮬레이터가 장면 자리를 차지하는 단계. 단계 카드 실험은 글이라서 장면을 그대로 둔다. */
 const operating = computed(
   () =>
-    currentStep.value === 3 && experiment.value !== null && experiment.value.type_key !== "panel",
+    currentStep.value === 3 &&
+    experiment.value !== null &&
+    (experiment.value.type_key !== "panel" || panelLabFor(experiment.value.slug) !== null),
 );
 
 const leaveMessage = computed(() => {
@@ -1086,6 +1089,7 @@ defineExpose({
               :key="simulatorResetCounter"
               ref="simulatorHostRef"
               :type-key="experiment.type_key"
+              :slug="experiment.slug"
               :config="startState.config"
               :initial-tick="startState.initialTick"
               :initial-panel-step="startState.initialPanelStep"
