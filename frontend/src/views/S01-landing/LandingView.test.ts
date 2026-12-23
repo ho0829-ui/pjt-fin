@@ -87,7 +87,7 @@ afterEach(() => {
 describe("S01 첫 화면 — 히어로", () => {
   it("서비스 이름·한 줄 소개를 h1과 함께 보여 준다", async () => {
     const { wrapper } = await mountS01();
-    expect(wrapper.get("h1").text()).toBe("CS 실험 캠퍼스");
+    expect(wrapper.get("h1").text()).toBe("컴원정");
     expect(wrapper.get("[data-testid='s01-tagline']").text()).toContain("시뮬레이터로 CS를");
     expect(wrapper.findAll("h1")).toHaveLength(1);
     expect(wrapper.findAll("h2").map((h) => h.text())).toEqual(["연구원이 하는 일"]);
@@ -188,7 +188,7 @@ describe("S01 골든벨 배너", () => {
     const { wrapper } = await mountS01();
     expect(eventsMock).toHaveBeenCalledTimes(1);
     expect(wrapper.find("[data-testid='golden-bell-banner']").exists()).toBe(false);
-    expect(wrapper.get("h1").text()).toBe("CS 실험 캠퍼스");
+    expect(wrapper.get("h1").text()).toBe("컴원정");
     expect(wrapper.find("[data-testid='s01-go-campus']").exists()).toBe(true);
     expect(wrapper.find("[data-testid='s01-features']").exists()).toBe(true);
   });

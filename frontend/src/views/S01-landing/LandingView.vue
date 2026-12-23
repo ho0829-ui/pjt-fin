@@ -5,6 +5,7 @@ import { RouterLink } from "vue-router";
 import { normalizeApiError } from "@/api/errors";
 import { getGoldenBellEvents, type GbEvent } from "@/api/goldenBell";
 import BuildingScene from "@/components/BuildingScene.vue";
+import ServiceLogo from "@/components/ServiceLogo.vue";
 import { useAuthStore } from "@/stores/auth";
 import { buildingColorVar } from "@/styles/tokens";
 import {
@@ -14,7 +15,7 @@ import {
 } from "@/views/S10-campus-map/goldenBellBanner";
 import GoldenBellBanner from "@/views/S10-campus-map/GoldenBellBanner.vue";
 
-import { LANDING_FEATURES, SERVICE_NAME, SERVICE_TAGLINE } from "./landingContent";
+import { LANDING_FEATURES, SERVICE_TAGLINE } from "./landingContent";
 
 const auth = useAuthStore();
 
@@ -98,7 +99,7 @@ onBeforeUnmount(() => {
           AI 기반 인터랙티브 CS 실험 캠퍼스
         </p>
         <h1 id="s01-title" class="s01-hero__title mb-0" data-testid="s01-service-name">
-          {{ SERVICE_NAME }}
+          <ServiceLogo class="s01-hero__logo" />
         </h1>
         <p class="s01-hero__tagline mb-0" data-testid="s01-tagline">{{ SERVICE_TAGLINE }}</p>
 
@@ -237,6 +238,11 @@ onBeforeUnmount(() => {
   font-weight: 700;
   font-size: clamp(2.25rem, 6vw, 4rem);
   line-height: 1.1;
+  color: var(--color-ink-strong);
+}
+
+/* 캠퍼스 그림 위라서 글자색을 진하게 쓴다. */
+.s01-hero__title .s01-hero__logo {
   color: var(--color-ink-strong);
 }
 

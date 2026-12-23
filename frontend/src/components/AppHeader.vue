@@ -3,13 +3,12 @@ import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
+import ServiceLogo from "@/components/ServiceLogo.vue";
 import { isPlaceholderTarget } from "@/router/readiness";
 import { useAuthStore } from "@/stores/auth";
 import { useThemeStore } from "@/stores/theme";
 
-/** 모든 화면 맨 위에 놓는 서비스 이름·낮밤 전환·로그인 줄. */
-const SERVICE_NAME = import.meta.env.VITE_APP_NAME || "CS 실험 캠퍼스";
-
+/** 모든 화면 맨 위에 놓는 서비스 로고·낮밤 전환·로그인 줄. */
 withDefaults(
   defineProps<{
     /** 캠퍼스 지도에서는 서비스 이름이 화면 제목이다. */
@@ -51,16 +50,11 @@ const loginTarget = computed(() => {
     <component
       :is="brandLink ? RouterLink : 'div'"
       :to="brandLink ? '/campus' : undefined"
-      class="app-header__brand d-flex align-items-center gap-2"
+      class="app-header__brand d-flex align-items-center"
       data-testid="app-header-brand"
     >
-      <span class="app-header__dot" aria-hidden="true" />
-      <component
-        :is="brandAs"
-        class="h5 mb-0 fw-bold text-ink-strong text-truncate"
-        data-testid="campus-service-name"
-      >
-        {{ SERVICE_NAME }}
+      <component :is="brandAs" class="app-header__logo mb-0" data-testid="campus-service-name">
+        <ServiceLogo />
       </component>
     </component>
 
@@ -160,12 +154,10 @@ const loginTarget = computed(() => {
   text-decoration: none;
 }
 
-.app-header__dot {
-  flex-shrink: 0;
-  width: 0.6rem;
-  height: 0.6rem;
-  background-color: var(--color-live);
-  border-radius: 50%;
+.app-header__logo {
+  display: inline-flex;
+  font-size: 1.75rem;
+  line-height: 1;
 }
 
 .app-header__time {
