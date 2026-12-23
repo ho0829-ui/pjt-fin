@@ -21,6 +21,8 @@ x-backend-env: &backend-env
   AI_PROXY_URL: http://ai-proxy:8001
   DJANGO_ALLOWED_HOSTS: ${SITE_ADDRESS:?SITE_ADDRESS가 비어 있습니다}
   DOMAIN: ${DOMAIN:-https://${SITE_ADDRESS}}
+  # 비워 두면 백엔드가 DOMAIN으로 만든다. 로컬용 localhost 값이 섞여 들어오지 않게 여기서 비운다.
+  GOOGLE_REDIRECT_URI: ""
   # 앞에 있는 프록시는 Caddy 하나다. Caddy는 손님이 보낸 X-Forwarded-For를 버리고 접속 IP를 새로 적는다.
   TRUSTED_PROXY_HOPS: "1"
   AUTH_TEST_TOKEN_ENABLED: "0"
@@ -176,6 +178,7 @@ services:
       dockerfile: infra/ec2/web.Dockerfile
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS}
+      ACME_OPTION: ${ACME_EMAIL:+email ${ACME_EMAIL}}
     ports:
       - "${WEB_HTTP_BIND:-80}:80"
       - "${WEB_HTTPS_BIND:-443}:443"

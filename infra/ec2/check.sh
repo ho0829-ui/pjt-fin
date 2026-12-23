@@ -69,13 +69,16 @@ else
 fi
 
 # 3. 3D 모델
-code="$(get glb /models/campus-v2.glb)"
+# 모델을 고치면 이름의 버전이 올라가므로 (campus-v2 → v3), 이 저장소에 있는 이름으로 확인한다.
+model="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../frontend/public/models" 2>/dev/null &&
+  ls campus-v*.glb 2>/dev/null | sort -V | tail -n 1)"
+code="$(get glb "/models/${model:-campus.glb}")"
 size="$(wc -c <"$tmp/glb" 2>/dev/null | tr -d ' ')"
 cache="$(header glb cache-control)"
 if [ "$code" = 200 ] && [ "${size:-0}" -gt 1000000 ] && [ "$(head -c 4 "$tmp/glb")" = "glTF" ]; then
-  ok "캠퍼스 3D 모델 ($((size / 1024))KB)"
+  ok "캠퍼스 3D 모델 $model ($((size / 1024))KB)"
 else
-  bad "캠퍼스 3D 모델 ($code, ${size:-0}바이트)"
+  bad "캠퍼스 3D 모델 ${model:-파일을 찾지 못함} ($code, ${size:-0}바이트). 배포한 것과 같은 커밋에서 돌렸는지 보세요"
 fi
 if [[ "$cache" =~ max-age=([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 86400 ]; then
   ok "3D 모델 캐시 ($cache)"
