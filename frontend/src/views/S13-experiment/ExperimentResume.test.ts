@@ -25,7 +25,9 @@ vi.mock("@/api/experiments", async (importOriginal) => ({
   getExperimentProgress: vi.fn(),
   putExperimentProgress: vi.fn(),
   submitQuestionAttempt: vi.fn(),
+  getMyProgress: vi.fn(async () => []),
 }));
+vi.mock("@/api/buildings", () => ({ getBuilding: vi.fn(async () => ({ experiments: [] })) }));
 
 const api = vi.mocked(experimentsApi);
 const SLUG = "cpu-scheduling";

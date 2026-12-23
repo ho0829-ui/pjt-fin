@@ -4,12 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import * as advisorApi from "@/api/advisor";
+import { getBuilding, type BuildingDetail } from "@/api/buildings";
 import { ApiError } from "@/api/errors";
 import * as experimentsApi from "@/api/experiments";
 import { SIMULATORS } from "@/simulators";
 import type { CpuSchedulerState } from "@/simulators/cpu_scheduler";
 import { useAuthStore } from "@/stores/auth";
 import { useExperimentHandoffStore } from "@/stores/experimentHandoff";
+import { roomStageFor } from "@/three/roomStageData";
 
 import { resolveStartState } from "./configPriority";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
@@ -34,8 +36,11 @@ vi.mock("@/api/experiments", async (importOriginal) => {
     putExperimentProgress: vi.fn(),
     getQuestionHint: vi.fn(),
     submitQuestionAttempt: vi.fn(),
+    getMyProgress: vi.fn(async () => []),
   };
 });
+
+vi.mock("@/api/buildings", () => ({ getBuilding: vi.fn(async () => ({ experiments: [] })) }));
 
 function makeExperiment(
   overrides: Partial<experimentsApi.ExperimentDetail> = {},
@@ -226,6 +231,65 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     await flushPromises();
     expect(wrapper.find("[data-testid='panel-handle']").exists()).toBe(false);
     expect(stage()).not.toContain("experiment-stage--wide");
+  });
+
+  it("연구실 완성도를 연구동처럼 끝낸 실험 수로 세고, 지금 실험의 몫만 더 채운다", async () => {
+    const slugs = ["cpu-scheduling", "b", "c", "d", "e", "f"];
+    vi.mocked(getBuilding).mockResolvedValue({
+      experiments: slugs.map((slug) => ({ slug })),
+    } as BuildingDetail);
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue(
+      {} as experimentsApi.ExperimentProgress,
+    );
+    const open = async (completed: string[]) => {
+      vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+        status: completed.includes("cpu-scheduling") ? "completed" : "in_progress",
+        last_state: null,
+      } as experimentsApi.ExperimentProgress);
+      vi.mocked(experimentsApi.getMyProgress).mockResolvedValue(
+        completed.map(
+          (slug) =>
+            ({ experiment_slug: slug, status: "completed" }) as experimentsApi.MyProgressItem,
+        ),
+      );
+      const { wrapper } = await mountS13(undefined, { authenticated: true });
+      await flushPromises();
+      const scene = wrapper.findComponent(ExperimentScene);
+      return {
+        wrapper,
+        stage: () => scene.props("roomStage"),
+        shown: scene.props("shownStage"),
+      };
+    };
+    const lab = (count: number) => roomStageFor(count / slugs.length);
+
+    // 하나도 안 끝냈으면 빈 방에서 시작하고, 이 실험을 끝까지 하면 연구동의 1개 완료와 같다
+    const first = await open([]);
+    expect([first.stage(), first.shown]).toEqual([0, 0]);
+    await first.wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await first.wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    await first.wrapper.find("[data-testid='step-btn-1']").trigger("click");
+    expect(first.wrapper.findComponent(ExperimentScene).props("roomStage")).toBe(lab(1));
+    expect(lab(1)).toBe(2);
+
+    // 이미 끝낸 실험을 다시 열면 연구동에서 보던 방 그대로다
+    const again = await open(["cpu-scheduling"]);
+    expect([again.stage(), again.shown]).toEqual([lab(1), lab(1)]);
+    const fifth = await open(["b", "c", "d", "e", "f"]);
+    expect([fifth.stage(), fifth.shown]).toEqual([lab(5), lab(5)]);
+    const all = await open(slugs);
+    expect([all.stage(), all.shown]).toEqual([8, 8]);
+
+    // 진행 기록을 못 불러오면 연구동처럼 완성된 방을 보여 준다
+    vi.mocked(experimentsApi.getMyProgress).mockRejectedValueOnce(new Error("network"));
+    const { wrapper: failed } = await mountS13(undefined, { authenticated: true });
+    await flushPromises();
+    expect(failed.findComponent(ExperimentScene).props("roomStage")).toBe(8);
+    vi.mocked(getBuilding).mockResolvedValue({ experiments: [] } as unknown as BuildingDetail);
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
   });
 
   it("설명을 읽고 단계를 나아가면 연구실이 채워지고, 전에 끝낸 실험은 완성된 채로 연다", async () => {
