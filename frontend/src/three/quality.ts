@@ -62,12 +62,15 @@ export function pickQuality(input: QualityInput): QualityTier {
   return input.isMobile ? "medium" : "high";
 }
 
+/** 그래픽 장치 없이 CPU로 그리는 렌더러의 이름 */
+export const SOFTWARE_RENDERER = /swiftshader|llvmpipe|basic render|software/i;
+
 /**
  * 벤치마크 목록보다 새로 나온 그래픽 카드의 등급. 목록에 없다고 2D로 보내면 최신 컴퓨터일수록 3D를 못 본다.
  * 이름으로 확실히 아는 제품군만 받고, 나머지는 null(전처럼 2D)이다.
  */
 export function unlistedGpuTier(gpu: string | undefined): number | null {
-  if (!gpu || /swiftshader|llvmpipe|basic render|software/i.test(gpu)) return null;
+  if (!gpu || SOFTWARE_RENDERER.test(gpu)) return null;
   if (/geforce rtx \d{4}|radeon rx \d{4}/i.test(gpu)) return 3;
   // 노트북 내장 그래픽: Core Ultra, 라이젠 AI, 스냅드래곤 X
   if (/intel(\(r\))? (arc|graphics)|radeon(\(tm\))? (\d{3}m|graphics)|adreno.* x\d/i.test(gpu))

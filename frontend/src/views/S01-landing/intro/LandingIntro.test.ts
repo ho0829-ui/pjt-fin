@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as quality from "@/three/quality";
 
-import { INTRO_SEEN_KEY, shouldAutoPlayIntro } from "./introGate";
+import { introQuality } from "./introGate";
 import LandingIntro from "./LandingIntro.vue";
 import { INTRO } from "./timeline";
 
@@ -30,7 +30,6 @@ const overlay = () => document.querySelector("[data-testid='s01-intro']");
 describe("LandingIntro", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    window.sessionStorage.clear();
     setActivePinia(createPinia());
   });
 
@@ -41,7 +40,7 @@ describe("LandingIntro", () => {
     document.body.innerHTML = "";
   });
 
-  it("건너뛰면 본 것으로 기억하고 첫 화면을 내준다", async () => {
+  it("건너뛰면 첫 화면을 내준다", async () => {
     vi.spyOn(quality, "detectDeviceQuality").mockReturnValue(new Promise(() => {}));
     const wrapper = mount(LandingIntro);
     expect(overlay()).not.toBeNull();
@@ -49,18 +48,21 @@ describe("LandingIntro", () => {
     document.querySelector<HTMLButtonElement>("[data-testid='s01-intro-skip']")!.click();
     vi.advanceTimersByTime(1000);
 
-    expect(wrapper.emitted("done")).toHaveLength(1);
-    expect(window.sessionStorage.getItem(INTRO_SEEN_KEY)).not.toBeNull();
+    expect(wrapper.emitted("done")).toEqual([["ended"]]);
     wrapper.unmount();
     expect(overlay()).toBeNull();
   });
 
   it("3D를 못 여는 기기에서는 기다리지 않고 끝난다", async () => {
-    vi.spyOn(quality, "detectDeviceQuality").mockResolvedValue({ quality: "2d", tier: 0 });
+    vi.spyOn(quality, "detectDeviceQuality").mockResolvedValue({
+      quality: "2d",
+      tier: null,
+      reason: "webgl-unsupported",
+    });
     const wrapper = mount(LandingIntro);
     await flushPromises();
     vi.advanceTimersByTime(1000);
-    expect(wrapper.emitted("done")).toHaveLength(1);
+    expect(wrapper.emitted("done")).toEqual([["unsupported"]]);
     wrapper.unmount();
   });
 
@@ -71,7 +73,17 @@ describe("LandingIntro", () => {
     vi.advanceTimersByTime(10_000);
     expect(wrapper.emitted("done")).toBeUndefined();
     vi.advanceTimersByTime(3_000);
-    expect(wrapper.emitted("done")).toHaveLength(1);
+    expect(wrapper.emitted("done")).toEqual([["interrupted"]]);
+    wrapper.unmount();
+  });
+
+  it("버튼으로 직접 틀면 느린 네트워크에서도 더 기다린다", async () => {
+    vi.spyOn(quality, "detectDeviceQuality").mockReturnValue(new Promise(() => {}));
+    const wrapper = mount(LandingIntro, { props: { requested: true } });
+    vi.advanceTimersByTime(39_000);
+    expect(wrapper.emitted("done")).toBeUndefined();
+    vi.advanceTimersByTime(2_000);
+    expect(wrapper.emitted("done")).toEqual([["interrupted"]]);
     wrapper.unmount();
   });
 
@@ -88,8 +100,8 @@ describe("LandingIntro", () => {
         run?.(now);
       }
     };
-    const startPlaying = async () => {
-      const wrapper = mount(LandingIntro);
+    const startPlaying = async (requested = false) => {
+      const wrapper = mount(LandingIntro, { props: { requested } });
       await flushPromises();
       await vi.dynamicImportSettled();
       await flushPromises();
@@ -135,6 +147,7 @@ describe("LandingIntro", () => {
       const crawling = await startPlaying();
       draw(300, 17);
       expect(isDone(crawling)).toBe(true);
+      expect(crawling.emitted("done")).toEqual([["interrupted"]]);
       crawling.unmount();
 
       now = 0;
@@ -145,6 +158,16 @@ describe("LandingIntro", () => {
       draw(95, 5);
       expect(isDone(slow)).toBe(true);
       slow.unmount();
+    });
+
+    it("버튼으로 직접 튼 것은 느려도 멈추지 않는다", async () => {
+      const wrapper = await startPlaying(true);
+      draw(300, 40);
+      expect(isDone(wrapper)).toBe(false);
+      draw(300, 40);
+      expect(isDone(wrapper)).toBe(true);
+      expect(wrapper.emitted("done")).toEqual([["ended"]]);
+      wrapper.unmount();
     });
 
     it("그리다가 오류가 나거나 그래픽 장치가 끊기면 첫 화면을 내준다", async () => {
@@ -167,13 +190,70 @@ describe("LandingIntro", () => {
     });
   });
 
-  it("모션 줄이기이거나 이미 봤으면 자동으로 틀지 않는다", () => {
-    stubMedia([]);
-    expect(shouldAutoPlayIntro()).toBe(true);
-    window.sessionStorage.setItem(INTRO_SEEN_KEY, "1");
-    expect(shouldAutoPlayIntro()).toBe(false);
-    window.sessionStorage.clear();
-    stubMedia(["prefers-reduced-motion"]);
-    expect(shouldAutoPlayIntro()).toBe(false);
+  describe("저절로 트는 규칙", () => {
+    /** 주소를 새로 열거나 새로고침한 것처럼 기억을 비우고 다시 불러온다. */
+    const openPage = (path: string) => {
+      vi.resetModules();
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+        { name: `https://campus.test${path}` } as PerformanceEntry,
+      ]);
+      return import("./introGate");
+    };
+
+    it("첫 화면을 열 때마다 한 번 틀고, 안에서 돌아오면 다시 틀지 않는다", async () => {
+      stubMedia([]);
+      const first = await openPage("/");
+      expect(first.shouldAutoPlayIntro()).toBe(true);
+      first.markIntroAutoPlayed();
+      expect(first.shouldAutoPlayIntro()).toBe(false);
+
+      const refreshed = await openPage("/?from=share");
+      expect(refreshed.shouldAutoPlayIntro()).toBe(true);
+    });
+
+    it("다른 화면을 열었다가 첫 화면으로 오면 틀지 않는다", async () => {
+      stubMedia([]);
+      const gate = await openPage("/campus");
+      expect(gate.shouldAutoPlayIntro()).toBe(false);
+      expect(gate.canPlayIntro()).toBe(true);
+    });
+
+    it("모션 줄이기에서는 저절로 틀지 않지만 버튼은 남긴다", async () => {
+      stubMedia(["prefers-reduced-motion"]);
+      const gate = await openPage("/");
+      expect(gate.shouldAutoPlayIntro()).toBe(false);
+      expect(gate.canPlayIntro()).toBe(true);
+    });
+  });
+
+  describe("화질", () => {
+    const stubRenderer = (renderer: string) =>
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+        getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 1, loseContext: vi.fn() }),
+        getParameter: () => renderer,
+      } as unknown as WebGLRenderingContext);
+
+    it.each([
+      { quality: "high", tier: 3 },
+      { quality: "medium", tier: null, reason: "detect-failed" },
+      { quality: "low", tier: 1 },
+      { quality: "2d", tier: 0, reason: "low-tier" },
+    ] as const)("그래픽 장치가 있으면 등급이 낮아도 튼다 (%o)", async (detected) => {
+      stubRenderer("ANGLE (Intel, Intel(R) UHD Graphics 610 Direct3D11)");
+      vi.spyOn(quality, "detectDeviceQuality").mockResolvedValue(detected);
+      const result = await introQuality();
+      expect(result?.bloom).toBe(detected.quality === "high");
+      expect(result?.pixelRatio).toBeLessThanOrEqual(1.5);
+    });
+
+    it("그래픽 장치 없이 그리는 브라우저에서는 틀지 않는다", async () => {
+      stubRenderer("ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)");
+      vi.spyOn(quality, "detectDeviceQuality").mockResolvedValue({
+        quality: "medium",
+        tier: null,
+        reason: "detect-failed",
+      });
+      expect(await introQuality()).toBeNull();
+    });
   });
 });
