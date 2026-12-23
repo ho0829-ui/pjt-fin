@@ -11,7 +11,7 @@ interface StepDef {
 const STEPS: StepDef[] = [
   { step: 1, label: "설명" },
   { step: 2, label: "예측" },
-  { step: 3, label: "조작", lockedHint: "② 예측 문제를 모두 고르면 열려요" },
+  { step: 3, label: "조작", lockedHint: "② 예측 문제를 모두 고르고 아래 버튼을 누르면 열려요" },
   { step: 4, label: "결과", lockedHint: "③ 조작까지 하면 열려요" },
 ];
 
