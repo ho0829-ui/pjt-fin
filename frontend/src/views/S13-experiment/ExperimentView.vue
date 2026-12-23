@@ -230,7 +230,8 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
     if (reqSeq !== loadSeq || experiment.value?.slug !== targetSlug || slug.value !== targetSlug) {
       return;
     }
-    currentProgressStatus.value = updated.status;
+    // 먼저 보낸 답 저장의 응답이 완료 응답보다 늦게 와도 끝낸 실험을 되돌리지 않는다.
+    if (currentProgressStatus.value !== "completed") currentProgressStatus.value = updated.status;
     // 실험 상태 없이 답만 저장했을 때는 예전 시뮬레이터 상태가 그대로 남아 있어 이어서 할 수 있다.
     if (payload.last_state && latestSimulatorState.value !== null) {
       resumePromptDismissed.value = true;

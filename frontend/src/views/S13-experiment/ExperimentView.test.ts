@@ -295,6 +295,66 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
   });
 
+  it("채점 중에는 다음 화면 버튼이 눌리지 않고, 늦게 온 답 저장 응답이 끝낸 실험을 되돌리지 않는다", async () => {
+    const slugs = ["cpu-scheduling", "b", "c"];
+    vi.mocked(getBuilding).mockResolvedValue({
+      experiments: slugs.map((slug) => ({ slug })),
+    } as BuildingDetail);
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 901, key: "q1", kind: "predict", body: "질문", choices: ["RR", "SJF"] },
+    ]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      status: "in_progress",
+      attempts: 0,
+      last_state: null,
+    } as unknown as experimentsApi.ExperimentProgress);
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
+    const late: (() => void)[] = [];
+    vi.mocked(experimentsApi.putExperimentProgress).mockImplementation((_slug, { status }) => {
+      const saved = { status } as experimentsApi.ExperimentProgress;
+      return status === "completed"
+        ? Promise.resolve(saved)
+        : new Promise((resolve) => late.push(() => resolve(saved)));
+    });
+    let grade!: () => void;
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockReturnValue(
+      new Promise((resolve) => {
+        grade = () =>
+          resolve({
+            attempt_id: 1,
+            saved: true,
+            question_id: 901,
+            is_correct: true,
+            answer: "RR",
+            explanation: "해설",
+            misconception: null,
+            created_at: "2026-12-19T00:00:00Z",
+          });
+      }),
+    );
+    const { wrapper } = await mountS13(undefined, { authenticated: true });
+    await flushPromises();
+    for (const id of ["intro-next-btn", "operate-next-btn", "quiz-choice-0", "quiz-next-btn"]) {
+      await wrapper.get(`[data-testid='${id}']`).trigger("click");
+      await flushPromises();
+    }
+    expect(wrapper.find("[data-testid='go-s14-btn']").exists()).toBe(false);
+    expect(wrapper.get("[data-testid='step-result']").text()).toContain("채점 중…");
+
+    grade();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='go-s14-btn']").exists()).toBe(true);
+    const room = () => wrapper.findComponent(ExperimentScene).props("roomStage");
+    expect(room()).toBe(roomStageFor(1 / slugs.length));
+
+    expect(late.length).toBeGreaterThan(0);
+    late.forEach((respond) => respond());
+    await flushPromises();
+    expect(room()).toBe(roomStageFor(1 / slugs.length));
+    vi.mocked(getBuilding).mockResolvedValue({ experiments: [] } as unknown as BuildingDetail);
+  });
+
   it("설명을 넘겨도 연구실에 물건이 들어오지 않고, 전에 끝낸 실험은 채워진 채로 연다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({ content: "## 개념 소개\n하나.\n\n## 결과 해석\n둘." }),
