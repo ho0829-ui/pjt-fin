@@ -19,7 +19,11 @@ const themeStore = useThemeStore();
 
 const imageStyle = computed(() => {
   const { x, y } = BUILDING_CENTERS[props.place];
-  return { transform: `translate(${-x}%, ${-y}%)` };
+  return {
+    transform: `translate(${-x}%, ${-y}%)`,
+    // 가운데에서 가까운 쪽 끝까지가 화면 절반보다 넓어야 띠가 비지 않는다.
+    "--cover": 50 / Math.min(x, 100 - x),
+  };
 });
 </script>
 
@@ -84,6 +88,12 @@ const BUILDING_CENTERS: Record<BuildingSlug, { x: number; y: number }> = {
   height: 52rem;
 }
 
+.building-scene--scene .building-scene__image {
+  /* 그림은 16:9 */
+  width: max(calc(52rem * 16 / 9), calc(var(--cover) * 100%));
+  height: auto;
+}
+
 .building-scene--card .building-scene__image {
   height: 44rem;
 }
@@ -104,6 +114,7 @@ const BUILDING_CENTERS: Record<BuildingSlug, { x: number; y: number }> = {
   }
 
   .building-scene--scene .building-scene__image {
+    width: auto;
     height: 190%;
   }
 }

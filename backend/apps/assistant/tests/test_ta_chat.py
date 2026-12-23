@@ -1127,6 +1127,22 @@ def _system_prompt(hint_level: int) -> str:
     return messages[0]["content"]
 
 
+def test_ta_prompt_uses_screen_results_and_plain_text_math() -> None:
+    state = {"type": "cpu_scheduler", "result": {"avg_wait": 10.8, "longest_wait": ["P2", "P5"]}}
+    system, user = chat.build_ta_messages(
+        question="평균 대기 시간이 얼마예요?",
+        hint_level=3,
+        hits=[],
+        history=[],
+        experiment=None,
+        effective_simulator_state=state,
+    )
+    assert "rival_result" in system["content"]
+    assert "LaTeX 문법(\\frac, \\text, $ 등)" in system["content"]
+    assert "이전 대화에서 조교가 한 질문에 학생이 답한 것이면" in system["content"]
+    assert '"avg_wait":10.8,"longest_wait":["P2","P5"]' in user["content"]
+
+
 def test_ta_hint_level_1_prompt_asks_for_questions_only() -> None:
     prompt = _system_prompt(1)
     for rule in (
@@ -1139,18 +1155,23 @@ def test_ta_hint_level_1_prompt_asks_for_questions_only() -> None:
         assert rule in prompt
 
 
-def test_ta_hint_level_2_and_3_prompts_are_unchanged() -> None:
-    assert (
-        "2단계(개념 힌트): 정답을 직접 말하지 말고, 관련된 핵심 CS 개념과 실험에서 "
-        "관찰할 포인트를 안내해 주세요.\n"
-    ) in _system_prompt(2)
+def test_ta_hint_level_2_prompt_ends_with_a_question_and_keeps_the_answer() -> None:
+    prompt = _system_prompt(2)
+    for rule in ("세 문장 안으로", "결론을 대신 내리지 말고", "질문으로 끝내세요"):
+        assert rule in prompt
+
+
+def test_ta_hint_level_3_prompt_is_unchanged() -> None:
     assert (
         "3단계(정답과 설명): 정답을 먼저 말하고 이유를 차례로 설명하되, "
         "'1단계'처럼 단계 이름이 붙은 제목이나 큰 제목(#)은 쓰지 말고, "
         "참고한 실험 절 제목을 함께 안내해 주세요.\n"
     ) in _system_prompt(3)
-    for level in (2, 3):
-        assert "물음표" not in _system_prompt(level)
+
+
+@pytest.mark.parametrize("level", [2, 3])
+def test_ta_questions_only_rule_stays_in_hint_level_1(level: int) -> None:
+    assert "물음표" not in _system_prompt(level)
 
 
 # --- Semantic cache serves only the same question (06-ai.md §4) -------------------------------

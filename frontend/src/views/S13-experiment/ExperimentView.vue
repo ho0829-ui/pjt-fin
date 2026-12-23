@@ -32,6 +32,7 @@ import { BUILDING_SLUGS, buildingColorVar, type BuildingSlug } from "@/styles/to
 
 import AssignmentBanner from "./AssignmentBanner.vue";
 import { extractValidLastState, resolveStartState } from "./configPriority";
+import { readSharedSetup } from "./sharedSetup";
 import ExperimentIntroStep from "./ExperimentIntroStep.vue";
 import ExperimentQuizStep from "./ExperimentQuizStep.vue";
 import ExperimentResultStep from "./ExperimentResultStep.vue";
@@ -844,6 +845,13 @@ async function loadExperiment(): Promise<void> {
     labProgress.value = loadedLab;
     // 연구동에서 보던 방 그대로 시작하고, 그 뒤에 들어온 물건만 새로 보여 준다.
     shownRoomStage.value = roomStage.value;
+
+    // 라운지 글에서 설정을 들고 왔으면 설명을 건너뛰고 그 설정으로 연다.
+    const shared = assignment.value ? null : readSharedSetup(detail.type_key);
+    if (shared) {
+      reentryState.value = shared as unknown as SimulatorState;
+      goToStep(2);
+    }
 
     if (authStore.isAuthenticated) {
       void sendProgressSave({ status: "in_progress" });

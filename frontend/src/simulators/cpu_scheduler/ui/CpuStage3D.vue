@@ -10,6 +10,8 @@ import { type CpuStageHandle, createCpuStage } from "./createCpuStage";
 /** 3D 스케줄링 무대의 캔버스. 3D를 못 쓰면 `unavailable`을 알려 평면 그림으로 돌아가게 한다. */
 const props = defineProps<{
   lanes: readonly CpuSchedulerResult[];
+  /** 간판에 적을 이름. 없으면 알고리즘 이름 */
+  signs?: readonly string[];
   tick: number;
   playing: boolean;
   intervalMs: number;
@@ -24,6 +26,7 @@ let unmounted = false;
 function push(): void {
   stage?.update({
     lanes: props.lanes,
+    signs: props.signs,
     tick: props.tick,
     playing: props.playing,
     intervalMs: props.intervalMs,
@@ -49,7 +52,9 @@ onMounted(async () => {
   }
 });
 
-watch(() => [props.lanes, props.tick, props.playing, props.intervalMs], push, { flush: "sync" });
+watch(() => [props.lanes, props.signs, props.tick, props.playing, props.intervalMs], push, {
+  flush: "sync",
+});
 
 onBeforeUnmount(() => {
   unmounted = true;

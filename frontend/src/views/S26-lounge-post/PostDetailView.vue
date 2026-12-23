@@ -36,6 +36,8 @@ import {
 import PostCategoryBadge from "../S22-lounge/PostCategoryBadge.vue";
 import SimulatorStatePreview from "../S22-lounge/SimulatorStatePreview.vue";
 import CommentItem from "./CommentItem.vue";
+import { sharedCpuConfig } from "./sharedCpu";
+import SharedCpuExperiment from "./SharedCpuExperiment.vue";
 
 interface CommentThread {
   comment: LoungeComment;
@@ -49,6 +51,8 @@ const authStore = useAuthStore();
 const postId = computed(() => parsePostId(route.params.id));
 
 const post = ref<PostDetail | null>(null);
+const CPU_EXPERIMENT_SLUG = "cpu-scheduling";
+const sharedConfig = computed(() => sharedCpuConfig(post.value?.simulator_state));
 const loading = ref(true);
 const notFound = ref(false);
 const loadError = ref<ApiError | null>(null);
@@ -463,9 +467,15 @@ onBeforeUnmount(() => {
             </div>
           </header>
 
-          <SimulatorStatePreview v-if="post.simulator_state" :state="post.simulator_state" />
-
           <MarkdownView :source="post.body" class="post-body" />
+
+          <SharedCpuExperiment
+            v-if="sharedConfig"
+            :key="post.id"
+            :config="sharedConfig"
+            :slug="CPU_EXPERIMENT_SLUG"
+          />
+          <SimulatorStatePreview v-else-if="post.simulator_state" :state="post.simulator_state" />
 
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
             <button
