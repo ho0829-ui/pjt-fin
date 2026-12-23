@@ -28,6 +28,14 @@ export interface CampusSceneOptions {
   onFrame?: (nowMs: number) => void;
 }
 
+/** 발표 화면의 카메라. 목표까지 다가간 뒤에도 아주 천천히 돈다. */
+export interface CampusShot {
+  /** 다가갈 건물의 map_slot. null이면 캠퍼스 전체 */
+  slot: string | null;
+  /** 다가가는 데 걸리는 시간 */
+  ms: number;
+}
+
 export interface CampusSceneHandle {
   setNight(night: boolean): void;
   setHighlight(slot: string | null): void;
@@ -35,11 +43,18 @@ export interface CampusSceneHandle {
   /** 건물 쪽으로 다가간다. 끝나면 resolve */
   flyTo(slot: string): Promise<void>;
   resetView(): void;
+  /** null이면 지도 기본 시점으로 돌아간다. */
+  setShot(shot: CampusShot | null): void;
   dispose(): void;
 }
 
 const HIGHLIGHT_GAIN = 1.35;
 const FLY_MS = 750;
+/** 발표 카메라가 좌우로 도는 폭(rad)과 빠르기(rad/s) */
+const SHOT_YAW = 0.22;
+const SHOT_YAW_SPEED = 0.16;
+const UP = new THREE.Vector3(0, 1, 0);
+
 interface Zone {
   object: THREE.Object3D;
   materials: THREE.MeshBasicMaterial[];
@@ -97,6 +112,10 @@ export function createCampusScene(
     lookTo: THREE.Vector3;
     done: () => void;
   } | null = null;
+
+  let shot:
+    (CampusShot & { start: number | null; from: THREE.Vector3; lookFrom: THREE.Vector3 }) | null =
+    null;
 
   // --- 자동차·사람·신호등 --- 모션 줄이기에서는 두지 않는다.
   const life: CampusLife | null = options.prefersReducedMotion ? null : createCampusLife();
@@ -266,6 +285,27 @@ export function createCampusScene(
     }
   }
 
+  const homeOffset = homePosition.clone().sub(homeTarget);
+  const shotOffset = new THREE.Vector3();
+  const shotTarget = new THREE.Vector3();
+
+  function updateShot(now: number): void {
+    if (!shot) return;
+    shot.start ??= now;
+    const elapsed = now - shot.start;
+    const zone = shot.slot ? zones.get(shot.slot) : undefined;
+    shotOffset.copy(homeOffset);
+    if (zone) shotOffset.setLength(zone.size * 1.35);
+    else shotOffset.multiplyScalar(0.86);
+    shotOffset.applyAxisAngle(UP, SHOT_YAW * Math.sin((elapsed / 1000) * SHOT_YAW_SPEED));
+    shotTarget.copy(zone?.center ?? homeTarget);
+    const t = easeInOut(Math.min(1, elapsed / shot.ms));
+    viewTarget.lerpVectors(shot.lookFrom, shotTarget, t);
+    camera.position.lerpVectors(shot.from, shotOffset.add(shotTarget), t);
+    camera.lookAt(viewTarget);
+    needsRender = true;
+  }
+
   function tick(now: number): void {
     if (disposed) return;
     rafId = requestAnimationFrame(tick);
@@ -275,6 +315,7 @@ export function createCampusScene(
       pendingHover = null;
     }
     updateFly(now);
+    updateShot(now);
     if (life) {
       life.update(now);
       motionStart ??= now;
@@ -356,8 +397,17 @@ export function createCampusScene(
         };
       });
     },
+    setShot(next) {
+      if (!next || options.prefersReducedMotion) {
+        if (shot) this.resetView();
+        return;
+      }
+      fly = null;
+      shot = { ...next, start: null, from: camera.position.clone(), lookFrom: viewTarget.clone() };
+    },
     resetView() {
       fly = null;
+      shot = null;
       camera.position.copy(homePosition);
       viewTarget.copy(homeTarget);
       camera.lookAt(viewTarget);

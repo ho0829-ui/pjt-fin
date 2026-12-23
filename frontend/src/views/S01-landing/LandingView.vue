@@ -7,6 +7,7 @@ import { getGoldenBellEvents, type GbEvent } from "@/api/goldenBell";
 import BuildingScene from "@/components/BuildingScene.vue";
 import ServiceLogo from "@/components/ServiceLogo.vue";
 import { useAuthStore } from "@/stores/auth";
+import { useDemoStore } from "@/stores/demo";
 import { buildingColorVar } from "@/styles/tokens";
 import {
   GOLDEN_BELL_POLL_INTERVAL_MS,
@@ -28,7 +29,8 @@ const LandingIntro = defineAsyncComponent(() => import("./intro/LandingIntro.vue
 const auth = useAuthStore();
 
 const introAvailable = canPlayIntro();
-const introOpen = ref(shouldAutoPlayIntro());
+// 발표 화면에서는 첫 장면을 넘길 때 튼다.
+const introOpen = ref(!useDemoStore().active && shouldAutoPlayIntro());
 /** 버튼으로 직접 튼 것인지. 이때만 못 튼 까닭을 알려 준다. */
 const introRequested = ref(false);
 const introProblem = ref<string | null>(null);
@@ -126,7 +128,7 @@ onBeforeUnmount(() => {
   <div class="s01 d-flex flex-column flex-grow-1" data-testid="view-s01">
     <LandingIntro v-if="introOpen" :requested="introRequested" @done="closeIntro" />
     <section class="s01-hero" aria-labelledby="s01-title">
-      <div class="s01-hero__inner page-body d-flex flex-column justify-content-end gap-3">
+      <div class="s01-hero__inner page-body d-flex flex-column gap-3">
         <p class="s01-hero__eyebrow small fw-semibold mb-0" data-testid="s01-eyebrow">
           <span class="s01-hero__dot" aria-hidden="true" />
           AI 기반 인터랙티브 CS 실험 캠퍼스
@@ -136,7 +138,7 @@ onBeforeUnmount(() => {
         </h1>
         <p class="s01-hero__tagline mb-0" data-testid="s01-tagline">{{ SERVICE_TAGLINE }}</p>
 
-        <div class="d-flex flex-wrap gap-2 mt-2" data-testid="s01-actions">
+        <div class="s01-hero__actions d-flex flex-wrap gap-2 mt-2" data-testid="s01-actions">
           <!--
             캠퍼스 링크는 로그인 여부와 상관없이 같으므로 세션 복구를 기다리지 않고 같은 문구로 둔다.
             로그인 버튼만 복구가 끝날 때까지 같은 크기의 숨은 자리로 둔다(떴다 사라지지 않게).
@@ -233,11 +235,11 @@ onBeforeUnmount(() => {
   /* 아래 소개 카드가 첫 화면에 함께 보일 만큼만 남긴다. */
   min-height: max(30rem, calc(100dvh - 24rem));
   background-image:
-    linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--color-base) 94%, transparent) 0%,
-      color-mix(in srgb, var(--color-base) 82%, transparent) 32%,
-      transparent 68%
+    radial-gradient(
+      ellipse 58% 62% at 50% 50%,
+      color-mix(in srgb, var(--color-base) 90%, transparent) 0%,
+      color-mix(in srgb, var(--color-base) 78%, transparent) 48%,
+      transparent 100%
     ),
     var(--campus-poster);
   background-size: cover;
@@ -260,8 +262,36 @@ onBeforeUnmount(() => {
 }
 
 .s01-hero__inner {
+  justify-content: flex-end;
   padding-top: 4rem;
   padding-bottom: 3rem;
+}
+
+/* 넓은 화면에서는 인트로의 로고가 있던 가운데에서 이어진다. */
+@media (min-width: 768px) {
+  .s01-hero__inner {
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 4rem;
+    text-align: center;
+  }
+
+  .s01-hero__inner .s01-hero__eyebrow,
+  .s01-hero__inner .s01-hero__notice {
+    align-self: center;
+  }
+
+  .s01-hero__inner .s01-hero__title {
+    font-size: clamp(4rem, 8vw, 7rem);
+  }
+
+  .s01-hero__inner .s01-hero__tagline {
+    font-size: clamp(1.3rem, 2vw, 1.75rem);
+  }
+
+  .s01-hero__actions {
+    justify-content: center;
+  }
 }
 
 /* 조감도의 밝은 부분 위에서도 대비가 4.5 이상이 되도록 어두운 바탕을 깐다. */

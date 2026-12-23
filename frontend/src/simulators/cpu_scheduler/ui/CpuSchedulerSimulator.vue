@@ -10,11 +10,11 @@ import {
 } from "vue";
 
 import { SIMULATORS, type SimulatorConfigInput } from "@/simulators";
-import type {
-  CpuAlgorithm,
-  CpuSchedulerConfig,
-  CpuSchedulerResult,
-  CpuSchedulerState,
+import {
+  type CpuAlgorithm,
+  type CpuSchedulerConfig,
+  type CpuSchedulerResult,
+  type CpuSchedulerState,
 } from "@/simulators/cpu_scheduler";
 
 import {
@@ -206,11 +206,16 @@ watch(
 );
 /** 줄마다 지금까지 쌓인 기다림. 막대 길이로 견준다. */
 const waitBars = computed(() => {
-  const bars = stageLanes.value.map((result) => ({
-    algorithm: result.config.algorithm,
-    wait: cpuLaneAt(result, currentTick.value).totalWait,
-    average: result.avg_wait,
-  }));
+  const bars = stageLanes.value.map((result) => {
+    const { actors, totalWait } = cpuLaneAt(result, currentTick.value);
+    return {
+      algorithm: result.config.algorithm,
+      wait: totalWait,
+      average: result.avg_wait,
+      done: actors.filter(({ place }) => place === "done").length,
+      total: actors.length,
+    };
+  });
   const full = Math.max(1, ...stageLanes.value.map((r) => r.avg_wait * r.processes.length));
   return bars.map((bar) => ({ ...bar, percent: Math.min(100, (bar.wait / full) * 100) }));
 });
@@ -455,6 +460,7 @@ function getSimulatorState(): CpuSchedulerState | null {
   return SIMULATORS.cpu_scheduler.toSimulatorState(
     simulationResult.value,
     Math.min(currentTick.value, makespan.value),
+    isFinished.value ? compareResult.value : null,
   );
 }
 
@@ -660,6 +666,15 @@ defineExpose({
               <strong class="wait-bar__value font-mono">
                 {{ isFinished ? bar.average.toFixed(2) : bar.wait }}
               </strong>
+              <span
+                v-if="waitBars.length > 1"
+                class="wait-bar__done"
+                :data-testid="`cpu-done-${bar.algorithm}`"
+                :data-done="bar.done"
+              >
+                <i v-for="n in bar.total" :key="n" :class="{ 'is-done': n <= bar.done }" />
+                끝난 작업 {{ bar.done }} / {{ bar.total }}
+              </span>
             </div>
             <span v-if="isFinished && simulationResult && !compareResult" class="wait-note">
               평균 반환 {{ simulationResult.avg_turnaround.toFixed(2) }} · 문맥 교환
@@ -1463,6 +1478,32 @@ defineExpose({
 
 .wait-bar__value {
   text-align: right;
+}
+
+/* 둘 다 같은 때 모두 끝나므로, 짧은 작업이 언제 끝났는지를 따로 보여 준다. */
+.wait-bar__done {
+  display: flex;
+  grid-column: 2 / -1;
+  gap: 0.25rem;
+  align-items: center;
+  margin-top: -0.25rem;
+  color: var(--color-ink-muted);
+}
+
+.wait-bar__done i {
+  width: 0.75rem;
+  height: 0.75rem;
+  background-color: var(--color-line);
+  border-radius: 0.25rem;
+  transition: background-color 0.3s ease;
+}
+
+.wait-bar__done i.is-done {
+  background-color: var(--logo-green);
+}
+
+.wait-bar__done i:last-of-type {
+  margin-right: 0.25rem;
 }
 
 .wait-note {
