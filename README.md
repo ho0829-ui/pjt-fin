@@ -1,4 +1,4 @@
-# [서비스 이름] — AI 기반 인터랙티브 CS 실험 캠퍼스
+# 컴원정 — AI 기반 인터랙티브 CS 실험 캠퍼스
 
 > 시뮬레이터로 직접 실험하고, AI 조교·지도교수와 맞춤형 실험 추천이 이해를 이끄는 CS 학습 플랫폼.
 > Django 5.2 + DRF, Vue 3 SPA + Bootstrap 5.3 + Axios, Django Channels·Celery, 내부 전용 FastAPI AI 프록시로 구현한다.
@@ -15,7 +15,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 | 2 | [`CLAUDE.md`](CLAUDE.md) | 프로젝트 개요, 팀·작업 방식, DoD, 용어 |
 | 3 | [`docs/ownership.md`](docs/ownership.md) | 경로별 담당 (🔒 공용 영역, Django 13앱, Vue 뷰, `ai-proxy/`) |
 | 4 | [`docs/handoff-checklist.md`](docs/handoff-checklist.md) | v2 시작 전 체크리스트, 주의사항, 미정 항목 |
-| 5 | [`docs/spec/00-overview.md`](docs/spec/00-overview.md) | 프로젝트 요약, 관통 요구사항 대응, 결정 기록(D01~D57), 미결 목록 |
+| 5 | [`docs/spec/00-overview.md`](docs/spec/00-overview.md) | 프로젝트 요약, 관통 요구사항 대응, 결정 기록(D01~D64), 미결 목록 |
 | 6 | [`docs/spec/01-scope.md`](docs/spec/01-scope.md) | 연구동·시설, 요구사항 표(F1301~F1319·NF1301~NF1311), 추천·실데이터·범위 축소 순서 |
 | 7 | [`docs/spec/02-architecture.md`](docs/spec/02-architecture.md) | v2 시스템 아키텍처, 저장소 구조, 로컬 worktree 격리, ADR |
 | 8 | [`docs/spec/03-database.md`](docs/spec/03-database.md) | Django 13앱·모델 대응표, DB 스키마, Redis 키 |
@@ -42,13 +42,14 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 - 로컬 인프라(Postgres 16 `pgvector`, Redis, Mailpit)는 메인 체크아웃에서 `docker compose up -d`로 머신당 1벌만 공유하고, worktree마다 별도 DB(`campus_<worktree 이름>`)·Redis DB 번호·포트 슬롯을 사용한다([`docs/spec/02-architecture.md`](docs/spec/02-architecture.md)).
 - **백엔드 실행 방법**: [`backend/README.md`](backend/README.md) 참고 (`cd backend && uv sync --locked && uv run python -m config.daphne_server -b 0.0.0.0 -p ${BACKEND_PORT:-8000} config.asgi:application`).
 - **AI 프록시 실행 방법**: [`ai-proxy/README.md`](ai-proxy/README.md) 참고 (`cd ai-proxy && uv sync --locked && uv run uvicorn app.main:app --host 127.0.0.1 --port ${AI_PROXY_PORT:-8001} --reload`, GMS 연결 점검은 `uv run python -m app.check`).
-- **프론트엔드 실행 방법**: F-SHELL Vue 3 뼈대 PR 병합 후 `frontend/README.md`를 참고한다.
+- **프론트엔드 실행 방법**: `cd frontend && pnpm install && pnpm dev` (http://localhost:5173). 전체 순서는 아래 7절을 본다.
+- **배포 방법**: [`docs/deploy-ec2.md`](docs/deploy-ec2.md)
 
 ---
 
 ## 관통 프로젝트 제출 README
 
-> 기준: GitHub `main`(2026-12-22, #73까지) + 발표 전 병합 예정 PR. 병합 예정 PR에 기대는 항목에는 `PR #N 병합 후 확인` 주석을 달았다.
+> 기준: GitHub `main`(2026-12-23, #142까지). 배포 주소: <https://comwonjeong.duckdns.org>
 > 상태 표기: ✅ 구현 · 🟡 일부 구현 · ⏸ 보류(이번 제출 범위 밖)
 
 ### 1. 팀원 정보 및 업무 분담
@@ -59,7 +60,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 | B | 최기영 | `kyzxyzxyz` | Vue 셸·디자인 시스템, 지도·3D 연구실, 실험·퀴즈·시뮬레이터, 단말기, 내 연구실, 학회장·팔로우, 추천(F-REC), 학습 데이터(F-DATA) |
 
 - 처음 분담은 [`docs/spec/10-roles-schedule.md`](docs/spec/10-roles-schedule.md)(A 23화면 · B 20화면)와 [`docs/ownership.md`](docs/ownership.md)를 따랐다.
-- **12/13~12/20에는 A가 B 담당분을 맡았다.** B가 쓴 작업 지시서([`docs/planning/work-orders/`](docs/planning/work-orders/))대로 A가 구현해 병합했고, B는 병합된 PR을 지시서와 대조해 확인했다([`docs/worklog/kiyoung/2026-12-19.md`](docs/worklog/kiyoung/2026-12-19.md)).
+- **12/13~12/20에는 A가 B 담당분을 맡았다.** B가 쓴 작업 지시서([`docs/planning/work-orders/`](docs/planning/work-orders/))대로 A가 구현해 병합했고, B는 병합된 PR을 지시서와 대조해 확인했다([`docs/worklog/kiyoung/2026-12-19.md`](docs/worklog/kiyoung/2026-12-19.md)). 12/21부터 B가 다시 구현을 맡아 캠퍼스 지도와 3D 연구실의 디자인, 커뮤니티·시뮬레이터 화면을 만들었다.
 - 병합 기록 기준 실제 담당:
 
 | 기능 ID / 화면 | 원래 담당 | 실제 구현 (PR) |
@@ -71,12 +72,19 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 | F-LAB 실험·퀴즈 API, S13 실험, S14 결과 | B | A (#47, #54, #58) |
 | F-REC 추천 API·팔로우 신호 | B | A (#55, #57) |
 | F-CONF 학회장·팔로우 API | B | A (#56) |
-| S10 캠퍼스 지도, S12 3D 연구실 | B | A (#60, #59) |
+| S10 캠퍼스 지도, S12 3D 연구실 (첫 구현) | B | A (#60, #59) |
+| 연구동 4곳 3D 방 모델, 캠퍼스 지도 새 건물·움직임, 호수 공원 | B | B (#89, #99, #105, #113, #125) |
+| 완료한 실험만큼 채워지는 연구실, 서비스 이름·로고 | B | B (#132, #133, #137, #127, #135) |
 | F-CONF 커뮤니티 샘플 fixture, S23 학회장 갤러리, F-MYLAB `/me/lab` | B | B (#62, #63, #67) |
-| T2 조교 채팅, T3 과제함, S22·S26·S27 라운지, S01 랜딩 | A | A (#70, #72, #71, #73) <!-- PR #70·#71 병합 후 확인 --> |
-| S30 연구원 프로필, T7 관심사 문답, S20 내 연구실 | B | B (#64, #66, #75) <!-- PR #64·#66 병합 후 확인, #75는 병합 여부 확인 --> |
+| T2 조교 채팅, T3 과제함, S22·S26·S27 라운지, S01 첫 화면 | A | A (#70, #72, #71, #73) |
+| S30 연구원 프로필, T7 관심사 문답, S20 내 연구실 | B | B (#64, #66, #75) |
+| 시뮬레이터 화면 `db_index`·`hash_table` | B | B (#91) |
+| 시뮬레이터 화면 `url_journey`, 3D 실험 무대·첫 화면 인트로 | B | A (#82, #139~#141) |
+| DB·자료구조 실험 12개, 강의 영상 보강 | B | A (#102, #106, #117 / #104, #122) |
+| S28·S29 학회 제출물 상세·제출 | B | A (#118) |
+| S21 도서관, S24 관제실, A1~A4 관리자, F-INFRA 배포 | A | A (#108·#109, #120, #119, #126) |
 
-- 병합된 PR 수(2026-12-22, #73까지): `ho0829-ui` 52개 · `kyzxyzxyz` 14개. v1(FastAPI) 시기 PR(#1~#31)을 포함한다.
+- 병합된 PR 수(2026-12-23, #142까지): `ho0829-ui` 105개 · `kyzxyzxyz` 30개. v1(FastAPI) 시기 PR(#1~#31)을 포함한다.
 
 ### 2. 목표 서비스 및 실제 구현 정도
 
@@ -84,24 +92,24 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 
 | 번호 | 요구사항 | 상태 | 근거 |
 |---|---|---|---|
-| F1301 | 실험 추천 | ✅ | `recommendations` 앱 4신호·콜드 스타트·클릭 로그(#55·#57), S14 다음 실험 추천(#58). T7(#66)·S26(#71) 위젯은 병합 대기, T1 오늘의 추천은 ⏸ <!-- PR #66·#71 병합 후 확인 --> |
-| F1302 | 외부 API 활용 | ✅ | GMS(`ai-proxy/` #42), Google OAuth PKCE(#35·S06 #53), YouTube Data API v3(영상 86개 #61), MediaWiki API(개념 600개 #46) |
-| F1303 | 연구원 커뮤니티 | 🟡 | 라운지 API(#44)·학회장/팔로우 API(#56)·샘플(#62)·S23(#63). S22·S26·S27(#71)·S30(#64) 병합 대기. S28·S29·A2 화면, 라운지 개념·실험 태그(2단계) ⏸ <!-- PR #64·#71 병합 후 확인 --> |
+| F1301 | 실험 추천 | ✅ | `recommendations` 앱 4신호·콜드 스타트·클릭 로그(#55·#57), S14 다음 실험(#58), T7 관심사 문답(#66), S26 관련 실험(#71), T1 오늘의 추천(#99·#112) |
+| F1302 | 외부 API 활용 | ✅ | GMS(`ai-proxy/` #42), Google OAuth PKCE(#35·S06 #53), YouTube Data API v3(영상 354개 #61·#104·#122), MediaWiki API(개념 579개 #46) |
+| F1303 | 연구원 커뮤니티 | ✅ | 라운지 목록·상세·작성(#44·#71), 학회장 갤러리·상세·제출(#56·#63·#118), 연구원 프로필·팔로우(#64), 관리자 검수(#119), 샘플(#62). 라운지 개념·실험 태그(2단계)만 ⏸ |
 | F1304 | RESTful 원칙 | ✅ | `/api/v1/` 리소스 URL, `http_method_names` 제한, `{data, meta}`·`{error}` 통일, 커서 페이지네이션 (5절) |
-| F1305 | 서비스 배포 (선택) | ⏸ | AWS 배포(F-INFRA) 미진행. 로컬 시연으로 대체 (7절) |
-| F1306 | 회원·인증 | ✅ | 가입·이메일 인증·비밀번호 재설정·Google·refresh 회전(#35), S02~S06(#53), 골든벨 게스트 토큰(백엔드). T6 설정 화면 ⏸ |
-| F1307 | 캠퍼스 지도 | 🟡 | S10 조감도·건물 핀·골든벨 배너·모바일 목록(#60), 접속자 WS `/ws/campus/`(#37). 지도 위 접속자 캐릭터 표시, S25 공사 부지 화면 ⏸ |
-| F1308 | 3D 연구실 | 🟡 | S12 실험대 배치·연구동 스킨 4종·품질 단계·2D 대체(#59, 기본 도형). S11 진입 전환 영상 ⏸ |
-| F1309 | 실험·시뮬레이터 | 🟡 | S13 설명→예측→조작→결과(#54). 엔진 4종 이식(#52), 화면은 `cpu_scheduler`·`panel`만. `url_journey`·`db_index`·`hash_table` 화면 ⏸. 실험 콘텐츠 12/24개(os·network) |
-| F1310 | 퀴즈·학습 기록 | 🟡 | 채점·힌트 단계·진행도 API(#47), `/me/progress`·`/me/lab`(#67). T4 학습 노선도 ⏸ |
-| F1311 | AI 조교 | ✅ | RAG·힌트 3단계·SSE·예산 초과 정적 힌트(#50), T2·S13 조교 패널(#70) <!-- PR #70 병합 후 확인 --> |
+| F1305 | 서비스 배포 (선택) | ✅ | AWS EC2 1대에 Docker Compose로 배포, HTTPS(#126). <https://comwonjeong.duckdns.org> (7절) |
+| F1306 | 회원·인증 | ✅ | 가입·이메일 인증·비밀번호 재설정·Google·refresh 회전(#35), S02~S06(#53), T6 설정(#99), 골든벨 게스트 토큰(백엔드) |
+| F1307 | 캠퍼스 지도 | 🟡 | S10 3D 조감도·건물 안내·낮밤 전환(#60·#99·#113·#125), 접속자 WS `/ws/campus/`(#37). S25 공사 부지 화면 ⏸ |
+| F1308 | 3D 연구실 | 🟡 | 연구동 4곳의 3D 방 모델(#89·#105), 완료한 실험 수만큼 물건이 채워지는 8단계 연구실(#132·#137), 품질 단계·2D 대체(#59). S11 진입 전환 영상 ⏸ |
+| F1309 | 실험·시뮬레이터 | ✅ | 실험 24개 모두 공개(연구동마다 6개). S13 설명→실험→문제→결과(#54·#139). 시뮬레이터 화면 5종 `cpu_scheduler`·`url_journey`(#82)·`db_index`·`hash_table`(#91)·`panel`. CPU 스케줄링·페이지 교체·그래프 탐색·TCP는 3D 실험 무대(#139~#141) |
+| F1310 | 퀴즈·학습 기록 | ✅ | 채점·힌트 단계·진행도 API(#47), `/me/progress`·`/me/lab`(#67), T4 학습 노선도(#99) |
+| F1311 | AI 조교 | ✅ | RAG·힌트 3단계·SSE·예산 초과 정적 힌트(#50), T2·S13 조교 패널(#70), 조교 평가 질문과 `eval_rag` 명령(#110) |
 | F1312 | 지도교수 | ✅ | 오개념 과제·SM-2 복습(#49), T3 과제함·오늘 복습(#72) |
-| F1313 | CS 골든벨 | 🟡 | 백엔드: Lua 즉시 채점·Channels WS·Celery 확정(#36·#40). **G1~G7·A1 화면 ⏸** |
-| F1314 | 연구원 단말기 | 🟡 | 단말기 프레임, T3 과제함(#72). T2(#70)·T7(#66) 병합 대기. T1·T4·T5·T6 ⏸ <!-- PR #66·#70 병합 후 확인 --> |
-| F1315 | 내 연구실 | 🟡 | `GET /me/lab`(#67). S20 화면은 PR #75(열림) |
-| F1316 | 도서관 | ⏸ | `library` 앱 비어 있음(F-LIB 백엔드 포함), S21 ⏸. 검색 모듈(`assistant/rag.py`)과 영상 데이터는 준비됨 |
-| F1317 | 관제실 | 🟡 | 지표·캐시 끄기 API(#45). **S24 화면 ⏸** |
-| F1318 | 관리자 | 🟡 | API만: 콘텐츠 동기화·AI 점검(`/admin/content/sync`, `/admin/ai/check`), 학회 검수(#56), 골든벨 관리(#36). **A1~A4 화면 ⏸** |
+| F1313 | CS 골든벨 | 🟡 | 백엔드: Lua 즉시 채점·Channels WS·Celery 확정(#36·#40). A1 회차 관리 화면(#119). **G1~G7 진행 화면 ⏸** |
+| F1314 | 연구원 단말기 | ✅ | T1 홈·T4 학습 노선도·T5 내 연구실 요약·T6 설정(#99), T2 조교(#70), T3 과제함(#72), T7 관심사 문답(#66) |
+| F1315 | 내 연구실 | ✅ | `GET /me/lab`(#67), S20 요약·진행도·풀이 기록·게시글·제출물·팔로우(#75) |
+| F1316 | 도서관 | ✅ | 검색·문서 API(#108), S21 검색·문서 읽기 화면(#109). 실험 문서와 위키백과 개념을 함께 찾고 출처·라이선스를 보여 준다 |
+| F1317 | 관제실 | ✅ | 지표·캐시 끄기 API(#45), S24 화면(#120): 5초마다 지표 갱신, 캐시를 켰을 때와 껐을 때의 응답 시간 비교 |
+| F1318 | 관리자 | 🟡 | A1 골든벨 회차·A2 학회 검수·A3 콘텐츠 동기화·A4 AI 연결 상태(#119). 골든벨 시작 버튼은 진행 화면이 없어 두지 않음 |
 | F1319 | 모의 면접장 (선택) | ⏸ | S25 공사 부지 화면 ⏸ |
 
 **비기능 요구사항 (NF1301~NF1311)**
@@ -110,10 +118,10 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 |---|---|---|---|
 | NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, GitLab `13-pjt` 동기화 (8절) |
 | NF1302 | API Key 관리 | ✅ | `.env`(`.env.example`만 커밋), GMS 키는 `ai-proxy/` 안에서만 사용, Vue는 공개 값만 `VITE_`, gitleaks(CI·pre-commit) |
-| NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,656개(아래 표). 퀴즈 200개 목표는 미달(36개) |
-| NF1304 | 페이지 다양성 | ✅ | 라우트 43개 등록, `main`에 실제 화면 15개(S01~S06·S10·S12·S13·S14·S23·T3·E01~E03) + 열린 PR 7개(T2·S22·S26·S27·S30·T7·S20), 커뮤니티 샘플 fixture |
-| NF1305 | 응답 속도 | 🟡 | 공개 GET 9개 Redis 응답 캐시(D54), three.js 동적 import로 첫 화면 분리(#59). 2.5초·fps 실측 기록 없음 <!-- TODO(A): 실측 수치 --> |
-| NF1306 | 대규모 동시 접속 | 🟡 | k6 스크립트 [`loadtest/k6/golden_bell.js`](loadtest/k6/golden_bell.js), Channels Redis 레이어·IP 상한·드레이닝(#37). 부하 결과 기록 없음 <!-- TODO(A): k6 결과 --> |
+| NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,858개(아래 표). 퀴즈 200개 목표는 미달(72개) |
+| NF1304 | 페이지 다양성 | ✅ | 화면 43개 중 34개 구현. 남은 9개는 S11 진입 전환, S25 공사 부지, G1~G7 골든벨 진행. 커뮤니티 샘플 fixture |
+| NF1305 | 응답 속도 | ✅ | 배포 서버 실측: 지도 첫 화면 0.85초(목표 2.5초), 일반 API p95 36~73ms(목표 200ms, 도서관 검색만 399ms), 3D 58~60fps(M2 Mac). 공개 GET 9개 Redis 응답 캐시(D54). 측정 기록 PR #143 |
+| NF1306 | 대규모 동시 접속 | 🟡 | 로컬에서 동시 200명: 응답 p95 31ms, 실패 0건(PR #143). Channels Redis 레이어·IP 상한·드레이닝(#37). 배포 서버와 골든벨([`loadtest/k6/golden_bell.js`](loadtest/k6/golden_bell.js)) 동시 접속은 재지 않음 |
 | NF1307 | 인증·남용 방지 | ✅ | refresh 회전·재사용 감지, 요청 제한(로그인·퀴즈·AI·골든벨·커뮤니티 쓰기·추천 클릭), CORS·Origin 검사, WS `OriginValidator`, DOMPurify |
 | NF1308 | AI 예산 | ✅ | 일일 토큰 예산(`ai-proxy`), 사용자 일일 30회·분당 10회, 의미 캐시, 목업 모드 (6절) |
 | NF1309 | 테스트·CI | ✅ | [`ci.yml`](.github/workflows/ci.yml) 필수 체크: ruff·pytest(백엔드·`ai-proxy`), 마이그레이션 검사, OpenAPI 스키마 검증, ESLint·타입·Vitest·빌드(프런트), gitleaks, Docker 빌드 |
@@ -124,21 +132,19 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 
 | 데이터 | 개수 | 파일 | 출처 · 라이선스 |
 |---|---|---|---|
-| CS 개념 | 600 (os 137 · network 123 · db 111 · ds 107 · 미분류 122) | [`backend/fixtures/concepts.json`](backend/fixtures/concepts.json) | 한국어 위키백과(MediaWiki API), 개념마다 `source_url`·CC BY-SA 4.0 저장 |
-| 개념 선후 관계 | 970 | [`backend/fixtures/concept_links.json`](backend/fixtures/concept_links.json) | 위키백과 문서 링크 기반 |
-| 강의 영상 | 86 (실험 연계 33 · 핵심 개념 53) | [`backend/fixtures/videos.json`](backend/fixtures/videos.json) | YouTube Data API v3. 영상 ID·제목·채널만 저장, 재생은 임베드 |
-| 실험 콘텐츠 | 12 (os 6 · network 6), 목표 24 | [`content/`](content/) | 직접 작성, 실험마다 위키백과 출처(CC BY-SA 4.0) 표기 |
-| 예측 퀴즈 · 오개념 | 36 · 27 | `content/**/*.md` 머리말 | 직접 작성. `questions.json`(AI 보강·검수)은 만들지 않음 |
+| CS 개념 | 579 (os 137 · network 123 · db 102 · ds 96 · 미분류 121) | [`backend/fixtures/concepts.json`](backend/fixtures/concepts.json) | 한국어 위키백과(MediaWiki API), 개념마다 `source_url`·CC BY-SA 4.0 저장 |
+| 개념 선후 관계 | 925 | [`backend/fixtures/concept_links.json`](backend/fixtures/concept_links.json) | 위키백과 문서 링크 기반 |
+| 강의 영상 | 354 (실험 개념 71 · 수집 개념 283) | [`backend/fixtures/videos.json`](backend/fixtures/videos.json) | YouTube Data API v3. 영상 ID·제목·채널만 저장, 재생은 임베드. 같은 영상을 여러 개념에 연결한 것이 있어 서로 다른 영상은 342개 |
+| 실험 콘텐츠 | 24 (os 6 · network 6 · db 6 · ds 6) | [`content/`](content/) | 직접 작성, 실험마다 위키백과 출처(CC BY-SA 4.0) 표기 |
+| 퀴즈 · 오개념 | 72 · 53 | `content/**/*.md` 머리말 | 직접 작성. `questions.json`(AI 보강·검수)은 만들지 않음 |
 | 커뮤니티 샘플 | 사용자 10 · 글 30 · 댓글 60 · 학회 제출 5 (+좋아요·팔로우, 총 181개) | [`backend/fixtures/community.json`](backend/fixtures/community.json) | 직접 작성한 샘플(실제 출처 데이터 수에는 넣지 않음) |
 
-- 실제 출처 합계: 개념 600 + 선후 관계 970 + 영상 86 = **1,656개**.
+- 실제 출처 합계: 개념 579 + 선후 관계 925 + 영상 354 = **1,858개**.
 
 ### 3. 데이터베이스 ERD
 
-- 전체 관계도(35개 테이블)와 필드: [`docs/spec/03-database-erd.md`](docs/spec/03-database-erd.md). 아래는 실제 Django 모델 기준 핵심 관계다(`created_at`·`updated_at` 생략).
+- 전체 관계도(34개 테이블)와 필드: [`docs/spec/03-database-erd.md`](docs/spec/03-database-erd.md). 아래는 실제 Django 모델 기준 핵심 관계다(`created_at`·`updated_at` 생략).
 - 다른 점: 명세의 `post_tags`(라운지 태그)는 2단계라 모델이 아직 없다.
-
-<!-- TODO(A): 스크린샷 — django-extensions graph_models ERD 이미지 -->
 
 ```mermaid
 erDiagram
@@ -160,7 +166,7 @@ erDiagram
     CONCEPT ||--o{ CONCEPT_PREREQUISITE : "선행 개념"
     CONCEPT ||--o{ CONCEPT_SOURCE : "출처·라이선스"
     CONCEPT ||--o{ VIDEO : "강의 영상"
-    EXPERIMENT ||--o{ QUESTION : "예측 퀴즈"
+    EXPERIMENT ||--o{ QUESTION : "문제"
     QUESTION ||--o{ QUIZ_ATTEMPT : ""
     EXPERIMENT ||--o{ EXPERIMENT_PROGRESS : ""
     EXPERIMENT ||--o{ ITEM_SIMILARITY : "협업 필터링"
@@ -204,22 +210,54 @@ erDiagram
 - 사용자×완료 실험 이진 행렬의 코사인 유사도. 공통 사용자 2명 이상인 쌍만, 실험마다 상위 20개를 `ItemSimilarity`에 저장한다.
 - Celery beat가 **매시 정각** 다시 계산한다(`recommendations.recompute_similarities`, 일시 장애 3회 재시도 후 DLQ).
 
-**⑤ T7 관심사 문답** — `PUT /api/v1/me/interests`로 관심 연구동·목표(면접 대비/CS 기초/프로젝트)·수준(입문/중급/심화)을 `InterestProfile`에 저장한다. 위 보정과 콜드 스타트 관심 점수에 쓴다. 화면은 PR #66 <!-- PR #66 병합 후 확인 -->.
+**⑤ T7 관심사 문답** — `PUT /api/v1/me/interests`로 관심 연구동·목표(면접 대비/CS 기초/프로젝트)·수준(입문/중급/심화)을 `InterestProfile`에 저장한다. 위 보정과 콜드 스타트 관심 점수에 쓴다. 화면은 단말기 T7(#66).
 
 **⑥ 노출·클릭 로그** — 추천할 때마다 항목별 `RecommendationLog`(순위·점수·신호별 값·이유 문구)를 남기고, 누르면 `POST /recommendations/{log_id}/clicks`가 `clicked_at`을 한 번만 기록한다. 이유 문구는 가장 크게 기여한 신호로 만든다(예: "지난 퀴즈에서 틀린 ○○를 다시 다뤄요", 조사는 받침에 맞춤).
-- 로그는 Django 관리자에서 문맥별로 볼 수 있다. 클릭률 집계 화면은 없다 <!-- TODO(A): 시연 데이터로 클릭률 수치를 넣을지 결정 -->.
+- 로그는 Django 관리자에서 문맥별로 볼 수 있다. 클릭률 집계 화면은 없다.
 
 ### 5. 핵심 기능
 
 화면 흐름 순서. 각 줄 끝은 화면 ID와 PR.
 
-1. **캠퍼스 지도** — 조감도에서 연구동·시설 핀을 눌러 이동한다. 모바일은 건물 목록으로 보인다. (S10, #60) <!-- TODO(A): 스크린샷 S10 -->
-2. **3D 연구실** — 연구동마다 스킨이 다른 3D 실험실에서 실험대를 고른다. 느린 기기는 품질을 낮추거나 2D 목록으로 바꾼다. (S12, #59) <!-- TODO(A): 스크린샷 S12 -->
-3. **실험** — ① 설명 ② 예측 퀴즈 ③ 시뮬레이터 조작(CPU 스케줄링 FCFS·SJF·SRTF·RR 등) ④ 결과. 진행은 자동 저장된다. (S13, #54) <!-- TODO(A): 스크린샷 S13 -->
-4. **결과 + 다음 실험 추천** — 채점·해설, 지도교수 안내, 추천 이유가 붙은 다음 실험, 관련 강의 영상을 보여 준다. (S14, #58) <!-- TODO(A): 스크린샷 S14 -->
-5. **AI 조교** — 실험 화면 옆 패널과 단말기에서 질문한다. 힌트는 되묻기 → 개념 힌트 → 정답 3단계이고, 답은 SSE로 흘러나오며 출처 실험이 붙는다. (T2·S13 패널, #70) <!-- PR #70 병합 후 확인 --> <!-- TODO(A): 스크린샷 T2 -->
-6. **지도교수 과제** — 퀴즈를 틀리면 오개념을 재현하는 설정으로 실험 과제가 배정되고, 과제함에서 S13(`?assignment={id}`)으로 연다. 맞히든 틀리든 SM-2 복습 일정이 갱신된다. (T3, #72) <!-- TODO(A): 스크린샷 T3 -->
-7. **연구원 커뮤니티** — 라운지에서 S13 화면 상태를 첨부해 질문하고, 댓글·채택·관련 실험 추천을 본다(S22·S26·S27, #71). 학회장 갤러리(S23, #63)와 연구원 프로필·팔로우(S30, #64). <!-- PR #64·#71 병합 후 확인 --> <!-- TODO(A): 스크린샷 S26·S23 -->
+1. **캠퍼스 지도** — 3D 조감도에서 연구동·시설을 눌러 이동한다. 낮과 밤을 바꿀 수 있고, 모바일은 건물 목록으로 보인다. (S10, #60·#99)
+
+   ![캠퍼스 지도](docs/images/readme/s10-campus.jpg)
+
+2. **3D 연구실** — 연구동마다 다른 3D 방에서 실험대를 고른다. 실험을 끝낼 때마다 방에 물건이 들어온다. 느린 기기는 품질을 낮추거나 2D 목록으로 바꾼다. (S12, #59·#89·#132)
+
+   ![운영체제 연구실](docs/images/readme/s12-lab.jpg)
+
+3. **실험** — ① 설명 ② 실험(시뮬레이터 조작) ③ 문제 풀이 ④ 결과. CPU 스케줄링은 두 알고리즘을 3D 무대에서 겨뤄 본다. 진행은 자동 저장된다. (S13, #54·#139)
+
+   ![CPU 스케줄링 실험](docs/images/readme/s13-experiment.jpg)
+
+4. **결과 + 다음 실험 추천** — 채점·해설, 지도교수 안내, 추천 이유가 붙은 다음 실험, 관련 강의 영상을 보여 준다. (S14, #58)
+
+   ![실험 결과와 다음 실험 추천](docs/images/readme/s14-result.jpg)
+
+5. **AI 조교** — 실험 화면 옆 패널과 단말기에서 질문한다. 힌트는 되묻기 → 개념 힌트 → 정답 3단계이고, 답은 SSE로 흘러나오며 출처 실험이 붙는다. (T2·S13 패널, #70)
+
+   ![AI 조교](docs/images/readme/t2-ta.jpg)
+
+   (로컬 목업 모드에서 찍은 화면이다. 배포 서버는 실제 AI로 답한다.)
+
+6. **지도교수 과제** — 퀴즈를 틀리면 오개념을 재현하는 설정으로 실험 과제가 배정되고, 과제함에서 S13(`?assignment={id}`)으로 연다. 맞히든 틀리든 SM-2 복습 일정이 갱신된다. (T3, #72)
+
+   ![지도교수 과제함](docs/images/readme/t3-assignments.jpg)
+
+7. **연구원 커뮤니티** — 라운지에서 S13 화면 상태를 첨부해 질문하고, 댓글·채택·관련 실험 추천을 본다(S22·S26·S27, #71). 학회장에서는 직접 만든 실험 설정을 제출하고 다른 사람의 설정을 바로 돌려 본다(S23·S28·S29, #63·#118). 연구원 프로필에서 팔로우한다(S30, #64).
+
+   ![라운지 글](docs/images/readme/s26-lounge.jpg)
+
+   ![학회장 갤러리](docs/images/readme/s23-conference.jpg)
+
+8. **도서관** — 실험 문서와 위키백과 개념을 한 번에 검색한다. 출처와 라이선스가 항상 보인다. (S21, #109)
+
+   ![도서관 검색](docs/images/readme/s21-library.jpg)
+
+9. **관제실** — 접속자, 응답 시간, 오류율, 캐시 적중률을 5초마다 보여 준다. (S24, #120)
+
+   ![관제실](docs/images/readme/s24-control-room.jpg)
 
 **F1304 RESTful 설계 근거** ([`docs/spec/04-api.md`](docs/spec/04-api.md) §0)
 - **리소스 URL**: `/api/v1/` 아래 명사 복수형(`/experiments/{slug}`, `/posts/{id}/comments`), 내 자원은 `/me/*`. 끝 슬래시 없음.
@@ -235,10 +273,10 @@ erDiagram
 
 | 기능 | 구현 |
 |---|---|
-| AI 조교 (RAG) | 실험 콘텐츠를 `##` 절 단위, 1,200자 이하 청크로 나눠 임베딩(1536차원, pgvector). 질문마다 벡터 상위 20 + trigram 상위 20을 **RRF(k=60)**로 합쳐 5개 사용. 같은 실험·힌트 단계에서 cosine ≥ 0.95면 **의미 캐시**(7일)로 답을 재사용. 답은 **SSE**(`meta` → `token`… → `sources` → `done`/`error`). 힌트 단계별 출력 상한 300/500/800 토큰 |
+| AI 조교 (RAG) | 실험 콘텐츠를 `##` 절 단위, 1,200자 이하 청크로 나눠 임베딩(1536차원, pgvector). 질문마다 벡터 상위 20 + trigram 상위 20을 **RRF(k=60)**로 합쳐 5개 사용(지금 하는 실험의 자료는 한 번 더 더해 앞으로 올린다). 같은 실험·힌트 단계의 같은 질문이고 cosine ≥ 0.95면 **의미 캐시**(7일)로 답을 재사용. 답은 **SSE**(`meta` → `token`… → `sources` → `done`/`error`). 힌트 단계별 출력 상한 300/500/800 토큰 |
 | 지도교수 (에이전트) | 오답 문항에 연결된 오개념이 있으면 **규칙 경로**(콘텐츠의 오개념 설정으로 과제 배정, LLM 미사용). 없으면 **LLM 에이전트**가 도구 6개(`get_learning_history`·`get_wrong_answers`·`get_prerequisites`·`search_experiments`·`build_simulator_config`·`assign_task`)를 최대 5단계 호출. 만든 설정은 실험 타입 JSON Schema로 검증. 복습은 SM-2(LLM 미사용) |
 | `ai-proxy/` (내부 전용 FastAPI) | GMS 호출을 대신하고 **일일 토큰 예산**을 예약·정산(초과 시 `AI_BUDGET_EXCEEDED`). **목업 모드**(`LLM_MODE=mock`)와 실패 시나리오로 키 없이도 화면·가드를 같은 흐름으로 확인. DB 접근 없음, `X-Internal-Token` 필수 |
-| Django 가드 | 이메일 인증 사용자만, 사용자 **분당 10회**·**하루 30회**(실패 시 1회 환불), 질문 2,000자·화면 상태 4KB·이력 6개 상한. 자료·화면 상태·질문을 요청별 무작위 **nonce 구분자**로 감싸 프롬프트 주입을 막는다. 예산 초과·장애 시 정적 힌트로 대체 |
+| Django 가드 | 이메일 인증 사용자만, 사용자 **분당 10회**·**하루 30회**(실패 시 1회 환불, 관리자는 하루 제한 없음), 질문 2,000자·화면 상태 4KB·이력 6개 상한. 자료·화면 상태·질문을 요청별 무작위 **nonce 구분자**로 감싸 프롬프트 주입을 막는다. 예산 초과·장애 시 정적 힌트로 대체 |
 
 **개발 과정의 AI 활용** ([`AGENTS.md`](AGENTS.md), [`docs/spec/09-conventions.md`](docs/spec/09-conventions.md))
 - **사람이 범위를 정한다**: 조장이 기능·화면마다 작업 지시서(`[작업]·[명세]·[범위]·[완료 기준]·[금지]`)를 쓴다. 에이전트는 `[범위]` 경로만 고치고, 범위 밖은 "변경 요청"으로 보고한다.
@@ -248,9 +286,13 @@ erDiagram
 
 ### 7. 배포 URL
 
-<!-- TODO(A): 배포 결정 — AWS 배포(F1305)를 하면 URL로 이 절을 바꾼다 -->
+**<https://comwonjeong.duckdns.org>**
 
-- 현재 공개 배포 URL은 없다. 발표는 **로컬 시연**으로 한다.
+- AWS 서울 리전 EC2 1대에 Docker Compose로 PostgreSQL, Redis, 백엔드, Celery, `ai-proxy/`, 웹(Caddy)을 함께 올렸다. HTTPS 인증서는 Caddy가 자동으로 받는다. 구성은 [`infra/ec2/`](infra/ec2/), 순서는 [`docs/deploy-ec2.md`](docs/deploy-ec2.md)에 있다.
+- 지도, 연구실, 라운지, 학회장, 도서관은 로그인 없이 볼 수 있다. AI 조교와 풀이 기록은 가입해야 쓸 수 있다.
+
+**로컬에서 실행하기**
+
 - 준비물: Docker, Python 3.11 + `uv`, Node + `pnpm`. `.env`는 `.env.example`을 복사해 쓴다(GMS 키가 없으면 `LLM_MODE=mock`).
 
 ```bash
