@@ -1581,21 +1581,22 @@ defineExpose({
   cursor: pointer;
 }
 
+/* 기다린 시간 상자 바로 아래. 가운데에 두면 뒷줄 기계의 화면을 가린다. */
 .stage-result {
   position: absolute;
-  top: 1rem;
-  left: 50%;
+  top: 7.75rem;
+  left: 0.875rem;
   z-index: 2;
-  padding: 0.75rem 1.5rem;
+  padding: 0.75rem 1.25rem;
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   font-weight: 800;
   color: var(--color-on-accent);
   white-space: nowrap;
   background-color: var(--color-building-hall);
   border-radius: 999px;
   box-shadow: var(--card-shadow);
-  transform: translateX(-50%);
+  transform-origin: left center;
 }
 
 .stage-pop-enter-active {
@@ -1606,7 +1607,7 @@ defineExpose({
 
 .stage-pop-enter-from {
   opacity: 0;
-  transform: translateX(-50%) scale(0.6);
+  transform: scale(0.6);
 }
 
 .proc-row {
