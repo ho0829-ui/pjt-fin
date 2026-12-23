@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -17,7 +18,7 @@ from apps.common.logging import (
     resolve_trace_id,
     trace_id_var,
 )
-from apps.common.metrics import HEALTH_PATHS, record_http
+from apps.common.metrics import CLIENT_CLOSED_STATUS, HEALTH_PATHS, record_http
 from apps.common.ws.state import is_draining
 
 access_logger = logging.getLogger("apps.common.access")
@@ -93,6 +94,12 @@ class TraceIdMiddleware:
             status_code = response.status_code
             response[REQUEST_ID_HEADER] = trace_id
             return response
+        except asyncio.CancelledError:
+            # The client closed the connection (or the server is shutting down) before a
+            # response existed. View and DB errors never land here: Django has already
+            # turned them into a 500 response inside get_response.
+            status_code = CLIENT_CLOSED_STATUS
+            raise
         finally:
             self._finish(
                 request,
@@ -113,6 +120,10 @@ class TraceIdMiddleware:
             status_code = response.status_code
             response[REQUEST_ID_HEADER] = trace_id
             return response
+        except asyncio.CancelledError:
+            # Same as the sync chain: cancelled before a response existed.
+            status_code = CLIENT_CLOSED_STATUS
+            raise
         finally:
             self._finish(
                 request,

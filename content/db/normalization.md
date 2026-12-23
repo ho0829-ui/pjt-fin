@@ -6,7 +6,7 @@ type: panel
 flagship: false
 difficulty: 2
 concepts: [functional-dependency, database-normalization, boycecodd-normal-form]
-status: draft
+status: published
 sort_order: 4
 config:
   steps:

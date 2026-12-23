@@ -318,7 +318,7 @@ describe("S20 MyLabView", () => {
       nextCursor: null,
     });
     const { wrapper } = await mountS20("/my-lab?tab=submissions");
-    expect(wrapper.get('[data-testid="s20-submission-status-1"]').text()).toBe("검토 중");
+    expect(wrapper.get('[data-testid="s20-submission-status-1"]').text()).toBe("검수 중");
     expect(wrapper.get('[data-testid="s20-submission-status-2"]').text()).toBe("채택");
     expect(wrapper.get('[data-testid="s20-submission-status-3"]').text()).toBe("반려");
     expect(wrapper.get('[data-testid="s20-submission-note-3"]').text()).toContain(

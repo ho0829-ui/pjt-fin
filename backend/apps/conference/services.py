@@ -387,7 +387,7 @@ def review_submission(
             post = create_discussion_post(
                 user=submission.user,
                 title=f"[학회] {submission.title}",
-                body=f"{submission.abstract}\n\n학회장에서 보기: /conference/{submission.id}",
+                body=f"{submission.abstract}\n\n[학회장에서 보기](/conference/{submission.id})",
             )
             submission.post = post
             submission.save(update_fields=["post", "updated_at"])
