@@ -15,6 +15,7 @@ import { useAuthStore } from "@/stores/auth";
 import AssignmentCard from "./AssignmentCard.vue";
 import { ASSIGNMENT_TABS, ASSIGNMENTS_PAGE_SIZE, isAssignmentStatus } from "./assignmentHelpers";
 import TodayReviewsPanel from "./TodayReviewsPanel.vue";
+import { useNewAssignmentWait } from "./useNewAssignmentWait";
 
 /** 기한 표시(D-n·오늘 마감·기한 지남)를 자정·기한을 넘겨도 맞게 다시 계산하는 간격. */
 const NOW_TICK_MS = 60_000;
@@ -92,6 +93,15 @@ const emailVerified = computed(() => Boolean(auth.me?.email_verified));
 const loginLink = computed(() => ({ path: "/login", query: { redirect: route.fullPath } }));
 const emptyCopy = computed(() => EMPTY_COPY[activeStatus.value]);
 
+const {
+  waiting: waitingForNew,
+  start: startWaitForNew,
+  stop: stopWaitForNew,
+} = useNewAssignmentWait((arrived) => {
+  items.value = [...arrived, ...items.value];
+  void announce("새 과제가 도착했어요.");
+});
+
 function selectTab(status: AdvisorAssignmentStatus): void {
   if (status === activeStatus.value) return;
   void router.replace({ query: { ...route.query, status } });
@@ -114,6 +124,7 @@ async function loadFirstPage(): Promise<void> {
   const mySeq = ++loadSeq;
   listAbort?.abort();
   listAbort = new AbortController();
+  stopWaitForNew();
 
   loading.value = true;
   loadError.value = null;
@@ -131,6 +142,9 @@ async function loadFirstPage(): Promise<void> {
     if (mySeq !== loadSeq) return;
     items.value = page.assignments;
     nextCursor.value = page.nextCursor;
+    if (activeStatus.value === "assigned" && emailVerified.value) {
+      void startWaitForNew(page.assignments);
+    }
   } catch (err) {
     if (mySeq !== loadSeq) return;
     const apiErr = normalizeApiError(err);
@@ -236,6 +250,7 @@ watch(
     if (!ready || !authed) {
       loadSeq += 1;
       listAbort?.abort();
+      stopWaitForNew();
       items.value = [];
       nextCursor.value = null;
       loading.value = false;
@@ -343,6 +358,13 @@ onBeforeUnmount(() => {
         data-testid="t3-tabpanel"
       >
         <LoadingState
+          v-if="waitingForNew"
+          class="t3-box"
+          label="지도교수가 과제를 준비하고 있어요"
+          data-testid="t3-waiting"
+        />
+
+        <LoadingState
           v-if="loading"
           variant="skeleton"
           label="과제를 불러오는 중…"
@@ -353,7 +375,7 @@ onBeforeUnmount(() => {
           <ErrorState :error="loadError" title="과제를 불러오지 못했어요" @retry="loadFirstPage" />
         </div>
 
-        <div v-else-if="items.length === 0" class="t3-box" data-testid="t3-empty">
+        <div v-else-if="items.length === 0 && !waitingForNew" class="t3-box" data-testid="t3-empty">
           <EmptyState :title="emptyCopy.title" :description="emptyCopy.description">
             <template v-if="activeStatus === 'assigned'" #action>
               <RouterLink
@@ -367,7 +389,7 @@ onBeforeUnmount(() => {
           </EmptyState>
         </div>
 
-        <template v-else>
+        <template v-else-if="items.length > 0">
           <h3 class="visually-hidden">과제 목록</h3>
           <AssignmentCard
             v-for="item in items"
