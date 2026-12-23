@@ -3,6 +3,9 @@ import type { components } from "./schema";
 
 export type SubmissionGalleryItem = components["schemas"]["SubmissionGalleryItem"];
 export type SubmissionLikeResult = components["schemas"]["SubmissionLikeResult"];
+export type SubmissionDetail = components["schemas"]["SubmissionDetail"];
+export type SubmissionCreateRequest = components["schemas"]["SubmissionCreate"];
+export type SubmissionUpdateRequest = components["schemas"]["PatchedSubmissionUpdate"];
 
 export type GallerySort = "latest" | "likes";
 
@@ -50,6 +53,37 @@ export async function likeSubmission(submissionId: number): Promise<SubmissionLi
 
 export async function unlikeSubmission(submissionId: number): Promise<void> {
   await apiClient.delete(`/submissions/${submissionId}/like`);
+}
+
+// --- S28 제출물 상세 · S29 제출·수정 ---
+
+/** 미채택 제출물은 작성자·관리자만 볼 수 있다(그 외 404). `review_note`도 그때만 온다. */
+export async function getSubmission(submissionId: number): Promise<SubmissionDetail> {
+  const res = await apiClient.get<ApiEnvelope<SubmissionDetail>>(`/submissions/${submissionId}`);
+  return unwrap(res).data;
+}
+
+export async function createSubmission(
+  payload: SubmissionCreateRequest,
+): Promise<SubmissionDetail> {
+  const res = await apiClient.post<ApiEnvelope<SubmissionDetail>>("/submissions", payload);
+  return unwrap(res).data;
+}
+
+/** 검수 중·반려된 내 제출물만 고칠 수 있고(그 외 409), 고치면 다시 검수 중이 된다. */
+export async function updateSubmission(
+  submissionId: number,
+  payload: SubmissionUpdateRequest,
+): Promise<SubmissionDetail> {
+  const res = await apiClient.patch<ApiEnvelope<SubmissionDetail>>(
+    `/submissions/${submissionId}`,
+    payload,
+  );
+  return unwrap(res).data;
+}
+
+export async function deleteSubmission(submissionId: number): Promise<void> {
+  await apiClient.delete(`/submissions/${submissionId}`);
 }
 
 // --- S30 연구원 프로필·팔로우 ---
