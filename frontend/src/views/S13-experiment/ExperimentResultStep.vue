@@ -39,6 +39,11 @@ const answeredQuestions = computed(() =>
   props.questions.filter((q) => props.answers[q.id]?.answer !== undefined),
 );
 
+/** 채점 중에는 다음 화면으로 보내지 않는다. "④ 결과 확인하기"를 두 번 누르면 이 자리가 눌린다. */
+const isGrading = computed(() =>
+  answeredQuestions.value.some((q) => props.attemptStates[q.id]?.status === "submitting"),
+);
+
 const metricBoxes = computed(() => simulatorMetricBoxes(props.metrics));
 
 const resultLink = computed(() => {
@@ -106,7 +111,7 @@ onMounted(() => {
     </div>
 
     <div v-if="answeredQuestions.length === 0" class="soft-box p-3" data-testid="result-no-quiz">
-      <p class="mb-0 text-ink">예측 퀴즈 없이 실험 조작을 마쳤어요.</p>
+      <p class="mb-0 text-ink">실험을 마쳤어요. 이 실험은 문제가 없어요.</p>
     </div>
 
     <div v-else class="d-flex flex-column gap-3" data-testid="result-attempts">
@@ -130,7 +135,7 @@ onMounted(() => {
         </div>
 
         <p class="small text-ink-muted mb-0">
-          내 예측:
+          내 답:
           <strong class="text-ink-strong">
             <InlineText :text="formatAnswerLabel(q.kind, answers[q.id]?.answer)" />
           </strong>
@@ -176,7 +181,8 @@ onMounted(() => {
 
     <div class="step-footer justify-content-between">
       <slot name="actions" />
-      <RouterLink :to="resultLink" class="btn accent-btn" data-testid="go-s14-btn">
+      <button v-if="isGrading" type="button" class="btn accent-btn" disabled>채점 중…</button>
+      <RouterLink v-else :to="resultLink" class="btn accent-btn" data-testid="go-s14-btn">
         다음 실험 추천 보기 →
       </RouterLink>
     </div>

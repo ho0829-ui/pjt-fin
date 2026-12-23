@@ -8,7 +8,7 @@ import { typeMeta } from "@/views/S23-conference/galleryQuery";
 import { configKey, fullConfig } from "./submissionFormat";
 
 /**
- * S13 ③과 같은 시뮬레이터를 받은 설정으로 연다. 값은 시뮬레이터 안의 설정 칸에서 바꾸고,
+ * S13 ②와 같은 시뮬레이터를 받은 설정으로 연다. 값은 시뮬레이터 안의 설정 칸에서 바꾸고,
  * 바뀐 설정은 `change`로 알린다. 저장은 하지 않는다. 다른 설정을 열려면 `key`를 바꾼다.
  */
 const props = defineProps<{

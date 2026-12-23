@@ -69,6 +69,23 @@
   --logo-purple: #7e57d6;
   --logo-orange: #f28c28;
   --logo-word: #ffffff;
+  /* 조작 단계의 3D 무대. 테마와 상관없이 같은 재질을 쓴다. */
+  --stage-shell: #f1efea;
+  --stage-screen: #353c48;
+  --stage-cabinet: #3f4552;
+  --stage-belt: #595d65;
+  --stage-slat: #81868e;
+  --stage-floor: #bcb6ad;
+  --stage-steel: #868990;
+  --stage-sun: #fff9f1;
+  --stage-bounce: #e1d7cb;
+  --stage-white: #ffffff;
+  --stage-panel: #e3ded5;
+  --stage-seam: #a9a298;
+  --stage-shade: #33291f;
+
+  /* 인트로가 시작되는 밤 */
+  --intro-night: #04060d;
 
   /* 반투명 패널 */
   --panel-bg: rgba(12, 16, 22, 0.85);

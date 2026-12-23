@@ -225,9 +225,9 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(stage()).not.toContain("experiment-stage--wide");
     expect(wrapper.find("[data-testid='s13-scene']").attributes("inert")).toBeUndefined();
 
-    // 조작 단계는 원래 화면을 다 쓰므로 손잡이가 없다
+    // 실험 단계는 원래 화면을 다 쓰므로 손잡이가 없다
     await handle.trigger("click");
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await flushPromises();
     expect(wrapper.find("[data-testid='panel-handle']").exists()).toBe(false);
     expect(stage()).not.toContain("experiment-stage--wide");
@@ -265,14 +265,14 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     };
     const lab = (count: number) => roomStageFor(count / slugs.length);
 
-    // 설명을 읽고 조작까지 가도 끝내기 전에는 아무것도 들어오지 않고, 끝내면 연구동의 1개 완료와 같다
+    // 설명을 읽고 실험까지 가도 끝내기 전에는 아무것도 들어오지 않고, 끝내면 연구동의 1개 완료와 같다
     const first = await open([]);
     expect([first.stage(), first.shown]).toEqual([0, 0]);
     const now = () => first.wrapper.findComponent(ExperimentScene).props("roomStage");
-    await first.wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await first.wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await first.wrapper.find("[data-testid='step-btn-1']").trigger("click");
     expect(now()).toBe(0);
-    await first.wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await first.wrapper.find("[data-testid='step-btn-2']").trigger("click");
     await first.wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     expect(now()).toBe(lab(1));
@@ -293,6 +293,66 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(failed.findComponent(ExperimentScene).props("roomStage")).toBe(8);
     vi.mocked(getBuilding).mockResolvedValue({ experiments: [] } as unknown as BuildingDetail);
     vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
+  });
+
+  it("채점 중에는 다음 화면 버튼이 눌리지 않고, 늦게 온 답 저장 응답이 끝낸 실험을 되돌리지 않는다", async () => {
+    const slugs = ["cpu-scheduling", "b", "c"];
+    vi.mocked(getBuilding).mockResolvedValue({
+      experiments: slugs.map((slug) => ({ slug })),
+    } as BuildingDetail);
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 901, key: "q1", kind: "predict", body: "질문", choices: ["RR", "SJF"] },
+    ]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      status: "in_progress",
+      attempts: 0,
+      last_state: null,
+    } as unknown as experimentsApi.ExperimentProgress);
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValue([]);
+    const late: (() => void)[] = [];
+    vi.mocked(experimentsApi.putExperimentProgress).mockImplementation((_slug, { status }) => {
+      const saved = { status } as experimentsApi.ExperimentProgress;
+      return status === "completed"
+        ? Promise.resolve(saved)
+        : new Promise((resolve) => late.push(() => resolve(saved)));
+    });
+    let grade!: () => void;
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockReturnValue(
+      new Promise((resolve) => {
+        grade = () =>
+          resolve({
+            attempt_id: 1,
+            saved: true,
+            question_id: 901,
+            is_correct: true,
+            answer: "RR",
+            explanation: "해설",
+            misconception: null,
+            created_at: "2026-12-19T00:00:00Z",
+          });
+      }),
+    );
+    const { wrapper } = await mountS13(undefined, { authenticated: true });
+    await flushPromises();
+    for (const id of ["intro-next-btn", "operate-next-btn", "quiz-choice-0", "quiz-next-btn"]) {
+      await wrapper.get(`[data-testid='${id}']`).trigger("click");
+      await flushPromises();
+    }
+    expect(wrapper.find("[data-testid='go-s14-btn']").exists()).toBe(false);
+    expect(wrapper.get("[data-testid='step-result']").text()).toContain("채점 중…");
+
+    grade();
+    await flushPromises();
+    expect(wrapper.find("[data-testid='go-s14-btn']").exists()).toBe(true);
+    const room = () => wrapper.findComponent(ExperimentScene).props("roomStage");
+    expect(room()).toBe(roomStageFor(1 / slugs.length));
+
+    expect(late.length).toBeGreaterThan(0);
+    late.forEach((respond) => respond());
+    await flushPromises();
+    expect(room()).toBe(roomStageFor(1 / slugs.length));
+    vi.mocked(getBuilding).mockResolvedValue({ experiments: [] } as unknown as BuildingDetail);
   });
 
   it("설명을 넘겨도 연구실에 물건이 들어오지 않고, 전에 끝낸 실험은 채워진 채로 연다", async () => {
@@ -373,33 +433,161 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     expect(wrapper.find("[data-testid='s13-header']").exists()).toBe(true);
   });
 
-  it("앞 단계 건너뛰기는 막고, 지난 단계는 클릭해 돌아갈 수 있으며, 퀴즈 0개면 ②를 건너뛸 수 있다", async () => {
+  it("처음 열면 ②③④가 잠겨 있고, 앞 단계의 버튼을 눌러야 하나씩 열리며, 지난 단계로 돌아갈 수 있다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 91, key: "q1", kind: "predict", body: "질문 1", choices: ["A", "B"] },
+    ]);
+
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const has = (id: string) => wrapper.find(`[data-testid='${id}']`).exists();
+    const click = (id: string) => wrapper.get(`[data-testid='${id}']`).trigger("click");
+    const step = (no: number) => wrapper.get(`[data-testid='step-btn-${no}']`);
+    const locked = () => [1, 2, 3, 4].filter((no) => step(no).attributes("disabled") !== undefined);
+
+    expect([1, 2, 3, 4].map((no) => step(no).text())).toEqual([
+      "1 설명",
+      "2 실험",
+      "3 문제",
+      "4 결과",
+    ]);
+    expect(locked()).toEqual([2, 3, 4]);
+    expect(step(2).attributes("title")).toContain("① 설명");
+    expect(step(3).attributes("title")).toContain("② 실험");
+    expect(step(4).attributes("title")).toContain("③ 문제를 모두 고르고");
+    await step(3).trigger("click");
+    expect(has("step-intro")).toBe(true);
+
+    // ① → ②: 문제는 아직 잠겨 있다
+    expect(wrapper.get("[data-testid='intro-next-btn']").text()).toBe("② 실험하기 →");
+    await click("intro-next-btn");
+    expect(has("step-operate")).toBe(true);
+    expect(step(2).attributes("aria-current")).toBe("step");
+    expect(locked()).toEqual([3, 4]);
+
+    // ② → ③
+    expect(wrapper.get("[data-testid='operate-next-btn']").text()).toBe("③ 문제 풀기 →");
+    await click("operate-next-btn");
+    expect(has("step-predict")).toBe(true);
+    expect(step(3).attributes("aria-current")).toBe("step");
+    expect(locked()).toEqual([4]);
+    expect(wrapper.get("[data-testid='quiz-next-btn']").text()).toBe("④ 결과 확인하기 →");
+
+    // 지난 단계로 돌아가도 열린 단계는 그대로다
+    await step(1).trigger("click");
+    expect(has("step-intro")).toBe(true);
+    await step(3).trigger("click");
+    expect(has("step-predict")).toBe(true);
+  });
+
+  it.each([
+    ["문제가 있는", [{ id: 92, key: "q1", kind: "ox" as const, body: "질문", choices: null }]],
+    ["문제가 없는", []],
+  ])("%s 실험의 네 단계 어디에도 '예측'이라는 말이 없다", async (_name, questions) => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue(questions);
+    vi.mocked(experimentsApi.submitQuestionAttempt).mockResolvedValue({
+      attempt_id: null,
+      saved: false,
+      question_id: 92,
+      is_correct: true,
+      answer: true,
+      explanation: "해설",
+      misconception: null,
+      created_at: "2026-12-19T00:00:00Z",
+    });
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    // 버튼의 title 같은 속성까지 본다
+    const check = () => expect(wrapper.html()).not.toContain("예측");
+    check();
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    check();
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    check();
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    check();
+    if (questions.length > 0) {
+      await wrapper.find("[data-testid='quiz-ox-o']").trigger("click");
+      await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+      await flushPromises();
+      expect(wrapper.get("[data-testid='attempt-card-92']").text()).toContain("내 답: O");
+      check();
+    }
+  });
+
+  it("단계를 넘기면 아래로 내려가 있던 화면이 새 단계의 처음으로 올라간다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const shown: (string | undefined)[] = [];
+    // jsdom에는 scrollIntoView가 없다
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push((this as HTMLElement).dataset.testid);
+    };
+    try {
+      await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+      await flushPromises();
+      await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+      await flushPromises();
+      expect(shown).toEqual(["step-operate", "step-result"]);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
+  it("왼쪽 장면은 ② 실험에서만 시뮬레이터에 자리를 내준다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 93, key: "q1", kind: "predict", body: "질문 1", choices: ["A", "B"] },
+    ]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    const scene = () => wrapper.find("[data-testid='s13-scene']").exists();
+    // 문제가 있어도 실험대 버튼은 바로 실험으로 간다
+    const start = wrapper.get("[data-testid='scene-action-start']");
+    expect(start.text()).toBe("실험 시작하기 →");
+    expect(scene()).toBe(true);
+    await start.trigger("click");
+    expect(wrapper.find("[data-testid='step-operate']").exists()).toBe(true);
+    expect(scene()).toBe(false);
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    expect(scene()).toBe(true);
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
+    expect(wrapper.find("[data-testid='step-result']").exists()).toBe(true);
+    expect(scene()).toBe(true);
+  });
+
+  it("문제가 없는 실험은 ② 실험에서 바로 ④ 결과로 가고, 지난 단계로 돌아갈 수 있다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
 
     const { wrapper } = await mountS13();
     await flushPromises();
-
-    // ①에서 ③·④ 버튼은 잠겨 있다
-    expect(wrapper.find("[data-testid='step-btn-3']").attributes("disabled")).toBeDefined();
-    expect(wrapper.find("[data-testid='step-btn-4']").attributes("disabled")).toBeDefined();
-    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
-    expect(wrapper.find("[data-testid='step-intro']").exists()).toBe(true);
-
-    // ① → ② (퀴즈 0개 안내 후 ③으로 건너뛰기)
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    const next = wrapper.get("[data-testid='operate-next-btn']");
+    expect(next.text()).toBe("④ 결과 확인하기 →");
+    await next.trigger("click");
+    expect(wrapper.find("[data-testid='step-result']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='result-no-quiz']").exists()).toBe(true);
+
+    // ③을 눌러 봐도 빈 안내에서 ④로 돌아올 수 있다
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
     expect(wrapper.find("[data-testid='step-predict']").text()).toContain(
-      "이 실험은 예측 퀴즈가 없어요",
+      "이 실험은 문제가 없어요",
     );
     await wrapper.find("[data-testid='skip-empty-quiz-btn']").trigger("click");
-    expect(wrapper.find("[data-testid='step-operate']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='step-result']").exists()).toBe(true);
 
-    // ③에서 지난 단계 ①로 돌아가기 가능
     await wrapper.find("[data-testid='step-btn-1']").trigger("click");
     expect(wrapper.find("[data-testid='step-intro']").exists()).toBe(true);
   });
 
-  it("지원하지 않는 시뮬레이터 타입(cache_toggle)이면 ③에서 준비 중 안내를 표시한다", async () => {
+  it("지원하지 않는 시뮬레이터 타입(cache_toggle)이면 ②에서 준비 중 안내를 표시한다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({
         slug: "cache-toggle",
@@ -414,7 +602,7 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     const { wrapper } = await mountS13("/experiments/cache-toggle");
     await flushPromises();
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     expect(wrapper.find("[data-testid='unsupported-simulator']").text()).toContain(
       "이 시뮬레이터는 준비 중이에요",
     );
@@ -424,7 +612,7 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
     ["db_index", "db-index-simulator", "metric-pages_read"],
     ["hash_table", "hash-table-simulator", "metric-collisions"],
   ])(
-    "%s 실험은 ③에서 시뮬레이터를, ④에서 결과 지표를 보여 준다",
+    "%s 실험은 ②에서 시뮬레이터를, ④에서 결과 지표를 보여 준다",
     async (typeKey, simId, metricId) => {
       vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
         makeExperiment({ slug: "structure-lab", type_key: typeKey, config: {} }),
@@ -434,7 +622,7 @@ describe("S13 ExperimentView — 틀·데이터·단계 흐름", () => {
       const { wrapper } = await mountS13("/experiments/structure-lab");
       await flushPromises();
 
-      await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+      await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
       expect(wrapper.find(`[data-testid='${simId}']`).exists()).toBe(true);
       await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
       expect(wrapper.find(`[data-testid='${metricId}']`).exists()).toBe(true);
@@ -468,7 +656,7 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     vi.clearAllMocks();
   });
 
-  it("②에서 힌트 1→2→3(has_next=false 시 숨김)과 답을 기억만 하고, ④에서 context·hint_level·elapsed_ms로 제출한다", async () => {
+  it("③에서 힌트 1→2→3(has_next=false 시 숨김)과 답을 기억만 하고, ④에서 context·hint_level·elapsed_ms로 제출한다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({
         misconceptions: [
@@ -541,6 +729,7 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     expect(wrapper.find("[data-testid='quiz-body']").text()).toContain("평균 대기 시간");
 
     // 힌트 1→2→3 순차 요청, has_next=false면 버튼 숨김
@@ -555,10 +744,11 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     expect(wrapper.find("[data-testid='hint-item-3']").text()).toContain("세 번째 힌트");
     expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
 
-    // 다 고르기 전에는 ③이 왜 잠겨 있는지 알려 준다
+    // 다 고르기 전에는 ④가 왜 잠겨 있는지 알려 준다
     expect(wrapper.get("[data-testid='quiz-next-hint']").text()).toContain("(0/2)");
     expect(wrapper.get("[data-testid='quiz-next-btn']").attributes("disabled")).toBeDefined();
-    expect(wrapper.get("[data-testid='step-btn-3']").attributes("title")).toContain("예측 문제");
+    expect(wrapper.get("[data-testid='quiz-next-hint']").text()).toContain("④ 결과에서 채점돼요");
+    expect(wrapper.get("[data-testid='step-btn-4']").attributes("title")).toContain("문제를 모두");
 
     // 1번 문항 답 선택 — 아직 제출하지 않는다
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
@@ -571,10 +761,9 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     expect(experimentsApi.submitQuestionAttempt).not.toHaveBeenCalled();
     expect(wrapper.find("[data-testid='quiz-next-hint']").exists()).toBe(false);
 
-    // ③ 조작 → ④ 결과 진입 시 제출
+    // ④ 결과 진입 시 제출
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    expect(wrapper.get("[data-testid='step-btn-3']").attributes("title")).toBeUndefined();
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    expect(wrapper.get("[data-testid='step-btn-4']").attributes("title")).toBeUndefined();
     await flushPromises();
 
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(2);
@@ -621,9 +810,9 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     const { wrapper } = await mountS13();
     await flushPromises();
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
     expect(wrapper.find("[data-testid='attempt-verdict-111']").text()).toBe("오답");
@@ -667,9 +856,9 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
     expect(wrapper.find("[data-testid='attempt-error-201']").text()).toContain("42초");
@@ -680,7 +869,7 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     expect(wrapper.find("[data-testid='attempt-verdict-201']").text()).toBe("정답");
   });
 
-  it("④ → ③ → ④ 재진입 시 답안 중복 제출과 completed 중복 저장을 하지 않으며, ②는 읽기 전용이 된다", async () => {
+  it("④ → ② → ④ 재진입 시 답안 중복 제출과 completed 중복 저장을 하지 않으며, ③은 읽기 전용이 된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
       {
@@ -725,11 +914,11 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
     await flushPromises();
 
-    // ②에서 오답 FCFS 선택 → ③ → ④
+    // ② → ③에서 오답 FCFS 선택 → ④
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(1);
@@ -738,9 +927,10 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
       .mock.calls.filter(([, payload]) => payload.status === "completed").length;
     expect(completedCallsBefore).toBe(1);
 
-    // ④ → ③ → ④ 재진입: 제출·completed 호출 수가 늘지 않는다
-    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    // ④ → ② → ③ → ④ 재진입: 제출·completed 호출 수가 늘지 않는다
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
     await flushPromises();
 
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(1);
@@ -750,8 +940,8 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     expect(completedCallsAfter).toBe(1);
     expect(wrapper.find("[data-testid='attempt-verdict-301']").text()).toBe("오답");
 
-    // ④ 뒤 ②로 돌아가면 읽기 전용이며 정답·해설을 보여 주고 답을 바꿀 수 없다
-    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    // ④ 뒤 ③으로 돌아가면 읽기 전용이며 정답·해설을 보여 주고 답을 바꿀 수 없다
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
     expect(wrapper.find("[data-testid='quiz-choice-1']").attributes("disabled")).toBeDefined();
     expect(wrapper.find("[data-testid='quiz-readonly-result']").text()).toContain("SJF");
     await wrapper.find("[data-testid='quiz-choice-1']").trigger("click");
@@ -797,11 +987,11 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-q']").trigger("click");
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(2);
@@ -850,6 +1040,7 @@ describe("S13 퀴즈·힌트·결과 제출", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
 
     const c0 = wrapper.find("[data-testid='quiz-choice-0']");
     const c1 = wrapper.find("[data-testid='quiz-choice-1']");
@@ -900,7 +1091,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(experimentsApi.putExperimentProgress).not.toHaveBeenCalled();
   });
 
-  it("로그인 시 ①에서 in_progress 저장, ③ 상태 변경은 3초 디바운스, 4096B 초과는 경고만 남기고 저장 안 함, ④에서 completed 저장", async () => {
+  it("로그인 시 ①에서 in_progress 저장, ② 상태 변경은 3초 디바운스, 4096B 초과는 경고만 남기고 저장 안 함, ④에서 completed 저장", async () => {
     vi.useFakeTimers();
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -936,7 +1127,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
       status: "in_progress",
     });
 
-    // ③ 상태 변경 3초 디바운스
+    // ② 상태 변경 3초 디바운스
     const validState = SIMULATORS.cpu_scheduler.toSimulatorState(
       SIMULATORS.cpu_scheduler.run({ algorithm: "RR", quantum: 2 }),
       5,
@@ -971,7 +1162,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
 
     // ④ 진입 시 completed 저장
     vm.scheduleStateSave(validState);
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
@@ -1110,10 +1301,13 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(vm.startState.config.algorithm).toBe("RR");
     expect(vm.startState.config.quantum).toBe(1);
 
+    // ②는 과제 설정으로 열리고, ③에서 과제 문제를 푼다
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    expect(wrapper.get("[data-testid='algo-btn-RR']").attributes("aria-pressed")).toBe("true");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    expect(wrapper.get("[data-testid='quiz-body']").text()).toBe("이 과제에서 더 빠른 알고리즘은?");
     await wrapper.find("[data-testid='quiz-choice-1']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledWith(501, {
@@ -1217,7 +1411,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(fromDefault.initialTick).toBe(0);
   });
 
-  it("로그인 상태에서 ③ 자동 저장 응답이 돌아와도 이어하기 배너가 뜨지 않고 진행 중인 tick·재생·설정이 유지된다", async () => {
+  it("로그인 상태에서 ② 자동 저장 응답이 돌아와도 이어하기 배너가 뜨지 않고 진행 중인 tick·재생·설정이 유지된다", async () => {
     vi.useFakeTimers();
     const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
     const cancelRafSpy = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
@@ -1257,8 +1451,8 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
     await flushPromises();
 
-    // ③ 진입 후 t=3까지 한 단계씩 진행 → 3초 뒤 저장 PUT 발송(응답 대기)
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    // ② 진입 후 t=3까지 한 단계씩 진행 → 3초 뒤 저장 PUT 발송(응답 대기)
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     for (let i = 0; i < 3; i++) {
       await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
     }
@@ -1337,7 +1531,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
     await flushPromises();
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
     await vi.advanceTimersByTimeAsync(3000);
     expect(experimentsApi.putExperimentProgress).toHaveBeenCalledTimes(2);
@@ -1508,10 +1702,11 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(vm.startState.config.algorithm).toBe("FCFS");
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     expect(wrapper.find("[data-testid='quiz-body']").text()).toBe("CPU 원래 문항");
   });
 
-  it("답하지 않은 채 힌트를 보고 ②를 떠났다 돌아와도 힌트 본문과 hint_level이 유지되어 ④ 제출에 반영된다", async () => {
+  it("답하지 않은 채 힌트를 보고 ③을 떠났다 돌아와도 힌트 본문과 hint_level이 유지되어 ④ 제출에 반영된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
       {
@@ -1552,14 +1747,15 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='hint-btn']").trigger("click");
     await flushPromises();
     await wrapper.find("[data-testid='hint-btn']").trigger("click");
     await flushPromises();
 
-    // 답 선택 없이 ①로 갔다가 ②로 복귀
+    // 답 선택 없이 ①로 갔다가 ③으로 복귀
     await wrapper.find("[data-testid='step-btn-1']").trigger("click");
-    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
 
     expect(wrapper.find("[data-testid='hint-item-1']").text()).toContain("유지되는 힌트 1");
     expect(wrapper.find("[data-testid='hint-item-2']").text()).toContain("유지되는 힌트 2");
@@ -1568,7 +1764,6 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     // 답 선택 후 ④ 제출 시 hint_level: 2 반영
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledWith(701, {
@@ -1596,6 +1791,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='hint-btn']").trigger("click");
     await flushPromises();
 
@@ -1603,7 +1799,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(wrapper.find("[data-testid='hint-btn']").exists()).toBe(false);
   });
 
-  it("조교 패널에 slug·문항 DB 번호 대신 실험 제목과 '예측 퀴즈'를 보여 준다", async () => {
+  it("조교 패널에 slug·문항 DB 번호 대신 실험 제목과 '문제 풀이'를 보여 준다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
       {
@@ -1623,12 +1819,13 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     );
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
-    expect(panel.find("[data-testid='assistant-question-id']").text()).toContain("예측 퀴즈");
+    expect(panel.find("[data-testid='assistant-question-id']").text()).toContain("문제 풀이");
     expect(panel.text()).not.toMatch(/7319|cpu-scheduling/);
   });
 
-  it("로그인 상태에서 ③ RR·tick 진행 후 ④→③→④로 재진입해도 알고리즘·tick·④ 지표·조교 요약·질문 첨부가 유지된다", async () => {
+  it("로그인 상태에서 ② RR·tick 진행 후 ④→②→④로 재진입해도 알고리즘·tick·④ 지표·조교 요약·질문 첨부가 유지된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
     vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
@@ -1657,27 +1854,27 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     });
     await flushPromises();
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='algo-btn-RR']").trigger("click");
     for (let i = 0; i < 5; i += 1) {
       await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
     }
 
-    // ③ → ④ 첫 진입 지표 확인
+    // ② → ④ 첫 진입 지표 확인
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     const firstMetricsText = wrapper.find("[data-testid='result-metrics']").text();
     expect(firstMetricsText).toContain("4.00");
 
-    // ④ → ③ 재진입: RR과 t=5가 유지돼야 한다
-    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    // ④ → ② 재진입: RR과 t=5가 유지돼야 한다
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
     await flushPromises();
     expect(wrapper.find("[data-testid='algo-btn-RR']").attributes("aria-pressed")).toBe("true");
     expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 5");
     expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toContain("RR");
     expect(wrapper.find("[data-testid='assistant-state-summary']").text()).toContain("t=5");
 
-    // ③ → ④ 재진입: 지표가 기본 FCFS(10.75)로 바뀌지 않고 그대로 4.00 유지
+    // ② → ④ 재진입: 지표가 기본 FCFS(10.75)로 바뀌지 않고 그대로 4.00 유지
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     expect(wrapper.find("[data-testid='result-metrics']").text()).toBe(firstMetricsText);
@@ -1694,14 +1891,14 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect((taken?.simulatorState as CpuSchedulerState).config.algorithm).toBe("RR");
   });
 
-  it("비로그인 상태에서 ③ RR·tick 진행 후 ④→③→④로 재진입해도 알고리즘·tick·④ 지표가 유지된다", async () => {
+  it("비로그인 상태에서 ② RR·tick 진행 후 ④→②→④로 재진입해도 알고리즘·tick·④ 지표가 유지된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
 
     const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: false });
     await flushPromises();
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='algo-btn-RR']").trigger("click");
     for (let i = 0; i < 4; i += 1) {
       await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
@@ -1712,7 +1909,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     const firstMetricsText = wrapper.find("[data-testid='result-metrics']").text();
     expect(firstMetricsText).toContain("4.00");
 
-    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
     await flushPromises();
     expect(wrapper.find("[data-testid='algo-btn-RR']").attributes("aria-pressed")).toBe("true");
     expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 4");
@@ -1747,7 +1944,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
 
     const { wrapper } = await mountS13("/experiments/url-journey", { authenticated: true });
     await flushPromises();
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='url-tls-1.2']").trigger("click");
     await wrapper.find("[data-testid='url-keep-alive']").setValue(true);
     await wrapper.find("[data-testid='url-finish-btn']").trigger("click");
@@ -1775,14 +1972,14 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(Object.keys(lastSave).sort()).toEqual(["last_state", "status"]);
     expect(lastSave.last_state).not.toHaveProperty("metrics");
 
-    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
     await flushPromises();
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     expect(cards()).toEqual(expected);
   });
 
-  it("panel 실험에서 ③ step 3까지 이동 후 ②→③으로 돌아오면 step 3이 유지된다", async () => {
+  it("panel 실험에서 ② step 3까지 이동 후 ③→②로 돌아오면 step 3이 유지된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
       makeExperiment({
         slug: "panel-reentry",
@@ -1806,24 +2003,166 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
-    await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
 
     // 1/4 → 2/4 → 3/4 (0-indexed step=2, UI "3 / 4")
     await wrapper.find("[data-testid='panel-next-btn']").trigger("click");
     await wrapper.find("[data-testid='panel-next-btn']").trigger("click");
     expect(wrapper.find("[data-testid='panel-counter']").text()).toBe("3 / 4");
 
-    // ②로 갔다가 ③으로 복귀
+    // ③에서 답을 고르고 ②로 복귀
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='step-btn-2']").trigger("click");
-    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
     await flushPromises();
 
     expect(wrapper.find("[data-testid='panel-counter']").text()).toBe("3 / 4");
     expect(wrapper.find("[data-testid='panel-card-title']").text()).toBe("3단계");
   });
 
-  it("같은 slug에서 ?assignment=만 바뀔 때 늦은 제출 응답이 새 세션을 completed나 ② 잠금으로 만들지 않는다", async () => {
+  it("③ 문제에 다녀와도 ②의 알고리즘과 tick이 그대로고, 그동안 조교는 하던 실험 상태를 안다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 802, key: "q1", kind: "predict", body: "질문 1", choices: ["A", "B"] },
+    ]);
+    const { wrapper } = await mountS13();
+    await flushPromises();
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    expect(wrapper.find("[data-testid='assistant-question-id']").exists()).toBe(false);
+    await wrapper.find("[data-testid='algo-btn-RR']").trigger("click");
+    for (let i = 0; i < 3; i += 1) {
+      await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
+    }
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[data-testid='assistant-state-summary']").text()).toContain("t=3");
+    expect(wrapper.find("[data-testid='assistant-question-id']").exists()).toBe(true);
+
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    await flushPromises();
+    expect(wrapper.get("[data-testid='algo-btn-RR']").attributes("aria-pressed")).toBe("true");
+    expect(wrapper.get("[data-testid='cpu-tick']").text()).toBe("t = 3");
+    expect(wrapper.find("[data-testid='assistant-question-id']").exists()).toBe(false);
+  });
+
+  it("페이지 교체 무대도 ③에 다녀오면 자리 수·폴트 기록·진행 위치가 그대로고, 저장 값에는 넣지 않는다", async () => {
+    vi.useFakeTimers();
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        slug: "virtual-memory-and-paging",
+        type_key: "panel",
+        config: { steps: [{ title: "1단계", body: "첫 카드" }] },
+      }),
+    );
+    vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
+      { id: 803, key: "q1", kind: "predict", body: "질문 1", choices: ["A", "B"] },
+    ]);
+    vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
+      status: "not_started",
+      attempts: 0,
+      last_state: null,
+    } as unknown as experimentsApi.ExperimentProgress);
+    vi.mocked(experimentsApi.putExperimentProgress).mockResolvedValue({
+      status: "in_progress",
+    } as experimentsApi.ExperimentProgress);
+    const { wrapper } = await mountS13("/experiments/virtual-memory-and-paging", {
+      authenticated: true,
+    });
+    await flushPromises();
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    const run = async (count: number) => {
+      for (let i = 0; i < count; i += 1) {
+        await vi.advanceTimersByTimeAsync(1100);
+      }
+    };
+    // FIFO 4칸을 끝까지 돌려 기록을 남기고, 이어서 LRU를 세 번째 요청까지만 돌린다
+    await wrapper.get("[data-testid='paging-frames-4']").trigger("click");
+    await wrapper.get("[data-testid='paging-player-FIFO']").trigger("click");
+    await run(13);
+    await wrapper.get("[data-testid='paging-player-LRU']").trigger("click");
+    await run(3);
+    await wrapper.get("[data-testid='paging-play']").trigger("click");
+    const look = () => ({
+      frames: wrapper.get("[data-testid='paging-frames-4']").attributes("aria-pressed"),
+      player: wrapper.get("[data-testid='paging-player-LRU']").attributes("aria-pressed"),
+      records: wrapper.get("[data-testid='paging-records']").text(),
+      tape: wrapper.findAll(".tape__cell").map((cell) => cell.attributes("aria-label")),
+      slots: wrapper.findAll(".paging__slot").map((slot) => slot.text()),
+    });
+    const before = look();
+    expect(before.records).toContain("10");
+    expect(before.tape.filter((label) => /폴트|적중/.test(label ?? ""))).toHaveLength(3);
+
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
+    await flushPromises();
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    await flushPromises();
+    expect(look()).toEqual(before);
+
+    // 멈춘 곳에서 이어서 돈다
+    await wrapper.get("[data-testid='paging-play']").trigger("click");
+    await run(1);
+    expect(look().tape.filter((label) => /폴트|적중/.test(label ?? ""))).toHaveLength(4);
+
+    const saved = vi
+      .mocked(experimentsApi.putExperimentProgress)
+      .mock.calls.flatMap(([, payload]) => (payload.last_state ? [payload.last_state] : []));
+    expect(saved.length).toBeGreaterThan(0);
+    for (const state of saved) {
+      expect(Object.keys(state as object).sort()).toEqual(["config", "step", "t", "type"]);
+    }
+    wrapper.unmount();
+    vi.useRealTimers();
+  });
+
+  it("3D 무대가 있는 실험을 과제로 열면 새 설명 카드가 펼쳐져 있고, 그냥 열면 접혀 있다", async () => {
+    vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(
+      makeExperiment({
+        slug: "virtual-memory-and-paging",
+        type_key: "panel",
+        config: { steps: [{ title: "1단계", body: "원래 카드" }] },
+      }),
+    );
+    vi.mocked(advisorApi.getAdvisorAssignment).mockResolvedValue({
+      id: 43,
+      experiment_id: 1,
+      experiment_slug: "virtual-memory-and-paging",
+      experiment_title: "가상 메모리와 페이지 교체",
+      building_slug: "os",
+      type_key: "panel",
+      kind: "misconception_lab",
+      misconception_id: "more-frames",
+      misconception: "자리를 늘리면 폴트가 늘 줄어든다",
+      reason: "카드를 읽어 보세요.",
+      status: "assigned",
+      due_at: null,
+      created_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+      simulator_config: { steps: [{ title: "새 설명", body: "과제 카드" }] },
+      questions: [],
+    });
+    const cards = async (path: string) => {
+      const { wrapper } = await mountS13(path, { authenticated: true });
+      await flushPromises();
+      await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      const details = wrapper.get(".panel-cards");
+      const seen = { open: details.attributes("open") !== undefined, text: details.text() };
+      wrapper.unmount();
+      return seen;
+    };
+
+    const opened = await cards("/experiments/virtual-memory-and-paging?assignment=43");
+    expect(opened.open).toBe(true);
+    expect(opened.text).toContain("과제 카드");
+    const plain = await cards("/experiments/virtual-memory-and-paging");
+    expect(plain.open).toBe(false);
+    expect(plain.text).toContain("원래 카드");
+  });
+
+  it("같은 slug에서 ?assignment=만 바뀔 때 늦은 제출 응답이 새 세션을 completed나 ③ 잠금으로 만들지 않는다", async () => {
     let resolveStaleSubmit!: (v: experimentsApi.QuestionAttemptResult) => void;
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([
@@ -1889,9 +2228,9 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     expect(experimentsApi.submitQuestionAttempt).toHaveBeenCalledTimes(1);
 
@@ -1918,6 +2257,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(completedCalls).toHaveLength(0);
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     expect(
       (wrapper.find("[data-testid='quiz-choice-0']").element as HTMLButtonElement).disabled,
     ).toBe(false);
@@ -1961,7 +2301,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     expect(banner.exists()).toBe(true);
     expect(banner.text()).toContain("이어서 하지 않으면 새 기록으로 바뀌어요");
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
     await vi.advanceTimersByTimeAsync(3100);
     await flushPromises();
@@ -1974,7 +2314,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     });
     await flushPromises();
     expect(wrapper2.find("[data-testid='resume-banner']").exists()).toBe(true);
-    await wrapper2.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper2.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper2.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     expect(wrapper2.find("[data-testid='resume-banner']").exists()).toBe(false);
@@ -1982,7 +2322,7 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     vi.useRealTimers();
   });
 
-  it("이어하기 배너에 답하지 않고 ③ 조작 단계로 들어가면 기본 설정과 t=0으로 시작한다", async () => {
+  it("이어하기 배너에 답하지 않고 ② 실험 단계로 들어가면 기본 설정과 t=0으로 시작한다", async () => {
     const savedState = SIMULATORS.cpu_scheduler.toSimulatorState(
       SIMULATORS.cpu_scheduler.run({ algorithm: "SRTF" }),
       7,
@@ -2014,14 +2354,14 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     await flushPromises();
 
     expect(wrapper.find("[data-testid='resume-banner']").exists()).toBe(true);
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await flushPromises();
 
     expect(wrapper.find("[data-testid='algo-btn-FCFS']").attributes("aria-pressed")).toBe("true");
     expect(wrapper.find("[data-testid='cpu-tick']").text()).toBe("t = 0");
   });
 
-  it("문항이 0개인 실험에서 ④ → ③ → ④로 재진입해도 completed PUT은 1회만 전송된다", async () => {
+  it("문항이 0개인 실험에서 ④ → ② → ④로 재진입해도 completed PUT은 1회만 전송된다", async () => {
     vi.mocked(experimentsApi.getExperimentDetail).mockResolvedValue(makeExperiment());
     vi.mocked(experimentsApi.getExperimentQuestions).mockResolvedValue([]);
     vi.mocked(experimentsApi.getExperimentProgress).mockResolvedValue({
@@ -2048,10 +2388,10 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: true });
     await flushPromises();
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
-    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
+    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
     await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
@@ -2129,12 +2469,12 @@ describe("S13 진행 저장·이어하기·지도교수 과제", () => {
     await flushPromises();
 
     await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
+    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await wrapper.find("[data-testid='quiz-choice-0']").trigger("click");
     await wrapper.find("[data-testid='quiz-next-btn']").trigger("click");
-    await wrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
 
-    await wrapper.find("[data-testid='step-btn-2']").trigger("click");
+    await wrapper.find("[data-testid='step-btn-3']").trigger("click");
     await flushPromises();
 
     const quizStep = wrapper.findComponent(ExperimentQuizStep);
@@ -2181,7 +2521,7 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
     });
     await flushPromises();
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
     await wrapper.find("[data-testid='ask-lounge-btn']").trigger("click");
     await flushPromises();
@@ -2205,7 +2545,7 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
     });
     await flushPromises();
 
-    await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await wrapper.find("[data-testid='ask-lounge-btn']").trigger("click");
     await flushPromises();
 
@@ -2291,7 +2631,7 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
       const { wrapper } = await mountS13("/experiments/cpu-scheduling", { authenticated: false });
       await flushPromises();
 
-      await wrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+      await wrapper.find("[data-testid='intro-next-btn']").trigger("click");
       await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
       await wrapper.find("[data-testid='cpu-step-btn']").trigger("click");
       await flushPromises();
@@ -2341,7 +2681,7 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
       authenticated: true,
     });
     await flushPromises();
-    await normalWrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await normalWrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await normalWrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     expect(normalWrapper.find("[data-testid='go-s14-btn']").attributes("href")).toBe(
@@ -2372,7 +2712,7 @@ describe("S13 조교 패널·S14/S27 전달 연동", () => {
       authenticated: true,
     });
     await flushPromises();
-    await assignWrapper.find("[data-testid='intro-skip-to-operate']").trigger("click");
+    await assignWrapper.find("[data-testid='intro-next-btn']").trigger("click");
     await assignWrapper.find("[data-testid='operate-next-btn']").trigger("click");
     await flushPromises();
     expect(assignWrapper.find("[data-testid='go-s14-btn']").attributes("href")).toBe(

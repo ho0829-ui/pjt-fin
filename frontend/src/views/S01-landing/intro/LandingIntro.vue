@@ -1,0 +1,239 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from "vue";
+
+import { SERVICE_NAME } from "@/brand";
+import { useThemeStore } from "@/stores/theme";
+
+import type { IntroSceneHandle } from "./createIntroScene";
+import { introQuality, markIntroSeen } from "./introGate";
+import { INTRO } from "./timeline";
+
+/**
+ * 첫 화면을 덮는 인트로. 끝나거나, 건너뛰거나, 장면을 못 불러오면 `done`으로 첫 화면을 내준다.
+ * 배포 화면이 인트로 때문에 막히지 않게 불러오는 시간에 상한을 둔다.
+ */
+const emit = defineEmits<{ done: [] }>();
+
+const LOAD_TIMEOUT_MS = 7_000;
+const FADE_MS = 700;
+/** 한 프레임이 오래 걸려도 장면이 건너뛰지 않게 한다. */
+const MAX_FRAME_S = 1 / 20;
+/** 느린 컴퓨터에서는 장면이 늘어지므로 여기까지만 튼다. */
+const PLAY_LIMIT_MS = (INTRO.end + 6) * 1000;
+/** 초당 10장이 안 되는 상태가 이만큼 이어지면 바로 첫 화면을 내준다. */
+const SLOW_FRAME_MS = 100;
+const SLOW_FRAME_LIMIT = 15;
+
+const theme = useThemeStore();
+const canvasRef = ref<HTMLCanvasElement | null>(null);
+const skipRef = ref<HTMLButtonElement | null>(null);
+const playing = ref(false);
+const leaving = ref(false);
+
+let scene: IntroSceneHandle | null = null;
+let resizeObserver: ResizeObserver | null = null;
+let rafId = 0;
+let loadTimer: ReturnType<typeof setTimeout> | undefined;
+let fadeTimer: ReturnType<typeof setTimeout> | undefined;
+let unmounted = false;
+
+function finish(): void {
+  if (leaving.value || unmounted) return;
+  leaving.value = true;
+  markIntroSeen();
+  clearTimeout(loadTimer);
+  fadeTimer = setTimeout(() => emit("done"), FADE_MS);
+}
+
+function play(handle: IntroSceneHandle): void {
+  let time = 0;
+  let last: number | null = null;
+  let spent = 0;
+  let slowFrames = 0;
+  const tick = (now: number) => {
+    if (unmounted) return;
+    const gap = last === null ? 0 : now - last;
+    last = now;
+    time += Math.min(gap / 1000, MAX_FRAME_S);
+    // 탭을 숨긴 동안과 첫 셰이더 준비처럼 한 번만 긴 틈은 느린 것으로 세지 않는다.
+    spent += Math.min(gap, 1000);
+    slowFrames = gap > SLOW_FRAME_MS ? slowFrames + 1 : 0;
+    try {
+      handle.render(Math.min(time, INTRO.end));
+    } catch (error: unknown) {
+      if (import.meta.env.DEV) console.warn("[S01] 인트로를 그리지 못했습니다.", error);
+      finish();
+      return;
+    }
+    playing.value = true;
+    if (time >= INTRO.end || spent >= PLAY_LIMIT_MS || slowFrames >= SLOW_FRAME_LIMIT) finish();
+    rafId = requestAnimationFrame(tick);
+  };
+  rafId = requestAnimationFrame(tick);
+}
+
+async function start(): Promise<void> {
+  const quality = await introQuality();
+  const canvas = canvasRef.value;
+  if (!quality || !canvas || unmounted) {
+    finish();
+    return;
+  }
+  const [{ createIntroScene }, { loadCampusModel, loadCampusNightTextures }] = await Promise.all([
+    import("./createIntroScene"),
+    import("@/three/assets"),
+  ]);
+  if (unmounted || leaving.value) return;
+  const handle = await createIntroScene(canvas, {
+    ...quality,
+    endsInDay: theme.time === "day",
+    loadModel: loadCampusModel,
+    loadNightTextures: loadCampusNightTextures,
+  });
+  if (unmounted || leaving.value) {
+    handle.dispose();
+    return;
+  }
+  clearTimeout(loadTimer);
+  scene = handle;
+  const resize = () => handle.resize(canvas.clientWidth, canvas.clientHeight);
+  resize();
+  resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(canvas);
+  play(handle);
+}
+
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") finish();
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", handleKeydown);
+  document.body.classList.add("s01-intro-open");
+  skipRef.value?.focus({ preventScroll: true });
+  loadTimer = setTimeout(finish, LOAD_TIMEOUT_MS);
+  start().catch((error: unknown) => {
+    if (import.meta.env.DEV) console.warn("[S01] 인트로를 불러오지 못했습니다.", error);
+    finish();
+  });
+});
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  cancelAnimationFrame(rafId);
+  clearTimeout(loadTimer);
+  clearTimeout(fadeTimer);
+  resizeObserver?.disconnect();
+  window.removeEventListener("keydown", handleKeydown);
+  document.body.classList.remove("s01-intro-open");
+  scene?.dispose();
+  scene = null;
+});
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      class="intro"
+      :class="{ 'intro--leaving': leaving }"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="`${SERVICE_NAME} 인트로`"
+      data-testid="s01-intro"
+    >
+      <canvas
+        ref="canvasRef"
+        class="intro__canvas"
+        :class="{ 'intro__canvas--on': playing }"
+        aria-hidden="true"
+        @webglcontextlost="finish"
+      />
+      <span v-if="!playing" class="intro__loading" aria-hidden="true" />
+      <button
+        ref="skipRef"
+        type="button"
+        class="intro__skip"
+        data-testid="s01-intro-skip"
+        @click="finish"
+      >
+        건너뛰기
+      </button>
+    </div>
+  </Teleport>
+</template>
+
+<style>
+body.s01-intro-open {
+  overflow: hidden;
+}
+</style>
+
+<style scoped>
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background-color: var(--intro-night);
+  transition: opacity 700ms ease;
+}
+
+.intro--leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 500ms ease;
+}
+
+.intro__canvas--on {
+  opacity: 1;
+}
+
+/* 불러오는 동안에도 첫 장면의 주황 블록이 기다린다. */
+.intro__loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: -0.75rem;
+  background-color: var(--logo-orange);
+  border-radius: 0.2rem;
+  box-shadow: 0 0 2.5rem var(--logo-orange);
+  animation: intro-wait 1.6s ease-in-out infinite;
+}
+
+@keyframes intro-wait {
+  50% {
+    transform: translateY(-0.75rem) rotate(90deg);
+  }
+}
+
+.intro__skip {
+  position: absolute;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  min-height: var(--touch-min);
+  padding: 0 1.25rem;
+  font-weight: 600;
+  color: white;
+  background-color: color-mix(in srgb, white 14%, transparent);
+  border: 0;
+  border-radius: 999px;
+  backdrop-filter: blur(12px);
+}
+
+.intro__skip:hover {
+  background-color: color-mix(in srgb, white 24%, transparent);
+}
+
+.intro__skip:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+</style>

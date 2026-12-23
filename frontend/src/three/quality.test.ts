@@ -11,6 +11,7 @@ import {
   detectDeviceQuality,
   GPU_TIER_CACHE_KEY,
   pickQuality,
+  unlistedGpuTier,
 } from "./quality";
 
 const appleBenchmarkJson = readFileSync(
@@ -243,6 +244,34 @@ describe("detectDeviceQuality (실제 detect-gpu + fetch 모킹)", () => {
     const res = await detectDeviceQuality({ isMobile: false });
     expect(res.quality).toBe("2d");
     expect(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)).toBeNull();
+  });
+
+  it.each([
+    ["ANGLE (NVIDIA, NVIDIA GeForce RTX 5060 (0x00002D05) Direct3D11 vs_5_0 ps_5_0, D3D11)", 3],
+    ["ANGLE (AMD, AMD Radeon RX 9070 XT (0x00007550) Direct3D11 vs_5_0 ps_5_0, D3D11)", 3],
+    ["ANGLE (Intel, Intel(R) Graphics (0x00007D41) Direct3D11 vs_5_0 ps_5_0, D3D11)", 2],
+    ["ANGLE (AMD, AMD Radeon 890M Graphics (0x0000150E) Direct3D11 vs_5_0 ps_5_0, D3D11)", 2],
+  ])("벤치마크 목록보다 새 그래픽 카드(%s)도 3D로 연다", async (renderer, tier) => {
+    mockWebGLRenderer(renderer);
+    globalThis.fetch = vi.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify(["5.0.0"]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+
+    const res = await detectDeviceQuality({ isMobile: false });
+    expect(res).toMatchObject({ quality: tier === 3 ? "high" : "medium", tier });
+    // 다음 화면에서는 다시 묻지 않는다
+    await detectDeviceQuality({ isMobile: false });
+    expect(JSON.parse(window.sessionStorage.getItem(GPU_TIER_CACHE_KEY)!)).toMatchObject({ tier });
+  });
+
+  it("소프트웨어 렌더러는 이름이 그럴듯해도 2D로 보낸다", () => {
+    expect(unlistedGpuTier("Google SwiftShader Radeon RX 9070")).toBeNull();
+    expect(unlistedGpuTier("Microsoft Basic Render Driver")).toBeNull();
+    expect(unlistedGpuTier(undefined)).toBeNull();
   });
 
   it("정상 tier 3 벤치마크는 high를 반환하고 s12-gpu-tier:v2에 캐시해 재사용한다", async () => {

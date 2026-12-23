@@ -2,21 +2,23 @@ import type { CpuAlgorithm, CpuSchedulerResult, GanttSegment } from "@/simulator
 
 export const CPU_ALGORITHMS: readonly CpuAlgorithm[] = ["FCFS", "SJF", "SRTF", "RR"];
 
-const PROCESS_COLOR_VARS = [
-  "var(--color-building-os)",
-  "var(--color-building-hall)",
-  "var(--color-building-network)",
-  "var(--color-building-db)",
-  "var(--color-building-ds)",
-  "var(--color-building-control-room)",
-  "var(--color-building-lounge)",
-  "var(--color-building-conference)",
+/** 프로세스마다 정해진 색. 화면과 3D 무대가 같은 색을 쓴다. */
+export const PROCESS_COLOR_TOKENS = [
+  "--color-building-os",
+  "--color-building-hall",
+  "--color-building-network",
+  "--color-building-db",
+  "--color-building-ds",
+  "--color-building-control-room",
+  "--color-building-lounge",
+  "--color-building-conference",
 ] as const;
 
 export function processColorVar(index: number): string {
   const safeIdx =
-    ((index % PROCESS_COLOR_VARS.length) + PROCESS_COLOR_VARS.length) % PROCESS_COLOR_VARS.length;
-  return PROCESS_COLOR_VARS[safeIdx]!;
+    ((index % PROCESS_COLOR_TOKENS.length) + PROCESS_COLOR_TOKENS.length) %
+    PROCESS_COLOR_TOKENS.length;
+  return `var(${PROCESS_COLOR_TOKENS[safeIdx]!})`;
 }
 
 /**
