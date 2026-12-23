@@ -12,6 +12,10 @@ import { countFaults, type PagingPolicy, type PagingStep, requestPage, runPaging
  * 페이지 교체 실험. 책상(RAM)이 꽉 차면 누구를 창고(디스크)로 돌려보낼지 직접 고르고,
  * 같은 요청을 알고리즘에 맡긴 결과와 폴트 수를 견준다.
  */
+const props = defineProps<{
+  /** 다른 단계에 다녀왔을 때 하던 곳에서 잇는다. 화면을 여는 동안만 기억하고 저장하지 않는다. */
+  initialState?: PagingLabState | null;
+}>();
 const emit = defineEmits<{ activity: [] }>();
 
 type Player = "ME" | PagingPolicy;
@@ -29,13 +33,27 @@ const WORKLOADS = [
 const FRAME_COUNTS = [3, 4] as const;
 const STEP_MS = 1050;
 
-const player = ref<Player>("ME");
-const frameCount = ref<number>(3);
-const workloadKey = ref<(typeof WORKLOADS)[number]["key"]>("belady");
-const steps = ref<PagingStep[]>([]);
+interface PagingRecord {
+  key: string;
+  label: string;
+  faults: number;
+  mine: boolean;
+}
+export interface PagingLabState {
+  player: Player;
+  frameCount: number;
+  workloadKey: (typeof WORKLOADS)[number]["key"];
+  steps: PagingStep[];
+  records: PagingRecord[];
+}
+
+const player = ref<Player>(props.initialState?.player ?? "ME");
+const frameCount = ref<number>(props.initialState?.frameCount ?? 3);
+const workloadKey = ref<PagingLabState["workloadKey"]>(props.initialState?.workloadKey ?? "belady");
+const steps = ref<PagingStep[]>(props.initialState?.steps ?? []);
 const playing = ref(false);
 /** 끝까지 돌린 결과. 같은 조건을 다시 돌리면 새 결과로 바꾼다. */
-const records = ref<{ key: string; label: string; faults: number; mine: boolean }[]>([]);
+const records = ref<PagingRecord[]>(props.initialState?.records ?? []);
 
 const refs = computed<readonly number[]>(
   () => WORKLOADS.find(({ key }) => key === workloadKey.value)!.refs,
@@ -160,6 +178,19 @@ function chooseWorkload(key: (typeof WORKLOADS)[number]["key"]): void {
   workloadKey.value = key;
   emit("activity");
 }
+
+/** 돌아왔을 때는 멈춘 채로 보여 주고, ▶ 시작을 누르면 이어서 돈다. */
+function getLabState(): PagingLabState {
+  return {
+    player: player.value,
+    frameCount: frameCount.value,
+    workloadKey: workloadKey.value,
+    steps: steps.value,
+    records: records.value,
+  };
+}
+
+defineExpose({ getLabState });
 
 // --- 3D 무대. 못 열면 아래 자리 버튼만으로 같은 실험을 한다. ---
 const canvasRef = ref<HTMLCanvasElement | null>(null);
