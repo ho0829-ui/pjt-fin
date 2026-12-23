@@ -6,14 +6,17 @@
 
 | 누가 | 할 일 | 절 |
 |---|---|---|
-| 재호 | AWS 콘솔에서 서버 만들기, 구글·Gmail 값 준비 | 1, 2 |
+| 재호·기영 | **기영님 AWS 계정**의 콘솔에서 서버 만들기 | 1 |
+| 재호 | 구글·Gmail 값 준비 | 2 |
 | 조정자 | 서버 준비, 올리기, 점검 | 3~5 |
 | 모두 | 발표 전 확인, 문제가 생겼을 때 | 6~9 |
-| 재호 | 발표가 끝난 뒤 지우기 | 10 |
+| 재호·기영 | 발표가 끝난 뒤 지우기 | 10 |
 
 **오늘 저녁까지 5절의 점검을 끝낸다.** 인증서 발급이 막히면 주소를 바꿔야 해서(8절) 당일 아침에는 늦다.
 
-## 1. AWS 콘솔에서 만들기 (재호)
+## 1. AWS 콘솔에서 만들기 (기영님 계정)
+
+조정자에게 먼저 두 가지를 받는다: SSH **공개키 파일**과 조정자 Mac의 **공인 IP**. 저장소가 공개되어 있으므로 실제 IP나 키는 이 문서에 적지 않는다.
 
 오른쪽 위 리전이 **아시아 태평양(서울) ap-northeast-2**인지 먼저 본다. 다른 리전에 만들면 목록에 보이지 않는다.
 
@@ -24,7 +27,16 @@
 
 알림은 늦게 오고(몇 시간~하루) 서버를 꺼 주지는 않는다. 돈이 나가지 않게 하는 것은 10절이다.
 
-### 1.2 서버(인스턴스) 만들기
+### 1.2 키 페어 가져오기
+
+키는 새로 만들지 않는다. 조정자가 만든 공개키를 등록한다. 개인키는 조정자의 Mac에만 있고 누구에게도 보내지 않는다.
+
+1. `EC2` → 왼쪽 **키 페어** → **작업** → **키 페어 가져오기**
+2. 이름 `campus-ec2`, 받은 공개키 파일(`.pub`)을 올리거나 내용을 붙여 넣는다 → **키 페어 가져오기**
+
+내용이 `ssh-`로 시작하는 한 줄이면 공개키다. `PRIVATE KEY`라고 적혀 있으면 잘못 받은 것이니 올리지 않는다.
+
+### 1.3 서버(인스턴스) 만들기
 
 `EC2` → **인스턴스 시작**
 
@@ -33,7 +45,7 @@
 | 이름 | `campus` |
 | 이미지(AMI) | **Ubuntu Server 24.04 LTS**, 아키텍처 **64비트(x86)** |
 | 인스턴스 유형 | **t3.large**(8GB) 권장. 최소 t3.medium(4GB). 더 작은 것은 안 된다 |
-| 키 페어 | **새 키 페어 생성** → 이름 `campus`, RSA, `.pem` → 내려받은 파일을 잘 둔다(다시 받을 수 없다) |
+| 키 페어 | 1.2에서 가져온 **`campus-ec2`** |
 | 네트워크 설정 | **편집** → 퍼블릭 IP 자동 할당 **활성화** → 보안 그룹 생성, 이름 `campus-web` |
 | 스토리지 | **30** GiB, **gp3** |
 
@@ -41,32 +53,32 @@
 
 | 유형 | 포트 | 소스 |
 |---|---|---|
-| SSH | 22 | **내 IP** |
+| SSH | 22 | **사용자 지정** → 조정자 Mac의 공인 IP 뒤에 `/32` ("내 IP"가 아니다) |
 | HTTP | 80 | 위치 무관 `0.0.0.0/0` |
 | HTTPS | 443 | 위치 무관 `0.0.0.0/0` |
 
 - 80은 인증서를 발급받을 때 필요하다. 닫지 않는다.
 - 5432·6379·8000·8001은 열지 않는다.
-- 와이파이가 바뀌면 "내 IP"도 바뀐다. SSH가 멈춘 듯 응답이 없으면 보안 그룹의 22번 소스를 다시 "내 IP"로 고친다.
+- "내 IP"를 고르면 콘솔을 연 컴퓨터의 IP가 들어가 조정자가 접속하지 못한다.
+- 조정자의 네트워크가 바뀌면 공인 IP도 바뀐다. SSH가 응답 없이 멈추면 보안 그룹의 22번 소스를 새 IP로 고친다.
 - t3.large를 고를 수 없거나 `VcpuLimitExceeded`가 나오면 새 계정의 제한이다. 무료 플랜이면 유료 플랜으로 바꾸거나, 고를 수 있는 것 중 **메모리 4GB 이상·x86**을 고른다(예: `m7i-flex.large`, 8GB). <!-- 미확인 -->
 
 **인스턴스 시작**을 누른다.
 
-### 1.3 탄력적 IP 붙이기
+### 1.4 탄력적 IP 붙이기
 
 껐다 켜도 주소가 바뀌지 않게 한다. 인증서와 구글 로그인이 이 주소를 따르므로 **꼭 먼저 붙인다.**
 
 1. `EC2` → 왼쪽 **탄력적 IP** → **탄력적 IP 주소 할당** → **할당**
 2. 방금 만든 IP 선택 → **작업** → **탄력적 IP 주소 연결** → 인스턴스 `campus` → **연결**
 
-### 1.4 조정자에게 알려 줄 것
+### 1.5 조정자에게 알려 줄 것
 
-- 탄력적 IP (예: `13.125.1.2`)
-- `.pem` 파일의 위치 (**파일 내용은 붙여 넣지 않는다**)
+탄력적 IP 하나면 된다. (예: `203.0.113.10`)
 
-사이트 주소는 IP의 점을 `-`로 바꾼 것이다: `13.125.1.2` → **`13-125-1-2.sslip.io`**. 가입이나 설정이 필요 없는 공용 주소다. 아래에서는 `<주소>`로 적는다.
+사이트 주소는 IP의 점을 `-`로 바꾼 것이다: `203.0.113.10` → **`203-0-113-10.sslip.io`**. 가입이나 설정이 필요 없는 공용 주소다. 아래에서는 `<주소>`로 적는다.
 
-### 1.5 비용 (대략, 서울 리전. 콘솔에 나오는 값이 정확하다)
+### 1.6 비용 (대략, 서울 리전. 콘솔에 나오는 값이 정확하다)
 
 | 항목 | 값 | 인스턴스를 "중지"하면 |
 |---|---|---|
@@ -83,7 +95,7 @@
 [Google Cloud Console](https://console.cloud.google.com/) → 프로젝트 선택
 
 1. **API 및 서비스 → OAuth 동의 화면**(Google 인증 플랫폼): 사용자 유형 **외부**
-2. **대상**: "테스트" 상태에서는 등록한 테스트 사용자만 로그인된다. 다른 사람도 써야 하면 **앱 게시**를 누른다. 이름·이메일만 읽으므로 따로 심사받지 않는다. <!-- 미확인 -->
+2. **대상**: "테스트" 상태 그대로 둬도 된다. [구글 안내](https://support.google.com/cloud/answer/15549945)에 따르면 이름·이메일·프로필만 요청하는 앱은 테스트 사용자로 등록하지 않아도 누구나 로그인할 수 있다. 이 앱은 그 세 가지만 요청한다. <!-- 미확인: 실제 로그인 -->
 3. **클라이언트 → 클라이언트 만들기**: 유형 **웹 애플리케이션**
 4. **승인된 리디렉션 URI**에 아래 한 줄을 그대로 적는다. 끝에 `/`를 붙이지 않는다.
 
@@ -103,7 +115,11 @@
 
 ### 2.3 값 파일
 
-저장소 **밖**에 만든다. 예: `~/campus-deploy/keys.txt`. 채팅이나 문서에 붙여 넣지 않는다.
+저장소 **밖**에 만든다. 채팅이나 문서에 붙여 넣지 않는다. 비밀값이 들어가므로 나만 읽을 수 있게 먼저 만들고 편집기로 연다.
+
+```bash
+mkdir -p ~/campus-deploy && touch ~/campus-deploy/keys.txt && chmod 600 ~/campus-deploy/keys.txt
+```
 
 ```
 MAIL_BACKEND=smtp
@@ -122,17 +138,22 @@ GOOGLE_CLIENT_SECRET=
 ## 3. 올릴 것 준비 (Mac, 저장소 루트)
 
 ```bash
-IP=13.125.1.2                                  # 탄력적 IP
+IP=203.0.113.10                                  # 탄력적 IP
 SITE="$(echo $IP | tr . -).sslip.io"
-KEY=~/campus-deploy/campus.pem; chmod 400 "$KEY"
+KEY=<campus-ec2 개인키 파일>; chmod 400 "$KEY"
 
 # 운영 값 파일을 만든다. 비밀값은 새로 만들고, 화면에는 이름만 나온다.
 infra/ec2/make-env.sh --from <메인 .env> --site "$SITE" --keys ~/campus-deploy/keys.txt
 #   → ~/campus-deploy/.env.production   (구글·메일 값이 아직 없으면 --keys는 뺀다)
 ```
 
+- `IP`·`SITE`·`KEY`는 이 터미널 창에서만 쓸 수 있다. 새 창을 열면 위의 세 줄을 다시 넣는다. 아래에서 (Mac)이라고 적은 명령은 모두 이 값을 쓴다.
 - **이 파일은 한 번만 만든다.** 이미 있으면 덮어쓰지 않고 멈춘다. DB 비밀번호가 바뀌면 이미 만든 DB에 접속하지 못한다.
-- `ACME_EMAIL`(선택)을 채우면 인증서 발급이 Let's Encrypt에서 막힐 때 ZeroSSL로 넘어간다(8절). 이 이메일은 두 발급처에 전달된다. 채우려면 파일을 편집기로 열어 그 줄만 고친다.
+- **`ACME_EMAIL`을 채운다 (권장, 첫 배포 전에).** 인증서 발급이 Let's Encrypt에서 막힐 때 ZeroSSL로 저절로 넘어간다. 비워 두면 넘어가지 않아, 사람이 로그를 보고 고칠 때까지 사이트가 열리지 않는다(8절). 이 이메일은 두 발급처에 전달된다. `--keys` 파일에는 적을 수 없으니 만든 파일에서 그 줄만 고친다.
+
+  ```bash
+  sed -i '' 's/^ACME_EMAIL=.*/ACME_EMAIL=<내 이메일>/' ~/campus-deploy/.env.production
+  ```
 
 **구글·메일 값을 나중에 넣거나 바꿀 때**는 그 항목만 바꾼다. 서명 키와 DB 비밀번호는 그대로다.
 
@@ -202,7 +223,9 @@ infra/ec2/check.sh "$SITE"
 
 10초쯤 걸린다. 모두 "정상"이어야 한다. 서버가 아니라 **밖의 컴퓨터**에서 돌려야 포트가 닫혔는지 알 수 있다.
 
-GMS가 서버에서도 되는지는 따로 본다. GMS를 최대 5번 부르고 하루 예산에는 넣지 않는다. <!-- 미확인: EC2에서 GMS에 접속되는지 -->
+**여기부터는 서버의 `~/campus/current`에서 한다.** Mac에서는 "값 파일을 읽을 수 없습니다"로 멈춘다.
+
+GMS가 서버에서도 되는지 본다. GMS를 최대 5번 부르고 하루 예산에는 넣지 않는다. <!-- 미확인: EC2에서 GMS에 접속되는지 -->
 
 ```bash
 infra/ec2/dc.sh exec ai-proxy python -m app.check
@@ -218,6 +241,8 @@ infra/ec2/dc.sh exec backend python manage.py sendtestemail <내 주소>
 
 덤프에는 샘플 연구원 10명만 있고 **이 계정들로는 로그인할 수 없다**(비밀번호가 없다). 발표 계정과 관제실용 관리자 계정을 만든다. 비밀번호는 입력받기만 하고 화면에 나오지 않는다.
 
+**이메일은 짐작하기 어려운 것으로 한다.** `<…>` 자리에 아무 글자나 섞어 넣는다(예: `demo-` 뒤에 무작위 글자 8개). 로그인 화면을 청중이 보고, 누가 그 이메일로 비밀번호를 5번 틀리면 발표 계정이 15분 잠기기 때문이다. 실제 이메일은 이 문서에 적지 않는다.
+
 ```bash
 cd ~/campus/current
 # 발표 계정 (이메일 인증을 마친 상태로)
@@ -225,7 +250,7 @@ infra/ec2/dc.sh exec backend python manage.py shell -c "
 import getpass
 from django.utils import timezone
 from apps.accounts.models import User
-u = User.objects.create_user(email='demo@example.com', password=getpass.getpass('비밀번호: '), nickname='시연연구원', email_verified_at=timezone.now())
+u = User.objects.create_user(email='<발표 계정>@example.com', password=getpass.getpass('비밀번호: '), nickname='시연연구원', email_verified_at=timezone.now())
 print('만들었습니다:', u.nickname)"
 
 # 관리자 (관제실에서 캐시 끄기·켜기)
@@ -233,35 +258,78 @@ infra/ec2/dc.sh exec backend python manage.py shell -c "
 import getpass
 from django.utils import timezone
 from apps.accounts.models import User
-u = User.objects.create_superuser(email='admin@example.com', password=getpass.getpass('비밀번호: '), nickname='관제담당', email_verified_at=timezone.now())
+u = User.objects.create_superuser(email='<관리자 계정>@example.com', password=getpass.getpass('비밀번호: '), nickname='관제담당', email_verified_at=timezone.now())
 print('만들었습니다:', u.nickname, u.role)"
 
-# (선택) 골든벨 예정 회차
-infra/ec2/dc.sh exec backend python manage.py gb_create_demo --force
+# 골든벨 예정 회차. 시작 시각은 발표 뒤로 둔다 (대본의 첫 장면이 이 배너다)
+infra/ec2/dc.sh exec backend python manage.py shell -c "
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from apps.goldenbell.services import create_demo_event
+ev = create_demo_event(title='CS 캠퍼스 골든벨', scheduled_at=datetime(2026, 12, 24, 14, 0, tzinfo=ZoneInfo('Asia/Seoul')))
+print(ev.id, ev.scheduled_at)"
 ```
+
+- **골든벨 배너는 시작 24시간 전부터** 시작 2시간 뒤까지 나온다. 12/24 14:00 회차는 12/23 14:00부터 보인다. 그 전에 안 보이는 것은 정상이다.
+- `gb_create_demo` 명령은 시작 시각을 "지금"으로 넣어, 전날 만들면 발표 때 배너가 사라진다. 쓰지 않는다.
 
 서버가 인터넷에 열려 있으므로 비밀번호는 다른 곳에서 쓰지 않는 긴 것으로 한다. 과제·복습 미리 만들기는 [`demo-scenario.md`](demo-scenario.md) 2.5절의 코드를 위처럼 `dc.sh exec backend python manage.py shell -c "…"`에 넣어 쓴다.
 
 ## 6. 발표 전 확인 (Windows PC의 브라우저)
 
 - [ ] `https://<주소>`가 자물쇠와 함께 열린다. **발표장과 같은 네트워크에서** 본다. 학교·회사 네트워크가 `sslip.io`를 막으면 휴대폰 핫스팟으로 접속한다.
-- [ ] 발표 계정으로 로그인 → 새로고침해도 로그인이 유지된다.
+- [ ] **주소를 알리기 전에** 발표 PC에서 발표 계정으로 로그인해 둔다 → 새로고침해도 로그인이 유지된다. 로그인하는 장면을 보여 줄 거면 발표 PC만 휴대폰 핫스팟에 연결한다.
 - [ ] 지도 3D가 뜬다. 첫 화면은 모델을 받느라 느리니 발표 전에 한 번 열어 둔다. 안 뜨면 브라우저 설정의 "하드웨어 가속"을 켠다. 그래도 안 되면 2D 목록으로 진행한다.
 - [ ] 조교에게 질문 하나: 글자가 조금씩 나오고 "목업 모드" 배지가 없다.
 - [ ] 관제실에서 AI 모드와 남은 예산을 본다.
 - [ ] 구글 로그인·가입 메일을 보여 줄 거라면 한 번씩 해 본다. 첫 메일은 스팸함도 본다.
 
-**같은 와이파이는 한 사람으로 센다.** 요청 제한이 공인 IP 기준이라, 발표장에서 여러 명이 함께 쓰면 1분에 로그인 30번·가입 20번에서 막힌다("잠시 후 다시" 안내, 1분 뒤 풀림). 골든벨 게스트 입장은 200번까지 된다.
+### 6.1 같은 와이파이는 한 사람으로 센다
 
-**AI 예산**은 하루 50만 토큰이다. 조교 질문 약 230번 분량이고 자정(KST)에 0부터 다시 센다. 한 사람은 하루 30번까지 물을 수 있다. 늘리려면 `.env.production`의 `AI_DAILY_BUDGET_TOKENS`를 고치고 `dc.sh up -d`를 한다.
+요청 제한이 공인 IP 기준이다. 발표장에서 여러 명이 함께 쓰면 아래 수를 나눠 쓰고, 넘으면 "잠시 후 다시" 안내가 나온다. 1분 뒤 풀린다. 청중이 로그인 한도를 다 쓰면 **발표자도 로그인할 수 없다.**
+
+| 1분 한도 (IP마다) | 횟수 | `.env.production`으로 바꾸기 |
+|---|---|---|
+| 로그인 | 30 | 안 됨 |
+| 가입 | 20 | 안 됨 |
+| 구글 로그인 | 20 | 안 됨 |
+| 인증 메일 다시 보내기, 비밀번호 재설정 | 각각 5 | 안 됨 |
+| 비로그인 추천 | 30 | 안 됨 |
+| 골든벨 게스트 입장 | 200 | `GUEST_RATE_LIMIT_PER_MIN` |
+| 비로그인 퀴즈, 도서관 검색 | 각각 120 | `QUIZ_ANON_RATE_LIMIT_PER_MIN`, `LIBRARY_SEARCH_RATE_LIMIT_PER_MIN` |
+
+**한꺼번에 로그인하거나 가입하면 10초쯤 걸릴 수 있다.** 서버가 죽지 않게 4명씩 처리한다. 실패한 것이 아니니 기다린다.
+
+**발표 계정이 잠겼을 때**("로그인 시도가 많아 잠시 잠겼어요", 맞는 비밀번호도 안 됨)는 15분을 기다리거나 서버에서 푼다.
+
+```bash
+cd ~/campus/current
+infra/ec2/dc.sh exec backend python manage.py shell -c "
+from apps.accounts.services import _auth_fail_key
+from apps.common.redis import get_redis
+print(get_redis().delete(_auth_fail_key('<발표 계정>@example.com')), '개 풀림')"
+```
+
+### 6.2 AI 예산은 모두가 나눠 쓴다
+
+하루 50만 토큰, 조교 질문 약 230번 분량이고 자정(KST)에 0부터 다시 센다. 한 사람이 하루 30번까지 물을 수 있어서 **손님 8명이면 바닥나고, 그러면 발표자도 조교를 못 쓴다.** 둘 중 하나를 한다.
+
+- **조교 시연이 끝난 뒤에 주소를 공개한다.** (권장)
+- GMS 사용량에 여유가 있으면 당일만 100만으로 올린다. 이미 쓴 양은 그대로 센다. 약 30초 걸리고 그동안 답하던 조교 글은 끊기므로 발표 전에 한다. 끝나면 `500000`으로 되돌린다.
+
+  ```bash
+  cd ~/campus/current
+  sed -i 's/^AI_DAILY_BUDGET_TOKENS=.*/AI_DAILY_BUDGET_TOKENS=1000000/' ~/campus/.env.production && infra/ec2/dc.sh up -d
+  ```
 
 ## 7. 메일을 켜지 않았을 때
 
 가입은 되지만 메일은 **가지 않는다.** 그런데 화면에는 "인증 메일을 …로 보냈어요. 24시간 안에 링크를 눌러 주세요"가 그대로 나온다. 비밀번호 재설정도 같다.
 
-인증하지 않은 계정은 로그인과 실험은 되지만 조교("이메일 인증이 필요해요")·지도교수·라운지 글쓰기를 못 쓴다. 손님 계정을 직접 인증 처리하려면:
+인증하지 않은 계정은 로그인과 실험은 되지만 조교("이메일 인증이 필요해요")·지도교수·라운지 글쓰기를 못 쓴다. 손님 계정을 직접 인증 처리하려면 서버에서:
 
 ```bash
+cd ~/campus/current
 infra/ec2/dc.sh exec backend python manage.py shell -c "
 from django.utils import timezone
 from apps.accounts.models import User
@@ -272,9 +340,10 @@ print(User.objects.filter(email='<주소>', email_verified_at=None).update(email
 
 ## 8. 인증서가 발급되지 않을 때
 
-`check.sh`가 "인증서를 믿을 수 없습니다"나 "접속하지 못했습니다"에서 멈추면 로그부터 본다.
+`check.sh`가 "인증서를 믿을 수 없습니다"나 "접속하지 못했습니다"에서 멈추면 서버에서 로그부터 본다.
 
 ```bash
+cd ~/campus/current
 infra/ec2/dc.sh logs --tail 100 web | grep -iE "error|obtain|rateLimited"
 ```
 
@@ -285,7 +354,7 @@ infra/ec2/dc.sh logs --tail 100 web | grep -iE "error|obtain|rateLimited"
 
 기다리면 될 수도 있다. Caddy는 스스로 다시 시도한다. **web을 자꾸 다시 켜거나 볼륨을 지우지 않는다.** 시도할 때마다 한도를 더 쓴다.
 
-**1. 다른 발급처로 넘어가기 (1분).** 이메일을 넣으면 Caddy가 Let's Encrypt에 실패했을 때 ZeroSSL로 넘어간다. 이메일이 비어 있으면 넘어가지 않는다. 설정에 두 발급처가 들어가는 것까지 확인했다. <!-- 미확인: 실제 발급 -->
+**1. 다른 발급처로 넘어가기 (1분).** `ACME_EMAIL`을 비워 둔 채 올렸다면 지금 넣는다. Caddy가 Let's Encrypt에 실패했을 때 ZeroSSL로 넘어간다. 이미 채웠는데도 막혔으면 2로 간다. 설정에 두 발급처가 들어가는 것까지 확인했다. <!-- 미확인: 실제 발급 -->
 
 ```bash
 sed -i 's/^ACME_EMAIL=.*/ACME_EMAIL=<내 이메일>/' ~/campus/.env.production
@@ -369,7 +438,7 @@ sed -i 's/^LLM_MODE=.*/LLM_MODE=mock/' ~/campus/.env.production && infra/ec2/dc.
 
 약 20초 걸린다. 돌아올 때는 `live`로 바꿔 같은 명령을 쓴다. **mock인 동안 `embed_content`나 관리자 화면의 "콘텐츠 동기화"를 돌리지 않는다.** live 검색 자료가 지워진다.
 
-## 10. 발표가 끝난 뒤 지우기 (재호)
+## 10. 발표가 끝난 뒤 지우기 (기영님 계정)
 
 남길 자료가 있으면 먼저 백업(9절)을 Mac으로 받는다: `scp -i "$KEY" ubuntu@$IP:campus/backup/<파일>.dump ~/campus-deploy/`
 
@@ -378,7 +447,7 @@ sed -i 's/^LLM_MODE=.*/LLM_MODE=mock/' ~/campus/.env.production && infra/ec2/dc.
 1. **인스턴스**: EC2 → 인스턴스 → `campus` → 인스턴스 상태 → **인스턴스 종료(삭제)**. 되돌릴 수 없다.
 2. **디스크**: EC2 → 볼륨. 인스턴스와 함께 지워진다. 남아 있으면 **볼륨 삭제**. 스냅샷을 만들었다면 그것도 지운다.
 3. **탄력적 IP**: EC2 → 탄력적 IP → 작업 → **탄력적 IP 주소 릴리스**. 인스턴스를 지워도 저절로 없어지지 않는다.
-4. 보안 그룹 `campus-web`과 키 페어는 돈이 나가지 않는다. 지워도 된다.
+4. 보안 그룹 `campus-web`과 키 페어 `campus-ec2`는 돈이 나가지 않는다. 지워도 된다.
 5. **구글**: OAuth 클라이언트를 지우고, Gmail 앱 비밀번호를 취소한다.
-6. Mac의 `~/campus-deploy/`(운영 비밀값, `keys.txt`, `.pem`)를 지운다.
+6. 조정자 Mac의 `~/campus-deploy/`(운영 비밀값, `keys.txt`)와 `campus-ec2` 개인키를 지운다.
 7. 다음 날 **Billing → 청구서**에서 EC2 금액이 더 늘지 않는지 본다.

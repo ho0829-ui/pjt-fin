@@ -7,6 +7,10 @@
 	servers {
 		# 보안 그룹은 TCP 80·443만 연다. HTTP/3(UDP)은 알리지 않는다.
 		protocols h1 h2
+		# 본문을 15초 안에 다 보내지 않는 요청은 끊는다. 답을 보내는 시간(조교 SSE)과 WebSocket에는 걸리지 않는다.
+		timeouts {
+			read_body 15s
+		}
 	}
 }
 
@@ -42,6 +46,8 @@ http://127.0.0.1:8081 {
 	handle @password {
 		reverse_proxy backend:8000 {
 			lb_try_duration 10s
+			# 본문을 다 받은 뒤에 백엔드 자리를 잡는다. 느린 연결 몇 개가 4자리를 붙잡고 있지 못하게 한다.
+			request_buffers 64KiB
 			transport http {
 				max_conns_per_host 4
 			}

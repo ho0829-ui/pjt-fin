@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 배포 점검 (1분 안에 끝난다). 서버가 아니라 밖의 컴퓨터에서 돌린다.
-#   infra/ec2/check.sh <주소>      예) infra/ec2/check.sh 13-125-1-2.sslip.io
+#   infra/ec2/check.sh <주소>      예) infra/ec2/check.sh 203-0-113-10.sslip.io
 #   CHECK_CACERT=<파일>            로컬 시험처럼 자체 인증서일 때 믿을 CA
 #   CHECK_AI_MODE=mock             AI 모드가 live가 아니어야 할 때 (기본 live)
 set -uo pipefail

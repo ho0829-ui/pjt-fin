@@ -54,6 +54,9 @@ services:
       - work_mem=8MB
       - -c
       - maintenance_work_mem=128MB
+      # 요청이 끝난 연결도 1분쯤 남는다. 기본값 100이면 30명이 화면을 여러 번 같이 열 때 바닥나 500이 난다.
+      - -c
+      - max_connections=300
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -143,7 +146,7 @@ services:
 
   celery-worker:
     <<: *backend
-    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "2"]
+    command: ["celery", "-A", "config", "worker", "-l", "info", "--concurrency", "4"]
     stop_grace_period: 60s
     mem_limit: 1g
     healthcheck:
