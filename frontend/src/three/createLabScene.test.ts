@@ -501,7 +501,7 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       expect(textureDispose).toHaveBeenCalledTimes(1);
     });
 
-    it("아직 방에 들어오지 않은 연구원의 빈자리는 눌러도 선택되지 않고 완료 표시도 뜨지 않는다", async () => {
+    it("아직 방에 들어오지 않은 연구원의 빈자리는 눌러도 선택되지 않고, 방 안에는 완료 표시를 띄우지 않는다", async () => {
       const onSelect = vi.fn();
       const states: string[] = [];
       const canvas = makeCanvas();
@@ -524,19 +524,20 @@ describe("createLabScene 실제 정리·품질·컨텍스트 손실", () => {
       const camera = rendererInstances[0]!.lastCamera as THREE.PerspectiveCamera;
       camera.updateMatrixWorld();
 
-      const countMarks = () => {
+      const countInstances = () => {
         let count = 0;
         (rendererInstances[0]!.lastScene as THREE.Scene).traverse((obj) => {
           if (obj instanceof THREE.InstancedMesh) count += obj.count;
         });
         return count;
       };
-      const before = countMarks();
+      const withCompleted = countInstances();
       click(canvas, new THREE.Vector3(2.4, 1, 4), camera);
       expect(onSelect).not.toHaveBeenCalled();
       handle.setRoomStage(1);
-      handle.setBenches(benches);
-      expect(countMarks()).toBeGreaterThan(before);
+      expect(countInstances()).toBe(withCompleted);
+      handle.setBenches(makeBenches(3).map((b) => ({ ...b, status: "not_started" as const })));
+      expect(countInstances()).toBe(withCompleted);
       click(canvas, new THREE.Vector3(2.4, 1, 4), camera);
       expect(onSelect).toHaveBeenLastCalledWith("exp-3");
       handle.dispose();

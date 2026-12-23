@@ -61,7 +61,6 @@ interface ModelSlot {
   top: number;
   floor: { x: number; z: number };
   radius: number;
-  markScale: number;
 }
 
 /** 완료 체크 모양: 기울어진 막대 두 개(기준점은 짧은 막대 높이). */
@@ -423,25 +422,8 @@ export function createLabScene(
       const bench = clamped[i]!;
       const p = placements[i]!;
 
-      const slot = assigned?.[i]?.slot;
-      if (slot) {
-        // 아직 방에 들어오지 않은 물체는 표시만 허공에 뜨지 않게 건너뛴다.
-        if (!slot.object.visible) continue;
-        // 진행 표시만 물체 위에 띄우고, 시작 전은 꺼진 상태(표시 없음)로 둔다.
-        const { center, top, markScale } = slot;
-        const mark = new THREE.Matrix4()
-          .makeTranslation(center.x, top + 0.14 * markScale, center.z)
-          .multiply(new THREE.Matrix4().makeRotationY(p.rotationY))
-          .multiply(new THREE.Matrix4().makeScale(markScale, markScale, markScale));
-        if (bench.status === "completed") {
-          for (const bar of CHECK_BARS) completedMatrices.push(mark.clone().multiply(bar));
-        } else if (bench.status === "in_progress") {
-          // 머리에 얹힌 것처럼 보이지 않게 작게 줄여 더 띄운다.
-          localMatrix.makeScale(0.7, 0.7, 0.7).setPosition(0, 0.16, 0);
-          inProgressMatrices.push(mark.multiply(localMatrix));
-        }
-        continue;
-      }
+      // 방 모델에서는 물건이 들어온 것이 곧 완료 표시라 물체 위에 따로 띄우지 않는다. 자세한 상태는 목록이 보여 준다.
+      if (assigned) continue;
 
       dummy.position.set(p.x, 0.425 * p.scale, p.z);
       dummy.rotation.set(0, p.rotationY, 0);
@@ -917,7 +899,6 @@ export function createLabScene(
         top: box.max.y,
         floor: { x: inside(center.x), z: inside(center.z) },
         radius,
-        markScale: isConsole ? 3 : 1.8,
       });
     }
 
@@ -932,8 +913,7 @@ export function createLabScene(
       roomStages.jumpTo(options.roomStages.stage);
       // 방을 잠깐 보여 준 뒤에 새 물건을 들여온다.
       roomStages.setStage(wantedStage, performance.now() + 600);
-      // 방에 들어와 있는 물체에 맞춰 진행 표시와 강조 링을 다시 놓는다.
-      rebuildBenches(latestBenches);
+      updateHighlightRing();
     }
     if (focused) {
       focusPoint.copy(focused.center);
