@@ -23,7 +23,8 @@
 
 - **시간**: 리허설에서 화면을 기다린 시간은 모두 30~40초였다. 말하고 읽는 시간까지 더하면 7분 40초~8분 20초로 어림한다(사람이 말하며 재지는 않았다). 줄이려면 10번의 제목과 본문을 메모장에 적어 두고 붙여 넣는다. 그래도 모자라면 11번의 프로필·팔로우를 뺀다.
 - **Google 로그인은 시연하지 않는다**(2026-12-23 결정). 버튼은 가리키기만 한다. `.env`에 키가 없으면 "Google 로그인을 지금 쓸 수 없어요."가 나온다.
-- 관제실과 대강당은 아직 없는 화면이다. 핀은 다른 시설과 똑같이 보이지만 누르면 안내만 뜨므로 누르지 않는다.
+- 대강당(골든벨)은 아직 없는 화면이다. 핀은 다른 시설과 똑같이 보이지만 누르면 안내만 뜨므로 누르지 않는다. 관제실은 열려 있다(1.3절).
+- (선택) 11번에서 학회장 카드를 누르면 제출한 설정 그대로 시뮬레이터가 열린다(S28). 샘플 5개가 모두 0.3초 안에 열리고 로그인하지 않아도 실행된다. "RR 퀀텀 1 vs 4: 문맥 교환 비용이 …"가 S13에서 본 CPU 스케줄링과 이어서 설명하기 좋다(평균 반환 시간이 퀀텀 1은 57.75, 퀀텀 4는 27.25).
 - (선택) 도서관 `/library`에서 "교착 상태"를 검색하면 실험 문서와 위키백과 개념이 함께 나온다. 조교와 같은 검색 모듈을 쓴다.
 - 내 연구실은 지도 핀이나 위쪽 닉네임으로 연다. 단말기 홈의 "내 연구실" 앱은 요약 화면이고, 한 번 더 눌러야 S20이 열린다.
 - **단말기 "설정"은 시연 중에 열지 않는다.** 계정 이메일이 보인다. 시간이 남으면 "지식 노선도"를 보여 준다.
@@ -99,6 +100,25 @@ PY
   - 나중에 공개한 9개 실험(#117)에도 AI를 쓰는 문항이 10개 있지만 **live로 평가하지 않았다.** 시연에서는 쓰지 않는다.
 - Django 관리자 화면으로는 보여 주지 않는다. 계정 이메일이 보인다.
 
+### 1.3 (선택) 관제실에서 캐시 효과 보여 주기
+
+관리자 계정과 `.env`의 `CONTROL_ROOM_DEMO=1`이 있어야 "캐시 끄기"가 보인다. 없으면 지표만 보여 준다.
+
+1. **1분 전에** 지도 → 관제실(`/control-room`)로 들어가 "요청 보내 보기"를 10초마다 한 번씩 누르고, 화면을 맨 아래로 내려 둔다. 들어오자마자 캐시를 끄면 로그인 때의 느린 요청이 섞여 p95가 거꾸로 내려간다.
+2. "요청 보내 보기" → "캐시가 켜져 있을 때 30번의 중앙값이에요."
+3. 60초로 "캐시 끄기" → 바로 "요청 보내 보기" → 두 숫자를 나란히 비교한다. 잴 때마다 1.6~3.9배로 다르므로 **화면에 나온 배수를 읽는다**(2026-12-23, 로컬).
+4. 몇 번 더 누르며 **적중률 그래프**를 가리킨다. 30초쯤이면 뚜렷하게 떨어진다. p95는 계단처럼 움직이므로 보조로만 말한다.
+
+- 관제실을 나가면 잰 값과 그래프가 사라진다. 캐시는 끈 채로 나가도 시간이 되면 저절로 켜진다.
+
+### 1.4 (선택) 관리자 화면
+
+관리자로 로그인하면 위쪽에 "관리자" 링크가 보인다. "학회 검수"에서 제출물을 채택하면 학회장과 라운지에 바로 뜬다. 채택은 되돌릴 수 없다.
+
+- **"콘텐츠 동기화"의 "지금 동기화"는 발표 전과 발표 중에 누르지 않는다.** ai-proxy만 mock이면 경고 없이 시작되고, live로 만든 검색 자료가 지워진다.
+- "골든벨 회차"에는 시작 버튼이 없다. 만든 회차는 취소할 수 없고 24시간 전부터 배너에 뜨므로 시험 삼아 만들지 않는다.
+- "AI 연결 상태"의 점검은 누를 때마다 GMS를 최대 5번 부른다.
+
 ## 2. 시연 전 준비 (새 DB 기준, 순서대로)
 
 명령은 저장소 루트에서 시작한다. 포트는 메인 체크아웃 기본값(백엔드 8000, ai-proxy 8001, 웹 5173)이다. 작업 슬롯에서는 `.env`의 `BACKEND_PORT`·`AI_PROXY_PORT`·`WEB_PORT`를 따른다.
@@ -119,8 +139,8 @@ uv run python manage.py loaddata fixtures/concepts.json fixtures/concept_links.j
 
 - 확인 결과(슬롯 1)
   - `sync_content`: `status=ok … experiments=+24 … questions=+72 … errors=0`
-  - `loaddata`: `Installed 2557 object(s) from 4 fixture(s)`. 개념 579 + 출처 579, 선후 관계 925, 영상 293, 커뮤니티 181개다(임시 DB에서 확인).
-  - 이미 데이터를 넣은 DB는 `sync_content` 뒤에 `concepts.json`·`concept_links.json`·`videos.json` 3개만 다시 넣는다. 이때는 `Installed 2376 object(s) from 3 fixture(s)`가 나온다. `community.json`은 다시 넣지 않는다.
+  - `loaddata`: `Installed 2618 object(s) from 4 fixture(s)`. 개념 579 + 출처 579, 선후 관계 925, 영상 354, 커뮤니티 181개다(임시 DB에서 확인).
+  - 이미 데이터를 넣은 DB는 `sync_content` 뒤에 `concepts.json`·`concept_links.json`·`videos.json` 3개만 다시 넣는다. 이때는 `Installed 2437 object(s) from 3 fixture(s)`가 나온다. 그다음 2.8절의 영상 정리 명령을 한 번 돌린다. `community.json`은 다시 넣지 않는다.
 - **순서를 지킨다.** `concept_links.json`(58개)과 `videos.json`(71개)은 `sync_content`가 만드는 실험 연계 개념을 참조한다. `community.json`의 학회 제출물은 `sync_content`가 만드는 실험 타입을 참조한다.
 - **`community.json`은 새 DB에 한 번만 적재한다.** 다시 적재하면 샘플 글의 좋아요·댓글 수가 fixture 값으로 되돌아간다. 그러면 리허설 중 눌린 실제 좋아요 행과 어긋난다(슬롯 1에서 확인: 다시 적재한 뒤 `like_count` 1, 실제 좋아요 2).
 - `FIXTURE_DIRS` 설정이 없으므로 `loaddata`에는 `fixtures/…` 경로를 그대로 쓴다.
@@ -301,7 +321,7 @@ print(SemanticCache.objects.filter(expires_at__gt=now).update(expires_at=now), '
 
 예전에 데이터를 넣은 DB는 지우지 않고 이 순서로 올린다. 서버와 Celery 워커는 먼저 모두 끈다.
 
-> 2026-12-23에 보니 메인 체크아웃의 `campus_v2`는 계정도 콘텐츠도 없는 빈 DB였다. **비어 있으면 이 절 대신 2.1절을 그대로 한다**(`community.json`까지 4개, 2557개). 아래 명령에서 `sync_content`가 `experiments=+24`로 나오면 빈 DB였다는 뜻이다.
+> 2026-12-23에 보니 메인 체크아웃의 `campus_v2`는 계정도 콘텐츠도 없는 빈 DB였다. **비어 있으면 이 절 대신 2.1절을 그대로 한다**(`community.json`까지 4개, 2618개). 아래 명령에서 `sync_content`가 `experiments=+24`로 나오면 빈 DB였다는 뜻이다.
 
 ```bash
 # 0) 되돌릴 수 있게 백업 (저장소 밖에 둔다. 계정 이메일이 들어 있으니 공유하지 않는다)
@@ -315,7 +335,7 @@ cd backend && uv sync --locked
 uv run python manage.py migrate
 uv run python manage.py sync_content                       # errors=0
 uv run python manage.py loaddata fixtures/concepts.json fixtures/concept_links.json fixtures/videos.json
-                                                           # Installed 2376 object(s) from 3 fixture(s)
+                                                           # Installed 2437 object(s) from 3 fixture(s)
 # 3) ai-proxy를 live로 띄우고(2.2절) /health가 "llm_mode":"live"인지 본 뒤에 임베딩
 LLM_MODE=live uv run python manage.py embed_content        # 끝나면 --dry-run이 created=0 deleted=0
 
@@ -323,8 +343,21 @@ LLM_MODE=live uv run python manage.py embed_content        # 끝나면 --dry-run
 cd ../frontend && pnpm install --frozen-lockfile && pnpm build
 ```
 
-5. 2.7절의 캐시 만료 명령을 한 번 실행한다.
-6. 2.3절대로 서버를 띄우고, 새 계정으로 1절의 5~9번을 한 번 해 본다.
+5. `loaddata`는 옛 행을 지우지 않는다. 바꾼 강의 영상의 옛 행을 정리한다. **먼저 수만 센다.** 12/22에 넣은 DB라면 13이 나온다. 다른 수면 따로 넣은 영상이 있다는 뜻이니 멈추고 확인한다.
+
+```bash
+cd backend && uv run python manage.py shell -c "
+import json
+from apps.labs.models import Video
+keep = {(x['fields']['concept'][0], x['fields']['youtube_id']) for x in json.load(open('fixtures/videos.json'))}
+old = [v for v in Video.objects.select_related('concept') if (v.concept.slug, v.youtube_id) not in keep]
+print(len(old), [v.title[:30] for v in old])
+# 수가 맞으면 아래 줄의 주석을 풀고 한 번 더 실행한다
+# print(Video.objects.filter(pk__in=[v.pk for v in old]).delete())"
+```
+
+6. 2.7절의 캐시 만료 명령을 한 번 실행한다.
+7. 2.3절대로 서버를 띄우고, 새 계정으로 1절의 5~9번을 한 번 해 본다.
 
 ## 3. live·mock 전환과 비상 대책
 
