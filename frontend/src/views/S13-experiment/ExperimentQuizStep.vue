@@ -31,7 +31,6 @@ const emit = defineEmits<{
   "update:currentQuestionId": [questionId: number | null];
   requestHint: [question: ExperimentQuestion];
   next: [];
-  skip: [];
 }>();
 
 const OX_OPTIONS = [
@@ -178,17 +177,17 @@ function goNextQuestion(): void {
   <section class="step-flow" data-testid="step-predict">
     <EmptyState
       v-if="questions.length === 0"
-      title="이 실험은 예측 퀴즈가 없어요"
-      description="바로 조작 단계로 넘어가 실험을 시작할 수 있어요."
+      title="이 실험은 문제가 없어요"
+      description="바로 결과를 확인할 수 있어요."
     >
       <template #action>
         <button
           type="button"
           class="btn accent-btn"
           data-testid="skip-empty-quiz-btn"
-          @click="emit('skip')"
+          @click="emit('next')"
         >
-          ③ 조작 단계로 건너뛰기 →
+          ④ 결과 확인하기 →
         </button>
       </template>
     </EmptyState>
@@ -203,7 +202,7 @@ function goNextQuestion(): void {
             {{
               locked
                 ? "채점이 완료되어 답을 바꿀 수 없어요. 내 답과 해설을 확인하세요."
-                : "예측한 답은 ③ 조작을 마친 뒤 ④ 결과에서 채점돼요."
+                : "고른 답은 ④ 결과에서 한꺼번에 채점돼요."
             }}
           </span>
         </div>
@@ -345,14 +344,14 @@ function goNextQuestion(): void {
       </article>
 
       <div class="step-footer justify-content-between">
-        <!-- 처음 온 사람은 직접 실험하는 칸이 왜 안 열리는지 모른다. 다 고르면 사라진다. -->
+        <!-- 처음 온 사람은 결과 칸이 왜 안 열리는지 모른다. 다 고르면 사라진다. -->
         <p
           v-if="!allAnswered"
           id="quiz-next-hint"
           class="w-100 mb-0 small text-ink-muted"
           data-testid="quiz-next-hint"
         >
-          문제를 모두 고르면 직접 실험하는 <strong class="text-ink">③ 조작</strong>이 열려요 ({{
+          문제를 모두 고르면 <strong class="text-ink">④ 결과</strong>에서 채점돼요 ({{
             answeredCount
           }}/{{ questions.length }}). 틀려도 괜찮아요.
         </p>
@@ -385,7 +384,7 @@ function goNextQuestion(): void {
           data-testid="quiz-next-btn"
           @click="emit('next')"
         >
-          ③ 조작 단계로 →
+          ④ 결과 확인하기 →
         </button>
       </div>
     </template>

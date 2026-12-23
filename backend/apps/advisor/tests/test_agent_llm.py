@@ -767,8 +767,8 @@ def test_llm_path_never_shows_question_key(settings: Any) -> None:
         result = services.run_for_attempt(attempt.id)
 
     assignment = Assignment.objects.get(pk=result.assignment_id)
-    assert assignment.reason == "예측 퀴즈에서 고른 답을 떠올리며 예측 퀴즈도 다시 봐요."
-    assert assignment.misconception == "예측 퀴즈에서 RR이 항상 빠르다고 생각함"
+    assert assignment.reason == "문제 풀이에서 고른 답을 떠올리며 문제 풀이도 다시 봐요."
+    assert assignment.misconception == "문제 풀이에서 RR이 항상 빠르다고 생각함"
     # The model never receives the key either (task payload and get_wrong_answers result).
     messages = mock_chat.call_args.args[0]
     for message in messages:
@@ -802,22 +802,27 @@ def test_question_key_replacement_keeps_other_words(text: str) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("q1은 다시 봐요", "예측 퀴즈는 다시 봐요"),
-        ("q1이 헷갈려요", "예측 퀴즈가 헷갈려요"),
-        ("q1을 다시 봐요", "예측 퀴즈를 다시 봐요"),
-        ("q1과 비교해요", "예측 퀴즈와 비교해요"),
-        ("q3으로 돌아가요", "예측 퀴즈로 돌아가요"),
-        ("q2는 q2가 q2를 q2와 q2로", "예측 퀴즈는 예측 퀴즈가 예측 퀴즈를 예측 퀴즈와 예측 퀴즈로"),
-        ("q10에서", "예측 퀴즈에서"),
-        ("q1번 문항은", "예측 퀴즈는"),
-        ("q1번을", "예측 퀴즈를"),
-        ("q1 번갈아", "예측 퀴즈 번갈아"),
-        ("틀린 답(q1)을 봐요.", "틀린 답(예측 퀴즈)을 봐요."),
-        ("예측 문제 q1에서", "예측 퀴즈에서"),
-        ("예측 q1을", "예측 퀴즈를"),
-        ("예측 퀴즈 Q2를", "예측 퀴즈를"),
-        ("Q1 문항이 어려워요", "예측 퀴즈가 어려워요"),
-        ("문제 Q1으로", "예측 퀴즈로"),
+        ("q1은 다시 봐요", "문제 풀이는 다시 봐요"),
+        ("q1이 헷갈려요", "문제 풀이가 헷갈려요"),
+        ("q1을 다시 봐요", "문제 풀이를 다시 봐요"),
+        ("q1과 비교해요", "문제 풀이와 비교해요"),
+        ("q3으로 돌아가요", "문제 풀이로 돌아가요"),
+        ("q2는 q2가 q2를 q2와 q2로", "문제 풀이는 문제 풀이가 문제 풀이를 문제 풀이와 문제 풀이로"),
+        ("q10에서", "문제 풀이에서"),
+        ("q1번 문항은", "문제 풀이는"),
+        ("q1번을", "문제 풀이를"),
+        ("q1 번갈아", "문제 풀이 번갈아"),
+        ("틀린 답(q1)을 봐요.", "틀린 답(문제 풀이)을 봐요."),
+        ("예측 문제 q1에서", "문제 풀이에서"),
+        ("예측 q1을", "문제 풀이를"),
+        ("예측 퀴즈 Q2를", "문제 풀이를"),
+        ("Q1 문항이 어려워요", "문제 풀이가 어려워요"),
+        ("문제 Q1으로", "문제 풀이로"),
+        # The model may already use the screen name next to the key.
+        ("문제 풀이 q1에서", "문제 풀이에서"),
+        ("q1 문제 풀이를", "문제 풀이를"),
+        ("q1번 풀이가", "문제 풀이가"),
+        ("q1 풀이과정을 봐요", "문제 풀이과정을 봐요"),
     ],
 )
 def test_question_key_replacement_fits_particle_and_prefix(text: str, expected: str) -> None:
@@ -1178,15 +1183,15 @@ def test_panel_prompt_forbids_operations_and_simulator_prompt_does_not_mention_c
 def test_prompt_uses_the_quiz_name_shown_on_the_screen() -> None:
     _, _, chat = _run_plain("panel", [ASSIGN_REPLY])
     prompt = chat.call_args.args[0][0]["content"]
-    assert "번호나 key(q1 등) 대신 '예측 퀴즈'라고 부르세요" in prompt
-    assert "예측 문제" not in prompt
+    assert "번호나 key(q1 등) 대신 '문제 풀이'라고 부르세요" in prompt
+    assert "예측" not in prompt
 
 
 def test_card_prompt_states_facts_first_and_never_models_the_reversed_phrase() -> None:
     """Otherwise "고른 답처럼 … 아니다" makes the wrong answer read as right."""
     _, _, chat = _run_plain("panel", [ASSIGN_REPLY])
     prompt = chat.call_args.args[0][0]["content"]
-    assert "'예측 퀴즈에서 고른 답'처럼" not in prompt
+    assert "'문제 풀이에서 고른 답'처럼" not in prompt
     assert "맞는 사실을 먼저 쓰고" in prompt
     assert "'고른 답은 …라고 보았지만, 실제로는 …'처럼 쓰고 '고른 답처럼'은 쓰지 마세요" in prompt
     assert "카드에 '과제 실험에서'라고 쓰지 마세요" in prompt

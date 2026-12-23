@@ -36,16 +36,16 @@ REASON_MAX_CHARS = 300
 MISCONCEPTION_MAX_CHARS = 200
 FALLBACK_QUESTION_MAX_CHARS = 100
 # Internal question keys ("q1") mean nothing to learners, so text shown on the card says this.
-QUESTION_NAME = "예측 퀴즈"
+QUESTION_NAME = "문제 풀이"
 _QUESTION_WORDS = ("문제", "문항", "퀴즈")
 _QUESTION_KEY_RE = re.compile(
-    r"(?P<before>(?:예측\s*)?(?:문제|문항|퀴즈)\s*|예측\s*)?"
+    r"(?P<before>(?:예측\s*)?(?:문제|문항|퀴즈)(?:\s*풀이)?\s*|예측\s*)?"
     r"(?<![A-Za-z0-9_.])(?P<key>[qQ]\d+)(?![A-Za-z0-9_])"
     r"(?!\.[A-Za-z0-9_]|\s*[=\[]|\([A-Za-z0-9_)])"  # code: q1.x, q1 = 3, q1[0], q1(x)
-    r"(?P<after>(?:\s*번)?\s*(?:문제|문항|퀴즈)|번)?"
-    r"(?P<josa>은|을|과|으로|이(?![가-힣]))?"
+    r"(?P<after>(?:\s*번)?\s*(?:(?:문제|문항|퀴즈)(?:\s*풀이)?|풀이)|번)?"
+    r"(?P<josa>은|을|과(?!정)|으로|이(?![가-힣]))?"
 )
-# "예측 퀴즈" ends in a vowel; 는/가/를/와/로 already fit and are left as they are.
+# "문제 풀이" ends in a vowel; 는/가/를/와/로 already fit and are left as they are.
 _JOSA_AFTER_VOWEL = {"은": "는", "이": "가", "을": "를", "과": "와", "으로": "로"}
 ASSISTANT_ECHO_MAX_CHARS = 2000
 INVALID_TOOL = "invalid_reply"

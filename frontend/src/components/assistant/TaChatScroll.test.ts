@@ -29,8 +29,8 @@ const RETRY = "[data-testid='ta-retry']";
 
 let sse: ControlledSse;
 
-/** 질문을 보내고 답 일부 뒤 오류 이벤트까지 받은 상태. */
-async function mountWithMidStreamError(beforeError?: (el: HTMLElement) => void) {
+/** 질문을 보낸 상태. */
+async function mountAndAsk() {
   const pinia = createPinia();
   setActivePinia(pinia);
   useAuthStore().setSession({
@@ -70,6 +70,12 @@ async function mountWithMidStreamError(beforeError?: (el: HTMLElement) => void) 
   await wrapper.get("[data-testid='ta-input']").setValue("RR이 뭐예요?");
   await wrapper.get("[data-testid='ta-form']").trigger("submit");
   await flushPromises();
+  return { wrapper, el };
+}
+
+/** 답 일부 뒤 오류 이벤트까지 받은 상태. */
+async function mountWithMidStreamError(beforeError?: (el: HTMLElement) => void) {
+  const { wrapper, el } = await mountAndAsk();
   beforeError?.(el);
 
   sse.push(sseEvent("meta", { conversation_id: "c", cache_hit: false }));
@@ -113,6 +119,45 @@ describe("TaChat — 중간 오류 뒤 스크롤", () => {
     await vi.waitFor(() => expect(wrapper.find(RETRY).exists()).toBe(true));
     await flushPromises();
     expect(el.scrollTop).toBe(200);
+    wrapper.unmount();
+  });
+});
+
+describe("TaChat — 답이 끝난 뒤 스크롤", () => {
+  /** 답 말풍선이 대화의 이 높이에서 시작한다고 정해 주고 답을 끝까지 받는다. */
+  async function finishAnswerAt(answerTop: number) {
+    const { wrapper, el } = await mountAndAsk();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const top = this.dataset.testid === "ta-message-assistant" ? answerTop - el.scrollTop : 0;
+      return { top } as DOMRect;
+    });
+    sse.push(sseEvent("meta", { conversation_id: "c", cache_hit: false }));
+    sse.push(sseEvent("token", { text: "RR은 돌아가며 실행해요." }));
+    sse.push(sseEvent("sources", [{ experiment_slug: "cpu-scheduling", heading: "결과 해석" }]));
+    sse.push(sseEvent("done", { tokens_in: 1, tokens_out: 1 }));
+    sse.close();
+    await vi.waitFor(() =>
+      expect(wrapper.get("[data-testid='ta-message-assistant']").attributes("data-status")).toBe(
+        "done",
+      ),
+    );
+    await flushPromises();
+    return { wrapper, el };
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("답이 보이는 칸보다 길면 출처가 아니라 답의 첫 줄부터 보인다", async () => {
+    const { wrapper, el } = await finishAnswerAt(500);
+    expect(el.scrollTop).toBe(496);
+    wrapper.unmount();
+  });
+
+  it("답과 출처가 다 보이면 맨 아래에 둔다", async () => {
+    const { wrapper, el } = await finishAnswerAt(900);
+    expect(el.scrollTop).toBe(CONTENT_HEIGHT - CLIENT_HEIGHT);
     wrapper.unmount();
   });
 });

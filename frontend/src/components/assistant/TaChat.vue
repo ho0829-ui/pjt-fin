@@ -93,6 +93,8 @@ const outOfQuestions = computed(
   () => usage.value !== null && !unlimited.value && usage.value.remaining <= 0,
 );
 
+/** 실험 화면 패널은 자리가 좁아 이만큼 길어졌을 때부터 글자 수를 보인다. */
+const COUNTER_FROM = 1500;
 /** 맨 아래에서 이 거리(px) 안이면 "맨 아래에 있음"으로 본다. */
 const NEAR_BOTTOM_PX = 48;
 /** 사용자가 맨 아래 근처에 있으면 true. 위로 올려 읽는 중이면 토큰이 와도 끌어내리지 않는다. */
@@ -116,6 +118,21 @@ function onScroll(): void {
   lastScrollTop = el.scrollTop;
 }
 
+/** 답이 끝나면 답의 첫 줄부터 보이게 한다. 다 보이는 짧은 답이면 맨 아래 그대로다. */
+function showAnswerStart(): void {
+  const el = scrollerRef.value;
+  const answer = el?.querySelector<HTMLElement>(".ta-message-item:last-child");
+  if (!el || !answer) return;
+  const top = answer.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+  el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, top - 4);
+  lastScrollTop = el.scrollTop;
+}
+
+function showLatest(): void {
+  if (messages.value.at(-1)?.status === "done") showAnswerStart();
+  else scrollToBottom();
+}
+
 /** 새 질문을 보낼 때는 어디에 있든 맨 아래로 내린다. */
 function forceFollowBottom(): void {
   followBottom = true;
@@ -137,7 +154,7 @@ watch(
   },
   async () => {
     await nextTick();
-    if (followBottom) scrollToBottom();
+    if (followBottom) showLatest();
   },
 );
 
@@ -171,7 +188,7 @@ function startNewConversation(): void {
 onMounted(() => {
   if (props.conversationId) void chat.loadConversation(props.conversationId);
   // 다시 마운트된 패널(보관된 대화)은 마지막 답부터 보이게 한다.
-  else if (messages.value.length > 0) void nextTick(scrollToBottom);
+  else if (messages.value.length > 0) void nextTick(showLatest);
 });
 
 defineExpose({ chat });
@@ -258,6 +275,7 @@ defineExpose({ chat });
         <TaMessageBubble
           v-for="message in messages"
           :key="message.localId"
+          class="ta-message-item"
           :message="message"
           :can-retry="message.localId === lastAssistantId && !sending"
           @retry="onRetry"
@@ -290,7 +308,7 @@ defineExpose({ chat });
       <HintLevelPicker v-model="hintLevel" :disabled="sending" />
 
       <form
-        :class="variant === 'page' ? 'ta-composer' : 'd-flex flex-column gap-1'"
+        :class="variant === 'page' ? 'ta-composer' : 'ta-form'"
         data-testid="ta-form"
         @submit.prevent="onSubmit"
       >
@@ -302,9 +320,7 @@ defineExpose({ chat });
           class="form-control ta-input"
           :rows="variant === 'page' ? 1 : 2"
           :placeholder="
-            variant === 'page'
-              ? '질문을 입력하세요'
-              : '질문을 입력하세요 (Enter 보내기, Shift+Enter 줄바꿈)'
+            variant === 'page' ? '질문을 입력하세요' : '질문을 입력하세요 (Enter로 보내기)'
           "
           :aria-invalid="draftTooLong ? 'true' : 'false'"
           :aria-describedby="counterId"
@@ -316,7 +332,11 @@ defineExpose({ chat });
           <span
             :id="counterId"
             class="small font-mono"
-            :class="draftTooLong ? 'text-ink-strong fw-semibold' : 'text-ink-subtle'"
+            :class="
+              draftTooLong
+                ? 'text-ink-strong fw-semibold'
+                : ['text-ink-subtle', { 'ta-counter-idle': draftLength < COUNTER_FROM }]
+            "
             data-testid="ta-counter"
           >
             {{ draftLength }} / {{ TA_MESSAGE_MAX_CHARS }}
@@ -387,6 +407,27 @@ defineExpose({ chat });
 
 .ta-input::placeholder {
   color: var(--color-ink-subtle);
+}
+
+/* 실험 화면 패널: 보내기 단추를 입력 칸 옆에 두어 대화가 보이는 자리를 넓힌다. */
+.ta-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 0.5rem;
+  align-items: end;
+}
+
+.ta-form .ta-composer-bar {
+  display: contents !important;
+}
+
+.ta-form [data-testid="ta-counter"] {
+  grid-column: 1 / -1;
+  order: 1;
+}
+
+.ta-form .ta-counter-idle {
+  display: none;
 }
 
 .ta-chat-page {

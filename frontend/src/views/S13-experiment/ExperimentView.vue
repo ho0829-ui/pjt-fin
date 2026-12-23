@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { getAdvisorAssignment, type AdvisorAssignmentDetail } from "@/api/advisor";
@@ -22,6 +22,7 @@ import PageBar from "@/components/PageBar.vue";
 import Panel from "@/components/Panel.vue";
 import { EmptyState, ErrorState, LoadingState } from "@/components/states";
 import { SIMULATOR_STATE_MAX_BYTES } from "@/simulators";
+import { panelLabFor } from "@/simulators/panel/labs";
 import SimulatorHost from "@/simulators/SimulatorHost.vue";
 import { stateByteLength, type SimulatorState } from "@/simulators/simulatorState";
 import { useAuthStore } from "@/stores/auth";
@@ -45,6 +46,7 @@ import {
   type SimulatorMetricsSummary,
   type SubmittedAttemptRecord,
 } from "./quizTypes";
+import { restoreSimulator } from "./restoreSimulator";
 import ResumeBanner from "./ResumeBanner.vue";
 import { readSavedQuiz, withoutSavedQuiz, withSavedQuiz } from "./savedQuiz";
 
@@ -86,6 +88,8 @@ const currentQuestionId = ref<number | null>(null);
 const simulatorMetrics = ref<SimulatorMetricsSummary | null>(null);
 const latestSimulatorState = ref<SimulatorState | null>(null);
 const reentryState = ref<SimulatorState | null>(null);
+/** 저장하지 않는 무대(페이지 교체)의 진행. ②를 떠났다 돌아올 때만 쓴다. */
+const reentryLabState = shallowRef<unknown>(null);
 const simulatorHostRef = ref<InstanceType<typeof SimulatorHost> | null>(null);
 const stateTickVersion = ref(0);
 
@@ -194,17 +198,6 @@ const assistantSimulatorState = computed<SimulatorState | null>(() => {
   return simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
 });
 
-const firstPredictionSummary = computed<string | null>(() => {
-  const firstQ = questions.value[0];
-  if (!firstQ) return null;
-  const saved = quizAnswers.value[firstQ.id];
-  if (!saved || saved.answer === undefined) return null;
-  if (firstQ.kind === "ox") {
-    return saved.answer ? "O" : "X";
-  }
-  return String(saved.answer);
-});
-
 function clearDebounceTimer(): void {
   if (debounceTimer !== null) {
     clearTimeout(debounceTimer);
@@ -237,8 +230,9 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
     if (reqSeq !== loadSeq || experiment.value?.slug !== targetSlug || slug.value !== targetSlug) {
       return;
     }
-    currentProgressStatus.value = updated.status;
-    // 답만 저장했을 때(아직 조작 전)는 예전 시뮬레이터 상태가 그대로 남아 있어 이어서 할 수 있다.
+    // 먼저 보낸 답 저장의 응답이 완료 응답보다 늦게 와도 끝낸 실험을 되돌리지 않는다.
+    if (currentProgressStatus.value !== "completed") currentProgressStatus.value = updated.status;
+    // 실험 상태 없이 답만 저장했을 때는 예전 시뮬레이터 상태가 그대로 남아 있어 이어서 할 수 있다.
     if (payload.last_state && latestSimulatorState.value !== null) {
       resumePromptDismissed.value = true;
     }
@@ -253,7 +247,7 @@ async function sendProgressSave(payload: ExperimentProgressUpdate): Promise<void
   }
 }
 
-/** 상태를 저장하면서, 채점 전이면 예측 답도 함께 싣는다. 과제 풀이의 답은 싣지 않는다. */
+/** 상태를 저장하면서, 채점 전이면 고른 답도 함께 싣는다. 과제 풀이의 답은 싣지 않는다. */
 function saveInProgress(state: SimulatorState | Record<string, unknown>): void {
   pendingAnswerSave = false;
   const lastState: Record<string, unknown> = { ...state };
@@ -267,7 +261,7 @@ function saveInProgress(state: SimulatorState | Record<string, unknown>): void {
   });
 }
 
-/** 답을 고르면 조작을 시작하기 전이어도 같은 3초 뒤에 저장한다. */
+/** 답을 고르면 시뮬레이터 상태와 같은 3초 뒤에 저장한다. */
 function scheduleAnswerSave(): void {
   if (!authStore.isAuthenticated || !experiment.value) return;
   if (assignment.value !== null || quizLocked.value) return;
@@ -276,7 +270,7 @@ function scheduleAnswerSave(): void {
   debounceTimer = setTimeout(flushPendingStateSave, PROGRESS_SAVE_DEBOUNCE_MS);
 }
 
-/** 답만 저장할 때 함께 둘 조작 상태. 아직 조작하지 않았으면 전에 저장된 상태를 지우지 않는다. */
+/** 답을 저장할 때 함께 둘 실험 상태. 이번에 실험한 것이 없으면 전에 저장된 상태를 지우지 않는다. */
 function stateBesideAnswers(): SimulatorState | Record<string, unknown> | null {
   if (!experiment.value) return null;
   if (latestSimulatorState.value) return latestSimulatorState.value;
@@ -546,8 +540,8 @@ function discardPendingSave(): void {
 }
 
 /**
- * 저장된 답과 조작 상태를 되살린다. 답이 다 있으면 ③으로, 하나라도 없으면(답 없이 저장된 예전 값,
- * 바뀐 문항, 이미 채점한 답) ② 퀴즈로 보내 다시 고르게 한다.
+ * 저장된 답과 실험 상태를 되살린다. 쓸 수 있는 답이 하나라도 있으면 ③ 문제로, 없으면(답 없이 저장된
+ * 값, 바뀐 문항, 이미 채점한 답) ② 실험으로 보낸다. 앞 단계는 눌러서 돌아갈 수 있다.
  */
 function handleResumeContinue(): void {
   const pickedBefore = answeredQuestions.value.length > 0;
@@ -561,15 +555,19 @@ function handleResumeContinue(): void {
       ...quizAnswers.value,
     };
   }
-  const allAnswered = answeredQuestions.value.length === questions.value.length;
-  // 배너를 누르기 전에 만진 조작 상태는 버리고 저장된 상태로 연다.
+  // 배너를 누르기 전에 만진 실험 상태는 버리고 저장된 상태로 연다.
   discardPendingSave();
-  goToStep(allAnswered ? 3 : 2);
+  goToStep(answeredQuestions.value.length > 0 ? 3 : 2);
   useResumedState.value = true;
   savedStateDiscarded.value = false;
   resumePromptDismissed.value = true;
   reentryState.value = null;
-  latestSimulatorState.value = null;
+  reentryLabState.value = null;
+  const restored = experiment.value
+    ? restoreSimulator(experiment.value.type_key, startState.value)
+    : null;
+  latestSimulatorState.value = restored?.state ?? null;
+  simulatorMetrics.value = restored?.metrics ?? null;
   simulatorResetCounter.value += 1;
   if (pickedBefore) scheduleAnswerSave();
 }
@@ -580,12 +578,14 @@ function handleResumeRestart(): void {
   resumePromptDismissed.value = true;
   discardPendingSave();
   reentryState.value = null;
+  reentryLabState.value = null;
   latestSimulatorState.value = null;
   simulatorResetCounter.value += 1;
   if (answeredQuestions.value.length > 0) scheduleAnswerSave();
 }
 
 function captureOperateStateOnLeave(): void {
+  reentryLabState.value = simulatorHostRef.value?.getLabState() ?? null;
   const currentState = simulatorHostRef.value?.getSimulatorState() ?? latestSimulatorState.value;
   if (currentState) {
     latestSimulatorState.value = currentState;
@@ -595,30 +595,31 @@ function captureOperateStateOnLeave(): void {
 }
 
 function goToStep(step: ExperimentStep): void {
-  if (currentStep.value === 3 && step !== 3) {
+  if (currentStep.value === 2 && step !== 2) {
     captureOperateStateOnLeave();
+  } else if (currentStep.value === 3 && step !== 3) {
+    // 고른 답을 채점하러 가기 전에 저장해 둔다. 제출이 실패하고 화면을 닫아도 답이 남는다.
+    flushPendingStateSave();
   }
   currentStep.value = step;
   stateTickVersion.value += 1;
   if (step > maxReachedStep.value) {
     maxReachedStep.value = step;
   }
-  if (step !== 2) {
+  if (step !== 3) {
     currentQuestionId.value = null;
   }
 }
 
+/** 아래쪽 버튼을 눌러 넘어가도 다음 단계는 처음부터 보인다. 좁은 화면에서는 페이지가 통째로 내려가 있다. */
+const panelRef = ref<HTMLElement | null>(null);
+watch(currentStep, async () => {
+  await nextTick();
+  panelRef.value?.firstElementChild?.scrollIntoView?.({ block: "start" });
+});
+
 function handleStepSelect(step: ExperimentStep): void {
-  if (step <= maxReachedStep.value) {
-    if (currentStep.value === 3 && step !== 3) {
-      captureOperateStateOnLeave();
-    }
-    currentStep.value = step;
-    stateTickVersion.value += 1;
-    if (step !== 2) {
-      currentQuestionId.value = null;
-    }
-  }
+  if (step <= maxReachedStep.value) goToStep(step);
 }
 
 function handleAnswerUpdate(questionId: number, value: SavedQuizAnswer): void {
@@ -638,13 +639,10 @@ function handleVisibilityChange(): void {
 
 /** 왼쪽 장면의 실험대에 붙는 이름표. 설명 단계에서만 다음 단계로 이어진다. */
 const introRef = ref<InstanceType<typeof ExperimentIntroStep> | null>(null);
-const sceneStartLabel = computed(() => {
-  if (currentStep.value !== 1) return null;
-  return questions.value.length > 0 ? "예측 퀴즈 풀기 →" : "실험 시작하기 →";
-});
+const sceneStartLabel = computed(() => (currentStep.value === 1 ? "실험 시작하기 →" : null));
 
 // --- 실험을 끝낼 때마다 채워지는 연구실 ---
-/** 장면에 이미 보여 준 단계. 조작 단계에 다녀와도 그 뒤에 들어온 물건만 새로 보여 준다. */
+/** 장면에 이미 보여 준 단계. 실험 단계에 다녀와도 그 뒤에 들어온 물건만 새로 보여 준다. */
 const shownRoomStage = ref(0);
 /** 이 연구동의 실험 수와, 지금 실험 말고 끝낸 수. 알 수 없으면 null이다. */
 const labProgress = ref<{ total: number; completedOthers: number } | null>(null);
@@ -681,7 +679,7 @@ async function loadLabProgress(
 }
 
 // --- 전체 화면 학습 ---
-/** 손잡이를 눌러 오른쪽 칸을 화면 끝까지 늘렸는지. 조작 단계는 원래 화면을 다 쓴다. */
+/** 손잡이를 눌러 오른쪽 칸을 화면 끝까지 늘렸는지. 실험 단계는 원래 화면을 다 쓴다. */
 const panelWide = ref(false);
 const isPanelWide = computed(() => isDesktop.value && panelWide.value && !operating.value);
 
@@ -773,6 +771,7 @@ async function loadExperiment(): Promise<void> {
   simulatorMetrics.value = null;
   latestSimulatorState.value = null;
   reentryState.value = null;
+  reentryLabState.value = null;
   showAnonAskNotice.value = false;
   saveError.value = null;
   lastFailedSavePayload.value = null;
@@ -875,7 +874,9 @@ watch(
 /** 시뮬레이터가 장면 자리를 차지하는 단계. 단계 카드 실험은 글이라서 장면을 그대로 둔다. */
 const operating = computed(
   () =>
-    currentStep.value === 3 && experiment.value !== null && experiment.value.type_key !== "panel",
+    currentStep.value === 2 &&
+    experiment.value !== null &&
+    (experiment.value.type_key !== "panel" || panelLabFor(experiment.value.slug) !== null),
 );
 
 const leaveMessage = computed(() => {
@@ -981,7 +982,7 @@ defineExpose({
           :experiment="experiment"
           :live="isDesktop"
           :start-label="sceneStartLabel"
-          @start="goToStep(questions.length > 0 ? 2 : 3)"
+          @start="goToStep(2)"
           @ask="openAssistantFromScene"
           @concept="introRef?.showConcept($event)"
         />
@@ -1003,6 +1004,7 @@ defineExpose({
 
         <div
           id="s13-panel"
+          ref="panelRef"
           class="experiment-panel"
           :class="{ 'experiment-panel--steps': !operating }"
         >
@@ -1052,35 +1054,21 @@ defineExpose({
             v-if="currentStep === 1"
             ref="introRef"
             :experiment="experiment"
-            :has-questions="questions.length > 0"
             :wide="isPanelWide"
             @next="goToStep(2)"
-            @skip-to-operate="goToStep(3)"
           />
 
-          <ExperimentQuizStep
-            v-else-if="currentStep === 2"
-            :questions="questions"
-            :answers="quizAnswers"
-            :hint-states="hintStates"
-            :locked="quizLocked"
-            :attempt-states="attemptStates"
-            @update:answer="handleAnswerUpdate"
-            @update:current-question-id="currentQuestionId = $event"
-            @request-hint="requestQuestionHint"
-            @next="goToStep(3)"
-            @skip="goToStep(3)"
-          />
-
-          <section v-else-if="currentStep === 3" class="step-operate" data-testid="step-operate">
+          <section v-else-if="currentStep === 2" class="step-operate" data-testid="step-operate">
             <SimulatorHost
               :key="simulatorResetCounter"
               ref="simulatorHostRef"
               :type-key="experiment.type_key"
+              :slug="experiment.slug"
               :config="startState.config"
               :initial-tick="startState.initialTick"
               :initial-panel-step="startState.initialPanelStep"
-              :prediction-summary="firstPredictionSummary"
+              :initial-lab-state="reentryLabState"
+              :cards-open="assignment !== null"
               @state-change="scheduleStateSave"
               @activity="handleSimulatorActivity"
               @metrics-change="simulatorMetrics = $event"
@@ -1099,12 +1087,25 @@ defineExpose({
                 type="button"
                 class="btn accent-btn"
                 data-testid="operate-next-btn"
-                @click="goToStep(4)"
+                @click="goToStep(questions.length > 0 ? 3 : 4)"
               >
-                ④ 결과 확인하기 →
+                {{ questions.length > 0 ? "③ 문제 풀기 →" : "④ 결과 확인하기 →" }}
               </button>
             </div>
           </section>
+
+          <ExperimentQuizStep
+            v-else-if="currentStep === 3"
+            :questions="questions"
+            :answers="quizAnswers"
+            :hint-states="hintStates"
+            :locked="quizLocked"
+            :attempt-states="attemptStates"
+            @update:answer="handleAnswerUpdate"
+            @update:current-question-id="currentQuestionId = $event"
+            @request-hint="requestQuestionHint"
+            @next="goToStep(4)"
+          />
 
           <ExperimentResultStep
             v-else
@@ -1215,6 +1216,17 @@ defineExpose({
   background-color: var(--color-card);
 }
 
+/* 단계를 넘기면 이 자리로 올라온다. 고정된 머리글이나 칸의 가장자리에 붙지 않게 띄운다. */
+.experiment-panel > :first-child {
+  scroll-margin-top: 1.25rem;
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+  .experiment-panel > :first-child {
+    scroll-margin-top: 7rem;
+  }
+}
+
 .anon-note {
   margin-right: 0.5rem;
 }
@@ -1266,6 +1278,7 @@ defineExpose({
     width: var(--panel-width);
     padding: 1.5rem 2rem;
     overflow-y: auto;
+    scroll-padding-top: 0.25rem;
     border-left: 1px solid var(--color-line);
     transition: width 320ms ease;
   }
@@ -1384,7 +1397,7 @@ defineExpose({
     right: 1rem;
   }
 
-  /* 조작 단계에서는 간트 차트·결과 표를 가리지 않게 오른쪽 설정 칸 위에 놓는다. */
+  /* 실험 단계에서는 간트 차트·결과 표를 가리지 않게 오른쪽 설정 칸 위에 놓는다. */
   .experiment-stage--operate .assistant-drawer {
     right: 1rem;
   }
