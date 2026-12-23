@@ -27,13 +27,14 @@ const props = withDefaults(
     config: unknown;
     initialTick?: number;
     initialPanelStep?: number;
-    predictionSummary?: string | null;
+    /** `getLabState()`로 받아 둔 무대 상태. 화면을 여는 동안만 쓰고 저장하지 않는다. */
+    initialLabState?: unknown;
   }>(),
   {
     slug: undefined,
     initialTick: 0,
     initialPanelStep: 0,
-    predictionSummary: null,
+    initialLabState: undefined,
   },
 );
 
@@ -44,6 +45,7 @@ const emit = defineEmits<{
 }>();
 
 const panelRef = ref<InstanceType<typeof PanelSimulator> | null>(null);
+const labRef = ref<{ getLabState?: () => unknown } | null>(null);
 const cpuRef = ref<InstanceType<typeof CpuSchedulerSimulator> | null>(null);
 const urlJourneyRef = ref<InstanceType<typeof UrlJourneySimulator> | null>(null);
 const dbIndexRef = ref<InstanceType<typeof DbIndexSimulator> | null>(null);
@@ -106,14 +108,26 @@ function handlePanelStateChange(state: SimulatorState): void {
   emit("activity");
 }
 
+/** 저장 형식(`last_state`)에 없는 무대의 진행 상태. 다른 단계에 다녀올 때만 쓴다. */
+function getLabState(): unknown {
+  return labRef.value?.getLabState?.() ?? null;
+}
+
 defineExpose({
   getSimulatorState,
+  getLabState,
 });
 </script>
 
 <template>
   <div data-testid="simulator-host">
-    <component :is="panelLab" v-if="panelLab" @activity="emit('activity')">
+    <component
+      :is="panelLab"
+      v-if="panelLab"
+      ref="labRef"
+      :initial-state="initialLabState"
+      @activity="emit('activity')"
+    >
       <details class="panel-cards" :open="initialPanelStep > 0">
         <summary>설명 카드 보기</summary>
         <PanelSimulator
@@ -138,7 +152,6 @@ defineExpose({
       ref="cpuRef"
       :initial-config="cpuConfig"
       :initial-tick="initialTick"
-      :prediction-summary="predictionSummary"
       @activity="emit('activity')"
       @metrics-change="emit('metricsChange', $event)"
     />
@@ -148,7 +161,6 @@ defineExpose({
       ref="urlJourneyRef"
       :initial-config="urlJourneyConfig"
       :initial-tick="initialTick"
-      :prediction-summary="predictionSummary"
       @activity="emit('activity')"
       @metrics-change="emit('metricsChange', $event ? { ...$event } : null)"
     />
@@ -158,7 +170,6 @@ defineExpose({
       ref="dbIndexRef"
       :initial-config="dbIndexConfig"
       :initial-tick="initialTick"
-      :prediction-summary="predictionSummary"
       @activity="emit('activity')"
       @metrics-change="emit('metricsChange', $event)"
     />
@@ -168,7 +179,6 @@ defineExpose({
       ref="hashTableRef"
       :initial-config="hashTableConfig"
       :initial-tick="initialTick"
-      :prediction-summary="predictionSummary"
       @activity="emit('activity')"
       @metrics-change="emit('metricsChange', $event)"
     />

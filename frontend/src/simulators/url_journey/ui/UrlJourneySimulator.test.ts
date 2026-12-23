@@ -169,7 +169,7 @@ describe("UrlJourneySimulator", () => {
   });
 
   it("한 가지만 바꿔 보기: Keep-Alive 켜면 250ms로 100ms 짧다", async () => {
-    const wrapper = mount(UrlJourneySimulator, { props: { predictionSummary: "Keep-Alive 켜기" } });
+    const wrapper = mount(UrlJourneySimulator);
 
     await wrapper.find(sel("url-compare-btn-keep_alive")).trigger("click");
     const text = wrapper.find(sel("url-compare-result")).text();
@@ -179,7 +179,6 @@ describe("UrlJourneySimulator", () => {
 
     await wrapper.find(sel("url-compare-btn-dns_cached")).trigger("click");
     expect(wrapper.find(sel("url-compare-result")).text()).toContain("300ms");
-    expect(wrapper.text()).toContain("Keep-Alive 켜기"); // 내 예측 카드
   });
 });
 

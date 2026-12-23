@@ -4,7 +4,7 @@ import { stateByteLength } from "@/simulators/simulatorState";
 import type { ExperimentQuestion, SavedQuizAnswer } from "./quizTypes";
 
 /**
- * 채점 전 예측 답을 진행 저장(`last_state`)에 함께 싣고 꺼낸다.
+ * 채점 전 답을 진행 저장(`last_state`)에 함께 싣고 꺼낸다.
  *
  * `last_state = { type, config, t, …, quiz: { v: 1, attempts, answers: [{ id, sig, answer, hint, ms }] } }`
  *
@@ -56,7 +56,7 @@ export function withoutSavedQuiz(state: StateRecord): StateRecord {
 
 /**
  * 저장할 상태에 답을 붙인다. 답이 없거나 붙이면 저장 한도를 넘을 때는 상태를 그대로 돌려준다
- * (시뮬레이터 상태가 먼저다. 이때 이어서 하면 ② 퀴즈부터 다시 고른다).
+ * (시뮬레이터 상태가 먼저다. 이때 이어서 하면 ② 실험으로 가고 답은 다시 고른다).
  */
 export function withSavedQuiz(
   state: StateRecord,

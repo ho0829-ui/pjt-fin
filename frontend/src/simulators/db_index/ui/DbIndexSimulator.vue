@@ -28,9 +28,8 @@ const props = withDefaults(
   defineProps<{
     initialConfig?: SimulatorConfigInput<"db_index">;
     initialTick?: number;
-    predictionSummary?: string | null;
   }>(),
-  { initialConfig: undefined, initialTick: 0, predictionSummary: null },
+  { initialConfig: undefined, initialTick: 0 },
 );
 
 const emit = defineEmits<{
@@ -479,10 +478,6 @@ defineExpose({ getSimulatorState });
           <div class="gauge p-3">
             <dt class="small">가져온 행</dt>
             <dd class="font-mono" data-testid="db-rows-fetched">{{ fetchedRows }}</dd>
-          </div>
-          <div v-if="predictionSummary" class="gauge p-3">
-            <dt class="small">내 예측</dt>
-            <dd>{{ predictionSummary }}</dd>
           </div>
         </dl>
         <p class="small text-ink-muted mb-0">

@@ -26,9 +26,8 @@ const props = withDefaults(
   defineProps<{
     initialConfig?: SimulatorConfigInput<"hash_table">;
     initialTick?: number;
-    predictionSummary?: string | null;
   }>(),
-  { initialConfig: undefined, initialTick: 0, predictionSummary: null },
+  { initialConfig: undefined, initialTick: 0 },
 );
 
 const emit = defineEmits<{
@@ -451,10 +450,6 @@ defineExpose({ getSimulatorState });
           <div class="gauge p-3">
             <dt class="small">남은 키</dt>
             <dd data-testid="ht-pending-count">{{ gauges.pending }}개</dd>
-          </div>
-          <div v-if="predictionSummary" class="gauge p-3">
-            <dt class="small">내 예측</dt>
-            <dd>{{ predictionSummary }}</dd>
           </div>
         </dl>
 

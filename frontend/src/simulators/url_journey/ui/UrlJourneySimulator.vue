@@ -58,12 +58,10 @@ const props = withDefaults(
   defineProps<{
     initialConfig?: SimulatorConfigInput<"url_journey">;
     initialTick?: number;
-    predictionSummary?: string | null;
   }>(),
   {
     initialConfig: undefined,
     initialTick: 0,
-    predictionSummary: null,
   },
 );
 
@@ -960,45 +958,27 @@ defineExpose({
           </table>
         </div>
 
-        <div class="row g-3">
-          <div v-if="predictionSummary" class="col-12 col-md-4">
-            <div class="summary-card p-3 h-100">
-              <span class="small text-ink-muted d-block mb-1">내 예측 (② 단계)</span>
-              <strong class="text-ink-strong">{{ predictionSummary }}</strong>
-            </div>
-          </div>
-          <div :class="predictionSummary ? 'col-12 col-md-8' : 'col-12'">
-            <div
-              class="summary-card p-3 h-100 d-flex flex-column gap-2"
-              data-testid="url-compare-box"
+        <div class="summary-card p-3 d-flex flex-column gap-2" data-testid="url-compare-box">
+          <span class="small text-ink-muted">한 가지만 바꿔 보기</span>
+          <div class="d-flex flex-wrap gap-2">
+            <button
+              v-for="v in variants"
+              :key="v.key"
+              type="button"
+              class="btn btn-outline-light btn-sm"
+              :class="{ active: compareKey === v.key }"
+              :aria-pressed="compareKey === v.key"
+              :data-testid="`url-compare-btn-${v.key}`"
+              @click="toggleCompare(v.key)"
             >
-              <span class="small text-ink-muted">한 가지만 바꿔 보기</span>
-              <div class="d-flex flex-wrap gap-2">
-                <button
-                  v-for="v in variants"
-                  :key="v.key"
-                  type="button"
-                  class="btn btn-outline-light btn-sm"
-                  :class="{ active: compareKey === v.key }"
-                  :aria-pressed="compareKey === v.key"
-                  :data-testid="`url-compare-btn-${v.key}`"
-                  @click="toggleCompare(v.key)"
-                >
-                  {{ v.label }}?
-                </button>
-              </div>
-              <div
-                v-if="compareResult"
-                class="small text-ink pt-1"
-                data-testid="url-compare-result"
-              >
-                지금 <strong class="font-mono">{{ formatMs(simulationResult.total_ms) }}</strong> vs
-                {{ compareResult.variant.label }}
-                <strong class="font-mono">{{ formatMs(compareResult.result.total_ms) }}</strong>
-                ({{ compareDiff }}, 요청 2
-                {{ formatMs(compareResult.result.requests[1]?.ms ?? 0) }})
-              </div>
-            </div>
+              {{ v.label }}?
+            </button>
+          </div>
+          <div v-if="compareResult" class="small text-ink pt-1" data-testid="url-compare-result">
+            지금 <strong class="font-mono">{{ formatMs(simulationResult.total_ms) }}</strong> vs
+            {{ compareResult.variant.label }}
+            <strong class="font-mono">{{ formatMs(compareResult.result.total_ms) }}</strong>
+            ({{ compareDiff }}, 요청 2 {{ formatMs(compareResult.result.requests[1]?.ms ?? 0) }})
           </div>
         </div>
       </template>
