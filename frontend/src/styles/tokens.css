@@ -63,6 +63,13 @@
   --light-green: #2fe07a;
   --light-night: #8089a6;
 
+  /* 서비스 로고. 네모 넷은 테마와 상관없이 같고 글자만 바뀐다. */
+  --logo-blue: #2b7de0;
+  --logo-green: #1fa06a;
+  --logo-purple: #7e57d6;
+  --logo-orange: #f28c28;
+  --logo-word: #ffffff;
+
   /* 반투명 패널 */
   --panel-bg: rgba(12, 16, 22, 0.85);
   --panel-border: rgba(255, 255, 255, 0.12);
@@ -94,6 +101,7 @@
   --color-live: #1fa355;
   --accent-text-mix: 45%;
   --color-building-my-lab: #7f93ab;
+  --logo-word: #5e5e5e;
 
   --panel-bg: rgba(255, 255, 255, 0.92);
   --panel-border: rgba(19, 26, 36, 0.16);

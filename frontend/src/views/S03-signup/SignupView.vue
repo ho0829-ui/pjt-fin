@@ -151,9 +151,7 @@ onMounted(async () => {
   <AuthCard
     :title="completedEmail ? '가입을 환영해요' : '회원가입'"
     :subtitle="
-      completedEmail
-        ? '연구원 계정이 준비되었어요.'
-        : '계정을 만들고 CS 실험 캠퍼스를 탐험해 보세요.'
+      completedEmail ? '연구원 계정이 준비되었어요.' : '계정을 만들고 컴원정을 탐험해 보세요.'
     "
     data-testid="view-s03"
   >
