@@ -9,7 +9,7 @@ import type { CampusGuide } from "./campusGuide";
 
 const props = defineProps<{ guide: CampusGuide }>();
 
-const STEPS = ["연구동 고르기", "결과 예측하기", "직접 조작하기"];
+const STEPS = ["연구동 고르기", "직접 실험하기", "문제 풀기"];
 
 const copy = computed(() => {
   switch (props.guide.kind) {

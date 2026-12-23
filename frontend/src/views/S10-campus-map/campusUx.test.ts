@@ -143,6 +143,12 @@ describe("S10 처음 온 사용자와 돌아온 사용자 안내", () => {
     const guide = wrapper.find("[data-testid='campus-start-guide']");
     expect(guide.attributes("data-kind")).toBe("first");
     expect(guide.text()).toContain("CPU 스케줄링 실험실");
+    // 실험 화면의 순서(실험 → 문제)와 같다
+    expect(guide.findAll("li").map((step) => step.text())).toEqual([
+      "1 연구동 고르기",
+      "2 직접 실험하기",
+      "3 문제 풀기",
+    ]);
     expect(wrapper.find("[data-testid='campus-guide-action']").attributes("href")).toBe(
       "/experiments/cpu-scheduling",
     );

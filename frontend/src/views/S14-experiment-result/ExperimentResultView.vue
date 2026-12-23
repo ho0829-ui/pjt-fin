@@ -343,7 +343,7 @@ onBeforeUnmount(() => {
           <div v-else-if="resultCards.length === 0" class="panel" data-testid="s14-empty-result">
             <EmptyState
               title="결과가 없어요"
-              description="실험과 예측 퀴즈를 마치면 채점 결과와 해설을 이곳에서 확인할 수 있어요."
+              description="실험을 하고 문제를 풀면 채점 결과와 해설을 이곳에서 확인할 수 있어요."
             >
               <template #action>
                 <RouterLink
