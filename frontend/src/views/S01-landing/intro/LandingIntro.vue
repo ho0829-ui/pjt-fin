@@ -5,17 +5,21 @@ import { SERVICE_NAME } from "@/brand";
 import { useThemeStore } from "@/stores/theme";
 
 import type { IntroSceneHandle } from "./createIntroScene";
-import { introQuality, markIntroSeen } from "./introGate";
+import { type IntroOutcome, introQuality } from "./introGate";
 import { INTRO } from "./timeline";
 
 /**
  * 첫 화면을 덮는 인트로. 끝나거나, 건너뛰거나, 장면을 못 불러오면 `done`으로 첫 화면을 내준다.
  * 배포 화면이 인트로 때문에 막히지 않게 불러오는 시간에 상한을 둔다.
  */
-const emit = defineEmits<{ done: [] }>();
+const props = defineProps<{
+  /** 버튼으로 직접 튼 것. 더 오래 기다리고, 느려도 멈추지 않는다. */
+  requested?: boolean;
+}>();
+const emit = defineEmits<{ done: [outcome: IntroOutcome] }>();
 
 /** 처음 여는 브라우저는 3D 파일을 10MB쯤 받는다. 보통 5~7초 걸리고, 기다리는 동안에도 건너뛸 수 있다. */
-const LOAD_TIMEOUT_MS = 12_000;
+const LOAD_TIMEOUT_MS = props.requested ? 40_000 : 12_000;
 const FADE_MS = 700;
 /** 한 프레임이 오래 걸려도 장면이 건너뛰지 않게 한다. */
 const MAX_FRAME_S = 1 / 20;
@@ -38,12 +42,11 @@ let loadTimer: ReturnType<typeof setTimeout> | undefined;
 let fadeTimer: ReturnType<typeof setTimeout> | undefined;
 let unmounted = false;
 
-function finish(): void {
+function finish(outcome: IntroOutcome): void {
   if (leaving.value || unmounted) return;
   leaving.value = true;
-  markIntroSeen();
   clearTimeout(loadTimer);
-  fadeTimer = setTimeout(() => emit("done"), FADE_MS);
+  fadeTimer = setTimeout(() => emit("done", outcome), FADE_MS);
 }
 
 function play(handle: IntroSceneHandle): void {
@@ -63,11 +66,12 @@ function play(handle: IntroSceneHandle): void {
       handle.render(Math.min(time, INTRO.end));
     } catch (error: unknown) {
       if (import.meta.env.DEV) console.warn("[S01] 인트로를 그리지 못했습니다.", error);
-      finish();
+      finish("interrupted");
       return;
     }
     playing.value = true;
-    if (time >= INTRO.end || spent >= PLAY_LIMIT_MS || slowFrames >= SLOW_FRAME_LIMIT) finish();
+    if (time >= INTRO.end || spent >= PLAY_LIMIT_MS) finish("ended");
+    else if (!props.requested && slowFrames >= SLOW_FRAME_LIMIT) finish("interrupted");
     rafId = requestAnimationFrame(tick);
   };
   rafId = requestAnimationFrame(tick);
@@ -80,7 +84,7 @@ async function start(): Promise<void> {
   const quality = await introQuality();
   const canvas = canvasRef.value;
   if (!quality || !canvas || unmounted) {
-    finish();
+    finish("unsupported");
     return;
   }
   const [{ createIntroScene }, { loadCampusModel, loadCampusNightTextures }] = await code;
@@ -105,17 +109,17 @@ async function start(): Promise<void> {
 }
 
 function handleKeydown(event: KeyboardEvent): void {
-  if (event.key === "Escape") finish();
+  if (event.key === "Escape") finish("ended");
 }
 
 onMounted(() => {
   window.addEventListener("keydown", handleKeydown);
   document.body.classList.add("s01-intro-open");
   skipRef.value?.focus({ preventScroll: true });
-  loadTimer = setTimeout(finish, LOAD_TIMEOUT_MS);
+  loadTimer = setTimeout(() => finish("interrupted"), LOAD_TIMEOUT_MS);
   start().catch((error: unknown) => {
     if (import.meta.env.DEV) console.warn("[S01] 인트로를 불러오지 못했습니다.", error);
-    finish();
+    finish("interrupted");
   });
 });
 
@@ -147,7 +151,7 @@ onBeforeUnmount(() => {
         class="intro__canvas"
         :class="{ 'intro__canvas--on': playing }"
         aria-hidden="true"
-        @webglcontextlost="finish"
+        @webglcontextlost="finish('interrupted')"
       />
       <span v-if="!playing" class="intro__loading" aria-hidden="true" />
       <button
@@ -155,7 +159,7 @@ onBeforeUnmount(() => {
         type="button"
         class="intro__skip"
         data-testid="s01-intro-skip"
-        @click="finish"
+        @click="finish('ended')"
       >
         건너뛰기
       </button>

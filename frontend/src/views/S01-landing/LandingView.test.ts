@@ -1,4 +1,4 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -8,6 +8,7 @@ import { ApiError } from "@/api/errors";
 import * as goldenBellApi from "@/api/goldenBell";
 import { useAuthStore } from "@/stores/auth";
 
+import * as introGate from "./intro/introGate";
 import LandingView from "./LandingView.vue";
 
 vi.mock("@/api/goldenBell", async (importOriginal) => {
@@ -75,13 +76,18 @@ async function mountS01(authState: "anonymous" | "authenticated" | "restoring" =
   return { wrapper, router };
 }
 
+// 닫지 않은 화면의 인트로가 다음 테스트 도중에 열리면 활성 pinia가 바뀐다.
+enableAutoUnmount(afterEach);
+
 beforeEach(() => {
   vi.clearAllMocks();
   eventsMock.mockResolvedValue([]);
+  vi.spyOn(introGate, "shouldAutoPlayIntro").mockReturnValue(false);
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("S01 첫 화면 — 히어로", () => {
@@ -146,6 +152,41 @@ describe("S01 첫 화면 — 히어로", () => {
       expect(wrapper.find("[data-testid='s01-login']").exists()).toBe(result === "anonymous");
     },
   );
+});
+
+describe("S01 인트로", () => {
+  const introShown = () => document.querySelector("[data-testid='s01-intro']") !== null;
+  const introClosed = () => !introShown();
+
+  beforeEach(() => {
+    vi.mocked(introGate.shouldAutoPlayIntro).mockRestore();
+    vi.stubGlobal("matchMedia", () => ({ matches: false }) as MediaQueryList);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // jsdom에는 WebGL이 없어 3D를 못 그리는 브라우저와 같다.
+  it("처음 열 때 한 번 틀고, 못 틀면 직접 눌렀을 때만 까닭을 알려 준다", async () => {
+    const { wrapper } = await mountS01();
+    const problem = () => wrapper.find("[data-testid='s01-intro-problem']");
+    await vi.waitUntil(introShown);
+    await vi.waitUntil(introClosed, 3000);
+    expect(problem().exists()).toBe(false);
+
+    await wrapper.get("[data-testid='s01-intro-replay']").trigger("click");
+    await vi.waitUntil(introShown);
+    expect(problem().exists()).toBe(false);
+    await vi.waitUntil(introClosed, 3000);
+    expect(problem().text()).toContain("그래픽 가속");
+    wrapper.unmount();
+
+    // 안에서 첫 화면으로 돌아온 경우
+    const again = await mountS01();
+    expect(introShown()).toBe(false);
+    expect(again.wrapper.find("[data-testid='s01-intro-replay']").exists()).toBe(true);
+  });
 });
 
 describe("S01 핵심 기능 카드", () => {

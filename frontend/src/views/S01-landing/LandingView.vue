@@ -15,7 +15,12 @@ import {
 } from "@/views/S10-campus-map/goldenBellBanner";
 import GoldenBellBanner from "@/views/S10-campus-map/GoldenBellBanner.vue";
 
-import { canPlayIntro, shouldAutoPlayIntro } from "./intro/introGate";
+import {
+  canPlayIntro,
+  type IntroOutcome,
+  markIntroAutoPlayed,
+  shouldAutoPlayIntro,
+} from "./intro/introGate";
 import { LANDING_FEATURES, SERVICE_TAGLINE } from "./landingContent";
 
 const LandingIntro = defineAsyncComponent(() => import("./intro/LandingIntro.vue"));
@@ -24,6 +29,27 @@ const auth = useAuthStore();
 
 const introAvailable = canPlayIntro();
 const introOpen = ref(shouldAutoPlayIntro());
+/** 버튼으로 직접 튼 것인지. 이때만 못 튼 까닭을 알려 준다. */
+const introRequested = ref(false);
+const introProblem = ref<string | null>(null);
+if (introOpen.value) markIntroAutoPlayed();
+
+const INTRO_PROBLEMS: Record<Exclude<IntroOutcome, "ended">, string> = {
+  unsupported:
+    "이 브라우저에서는 3D를 그릴 수 없어 인트로를 틀지 못했어요. 브라우저 설정에서 그래픽 가속을 켜고 다시 열어 주세요.",
+  interrupted: "인트로를 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.",
+};
+
+function replayIntro(): void {
+  introProblem.value = null;
+  introRequested.value = true;
+  introOpen.value = true;
+}
+
+function closeIntro(outcome: IntroOutcome): void {
+  introOpen.value = false;
+  if (introRequested.value && outcome !== "ended") introProblem.value = INTRO_PROBLEMS[outcome];
+}
 
 const goldenBellEvents = ref<GbEvent[]>([]);
 const dismissedBannerKeys = ref<ReadonlySet<string>>(new Set());
@@ -98,7 +124,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="s01 d-flex flex-column flex-grow-1" data-testid="view-s01">
-    <LandingIntro v-if="introOpen" @done="introOpen = false" />
+    <LandingIntro v-if="introOpen" :requested="introRequested" @done="closeIntro" />
     <section class="s01-hero" aria-labelledby="s01-title">
       <div class="s01-hero__inner page-body d-flex flex-column justify-content-end gap-3">
         <p class="s01-hero__eyebrow small fw-semibold mb-0" data-testid="s01-eyebrow">
@@ -139,11 +165,19 @@ onBeforeUnmount(() => {
             type="button"
             class="btn btn-lg btn-outline-light touch-btn s01-login"
             data-testid="s01-intro-replay"
-            @click="introOpen = true"
+            @click="replayIntro"
           >
             ▶ 인트로 보기
           </button>
         </div>
+        <p
+          v-if="introProblem"
+          class="s01-hero__notice mb-0"
+          role="alert"
+          data-testid="s01-intro-problem"
+        >
+          {{ introProblem }}
+        </p>
       </div>
     </section>
 
@@ -267,6 +301,16 @@ onBeforeUnmount(() => {
   font-size: clamp(1.05rem, 2.4vw, 1.3rem);
   color: var(--color-ink-strong);
   word-break: keep-all;
+}
+
+.s01-hero__notice {
+  align-self: flex-start;
+  max-width: 36rem;
+  padding: 0.5rem 0.875rem;
+  color: var(--color-ink-strong);
+  word-break: keep-all;
+  background-color: color-mix(in srgb, var(--color-base) 85%, transparent);
+  border-radius: 0.75rem;
 }
 
 .s01-cta {
