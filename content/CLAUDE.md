@@ -7,7 +7,7 @@
 - 형식은 `content/_template.md`를 그대로 따른다 (`_template.md`에서 `(선택)`이 아닌 머리말 필드는 빠뜨리지 않는다)
 - 개념은 `content/<building_slug>/_concepts.yaml`에 정의한다 (`slug`, `name`, `prerequisites`). 실험의 `concepts`는 여기 있는 slug만 쓴다
 - 본문은 `##` 소제목 단위로 작성 (RAG 청크 단위)
-- 예측 퀴즈 2~3개. 각 퀴즈에:
+- 문제(퀴즈) 2~3개. 실험을 해 본 뒤 ③ 문제 단계에서 푼다. 각 퀴즈에:
   - `id` (실험 안에서 고유, 한 번 정하면 바꾸지 않는다 — 풀이 기록이 이 키로 연결된다)
   - 힌트 3단계 (되묻기 → 개념 힌트 → 정답 설명)
   - `answer` 형식: `predict`·`choice` = 선택지 문자열 그대로, `ox` = `true`/`false`
