@@ -133,6 +133,18 @@ class Page {
   }
 }
 
+/** 물체와 그 재질을 비운다. 표정·이름표 그림은 무대가 함께 쓰므로 남겨 둔다. */
+function release(root: THREE.Object3D, shared: ReadonlySet<THREE.Material> = new Set()): void {
+  root.traverse((object) => {
+    if (object instanceof THREE.Sprite) object.material.dispose();
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    if (object instanceof THREE.InstancedMesh) object.dispose();
+    const material = object.material as THREE.Material;
+    if (!shared.has(material)) material.dispose();
+  });
+}
+
 /** 앞은 자리가 몇 개뿐인 책상(RAM), 뒤는 모든 페이지가 사는 창고(디스크)다. */
 export function createPagingStage(
   canvas: HTMLCanvasElement,
@@ -213,6 +225,8 @@ export function createPagingStage(
   scene.add(furniture);
   const lampLight = clay(cool, { emissive: 1 });
   const gold = clay(token("--color-building-hall"), { roughness: 0.32, metalness: 0.55 });
+  /** 가구를 다시 맞춰도 계속 쓰는 재질 */
+  const paints = new Set([white, dark, pipe, steel, panel, seam, screen, lampLight, gold]);
   const lamp = block([1, 0.05, 0.04], lampLight, 0.018);
   lamp.castShadow = false;
   scene.add(lamp);
@@ -240,14 +254,7 @@ export function createPagingStage(
   function build(frameCount: number, pageCount: number): void {
     for (const child of [...furniture.children]) {
       furniture.remove(child);
-      child.traverse((object) => {
-        const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry.dispose();
-        if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
-        // 빛 웅덩이와 발밑 어둠은 물체마다 재질이 따로다. 나머지 재질은 돌려쓴다.
-        if (mesh.material instanceof THREE.ShaderMaterial) mesh.material.dispose();
-      });
+      release(child, paints);
     }
     pads.length = 0;
 
@@ -399,6 +406,7 @@ export function createPagingStage(
         for (const [number, page] of pages) {
           if (all.includes(number)) continue;
           scene.remove(page.group);
+          release(page.group);
           pages.delete(number);
         }
       }

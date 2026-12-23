@@ -39,6 +39,11 @@ const answeredQuestions = computed(() =>
   props.questions.filter((q) => props.answers[q.id]?.answer !== undefined),
 );
 
+/** 채점 중에는 다음 화면으로 보내지 않는다. "④ 결과 확인하기"를 두 번 누르면 이 자리가 눌린다. */
+const isGrading = computed(() =>
+  answeredQuestions.value.some((q) => props.attemptStates[q.id]?.status === "submitting"),
+);
+
 const metricBoxes = computed(() => simulatorMetricBoxes(props.metrics));
 
 const resultLink = computed(() => {
@@ -176,7 +181,8 @@ onMounted(() => {
 
     <div class="step-footer justify-content-between">
       <slot name="actions" />
-      <RouterLink :to="resultLink" class="btn accent-btn" data-testid="go-s14-btn">
+      <button v-if="isGrading" type="button" class="btn accent-btn" disabled>채점 중…</button>
+      <RouterLink v-else :to="resultLink" class="btn accent-btn" data-testid="go-s14-btn">
         다음 실험 추천 보기 →
       </RouterLink>
     </div>

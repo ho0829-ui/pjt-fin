@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 
 import { SIMULATORS, type SimulatorConfigInput } from "@/simulators";
 import type {
@@ -115,8 +123,12 @@ const simulationResult = computed<CpuSchedulerResult | null>(() => {
 });
 
 const makespan = computed(() => simulationResult.value?.makespan ?? 0);
+/** 멈추는 시각. 3D 대결에서는 두 줄 가운데 늦게 끝나는 쪽까지 돌린다. */
+const endTick = computed(() =>
+  use3D.value ? Math.max(makespan.value, compareResult.value?.makespan ?? 0) : makespan.value,
+);
 const isFinished = computed(
-  () => simulationResult.value !== null && currentTick.value >= simulationResult.value.makespan,
+  () => simulationResult.value !== null && currentTick.value >= endTick.value,
 );
 
 const currentFrame = computed(() => {
@@ -183,8 +195,14 @@ const compareResult = computed<CpuSchedulerResult | null>(() => {
 
 // --- 3D 무대 ---
 const use3D = computed(() => !prefersReducedMotion.value && !stageFailed.value && stageAllowed);
-const stageLanes = computed(() =>
-  [simulationResult.value, compareResult.value].filter((r) => r !== null),
+/** 숫자를 고치는 중이라 설정이 잠깐 틀려도 무대는 마지막 장면을 그대로 보여 준다. */
+const stageLanes = shallowRef<CpuSchedulerResult[]>([]);
+watch(
+  [simulationResult, compareResult],
+  ([mine, rival]) => {
+    if (mine) stageLanes.value = rival ? [mine, rival] : [mine];
+  },
+  { immediate: true, flush: "sync" },
 );
 /** 줄마다 지금까지 쌓인 기다림. 막대 길이로 견준다. */
 const waitBars = computed(() => {
@@ -259,12 +277,12 @@ function applyScenario(jobs: readonly (readonly [number, number])[]): void {
 const canThrow = computed(
   () =>
     simulationResult.value !== null &&
-    injectProcess(formConfig.value, currentTick.value, makespan.value, 1) !== null,
+    injectProcess(formConfig.value, currentTick.value, endTick.value, 1) !== null,
 );
 
 /** 돌아가는 도중에 작업을 던져 넣는다. 지나간 장면은 그대로 두고 이어서 돌린다. */
 function throwProcess(burst: number): void {
-  const next = injectProcess(formConfig.value, currentTick.value, makespan.value, burst);
+  const next = injectProcess(formConfig.value, currentTick.value, endTick.value, burst);
   if (!next) return;
   formConfig.value = next;
   processRowKeys.value = [...processRowKeys.value, nextRowKey++];
@@ -274,7 +292,7 @@ function throwProcess(burst: number): void {
 
 function emitActivity(): void {
   emit("activity", {
-    tick: currentTick.value,
+    tick: Math.min(currentTick.value, makespan.value),
     isFinished: isFinished.value,
   });
 }
@@ -295,11 +313,11 @@ function tickLoop(now: number): void {
   const interval = SPEED_OPTIONS[speedIndex.value]?.intervalMs ?? 450;
   if (now - lastFrameTime >= interval) {
     lastFrameTime = now;
-    if (currentTick.value < simulationResult.value.makespan) {
+    if (!isFinished.value) {
       currentTick.value += 1;
       emitActivity();
     }
-    if (currentTick.value >= simulationResult.value.makespan) {
+    if (isFinished.value) {
       stopPlayback();
       return;
     }
@@ -313,9 +331,7 @@ function togglePlay(): void {
     stopPlayback();
     return;
   }
-  if (currentTick.value >= simulationResult.value.makespan) {
-    currentTick.value = 0;
-  }
+  if (isFinished.value) currentTick.value = 0;
   playing.value = true;
   lastFrameTime = performance.now();
   rafId = requestAnimationFrame(tickLoop);
@@ -324,7 +340,7 @@ function togglePlay(): void {
 function stepForward(): void {
   if (!simulationResult.value) return;
   stopPlayback();
-  if (currentTick.value < simulationResult.value.makespan) {
+  if (!isFinished.value) {
     currentTick.value += 1;
     emitActivity();
   }
@@ -333,7 +349,7 @@ function stepForward(): void {
 function runToEnd(): void {
   if (!simulationResult.value) return;
   stopPlayback();
-  currentTick.value = simulationResult.value.makespan;
+  currentTick.value = endTick.value;
   emitActivity();
 }
 
@@ -436,7 +452,10 @@ function removeProcess(index: number): void {
 
 function getSimulatorState(): CpuSchedulerState | null {
   if (!simulationResult.value) return null;
-  return SIMULATORS.cpu_scheduler.toSimulatorState(simulationResult.value, currentTick.value);
+  return SIMULATORS.cpu_scheduler.toSimulatorState(
+    simulationResult.value,
+    Math.min(currentTick.value, makespan.value),
+  );
 }
 
 watch(
@@ -446,14 +465,19 @@ watch(
       emit("metricsChange", null);
       return;
     }
-    if (currentTick.value > res.makespan) {
-      currentTick.value = res.makespan;
-    }
     emit("metricsChange", {
       avg_wait: res.avg_wait,
       avg_turnaround: res.avg_turnaround,
       context_switches: res.context_switches,
     });
+  },
+  { immediate: true },
+);
+
+watch(
+  endTick,
+  (end) => {
+    if (end > 0 && currentTick.value > end) currentTick.value = end;
   },
   { immediate: true },
 );
@@ -610,7 +634,7 @@ defineExpose({
       </p>
 
       <div
-        v-if="use3D && simulationResult"
+        v-if="use3D && stageLanes.length > 0"
         class="stage-box sim-scene"
         :class="{ 'stage-box--duel': stageLanes.length > 1 }"
         data-testid="cpu-stage"
@@ -623,15 +647,30 @@ defineExpose({
           @unavailable="stageFailed = true"
         />
 
-        <div class="stage-hud stage-hud--waits">
-          <span class="stage-hud__title">지금까지 기다린 시간</span>
-          <div v-for="bar in waitBars" :key="bar.algorithm" class="wait-bar">
-            <span class="wait-bar__name">{{ bar.algorithm }}</span>
-            <span class="wait-bar__track">
-              <span class="wait-bar__fill" :style="{ width: `${bar.percent}%` }" />
+        <div class="stage-left">
+          <div class="stage-hud stage-hud--waits" data-testid="cpu-stage-waits">
+            <span class="stage-hud__title">
+              {{ isFinished ? "평균 대기 시간" : "지금까지 기다린 시간" }}
             </span>
-            <strong class="wait-bar__value font-mono">{{ bar.wait }}</strong>
+            <div v-for="bar in waitBars" :key="bar.algorithm" class="wait-bar">
+              <span class="wait-bar__name">{{ bar.algorithm }}</span>
+              <span class="wait-bar__track">
+                <span class="wait-bar__fill" :style="{ width: `${bar.percent}%` }" />
+              </span>
+              <strong class="wait-bar__value font-mono">
+                {{ isFinished ? bar.average.toFixed(2) : bar.wait }}
+              </strong>
+            </div>
+            <span v-if="isFinished && simulationResult && !compareResult" class="wait-note">
+              평균 반환 {{ simulationResult.avg_turnaround.toFixed(2) }} · 문맥 교환
+              {{ simulationResult.context_switches }}회
+            </span>
           </div>
+          <Transition name="stage-pop">
+            <p v-if="duelResult" class="stage-result" role="status" data-testid="cpu-duel-result">
+              {{ duelResult }}
+            </p>
+          </Transition>
         </div>
 
         <div class="stage-hud stage-hud--duel">
@@ -649,12 +688,6 @@ defineExpose({
             {{ cand }}
           </button>
         </div>
-
-        <Transition name="stage-pop">
-          <p v-if="duelResult" class="stage-result" role="status" data-testid="cpu-duel-result">
-            {{ duelResult }}
-          </p>
-        </Transition>
       </div>
 
       <!-- 장면: 준비 큐(컨베이어) → CPU 코어 + 시각/문맥 교환 -->
@@ -1352,7 +1385,7 @@ defineExpose({
 }
 .stage-box {
   position: relative;
-  min-height: 25rem;
+  min-height: 18rem;
   overflow: hidden;
   border-radius: 1.5rem;
   background: radial-gradient(
@@ -1363,8 +1396,6 @@ defineExpose({
 }
 
 .stage-hud {
-  position: absolute;
-  z-index: 1;
   display: flex;
   gap: 0.5rem;
   align-items: center;
@@ -1380,22 +1411,35 @@ defineExpose({
   color: var(--color-ink-muted);
 }
 
-.stage-hud--waits {
+/* 기다린 시간과 대결 결과를 왼쪽에 쌓는다. 가운데에 두면 뒷줄 기계의 화면을 가린다. */
+.stage-left {
+  position: absolute;
   top: 0.875rem;
   left: 0.875rem;
+  z-index: 1;
+  display: flex;
   flex-direction: column;
-  align-items: stretch;
+  gap: 0.5rem;
+  align-items: flex-start;
   width: min(17rem, 40%);
 }
 
+.stage-hud--waits {
+  flex-direction: column;
+  align-items: stretch;
+  align-self: stretch;
+}
+
 .stage-hud--duel {
+  position: absolute;
   top: 0.875rem;
+  z-index: 1;
   right: 0.875rem;
 }
 
 .wait-bar {
   display: grid;
-  grid-template-columns: 3rem minmax(0, 1fr) 1.75rem;
+  grid-template-columns: 3rem minmax(0, 1fr) minmax(1.75rem, auto);
   gap: 0.5rem;
   align-items: center;
   font-size: 0.875rem;
@@ -1419,6 +1463,11 @@ defineExpose({
 
 .wait-bar__value {
   text-align: right;
+}
+
+.wait-note {
+  font-size: 0.8125rem;
+  color: var(--color-ink-muted);
 }
 
 .stage-chip {
@@ -1581,12 +1630,7 @@ defineExpose({
   cursor: pointer;
 }
 
-/* 기다린 시간 상자 바로 아래. 가운데에 두면 뒷줄 기계의 화면을 가린다. */
 .stage-result {
-  position: absolute;
-  top: 7.75rem;
-  left: 0.875rem;
-  z-index: 2;
   padding: 0.75rem 1.25rem;
   margin: 0;
   font-size: 1.125rem;

@@ -14,10 +14,15 @@ import { INTRO } from "./timeline";
  */
 const emit = defineEmits<{ done: [] }>();
 
-const LOAD_TIMEOUT_MS = 12_000;
+const LOAD_TIMEOUT_MS = 7_000;
 const FADE_MS = 700;
 /** 한 프레임이 오래 걸려도 장면이 건너뛰지 않게 한다. */
 const MAX_FRAME_S = 1 / 20;
+/** 느린 컴퓨터에서는 장면이 늘어지므로 여기까지만 튼다. */
+const PLAY_LIMIT_MS = (INTRO.end + 6) * 1000;
+/** 초당 10장이 안 되는 상태가 이만큼 이어지면 바로 첫 화면을 내준다. */
+const SLOW_FRAME_MS = 100;
+const SLOW_FRAME_LIMIT = 15;
 
 const theme = useThemeStore();
 const canvasRef = ref<HTMLCanvasElement | null>(null);
@@ -43,14 +48,26 @@ function finish(): void {
 function play(handle: IntroSceneHandle): void {
   let time = 0;
   let last: number | null = null;
+  let spent = 0;
+  let slowFrames = 0;
   const tick = (now: number) => {
     if (unmounted) return;
-    rafId = requestAnimationFrame(tick);
-    time += last === null ? 0 : Math.min((now - last) / 1000, MAX_FRAME_S);
+    const gap = last === null ? 0 : now - last;
     last = now;
-    handle.render(Math.min(time, INTRO.end));
+    time += Math.min(gap / 1000, MAX_FRAME_S);
+    // 탭을 숨긴 동안과 첫 셰이더 준비처럼 한 번만 긴 틈은 느린 것으로 세지 않는다.
+    spent += Math.min(gap, 1000);
+    slowFrames = gap > SLOW_FRAME_MS ? slowFrames + 1 : 0;
+    try {
+      handle.render(Math.min(time, INTRO.end));
+    } catch (error: unknown) {
+      if (import.meta.env.DEV) console.warn("[S01] 인트로를 그리지 못했습니다.", error);
+      finish();
+      return;
+    }
     playing.value = true;
-    if (time >= INTRO.end) finish();
+    if (time >= INTRO.end || spent >= PLAY_LIMIT_MS || slowFrames >= SLOW_FRAME_LIMIT) finish();
+    rafId = requestAnimationFrame(tick);
   };
   rafId = requestAnimationFrame(tick);
 }
@@ -129,6 +146,7 @@ onBeforeUnmount(() => {
         class="intro__canvas"
         :class="{ 'intro__canvas--on': playing }"
         aria-hidden="true"
+        @webglcontextlost="finish"
       />
       <span v-if="!playing" class="intro__loading" aria-hidden="true" />
       <button

@@ -106,10 +106,10 @@ const SKY_FRAGMENT = /* glsl */ `
   float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
   void main() {
     vec3 dir = normalize(vDir);
-    vec3 color = skyColor(dir.y) * mix(1.0, 0.25, smoothstep(0.0, -0.12, dir.y) * (1.0 - uDay));
+    vec3 color = skyColor(dir.y) * mix(1.0, 0.25, (1.0 - smoothstep(-0.12, 0.0, dir.y)) * (1.0 - uDay));
     vec3 cell = floor(dir * 170.0);
     float star = step(0.9972, hash(cell));
-    float spark = smoothstep(0.55, 0.0, length(fract(dir * 170.0) - 0.5));
+    float spark = 1.0 - smoothstep(0.0, 0.55, length(fract(dir * 170.0) - 0.5));
     color += star * spark * hash(cell + 3.0) * smoothstep(0.02, 0.25, dir.y) * (1.0 - uDay);
     gl_FragColor = vec4(color, 1.0);
     #include <colorspace_fragment>
