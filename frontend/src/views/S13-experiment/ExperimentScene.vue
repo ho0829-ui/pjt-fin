@@ -5,7 +5,6 @@ import { getBuilding } from "@/api/buildings";
 import type { ExperimentDetail } from "@/api/experiments";
 import { useThemeStore } from "@/stores/theme";
 import { hasLabModel } from "@/three/assets";
-import { assignModelNodes } from "@/three/layout";
 import { createFpsMonitor, detectDeviceQuality, type FpsMonitor } from "@/three/quality";
 import { ROOM_STAGE_COUNT, ROOM_STAGES } from "@/three/roomStageData";
 import type {
@@ -29,7 +28,7 @@ const props = defineProps<{
   live: boolean;
   /** 실험대를 누르면 할 일. 없으면(설명 단계가 아니면) 실험대와 개념 이름표를 누를 수 없다. */
   startLabel?: string | null;
-  /** 학습 진도에 맞는 방의 단계. 물건이 이만큼 들어와 있다. */
+  /** 끝낸 실험 수에 맞는 방의 단계. 물건이 이만큼 들어와 있다. */
   roomStage: number;
   /** 전체 화면으로 학습하는 동안에는 장면이 가려져 있다. */
   covered?: boolean;
@@ -83,15 +82,11 @@ const looseActions = computed(() =>
   props.live ? actions.value.filter(({ position }) => position === null) : [],
 );
 
-// --- 진도에 따라 채워지는 방 ---
+// --- 실험을 끝낼 때마다 채워지는 방 ---
 const stages = computed(() => (hasLabModel(theme.value) ? ROOM_STAGES[theme.value] : null));
 const modelReady = ref(false);
 const initialStages = computed(() =>
   stages.value ? { stages: stages.value, stage: shownStage.value } : undefined,
-);
-const ownNode = computed(
-  () =>
-    assignModelNodes(benches.value).find(({ bench }) => bench.slug === props.experiment.slug)?.node,
 );
 const arrival = ref("");
 let arrivalTimer: ReturnType<typeof setTimeout> | null = null;
@@ -99,13 +94,7 @@ let arrivalTimer: ReturnType<typeof setTimeout> | null = null;
 watch([modelReady, () => props.roomStage, () => props.covered], ([isReady, stage, covered]) => {
   // 가려져 있는 동안 들어온 것은 다시 보일 때 알린다.
   if (!isReady || covered || !stages.value || stage === shownStage.value) return;
-  const names = stages.value
-    .slice(shownStage.value, stage)
-    // 이 실험을 맡은 물체는 처음부터 있었으므로 새로 들어왔다고 하지 않는다.
-    .filter(
-      ({ props: hasProps, nodes = [] }) => hasProps || nodes.some((node) => node !== ownNode.value),
-    )
-    .map(({ label }) => label);
+  const names = stages.value.slice(shownStage.value, stage).map(({ label }) => label);
   shownStage.value = stage;
   if (names.length === 0) return;
   arrival.value =

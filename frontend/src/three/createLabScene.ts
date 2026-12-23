@@ -258,6 +258,12 @@ export function createLabScene(
     scale: number;
   }[] = [];
 
+  /** 실험을 맡은 물체. 아직 방에 들어오지 않았으면 늘 있는 가운데 콘솔이 대신한다. */
+  function presentSlot(slug: string): ModelSlot | undefined {
+    const slot = assignedSlots.get(slug);
+    return slot && !slot.object.visible ? modelSlots?.get(MODEL_FLAGSHIP_NODE) : slot;
+  }
+
   /** 누를 수 있는 물체만 남긴다. 방 모델이 없으면 실험대만 누를 수 있다. */
   function applySpots(): void {
     spotAnchors = [];
@@ -267,7 +273,7 @@ export function createLabScene(
       raycastTargets = [];
     }
     for (const spot of spots) {
-      const slot = spot.node ? modelSlots?.get(spot.node) : assignedSlots.get(spot.benchSlug ?? "");
+      const slot = spot.node ? modelSlots?.get(spot.node) : presentSlot(spot.benchSlug ?? "");
       if (slot) {
         slot.object.userData.benchSlug = spot.id;
         raycastTargets.push(slot.object);
@@ -804,9 +810,11 @@ export function createLabScene(
     } else {
       currentYaw += (targetYaw - currentYaw) * 0.12;
     }
-    if (hasFocus && focusAmount < 1) {
+    const focusGoal = hasFocus ? 1 : 0;
+    if (focusAmount !== focusGoal) {
+      const rest = focusGoal - focusAmount;
       focusAmount =
-        reducedMotion || focusAmount > 0.999 ? 1 : focusAmount + (1 - focusAmount) * 0.045;
+        reducedMotion || Math.abs(rest) < 0.001 ? focusGoal : focusAmount + rest * 0.045;
       updateCameraFov();
     }
     applyCameraTransform();
@@ -903,18 +911,20 @@ export function createLabScene(
     }
 
     rebuildBenches(latestBenches);
-    const focused = options.focusSlug ? assignedSlots.get(options.focusSlug) : undefined;
     if (options.roomStages) {
       roomStages = createRoomStages(model, options.roomStages.stages, {
-        keepObject: focused?.object ?? null,
         reducedMotion,
         shadowAmounts,
       });
       roomStages.jumpTo(options.roomStages.stage);
       // 방을 잠깐 보여 준 뒤에 새 물건을 들여온다.
       roomStages.setStage(wantedStage, performance.now() + 600);
+      applySpots();
       updateHighlightRing();
     }
+    // 새 물건이 들어올 때는 다가가지 않고 방 전체를 보여 준다.
+    const arriving = options.roomStages && wantedStage > options.roomStages.stage;
+    const focused = options.focusSlug && !arriving ? presentSlot(options.focusSlug) : undefined;
     if (focused) {
       focusPoint.copy(focused.center);
       hasFocus = true;
@@ -964,6 +974,8 @@ export function createLabScene(
     },
     setRoomStage(stage: number): void {
       if (disposed) return;
+      // 새 물건이 화면 밖에서 들어오지 않게 방 전체가 보이도록 물러난다.
+      if (stage > wantedStage) hasFocus = false;
       wantedStage = stage;
       roomStages?.setStage(stage, performance.now());
     },

@@ -55,7 +55,7 @@ export interface LabSceneOptions {
   quality: ActiveQualityTier;
   benches: LabBenchInput[];
   highlightedSlug?: string | null;
-  /** 이 실험을 맡은 물체로 카메라가 다가간다. 방 모델이 없으면 무시한다. */
+  /** 이 실험을 맡은 물체로 카메라가 다가간다. 아직 방에 없으면 가운데 콘솔로 간다. 방 모델이 없으면 무시한다. */
   focusSlug?: string | null;
   /** 정하면 이 물체들만 누를 수 있고 onSelect·onHover가 실험 slug 대신 spot id를 알린다. */
   spots?: LabSceneSpot[];

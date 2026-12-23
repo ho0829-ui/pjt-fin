@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref } from "vue";
 
 import type { ExperimentDetail } from "@/api/experiments";
 import { findConcept, splitIntroSections } from "./introSections";
@@ -15,8 +15,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   next: [];
   skipToOperate: [];
-  /** 처음 연 장 말고 더 넘겨 본 비율(0~1) */
-  read: [ratio: number];
 }>();
 
 const sections = computed(() => splitIntroSections(props.experiment.content ?? ""));
@@ -24,16 +22,6 @@ const page = ref(0);
 const section = computed(() => sections.value[page.value] ?? null);
 const conceptNames = computed(() => props.experiment.concepts.map((concept) => concept.name));
 const nextSection = computed(() => sections.value[page.value + 1] ?? null);
-
-const visited = new Set<number>();
-watch(
-  page,
-  (index) => {
-    visited.add(index);
-    if (sections.value.length > 1) emit("read", (visited.size - 1) / (sections.value.length - 1));
-  },
-  { immediate: true },
-);
 
 const root = ref<HTMLElement | null>(null);
 const bodyRef = ref<InstanceType<typeof IntroSectionBody> | null>(null);
