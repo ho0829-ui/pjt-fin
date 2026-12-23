@@ -12,12 +12,14 @@ import { type CampusMotion, createCampusMotion } from "@/three/campusMotion";
 import { disposeObject3D } from "@/three/dispose";
 import { readCssTokenColor } from "@/three/tokens";
 
+import { addSeats, addSharedSeat } from "./seats";
 import {
   easeInOut,
   easeOut,
   easeOutBack,
   INTRO,
   type Key,
+  REVEAL,
   revealRadius,
   sampleTrack,
   smooth,
@@ -47,12 +49,12 @@ const ORIGIN = new THREE.Vector2(6, 106);
 const CAMERA_TRACK: readonly Key[] = [
   // 시각, 위치 xyz, 보는 곳 xyz
   [0, 14, 6, 134, 6, 15, 106],
-  [1.5, 11, 3.6, 128, 6, 4.2, 106],
-  [2.5, 8, 5, 121, 2, 13, 60],
-  [3.7, -14, 33, 84, 2, 15, -14],
-  [4.9, -34, 58, 52, 4, 6, -40],
-  [6.3, -44, 128, 150, 0, 4, -12],
-  [7.9, ...CAMPUS_CAMERA.position, ...CAMPUS_CAMERA.target],
+  [INTRO.impact, 11, 3.6, 128, 6, 4.2, 106],
+  [3.4, 8, 5.5, 121, 2, 13, 60],
+  [5.9, -14, 33, 84, 2, 15, -14],
+  [8.3, -34, 58, 52, 4, 6, -40],
+  [10.3, -44, 128, 150, 0, 4, -12],
+  [INTRO.assembled - 0.2, ...CAMPUS_CAMERA.position, ...CAMPUS_CAMERA.target],
 ];
 
 interface LogoBlock {
@@ -91,6 +93,13 @@ const SKY_COLOR = /* glsl */ `
     return mix(night, day, uDay);
   }`;
 
+/** 파문이 닿는 시각. timeline.ts의 arrivalTime과 같은 식이다. */
+const ARRIVAL = /* glsl */ `
+  float arrivalTime(float d) {
+    return ${INTRO.impact.toFixed(3)} + ${(INTRO.revealEnd - INTRO.impact).toFixed(3)}
+      * pow(d / ${REVEAL.radius.toFixed(1)}, ${(1 / REVEAL.power).toFixed(4)});
+  }`;
+
 const SKY_FRAGMENT = /* glsl */ `
   varying vec3 vDir;
   ${SKY_COLOR}
@@ -120,8 +129,10 @@ const FLOOR_FRAGMENT = /* glsl */ `
   uniform float uRadius;
   uniform float uImpact;
   uniform float uBlock;
+  uniform float uTime;
   uniform vec3 uWarm;
   uniform vec3 uCool;
+  ${ARRIVAL}
   float line(float x, float cell, float width) {
     float d = abs(fract(x / cell - 0.5) - 0.5) * cell;
     float aa = fwidth(x) * 1.2;
@@ -133,7 +144,9 @@ const FLOOR_FRAGMENT = /* glsl */ `
     float grid = max(line(vXZ.x, 8.0, 0.07), line(vXZ.y, 8.0, 0.07));
     grid = max(grid, 0.45 * max(line(vXZ.x, 2.0, 0.03), line(vXZ.y, 2.0, 0.03)));
     float reach = exp(-max(ahead, 0.0) / (10.0 + uRadius * 0.16)) * step(0.001, uRadius);
-    vec3 color = mix(uCool, uWarm, exp(-abs(ahead) / 5.0)) * grid * reach * 1.6;
+    // 땅이 굳으면 격자는 스르르 꺼진다.
+    float asleep = smoothstep(1.4, 3.6, uTime - arrivalTime(d));
+    vec3 color = mix(uCool, uWarm, exp(-abs(ahead) / 5.0)) * grid * reach * 1.6 * (1.0 - asleep);
     // 떨어지는 블록이 바닥을 비춘다.
     color += uWarm * (0.35 + grid) * exp(-d * d / 26.0) * uBlock;
     // 닿는 순간 퍼지는 물결
@@ -160,8 +173,10 @@ const BLOCK_FRAGMENT = /* glsl */ `
   uniform float uPower;
   uniform float uAlpha;
   void main() {
-    float light = 0.45 + 0.55 * max(dot(vNormalW, normalize(vec3(0.35, 0.85, 0.45))), 0.0);
-    float rim = pow(1.0 - max(dot(vNormalW, vView), 0.0), 3.0);
+    // 가장자리 픽셀에서는 보간된 방향이 1보다 길어질 수 있다. 그대로 쓰면 빛 번짐이 화면을 하얗게 태운다.
+    vec3 normal = normalize(vNormalW);
+    float light = 0.45 + 0.55 * max(dot(normal, normalize(vec3(0.35, 0.85, 0.45))), 0.0);
+    float rim = pow(clamp(1.0 - dot(normal, normalize(vView)), 0.0, 1.0), 3.0);
     vec3 lit = uColor * light * uPower + uColor * rim * 1.2 * uPower;
     gl_FragColor = vec4(mix(lit, uColor, uFlat), uAlpha);
     #include <colorspace_fragment>
@@ -182,9 +197,9 @@ const BEAM_FRAGMENT = /* glsl */ `
   uniform float uPower;
   uniform float uTime;
   void main() {
-    float core = pow(abs(vNormalV.z), 2.5);
+    float core = pow(clamp(abs(vNormalV.z), 0.0, 1.0), 2.5);
     float flow = 0.75 + 0.25 * sin(vUv.y * 60.0 - uTime * 14.0);
-    float a = core * pow(max(1.0 - vUv.y, 0.0), 1.6) * flow * uPower;
+    float a = core * pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.6) * flow * uPower;
     gl_FragColor = vec4(uColor * a, a);
     #include <colorspace_fragment>
   }`;
@@ -329,15 +344,25 @@ export async function createIntroScene(
     }),
   );
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.4;
+  // 호수와 산책로보다 살짝 위에 그려 물 위에도 격자가 보인다.
+  floor.position.y = 0.75;
   scene.add(floor);
 
   // --- 캠퍼스 ---
-  const patched = new Set<THREE.Material>();
-  function patchMaterial(material: THREE.MeshBasicMaterial): void {
-    if (patched.has(material)) return;
-    patched.add(material);
+  /** 땅은 파문을 따라 굳고, 나무는 자라고, 건물은 바닥부터 층층이 지어진다. */
+  type Growth = "GROUND" | "TREE" | "BUILDING";
+  const patched = new Map<string, THREE.MeshBasicMaterial>();
+  function growMaterial(source: THREE.MeshBasicMaterial, growth: Growth): THREE.MeshBasicMaterial {
+    const key = `${source.uuid}:${growth}`;
+    const known = patched.get(key);
+    if (known) return known;
+    const material = source.clone();
+    patched.set(key, material);
+    material.name = source.name;
     material.toneMapped = false;
+    material.defines = { ...source.defines, [`GROW_${growth}`]: "" };
+    // 짓는 동안에는 위가 열려 있어 안쪽 벽이 보인다.
+    if (growth === "BUILDING") material.side = THREE.DoubleSide;
     const night = nightMaps.get(material.name);
     const day = material.map;
     if (night && day) {
@@ -354,17 +379,25 @@ export async function createIntroScene(
           "#include <common>",
           `#include <common>
           uniform vec2 uOrigin;
-          uniform float uRadius;
+          uniform float uTime;
+          attribute vec3 aSeat;
           varying vec3 vWorld;
-          varying float vBehind;`,
+          varying vec4 vGrow;
+          ${ARRIVAL}`,
         )
         .replace(
           "#include <project_vertex>",
           `vec4 world = modelMatrix * vec4(transformed, 1.0);
-          vBehind = uRadius - distance(world.xz, uOrigin);
-          // 파문이 지나간 만큼 땅에서 솟고, 살짝 넘쳤다가 제자리로 돌아온다.
-          float k = clamp(vBehind / (26.0 + uRadius * 0.16), 0.0, 1.0) - 1.0;
-          world.y *= max(0.0, 1.0 + 2.2 * k * k * k + 1.2 * k * k);
+          float luck = fract(sin(dot(aSeat.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          // 이웃한 건물도 조금씩 어긋나게 시작하고, 높을수록 오래 걸린다.
+          float age = uTime - arrivalTime(distance(aSeat.xy, uOrigin)) - luck * 0.8;
+          vGrow = vec4(age, 1.1 + min(aSeat.z, 70.0) * 0.026, aSeat.z, luck);
+          #ifdef GROW_TREE
+            float k = clamp(age / 1.3, 0.0, 1.0) - 1.0;
+            float size = max(0.0, 1.0 + 2.0 * k * k * k + 1.0 * k * k);
+            world.xz = mix(aSeat.xy, world.xz, size);
+            world.y *= size;
+          #endif
           vWorld = world.xyz;
           vec4 mvPosition = viewMatrix * world;
           gl_Position = projectionMatrix * mvPosition;`,
@@ -374,27 +407,53 @@ export async function createIntroScene(
           "#include <common>",
           `#include <common>
           uniform sampler2D uNightMap;
-          uniform float uRadius;
+          uniform vec2 uOrigin;
+          uniform float uTime;
           uniform float uDayRadius;
           uniform vec3 uWarm;
           uniform vec3 uCool;
           varying vec3 vWorld;
-          varying float vBehind;
+          varying vec4 vGrow;
+          ${ARRIVAL}
           ${SKY_COLOR}`,
         )
         .replace(
           "#include <map_fragment>",
           `#include <map_fragment>
-          if (vBehind < 0.0) discard;
+          // since: 이 점이 지어진 뒤 지난 시간(초)
+          #if defined(GROW_GROUND)
+            float since = uTime - arrivalTime(distance(vWorld.xz, uOrigin));
+          #elif defined(GROW_TREE)
+            float since = vGrow.x;
+          #else
+            float level = clamp(vWorld.y / max(vGrow.z, 0.1), 0.0, 1.0);
+            // 바닥에 붙은 면은 넓은 판이라, 한꺼번에 나타나지 않게 땅처럼 파문을 따라 굳힌다.
+            float since = vGrow.z < 0.05 || vWorld.y < 1.2
+              ? uTime - arrivalTime(distance(vWorld.xz, uOrigin)) - 0.4
+              : vGrow.x - vGrow.y * (1.0 - sqrt(1.0 - level * 0.999));
+          #endif
+          if (since < 0.0) discard;
+          #ifdef GROW_BUILDING
+            bool inside = !gl_FrontFacing;
+            if (inside && vGrow.x > vGrow.y + 0.3) discard;
+          #endif
           float dawn = uDayRadius - distance(vWorld.xz, vec2(0.0, -20.0));
           #ifdef USE_MAP
             vec3 nightColor = texture2D(uNightMap, vMapUv).rgb;
-            // 막 솟은 곳은 색 없이 빛으로만 그려졌다가 밤 풍경으로 굳는다.
-            float solid = smoothstep(4.0, 34.0 + uRadius * 0.1, vBehind);
-            float scan = 0.55 + 0.45 * step(0.5, fract(vWorld.y * 0.55));
+            // 막 지어진 곳은 빛으로만 그려졌다가 재질이 굳고, 마지막에 창마다 불이 켜진다.
+            float solid = smoothstep(0.15, 1.5, since);
+            float scan = 0.62 + 0.38 * step(0.5, fract(vWorld.y * 0.55));
             float shape = dot(diffuseColor.rgb, vec3(0.33));
-            vec3 hologram = uCool * (0.10 + shape * 0.55) * scan;
+            vec3 hologram = uCool * (0.10 + shape * 0.50) * scan;
+            #ifdef GROW_BUILDING
+              float lamp = max(nightColor.r, max(nightColor.g, nightColor.b));
+              float lit = smoothstep(0.0, 1.1, vGrow.x - vGrow.y - 0.35 - vGrow.w * 0.9);
+              nightColor *= mix(1.0, mix(0.16, 1.0, lit), smoothstep(0.22, 0.5, lamp));
+            #endif
             nightColor = mix(hologram, nightColor * 1.12, solid);
+            #ifdef GROW_BUILDING
+              if (inside) nightColor = uCool * 0.07;
+            #endif
             diffuseColor.rgb = mix(nightColor, diffuseColor.rgb, smoothstep(0.0, 60.0, dawn));
           #endif`,
         )
@@ -407,22 +466,40 @@ export async function createIntroScene(
             skyColor(max(toEye.y / far, 0.0)),
             smoothstep(300.0, 640.0, far) * 0.92
           );
-          // 파문이 카메라 바로 앞을 지날 때 화면이 하얗게 타지 않게 가까운 곳은 약하게 비춘다.
-          outgoingLight += (uWarm * exp(-vBehind / 2.6) * 2.2 + uCool * exp(-vBehind / 13.0) * 0.55)
-            * smoothstep(4.0, 60.0, far);
+          // 지어지는 가장자리의 빛. 카메라 바로 앞에서 화면이 하얗게 타지 않게 가까운 곳은 약하게 비춘다.
+          #ifdef GROW_GROUND
+            vec3 spark = uWarm * exp(-since * 11.0) * 1.7 + uCool * exp(-since * 2.4) * 0.30;
+          #else
+            // 옥상처럼 넓은 면이 한 번에 드러날 때 번쩍이지 않을 만큼만 밝힌다.
+            vec3 spark = mix(uCool, vec3(1.0), 0.25) * exp(-since * 9.0) * 0.55 + uCool * exp(-since * 2.6) * 0.20;
+          #endif
+          outgoingLight += spark * smoothstep(4.0, 60.0, far);
           outgoingLight += (vec3(1.0, 0.62, 0.30) * exp(-abs(dawn) / 9.0) * 1.1 + vec3(1.0, 0.8, 0.55) * exp(-max(dawn, 0.0) / 70.0) * step(0.0, dawn) * 0.22) * step(0.01, uDayRadius);
           #include <opaque_fragment>`,
         );
     };
-    material.needsUpdate = true;
+    return material;
   }
-  model.traverse((object) => {
-    const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-    if (!mesh.isMesh) return;
-    // 솟는 높이는 셰이더가 정하므로 원래 크기로 판정하면 된다.
-    patchMaterial(mesh.material);
-  });
   model.updateMatrixWorld(true);
+  const zoneBox = new THREE.Box3();
+  for (const root of model.children) {
+    const growth: Growth = /Ground$|_Park$/.test(root.name)
+      ? "GROUND"
+      : root.name.includes("Trees")
+        ? "TREE"
+        : "BUILDING";
+    /** 도시와 나무는 한 모델에 합쳐져 있어 한 채씩 나눠 짓는다. */
+    const merged = /_City$|Trees$|Lamps$/.test(root.name);
+    zoneBox.setFromObject(root);
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      if (!mesh.isMesh) return;
+      if (merged) addSeats(mesh.geometry, mesh.matrixWorld);
+      else addSharedSeat(mesh.geometry, zoneBox);
+      mesh.material = growMaterial(mesh.material, growth);
+      // 땅은 넓은 한 장이라 원래 크기로 판정해도 된다.
+    });
+  }
   scene.add(model);
   const motion: CampusMotion = createCampusMotion(model);
   motion.update(0);
@@ -592,7 +669,9 @@ export async function createIntroScene(
       const at = INTRO.ignite + index * 0.17;
       const rise = span(t, at, at + 1.1);
       const pull = easeInOut(span(t, INTRO.assemble + index * 0.07, INTRO.assembled));
-      const power = smooth(span(t, at, at + 0.3)) * (1 - smooth(span(t, 7, 8)));
+      const power =
+        smooth(span(t, at, at + 0.3)) *
+        (1 - smooth(span(t, INTRO.assemble + 0.5, INTRO.assembled - 0.1)));
       const beamMaterial = beam.material.uniforms;
       beamMaterial.uPower!.value = power * 1.7;
       beam.scale.set(7 * power + 0.01, 190 * easeOut(rise) + 0.01, 7 * power + 0.01);
@@ -650,7 +729,7 @@ export async function createIntroScene(
       const since = t - INTRO.impact;
       const shake = since > 0 ? Math.exp(-since * 5) * 0.5 : 0;
       camera.position.set(px + Math.sin(t * 71) * shake, py + Math.cos(t * 83) * shake, pz);
-      const wide = smooth(span(t, 5.2, 7.9));
+      const wide = smooth(span(t, 8.6, INTRO.assembled - 0.2));
       camera.fov = THREE.MathUtils.lerp(52, campusCameraFov(camera.aspect), wide);
       camera.updateProjectionMatrix();
       camera.lookAt(lookAt.set(lx, ly, lz));
@@ -660,12 +739,12 @@ export async function createIntroScene(
       shared.uTime.value = t;
       shared.uRadius.value = revealRadius(t);
       shared.uImpact.value = Math.max(0, since);
-      shared.uGlow.value = smooth(span(t, 2, 4.5));
+      shared.uGlow.value = smooth(span(t, 2.4, 7));
       shared.uDayRadius.value = dawn > 0 ? 520 * dawn ** 1.6 + 0.02 : 0;
       shared.uDay.value = smooth(dawn);
       model.visible = shared.uRadius.value > 0;
-      floor.visible = t < INTRO.revealEnd + 0.4;
-      moteUniforms.uFade.value = 1 - smooth(span(t, 7, 8.4));
+      floor.visible = t < INTRO.revealEnd + 3.6;
+      moteUniforms.uFade.value = 1 - smooth(span(t, INTRO.assemble + 0.5, INTRO.hop + 0.2));
       motes.visible = moteUniforms.uFade.value > 0.001;
       motion.update(t);
 
@@ -682,7 +761,9 @@ export async function createIntroScene(
       placeLogo(t);
 
       bloom.strength =
-        (0.55 + Math.exp(-Math.abs(since) * 5) * 0.6 - smooth(span(t, 7.6, 8.4)) * 0.33) *
+        (0.55 +
+          Math.exp(-Math.abs(since) * 5) * 0.6 -
+          smooth(span(t, INTRO.assembled - 0.5, INTRO.hop + 0.2)) * 0.33) *
         (1 - shared.uDay.value);
       if (composer) composer.render();
       else renderer.render(scene, camera);

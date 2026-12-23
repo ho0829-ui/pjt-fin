@@ -2,20 +2,23 @@
 export const INTRO = {
   /** 주황 블록이 호수에 닿는 순간. 여기서 빛의 파문이 시작된다. */
   impact: 1.5,
-  /** 파문이 캠퍼스 끝까지 퍼진다. */
-  revealEnd: 5.4,
+  /** 파문이 도시 끝까지 퍼진다. 마지막에 닿은 건물은 그 뒤에 마저 지어진다. */
+  revealEnd: 8.3,
   /** 연구동 네 곳에서 블록이 떠오른다. */
-  ignite: 5.0,
+  ignite: 9.0,
   /** 네 블록이 화면 가운데로 모여 로고가 된다. */
-  assemble: 6.5,
-  assembled: 8.1,
+  assemble: 10.5,
+  assembled: 12.1,
   /** 주황 블록이 원정을 떠나듯 한 칸 튀어 나간다. */
-  hop: 8.2,
-  word: 8.45,
+  hop: 12.2,
+  word: 12.45,
   /** 낮 화면이면 새벽이 밝아 온다. */
-  dawn: 9.7,
-  end: 11.4,
+  dawn: 13.7,
+  end: 15.4,
 } as const;
+
+/** 파문이 도시 끝까지 가는 거리(m)와, 퍼지는 빠르기의 굽은 정도(1이면 한결같다). */
+export const REVEAL = { radius: 460, power: 1.45 } as const;
 
 export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 /** a에서 b까지 0 → 1 */
@@ -53,8 +56,16 @@ export function sampleTrack(keys: readonly Key[], t: number): number[] {
   });
 }
 
-/** 빛의 파문이 퍼진 거리(m). 처음에는 천천히, 갈수록 빠르게 퍼진다. */
+/** 빛의 파문이 퍼진 거리(m). 도시 끝을 지나서도 같은 식으로 계속 퍼진다. */
 export function revealRadius(t: number): number {
-  const u = span(t, INTRO.impact, INTRO.revealEnd);
-  return 640 * (0.22 * u + 0.78 * u ** 2.4);
+  const u = Math.max(0, t - INTRO.impact) / (INTRO.revealEnd - INTRO.impact);
+  return REVEAL.radius * u ** REVEAL.power;
+}
+
+/** 거리 d인 곳에 파문이 닿는 시각. 셰이더도 같은 식으로 건물마다 짓기 시작할 때를 정한다. */
+export function arrivalTime(distance: number): number {
+  return (
+    INTRO.impact +
+    (INTRO.revealEnd - INTRO.impact) * (distance / REVEAL.radius) ** (1 / REVEAL.power)
+  );
 }
