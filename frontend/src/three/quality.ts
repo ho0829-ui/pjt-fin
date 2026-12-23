@@ -64,7 +64,7 @@ export function pickQuality(input: QualityInput): QualityTier {
 
 /**
  * 벤치마크 목록보다 새로 나온 그래픽 카드의 등급. 목록에 없다고 2D로 보내면 최신 컴퓨터일수록 3D를 못 본다.
- * 이름으로 확실히 아는 제품군만 받고, 나머지는 null(전처럼 2D)이다. 느리면 fps 모니터가 내린다.
+ * 이름으로 확실히 아는 제품군만 받고, 나머지는 null(전처럼 2D)이다.
  */
 export function unlistedGpuTier(gpu: string | undefined): number | null {
   if (!gpu || /swiftshader|llvmpipe|basic render|software/i.test(gpu)) return null;

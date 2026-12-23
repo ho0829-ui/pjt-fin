@@ -67,7 +67,10 @@ describe("LandingIntro", () => {
   it("오래 걸리면 첫 화면을 막지 않고 끝난다", async () => {
     vi.spyOn(quality, "detectDeviceQuality").mockReturnValue(new Promise(() => {}));
     const wrapper = mount(LandingIntro);
-    vi.advanceTimersByTime(8_000);
+    // 처음 여는 브라우저에서 3D 파일을 받는 시간(보통 5~7초)은 기다린다.
+    vi.advanceTimersByTime(10_000);
+    expect(wrapper.emitted("done")).toBeUndefined();
+    vi.advanceTimersByTime(3_000);
     expect(wrapper.emitted("done")).toHaveLength(1);
     wrapper.unmount();
   });
