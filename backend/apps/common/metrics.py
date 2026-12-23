@@ -4,7 +4,9 @@ Every API request records into the current 10-second window with one Redis pipel
 
 - ``metrics:http:{window}`` (Hash): ``n`` requests, ``e5xx`` server errors and latency
   histogram fields ``le:{ms}`` (fixed buckets, last one ``le:inf``) — skipped on excluded
-  paths (health checks, schema/docs and the control-room poll itself)
+  paths (health checks, schema/docs and the control-room poll itself). Requests the client
+  cancelled (499) count in ``n`` only: their duration is when the client gave up, not how
+  long we take to answer, so it would blur p95
 - ``metrics:inst:{window}`` (Set): ASGI/WSGI process ids that served an API request
   (including excluded ``/api/`` paths so an idle server serving S24 still reports itself)
 
@@ -35,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 WINDOW_SEC = 10
 WINDOW_TTL_SEC = 180
+CLIENT_CLOSED_STATUS = 499  # client disconnected before a response (nginx convention)
 SUMMARY_WINDOWS = 6  # 60 seconds of completed windows
 REDIS_BYPASS_SEC = 5.0
 METRICS_REDIS_CONNECT_TIMEOUT_SEC = 1.0
@@ -222,7 +225,8 @@ def _queue_http(pipe: Any, *, status_code: int, latency_ms: float, now: float) -
     pipe.hincrby(key, "n", 1)
     if status_code >= 500:
         pipe.hincrby(key, "e5xx", 1)
-    pipe.hincrby(key, bucket_field(latency_ms), 1)
+    if status_code != CLIENT_CLOSED_STATUS:
+        pipe.hincrby(key, bucket_field(latency_ms), 1)
     pipe.expire(key, WINDOW_TTL_SEC)
     _queue_instance(pipe, now=now)
 
