@@ -49,7 +49,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 
 ## 관통 프로젝트 제출 README
 
-> 기준: GitHub `main`(2026-12-23, #142까지). 배포 주소: <https://comwonjeong.duckdns.org>
+> 기준: GitHub `main`(2026-12-23, #143까지). 배포 주소: <https://comwonjeong.duckdns.org>
 > 상태 표기: ✅ 구현 · 🟡 일부 구현 · ⏸ 보류(이번 제출 범위 밖)
 
 ### 1. 팀원 정보 및 업무 분담
@@ -84,7 +84,7 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 | S28·S29 학회 제출물 상세·제출 | B | A (#118) |
 | S21 도서관, S24 관제실, A1~A4 관리자, F-INFRA 배포 | A | A (#108·#109, #120, #119, #126) |
 
-- 병합된 PR 수(2026-12-23, #142까지): `ho0829-ui` 105개 · `kyzxyzxyz` 30개. v1(FastAPI) 시기 PR(#1~#31)을 포함한다.
+- 병합된 PR 수(2026-12-23, #143까지): `ho0829-ui` 106개 · `kyzxyzxyz` 30개. v1(FastAPI) 시기 PR(#1~#31)을 포함한다.
 
 ### 2. 목표 서비스 및 실제 구현 정도
 
@@ -118,17 +118,10 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 |---|---|---|---|
 | NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, GitLab `13-pjt` 동기화 (8절) |
 | NF1302 | API Key 관리 | ✅ | `.env`(`.env.example`만 커밋), GMS 키는 `ai-proxy/` 안에서만 사용, Vue는 공개 값만 `VITE_`, gitleaks(CI·pre-commit) |
-<<<<<<< HEAD
 | NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,858개(아래 표). 퀴즈 200개 목표는 미달(72개) |
 | NF1304 | 페이지 다양성 | ✅ | 화면 43개 중 34개 구현. 남은 9개는 S11 진입 전환, S25 공사 부지, G1~G7 골든벨 진행. 커뮤니티 샘플 fixture |
-| NF1305 | 응답 속도 | ✅ | 배포 서버 실측: 지도 첫 화면 0.85초(목표 2.5초), 일반 API p95 36~73ms(목표 200ms, 도서관 검색만 399ms), 3D 58~60fps(M2 Mac). 공개 GET 9개 Redis 응답 캐시(D54). 측정 기록 PR #143 |
-| NF1306 | 대규모 동시 접속 | 🟡 | 로컬에서 동시 200명: 응답 p95 31ms, 실패 0건(PR #143). Channels Redis 레이어·IP 상한·드레이닝(#37). 배포 서버와 골든벨([`loadtest/k6/golden_bell.js`](loadtest/k6/golden_bell.js)) 동시 접속은 재지 않음 |
-=======
-| NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,656개(아래 표). 퀴즈 200개 목표는 미달(36개) |
-| NF1304 | 페이지 다양성 | ✅ | 라우트 43개 등록, `main`에 실제 화면 15개(S01~S06·S10·S12·S13·S14·S23·T3·E01~E03) + 열린 PR 7개(T2·S22·S26·S27·S30·T7·S20), 커뮤니티 샘플 fixture |
 | NF1305 | 응답 속도 | ✅ | 공개 GET 9개 Redis 응답 캐시(D54), three.js 동적 import로 첫 화면 분리(#59). 배포 서버에서 지도 첫 화면 0.85초(목표 2.5초), 일반 API p95 36~73ms(목표 200ms), 3D 58~60fps(M2 Mac) — [측정 기록](docs/perf/2026-12-23.md) |
 | NF1306 | 대규모 동시 접속 | 🟡 | k6 스크립트 [`loadtest/k6/golden_bell.js`](loadtest/k6/golden_bell.js), Channels Redis 레이어·IP 상한·드레이닝(#37). [`browse.js`](loadtest/k6/browse.js)로 로컬에서 동시 200명: 응답 p95 31ms, 실패 0건([기록](docs/perf/2026-12-23.md)). 배포 서버·골든벨 부하는 재지 않음 |
->>>>>>> origin/docs/readme-submission
 | NF1307 | 인증·남용 방지 | ✅ | refresh 회전·재사용 감지, 요청 제한(로그인·퀴즈·AI·골든벨·커뮤니티 쓰기·추천 클릭), CORS·Origin 검사, WS `OriginValidator`, DOMPurify |
 | NF1308 | AI 예산 | ✅ | 일일 토큰 예산(`ai-proxy`), 사용자 일일 30회·분당 10회, 의미 캐시, 목업 모드 (6절) |
 | NF1309 | 테스트·CI | ✅ | [`ci.yml`](.github/workflows/ci.yml) 필수 체크: ruff·pytest(백엔드·`ai-proxy`), 마이그레이션 검사, OpenAPI 스키마 검증, ESLint·타입·Vitest·빌드(프런트), gitleaks, Docker 빌드 |
