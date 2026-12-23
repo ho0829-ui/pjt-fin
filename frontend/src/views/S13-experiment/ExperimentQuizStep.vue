@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 
+import InlineText from "@/components/markdown/InlineText.vue";
 import { EmptyState } from "@/components/states";
 
 import {
@@ -226,7 +227,9 @@ function goNextQuestion(): void {
       </div>
 
       <article class="d-flex flex-column gap-4" :data-testid="`quiz-card-${currentQuestion.id}`">
-        <h2 class="step-title mb-0" data-testid="quiz-body">{{ currentQuestion.body }}</h2>
+        <h2 class="step-title mb-0" data-testid="quiz-body">
+          <InlineText :text="currentQuestion.body" />
+        </h2>
 
         <div
           v-if="currentQuestion.kind === 'ox'"
@@ -268,7 +271,7 @@ function goNextQuestion(): void {
             @keydown="handleRadioKeydown($event, currentQuestion, currentQuestion.choices, cIdx)"
           >
             <span class="choice-btn__no" aria-hidden="true">{{ cIdx + 1 }}</span>
-            <span>{{ choice }}</span>
+            <InlineText :text="choice" />
           </button>
         </div>
 
@@ -282,10 +285,13 @@ function goNextQuestion(): void {
               {{ currentAttemptResult.is_correct ? "정답" : "오답" }}
             </strong>
             <span class="text-ink-muted">
-              정답: {{ formatAnswerLabel(currentQuestion.kind, currentAttemptResult.answer) }}
+              정답:
+              <InlineText
+                :text="formatAnswerLabel(currentQuestion.kind, currentAttemptResult.answer)"
+              />
             </span>
           </div>
-          <p class="mb-0 text-ink">{{ currentAttemptResult.explanation }}</p>
+          <p class="mb-0 text-ink"><InlineText :text="currentAttemptResult.explanation" /></p>
         </div>
 
         <div class="d-flex flex-column gap-2">
@@ -332,7 +338,7 @@ function goNextQuestion(): void {
               :data-testid="`hint-item-${item.level}`"
             >
               <strong class="d-block text-ink-strong mb-1">힌트 {{ item.level }}단계</strong>
-              <span class="text-ink">{{ item.hint }}</span>
+              <InlineText class="text-ink" :text="item.hint" />
             </li>
           </ol>
         </div>

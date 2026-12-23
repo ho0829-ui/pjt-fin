@@ -767,8 +767,8 @@
         "sample10@example.com"
       ],
       "category": "free",
-      "title": "자료구조 연구동은 언제 열리나요?",
-      "body": "트리 실험이 빨리 나오면 좋겠어요.",
+      "title": "이진 탐색 트리 실험, 저만 헷갈리나요?",
+      "body": "한쪽으로 치우친 트리에서 탐색이 왜 느려지는지 아직 감이 안 와요.",
       "simulator_state": null,
       "accepted_comment": null,
       "view_count": 26,

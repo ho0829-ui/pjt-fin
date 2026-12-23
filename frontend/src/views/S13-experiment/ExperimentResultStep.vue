@@ -4,6 +4,7 @@ import { RouterLink } from "vue-router";
 
 import type { ApiError } from "@/api/errors";
 import type { ExperimentMisconceptionPublic } from "@/api/experiments";
+import InlineText from "@/components/markdown/InlineText.vue";
 import { simulatorMetricBoxes } from "@/simulators/metricBoxes";
 
 import {
@@ -116,7 +117,7 @@ onMounted(() => {
         :data-testid="`attempt-card-${q.id}`"
       >
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-          <h3 class="feed__title">{{ q.body }}</h3>
+          <h3 class="feed__title"><InlineText :text="q.body" /></h3>
           <span v-if="attemptStates[q.id]?.status === 'submitting'" class="tag"> 채점 중… </span>
           <span
             v-else-if="attemptStates[q.id]?.status === 'succeeded'"
@@ -131,7 +132,7 @@ onMounted(() => {
         <p class="small text-ink-muted mb-0">
           내 예측:
           <strong class="text-ink-strong">
-            {{ formatAnswerLabel(q.kind, answers[q.id]?.answer) }}
+            <InlineText :text="formatAnswerLabel(q.kind, answers[q.id]?.answer)" />
           </strong>
         </p>
 
@@ -139,18 +140,18 @@ onMounted(() => {
           <p class="small text-ink mb-0" :data-testid="`attempt-answer-${q.id}`">
             정답:
             <strong class="text-ink-strong">
-              {{ formatAnswerLabel(q.kind, attemptStates[q.id]?.result?.answer) }}
+              <InlineText :text="formatAnswerLabel(q.kind, attemptStates[q.id]?.result?.answer)" />
             </strong>
           </p>
           <p class="small text-ink mb-0" :data-testid="`attempt-explanation-${q.id}`">
-            {{ attemptStates[q.id]?.result?.explanation }}
+            <InlineText :text="attemptStates[q.id]?.result?.explanation" />
           </p>
           <p
             v-if="misconceptionText(q.id)"
             class="small tint-box p-3 mb-0"
             :data-testid="`attempt-misconception-${q.id}`"
           >
-            확인해 볼 오개념: {{ misconceptionText(q.id) }}
+            확인해 볼 오개념: <InlineText :text="misconceptionText(q.id)" />
           </p>
         </template>
 
