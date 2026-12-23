@@ -11,6 +11,7 @@ import {
   type MyAttemptItem,
   type QuestionPublicItem,
 } from "@/api/experiments";
+import InlineText from "@/components/markdown/InlineText.vue";
 import MarkdownView from "@/components/markdown/MarkdownView.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import BuildingScene from "@/components/BuildingScene.vue";
@@ -386,11 +387,13 @@ onBeforeUnmount(() => {
                 >
                   {{ card.isCorrect ? "맞음" : "틀림" }}
                 </span>
-                <h3 class="feed__title" data-testid="s14-question-body">{{ card.body }}</h3>
+                <h3 class="feed__title" data-testid="s14-question-body">
+                  <InlineText :text="card.body" />
+                </h3>
 
                 <p class="text-ink-muted mb-0" :data-testid="`s14-answer-${card.questionId}`">
                   {{ card.answerLabel }}:
-                  <strong class="text-ink-strong">{{ card.answerText }}</strong>
+                  <strong class="text-ink-strong"><InlineText :text="card.answerText" /></strong>
                 </p>
 
                 <div
@@ -407,7 +410,7 @@ onBeforeUnmount(() => {
                   class="tint-box p-3 mb-0"
                   :data-testid="`s14-misconception-${card.questionId}`"
                 >
-                  확인해 볼 오개념: {{ card.misconception }}
+                  확인해 볼 오개념: <InlineText :text="card.misconception" />
                 </p>
               </div>
             </article>
