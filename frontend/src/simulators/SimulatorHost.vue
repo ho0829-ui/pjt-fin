@@ -29,12 +29,15 @@ const props = withDefaults(
     initialPanelStep?: number;
     /** `getLabState()`로 받아 둔 무대 상태. 화면을 여는 동안만 쓰고 저장하지 않는다. */
     initialLabState?: unknown;
+    /** 과제로 열면 카드가 과제의 새 설명이므로 처음부터 펼쳐 둔다. */
+    cardsOpen?: boolean;
   }>(),
   {
     slug: undefined,
     initialTick: 0,
     initialPanelStep: 0,
     initialLabState: undefined,
+    cardsOpen: false,
   },
 );
 
@@ -128,7 +131,7 @@ defineExpose({
       :initial-state="initialLabState"
       @activity="emit('activity')"
     >
-      <details class="panel-cards" :open="initialPanelStep > 0">
+      <details class="panel-cards" :open="cardsOpen || initialPanelStep > 0">
         <summary>설명 카드 보기</summary>
         <PanelSimulator
           ref="panelRef"

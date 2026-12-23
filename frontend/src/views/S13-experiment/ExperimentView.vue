@@ -1067,6 +1067,7 @@ defineExpose({
               :initial-tick="startState.initialTick"
               :initial-panel-step="startState.initialPanelStep"
               :initial-lab-state="reentryLabState"
+              :cards-open="assignment !== null"
               @state-change="scheduleStateSave"
               @activity="handleSimulatorActivity"
               @metrics-change="simulatorMetrics = $event"
