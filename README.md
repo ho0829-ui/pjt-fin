@@ -1,92 +1,33 @@
 # 컴원정 — AI 기반 인터랙티브 CS 실험 캠퍼스
 
-> 시뮬레이터로 직접 실험하고, AI 조교·지도교수와 맞춤형 실험 추천이 이해를 이끄는 CS 학습 플랫폼.
-> Django 5.2 + DRF, Vue 3 SPA + Bootstrap 5.3 + Axios, Django Channels·Celery, 내부 전용 FastAPI AI 프록시로 구현한다.
+> **컴**퓨터 **원**리의 **정**석. CS를 외우는 대신 직접 실험하며 배우고, AI 조교와 맞춤 추천이 이해를 돕는 학습 서비스
 
-SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) · 기능 동결: **2026-12-20** · 발표 준비 완료: **2026-12-24 오전**
+SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 2026-12-10 ~ 12-24
 
----
-
-## 문서 지도 (v2 — 새 세션은 이 순서로 읽는다)
-
-| 순서 | 문서 | 내용 |
-|---|---|---|
-| 1 | [`AGENTS.md`](AGENTS.md) | **에이전트 공용 규칙 원천** (절대 규칙, 로컬 격리, Git, v2 기술 규칙, 완료 보고) |
-| 2 | [`CLAUDE.md`](CLAUDE.md) | 프로젝트 개요, 팀·작업 방식, DoD, 용어 |
-| 3 | [`docs/ownership.md`](docs/ownership.md) | 경로별 담당 (🔒 공용 영역, Django 13앱, Vue 뷰, `ai-proxy/`) |
-| 4 | [`docs/handoff-checklist.md`](docs/handoff-checklist.md) | v2 시작 전 체크리스트, 주의사항, 미정 항목 |
-| 5 | [`docs/spec/00-overview.md`](docs/spec/00-overview.md) | 프로젝트 요약, 관통 요구사항 대응, 결정 기록(D01~D64), 미결 목록 |
-| 6 | [`docs/spec/01-scope.md`](docs/spec/01-scope.md) | 연구동·시설, 요구사항 표(F1301~F1319·NF1301~NF1311), 추천·실데이터·범위 축소 순서 |
-| 7 | [`docs/spec/02-architecture.md`](docs/spec/02-architecture.md) | v2 시스템 아키텍처, 저장소 구조, 로컬 worktree 격리, ADR |
-| 8 | [`docs/spec/03-database.md`](docs/spec/03-database.md) | Django 13앱·모델 대응표, DB 스키마, Redis 키 |
-| 9 | [`docs/spec/03-database-erd.md`](docs/spec/03-database-erd.md) | ERD (Mermaid 테이블 관계도) |
-| 10 | [`docs/spec/04-api.md`](docs/spec/04-api.md) | REST(`/api/v1/`), WebSocket(`/ws/`), AI 프록시(내부 전용), Celery 비동기 작업 |
-| 11 | [`docs/spec/05-screens.md`](docs/spec/05-screens.md) | 43개 화면 목록 (Vue Router 경로 ↔ API ↔ 담당) |
-| 12 | [`docs/spec/06-ai.md`](docs/spec/06-ai.md) | 조교(RAG)·지도교수(에이전트)·D47 AI 프록시 경계·목업 모드·GMS 점검 |
-| 13 | [`docs/spec/07-design-guide.md`](docs/spec/07-design-guide.md) | Bootstrap 5.3 + 디자인 토큰(CSS 변수), 시각 언어, 물리적 비유, 3D 규칙 |
-| 14 | [`docs/spec/08-performance.md`](docs/spec/08-performance.md) | 성능 목표, k6 부하 테스트, 시연 시나리오 |
-| 15 | [`docs/spec/09-conventions.md`](docs/spec/09-conventions.md) | Python(Django)·Vue 3·API·Git·리뷰·DoD 규칙 |
-| 16 | [`docs/spec/10-roles-schedule.md`](docs/spec/10-roles-schedule.md) | 역할 분담(A·B), 일정(12/11~12/24), 제출 산출물 |
-| 17 | [`docs/spec/11-experiment-types.md`](docs/spec/11-experiment-types.md) | 실험 타입별 설정 형식 (`docs/openapi/schemas/experiment-types/` 공용 계약) |
-
-- v1 문서 아카이브 (FastAPI 4서비스 + React 19): [`docs/v1/README.md`](docs/v1/README.md) · [`docs/v1/spec/`](docs/v1/spec/) · [`docs/v1/first-session-prompts.md`](docs/v1/first-session-prompts.md)
-- v2 명세 초안(최기영): [`docs/planning/v2-spec-draft-kiyoung.md`](docs/planning/v2-spec-draft-kiyoung.md)
-- 디자인 시안: [`docs/design/mockups/`](docs/design/mockups/) · 이미지 프롬프트: [`docs/design/prompts.md`](docs/design/prompts.md)
-- 실험 콘텐츠 규칙·템플릿: [`content/CLAUDE.md`](content/CLAUDE.md) · [`content/_template.md`](content/_template.md)
-- 작업 일지(사람별): `docs/worklog/jaeho/`, `docs/worklog/kiyoung/`
+- **서비스**: <https://comwonjeong.duckdns.org>
+- **기술**: Django 5.2 + DRF, Vue 3 SPA, Bootstrap 5.3, Axios, Three.js, PostgreSQL(pgvector), Redis, Celery, Django Channels. FastAPI는 AI 호출을 대신하는 내부 프록시로만 쓴다.
+- 상태 표기: ✅ 구현 · 🟡 일부 구현 · ⏸ 보류 (GitHub `main`, 2026-12-23 기준)
 
 ---
 
-## 로컬 실행 안내 (v2)
-
-- 로컬 인프라(Postgres 16 `pgvector`, Redis, Mailpit)는 메인 체크아웃에서 `docker compose up -d`로 머신당 1벌만 공유하고, worktree마다 별도 DB(`campus_<worktree 이름>`)·Redis DB 번호·포트 슬롯을 사용한다([`docs/spec/02-architecture.md`](docs/spec/02-architecture.md)).
-- **백엔드 실행 방법**: [`backend/README.md`](backend/README.md) 참고 (`cd backend && uv sync --locked && uv run python -m config.daphne_server -b 0.0.0.0 -p ${BACKEND_PORT:-8000} config.asgi:application`).
-- **AI 프록시 실행 방법**: [`ai-proxy/README.md`](ai-proxy/README.md) 참고 (`cd ai-proxy && uv sync --locked && uv run uvicorn app.main:app --host 127.0.0.1 --port ${AI_PROXY_PORT:-8001} --reload`, GMS 연결 점검은 `uv run python -m app.check`).
-- **프론트엔드 실행 방법**: `cd frontend && pnpm install && pnpm dev` (http://localhost:5173). 전체 순서는 아래 7절을 본다.
-- **배포 방법**: [`docs/deploy-ec2.md`](docs/deploy-ec2.md)
-
----
-
-## 관통 프로젝트 제출 README
-
-> 기준: GitHub `main`(2026-12-23, #143까지). 배포 주소: <https://comwonjeong.duckdns.org>
-> 상태 표기: ✅ 구현 · 🟡 일부 구현 · ⏸ 보류(이번 제출 범위 밖)
-
-### 1. 팀원 정보 및 업무 분담
+## 1. 팀원 정보 및 업무 분담
 
 | 역할 | 이름 | GitHub | 맡은 일 |
 |---|---|---|---|
 | A (조장) | 최재호 | `ho0829-ui` | 공용 뼈대·CI, 인증, AI(조교·지도교수·`ai-proxy/`), 실시간·골든벨, 관제실, 라운지, 모든 PR 최종 승인·GitLab 동기화 |
 | B | 최기영 | `kyzxyzxyz` | Vue 셸·디자인 시스템, 지도·3D 연구실, 실험·퀴즈·시뮬레이터, 단말기, 내 연구실, 학회장·팔로우, 추천(F-REC), 학습 데이터(F-DATA) |
 
-- 처음 분담은 [`docs/spec/10-roles-schedule.md`](docs/spec/10-roles-schedule.md)(A 23화면 · B 20화면)와 [`docs/ownership.md`](docs/ownership.md)를 따랐다.
-- **12/13~12/20에는 A가 B 담당분을 맡았다.** B가 쓴 작업 지시서([`docs/planning/work-orders/`](docs/planning/work-orders/))대로 A가 구현해 병합했고, B는 병합된 PR을 지시서와 대조해 확인했다([`docs/worklog/kiyoung/2026-12-19.md`](docs/worklog/kiyoung/2026-12-19.md)). 12/21부터 B가 다시 구현을 맡아 캠퍼스 지도와 3D 연구실의 디자인, 커뮤니티·시뮬레이터 화면을 만들었다.
-- 병합 기록 기준 실제 담당:
+- 기획할 때 화면을 A 23개, B 20개로 나눴다([`docs/ownership.md`](docs/ownership.md)).
+- 12/13~12/20에는 최기영이 쓴 작업 지시서([`docs/planning/work-orders/`](docs/planning/work-orders/))대로 최재호가 B 담당 화면까지 구현했다. 12/21부터 최기영이 다시 구현을 맡았다.
 
-| 기능 ID / 화면 | 원래 담당 | 실제 구현 (PR) |
-|---|---|---|
-| F-BASE·F-AUTH·F-RT·F-GB·F-TA·F-ADV·F-LOUNGE·F-CTRL (백엔드) | A | A (#34~#37, #42, #44, #45, #49, #50) |
-| S02~S06 인증 화면 | A | A (#53) |
-| F-SHELL Vue 뼈대·F-SIM 엔진 이식 | B | A (#51, #52) |
-| F-DATA 개념·선후 관계 / 강의 영상 | B | A (#46 / #61) |
-| F-LAB 실험·퀴즈 API, S13 실험, S14 결과 | B | A (#47, #54, #58) |
-| F-REC 추천 API·팔로우 신호 | B | A (#55, #57) |
-| F-CONF 학회장·팔로우 API | B | A (#56) |
-| S10 캠퍼스 지도, S12 3D 연구실 (첫 구현) | B | A (#60, #59) |
-| 연구동 4곳 3D 방 모델, 캠퍼스 지도 새 건물·움직임, 호수 공원 | B | B (#89, #99, #105, #113, #125) |
-| 완료한 실험만큼 채워지는 연구실, 서비스 이름·로고 | B | B (#132, #133, #137, #127, #135) |
-| F-CONF 커뮤니티 샘플 fixture, S23 학회장 갤러리, F-MYLAB `/me/lab` | B | B (#62, #63, #67) |
-| T2 조교 채팅, T3 과제함, S22·S26·S27 라운지, S01 첫 화면 | A | A (#70, #72, #71, #73) |
-| S30 연구원 프로필, T7 관심사 문답, S20 내 연구실 | B | B (#64, #66, #75) |
-| 시뮬레이터 화면 `db_index`·`hash_table` | B | B (#91) |
-| 시뮬레이터 화면 `url_journey`, 3D 실험 무대·첫 화면 인트로 | B | A (#82, #139~#141) |
-| DB·자료구조 실험 12개, 강의 영상 보강 | B | A (#102, #106, #117 / #104, #122) |
-| S28·S29 학회 제출물 상세·제출 | B | A (#118) |
-| S21 도서관, S24 관제실, A1~A4 관리자, F-INFRA 배포 | A | A (#108·#109, #120, #119, #126) |
+| 이름 | 실제로 구현한 것 |
+|---|---|
+| 최재호 | 공용 뼈대·CI·배포, 인증, AI 조교·지도교수·`ai-proxy/`, 추천·실험·퀴즈 API, 실험 화면과 3D 실험 무대, 인트로, 라운지, 도서관, 관제실, 관리자, 수집 데이터 |
+| 최기영 | 명세와 작업 지시서, 캠퍼스 지도·연구동 4곳의 3D 모델, 완료한 만큼 채워지는 연구실, 서비스 이름·로고, 학회장 갤러리, 연구원 프로필, 관심사 문답, 내 연구실, `db_index`·`hash_table` 시뮬레이터, 커뮤니티 샘플 데이터 |
 
-- 병합된 PR 수(2026-12-23, #143까지): `ho0829-ui` 106개 · `kyzxyzxyz` 30개. v1(FastAPI) 시기 PR(#1~#31)을 포함한다.
+- 병합한 PR(12/23): 최재호 108개, 최기영 31개. 사람별 작업 일지는 [`docs/worklog/`](docs/worklog/)에 있다.
 
-### 2. 목표 서비스 및 실제 구현 정도
+## 2. 목표 서비스 및 실제 구현 정도
 
 **기능 요구사항 (F1301~F1319)**
 
@@ -94,32 +35,32 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 |---|---|---|---|
 | F1301 | 실험 추천 | ✅ | `recommendations` 앱 4신호·콜드 스타트·클릭 로그(#55·#57), S14 다음 실험(#58), T7 관심사 문답(#66), S26 관련 실험(#71), T1 오늘의 추천(#99·#112) |
 | F1302 | 외부 API 활용 | ✅ | GMS(`ai-proxy/` #42), Google OAuth PKCE(#35·S06 #53), YouTube Data API v3(영상 354개 #61·#104·#122), MediaWiki API(개념 579개 #46) |
-| F1303 | 연구원 커뮤니티 | ✅ | 라운지 목록·상세·작성(#44·#71), 학회장 갤러리·상세·제출(#56·#63·#118), 연구원 프로필·팔로우(#64), 관리자 검수(#119), 샘플(#62). 라운지 개념·실험 태그(2단계)만 ⏸ |
+| F1303 | 연구원 커뮤니티 | ✅ | 라운지 목록·상세·작성(#44·#71), 학회장 갤러리·상세·제출(#56·#63·#118), 연구원 프로필·팔로우(#64), 관리자 검수(#119), 샘플(#62). 라운지 태그는 보류 |
 | F1304 | RESTful 원칙 | ✅ | `/api/v1/` 리소스 URL, `http_method_names` 제한, `{data, meta}`·`{error}` 통일, 커서 페이지네이션 (5절) |
 | F1305 | 서비스 배포 (선택) | ✅ | AWS EC2 1대에 Docker Compose로 배포, HTTPS(#126). <https://comwonjeong.duckdns.org> (7절) |
 | F1306 | 회원·인증 | ✅ | 가입·이메일 인증·비밀번호 재설정·Google·refresh 회전(#35), S02~S06(#53), T6 설정(#99), 골든벨 게스트 토큰(백엔드) |
-| F1307 | 캠퍼스 지도 | 🟡 | S10 3D 조감도·건물 안내·낮밤 전환(#60·#99·#113·#125), 접속자 WS `/ws/campus/`(#37). S25 공사 부지 화면 ⏸ |
-| F1308 | 3D 연구실 | 🟡 | 연구동 4곳의 3D 방 모델(#89·#105), 완료한 실험 수만큼 물건이 채워지는 8단계 연구실(#132·#137), 품질 단계·2D 대체(#59). S11 진입 전환 영상 ⏸ |
+| F1307 | 캠퍼스 지도 | 🟡 | S10 3D 조감도·건물 안내·낮밤 전환(#60·#99·#113·#125), 접속자 WS `/ws/campus/`(#37) |
+| F1308 | 3D 연구실 | 🟡 | 연구동 4곳의 3D 방 모델(#89·#105), 완료한 실험 수만큼 물건이 채워지는 8단계 연구실(#132·#137), 품질 단계·2D 대체(#59) |
 | F1309 | 실험·시뮬레이터 | ✅ | 실험 24개 모두 공개(연구동마다 6개). S13 설명→실험→문제→결과(#54·#139). 시뮬레이터 화면 5종 `cpu_scheduler`·`url_journey`(#82)·`db_index`·`hash_table`(#91)·`panel`. CPU 스케줄링·페이지 교체·그래프 탐색·TCP는 3D 실험 무대(#139~#141) |
 | F1310 | 퀴즈·학습 기록 | ✅ | 채점·힌트 단계·진행도 API(#47), `/me/progress`·`/me/lab`(#67), T4 학습 노선도(#99) |
 | F1311 | AI 조교 | ✅ | RAG·힌트 3단계·SSE·예산 초과 정적 힌트(#50), T2·S13 조교 패널(#70), 조교 평가 질문과 `eval_rag` 명령(#110) |
 | F1312 | 지도교수 | ✅ | 오개념 과제·SM-2 복습(#49), T3 과제함·오늘 복습(#72) |
-| F1313 | CS 골든벨 | 🟡 | 백엔드: Lua 즉시 채점·Channels WS·Celery 확정(#36·#40). A1 회차 관리 화면(#119). **G1~G7 진행 화면 ⏸** |
+| F1313 | CS 골든벨 | 🟡 | 백엔드: Lua 즉시 채점·Channels WS·Celery 확정(#36·#40). A1 회차 관리 화면(#119). 진행 화면은 다음 업데이트 |
 | F1314 | 연구원 단말기 | ✅ | T1 홈·T4 학습 노선도·T5 내 연구실 요약·T6 설정(#99), T2 조교(#70), T3 과제함(#72), T7 관심사 문답(#66) |
 | F1315 | 내 연구실 | ✅ | `GET /me/lab`(#67), S20 요약·진행도·풀이 기록·게시글·제출물·팔로우(#75) |
 | F1316 | 도서관 | ✅ | 검색·문서 API(#108), S21 검색·문서 읽기 화면(#109). 실험 문서와 위키백과 개념을 함께 찾고 출처·라이선스를 보여 준다 |
 | F1317 | 관제실 | ✅ | 지표·캐시 끄기 API(#45), S24 화면(#120): 5초마다 지표 갱신, 캐시를 켰을 때와 껐을 때의 응답 시간 비교 |
-| F1318 | 관리자 | 🟡 | A1 골든벨 회차·A2 학회 검수·A3 콘텐츠 동기화·A4 AI 연결 상태(#119). 골든벨 시작 버튼은 진행 화면이 없어 두지 않음 |
-| F1319 | 모의 면접장 (선택) | ⏸ | S25 공사 부지 화면 ⏸ |
+| F1318 | 관리자 | 🟡 | A1 골든벨 회차·A2 학회 검수·A3 콘텐츠 동기화·A4 AI 연결 상태(#119) |
+| F1319 | 모의 면접장 (선택) | ⏸ | 다음 업데이트 |
 
 **비기능 요구사항 (NF1301~NF1311)**
 
 | 번호 | 요구사항 | 상태 | 근거 |
 |---|---|---|---|
-| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, GitLab `13-pjt` 동기화 (8절) |
+| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, 제출은 GitLab `13-pjt` (8절) |
 | NF1302 | API Key 관리 | ✅ | `.env`(`.env.example`만 커밋), GMS 키는 `ai-proxy/` 안에서만 사용, Vue는 공개 값만 `VITE_`, gitleaks(CI·pre-commit) |
-| NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,858개(아래 표). 퀴즈 200개 목표는 미달(72개) |
-| NF1304 | 페이지 다양성 | ✅ | 화면 43개 중 34개 구현. 남은 9개는 S11 진입 전환, S25 공사 부지, G1~G7 골든벨 진행. 커뮤니티 샘플 fixture |
+| NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,858개(아래 표). 퀴즈는 목표 200개 중 72개 |
+| NF1304 | 페이지 다양성 | ✅ | 화면 43개 중 34개 구현. 남은 9개는 다음 업데이트로 미뤘다 |
 | NF1305 | 응답 속도 | ✅ | 공개 GET 9개 Redis 응답 캐시(D54), three.js 동적 import로 첫 화면 분리(#59). 배포 서버에서 지도 첫 화면 0.85초(목표 2.5초), 일반 API p95 36~73ms(목표 200ms), 3D 58~60fps(M2 Mac) — [측정 기록](docs/perf/2026-12-23.md) |
 | NF1306 | 대규모 동시 접속 | 🟡 | k6 스크립트 [`loadtest/k6/golden_bell.js`](loadtest/k6/golden_bell.js), Channels Redis 레이어·IP 상한·드레이닝(#37). [`browse.js`](loadtest/k6/browse.js)로 배포 서버(EC2 1대)에서 동시 200명까지 실패 0건. 응답 p95는 50명 124ms, 100명 230ms, 200명 1.2초([기록](docs/perf/2026-12-23.md)). 골든벨 부하는 재지 않음 |
 | NF1307 | 인증·남용 방지 | ✅ | refresh 회전·재사용 감지, 요청 제한(로그인·퀴즈·AI·골든벨·커뮤니티 쓰기·추천 클릭), CORS·Origin 검사, WS `OriginValidator`, DOMPurify |
@@ -141,10 +82,9 @@ SSAFY 13회차 최종 관통 프로젝트 (2인: 최재호 조장 · 최기영) 
 
 - 실제 출처 합계: 개념 579 + 선후 관계 925 + 영상 354 = **1,858개**.
 
-### 3. 데이터베이스 ERD
+## 3. 데이터베이스 ERD
 
 - 전체 관계도(34개 테이블)와 필드: [`docs/spec/03-database-erd.md`](docs/spec/03-database-erd.md). 아래는 실제 Django 모델 기준 핵심 관계다(`created_at`·`updated_at` 생략).
-- 다른 점: 명세의 `post_tags`(라운지 태그)는 2단계라 모델이 아직 없다.
 
 ```mermaid
 erDiagram
@@ -183,7 +123,7 @@ erDiagram
     GB_PARTICIPANT ||--o{ GB_ANSWER : ""
 ```
 
-### 4. 추천 알고리즘 설명 (F1301)
+## 4. 추천 알고리즘 설명 (F1301)
 
 - 코드: [`backend/apps/recommendations/engine/`](backend/apps/recommendations/engine/), API `GET /api/v1/recommendations?context=result|home|post`, 기본 6개(1~10).
 - 후보: 공개(published) 실험 중 이미 완료한 실험, 기준 실험(결과 화면), 관제실 시연 실험(`cache_toggle`)을 뺀다.
@@ -213,9 +153,8 @@ erDiagram
 **⑤ T7 관심사 문답** — `PUT /api/v1/me/interests`로 관심 연구동·목표(면접 대비/CS 기초/프로젝트)·수준(입문/중급/심화)을 `InterestProfile`에 저장한다. 위 보정과 콜드 스타트 관심 점수에 쓴다. 화면은 단말기 T7(#66).
 
 **⑥ 노출·클릭 로그** — 추천할 때마다 항목별 `RecommendationLog`(순위·점수·신호별 값·이유 문구)를 남기고, 누르면 `POST /recommendations/{log_id}/clicks`가 `clicked_at`을 한 번만 기록한다. 이유 문구는 가장 크게 기여한 신호로 만든다(예: "지난 퀴즈에서 틀린 ○○를 다시 다뤄요", 조사는 받침에 맞춤).
-- 로그는 Django 관리자에서 문맥별로 볼 수 있다. 클릭률 집계 화면은 없다.
 
-### 5. 핵심 기능
+## 5. 핵심 기능
 
 화면 흐름 순서. 각 줄 끝은 화면 ID와 PR.
 
@@ -265,9 +204,8 @@ erDiagram
 - **상태 코드**: 200·201·204, 400 `VALIDATION_FAILED`, 401 `AUTH_REQUIRED`, 403, 404, 409, 429 `RATE_LIMITED`, 503 `SERVICE_UNAVAILABLE`/`AI_UNAVAILABLE`.
 - **통일 형식**: 성공 `{"data": ..., "meta": {}}`, 에러 `{"error": {"code", "message", "details", "trace_id"}}`. `trace_id`는 응답 헤더 `X-Request-ID`와 같다.
 - **커서 페이지네이션**: 목록은 `meta.next_cursor`(불투명 토큰, 마지막은 `null`). 조작된 커서는 400.
-- **예외 — 골든벨 상태 전이 컨트롤러 리소스**: `POST /golden-bell/events/{id}/join`, `POST /admin/golden-bell/events/{id}/{start|next|reveal|end}`. 서버 상태 기계의 전이라서 리소스 생성·수정으로 표현하지 않고, 잘못된 전이는 `409 INVALID_STATE`로 막는다.
 
-### 6. 생성형 AI 활용
+## 6. 생성형 AI 활용
 
 **서비스 안의 AI** ([`docs/spec/06-ai.md`](docs/spec/06-ai.md))
 
@@ -282,9 +220,9 @@ erDiagram
 - **사람이 범위를 정한다**: 조장이 기능·화면마다 작업 지시서(`[작업]·[명세]·[범위]·[완료 기준]·[금지]`)를 쓴다. 에이전트는 `[범위]` 경로만 고치고, 범위 밖은 "변경 요청"으로 보고한다.
 - **구현과 검수를 나눈다**: 구현 에이전트(Antigravity·Claude Code)가 작업마다 독립 worktree·DB·포트에서 구현한다. 별도 세션의 검수 에이전트(Claude)가 PR을 리뷰한다.
 - **사람이 병합한다**: 조장이 변경 파일을 [`docs/ownership.md`](docs/ownership.md)와 대조하고, 테스트 삭제·skip 여부와 비밀값(gitleaks)을 확인한 뒤 CI 통과 PR만 Squash 병합한다.
-- **한계도 있었다**: 에이전트가 지시서 범위 밖 공용 파일을 만든 일(S13 `simulatorState.ts`, 승인 후 유지), 스키마 선언과 실제 응답이 어긋난 채 병합된 일(라운지 목록, #71에서 수정)이 있었다. 둘 다 사람이 확인 단계에서 찾아 기록했다.
+- **한계도 있었다**: 에이전트가 맡은 범위 밖의 파일을 고치거나, API 문서와 실제 응답이 어긋난 채 병합된 일이 있었다. 사람이 확인하면서 찾아 고쳤다.
 
-### 7. 배포 URL
+## 7. 배포 URL
 
 **<https://comwonjeong.duckdns.org>**
 
@@ -318,12 +256,12 @@ cd frontend && pnpm install && pnpm dev
 - `loaddata`를 `embed_content` 앞에 둔다. `embed_content`가 수집 개념 요약도 함께 임베딩하기 때문이다. `videos.json`은 `sync_content`가 만든 실험 연계 개념을 참조하므로 `sync_content` 뒤에 적재한다.
 - 자세한 설정: [`backend/README.md`](backend/README.md), [`ai-proxy/README.md`](ai-proxy/README.md), [`docs/spec/02-architecture.md`](docs/spec/02-architecture.md).
 
-### 8. Git 원칙 · 브랜치 용도 · 커밋 스크린샷 (NF1301)
+## 8. Git 원칙 · 브랜치 용도 · 커밋 스크린샷 (NF1301)
 
 | 항목 | 규칙 ([`docs/spec/09-conventions.md`](docs/spec/09-conventions.md)) |
 |---|---|
 | 흐름 | **GitHub Flow**. GitHub `ho0829-ui/pjt-fin`에서 개발·PR·CI·리뷰 |
-| 제출 동기화 | 조장이 GitHub `main`·태그를 GitLab `13-pjt`로 히스토리 그대로 push. GitLab `main`은 동기화 전용(팀원·에이전트 직접 push 금지) |
+| 제출 | 조장이 GitHub `main`을 커밋 기록 그대로 GitLab `13-pjt`에 올린다 |
 | 커밋 | Conventional Commits(`feat:` `fix:` `docs:` `refactor:` `test:` `chore:`), 테스트가 통과하는 의미 단위, `git add -A` 금지 |
 | PR | 하나의 PR = 하나의 화면 또는 기능. 무엇을·왜·관련 ID·테스트 방법·스크린샷 |
 | 병합 | `main` ruleset: PR 필수, 승인 1명, CI 필수, force push·삭제 금지, **Squash 병합** |
@@ -337,8 +275,6 @@ cd frontend && pnpm install && pnpm dev
 | `data/…` | 수집 데이터 fixture | `data/videos-fixture` |
 | `chore/…` | 설정·선행 작업 | `chore/F-BASE-b-prereqs` |
 
-<!-- TODO(A): GitLab 커밋 그래프 스크린샷 -->
-
 **트러블슈팅 기록**
 
 | 문제 | 원인 | 해결 |
@@ -348,9 +284,9 @@ cd frontend && pnpm install && pnpm dev
 | 로컬 슬롯끼리 refresh 쿠키 충돌 (#74) | 쿠키는 포트를 구분하지 않는다. 여러 worktree가 `localhost`의 같은 `refresh_token` 쿠키를 덮어써서, 새로고침하면 refresh가 401이 되고 로그아웃됐다 | 슬롯 1 이상이면 쿠키 이름에 슬롯 번호를 붙였다(`refresh_token_s1` 등). 슬롯 0·운영은 그대로, 회귀 테스트 11개 |
 | gitleaks가 모든 PR CI를 막음 ([`docs/worklog/jaeho/2026-12-11.md`](docs/worklog/jaeho/2026-12-11.md)) | gitleaks는 모든 ref를 검사한다. 비밀값처럼 보이는 테스트 문자열이 원격 브랜치 하나에만 있어도 전체 CI가 실패했다 | 테스트 비밀값을 실행마다 `secrets.token_urlsafe()`로 만들도록 규칙화했다 |
 
-### 9. 단계별 배운 점 · 어려웠던 점 · 느낀 점
+## 9. 단계별 배운 점 · 어려웠던 점 · 느낀 점
 
-**최재호 (A)** <!-- 초안: 재호님 검토 -->
+**최재호 (A)**
 
 | 단계 | 배운 점 · 어려웠던 점 |
 |---|---|
@@ -359,6 +295,7 @@ cd frontend && pnpm install && pnpm dev
 | 구현 (실시간) | WS 서버는 자기 연결만 메모리에 두고, 합계는 TTL 있는 서버별 키를 더하면 리더 선출 없이 장애 서버가 몇 초 안에 숫자에서 빠진다. `asyncio.CancelledError`는 `except Exception`에 잡히지 않아 정리 코드를 따로 챙겨야 한다 |
 | 구현 (AI) | OpenAI 호환이라도 모델마다 받는 파라미터가 다르다. 추론형 모델은 작은 출력 상한을 추론에 다 써서 본문이 비었다. 연결 점검 요청은 가장 단순하게 만들어야 한다 |
 | 테스트·CI | 기본값을 검사하는 설정 테스트는 관련 환경 변수를 직접 지워야 한다. 로컬에서 통과해도 CI 환경 변수에 걸린다. gitleaks는 모든 ref를 검사하므로 테스트 비밀값은 실행마다 만든다 |
+| 배포 | 20명이 동시에 가입하는 시험에서 서버가 메모리 부족으로 꺼졌다. 비밀번호 저장(Argon2)이 메모리를 많이 쓰는데 한꺼번에 몰린 탓이었다. 한 번에 4개씩만 처리하고 나머지는 기다리게 했다. 내 컴퓨터에서 되는 것과 서비스가 되는 것은 달랐다 |
 | 협업 | 리뷰 세션에는 "코드 수정·push 금지"를 분명히 적어야 한다. 리뷰 세션이 스스로 수정 PR을 만들면 병렬 수정과 겹친다 |
 | 느낀 점 | 에이전트가 많은 코드를 빠르게 만들어도 범위·계약·검증은 사람이 정해야 했다. 지시서와 소유권 표가 그 기준이 됐다 |
 
@@ -373,3 +310,13 @@ cd frontend && pnpm install && pnpm dev
 | 배포 | EC2 서버와 도메인을 준비했다. 내 컴퓨터에서 되는 것과 누구나 접속할 수 있는 것은 다른 일이었다. 병합해도 다시 배포해야 사이트가 바뀐다는 것도 직접 겪었다 |
 | 협업 | 여러 브랜치가 같은 일지 파일을 고쳐 병합할 때마다 충돌했다. 일지 전용 브랜치를 따로 쓰기로 정한 뒤 해결됐다. 작은 규칙 하나가 시간을 많이 아껴 줬다 |
 | 느낀 점 | CS를 글로만 외우지 않고 직접 만져 보며 배우는 곳을 만들고 싶었다. AI 덕분에 빠르게 만들 수 있었지만, 무엇이 불편한지 알아채고 어떻게 바꿀지 정하는 건 결국 사람의 몫이었다. 마지막까지 직접 써 보며 고친 시간이 가장 기억에 남는다 |
+
+---
+
+## 기획·설계 문서
+
+- 명세: [`docs/spec/`](docs/spec/) — [개요](docs/spec/00-overview.md) · [범위와 요구사항](docs/spec/01-scope.md) · [구조](docs/spec/02-architecture.md) · [DB](docs/spec/03-database.md) · [ERD](docs/spec/03-database-erd.md) · [API](docs/spec/04-api.md) · [화면](docs/spec/05-screens.md) · [AI](docs/spec/06-ai.md) · [디자인](docs/spec/07-design-guide.md) · [규칙](docs/spec/09-conventions.md)
+- 기획 초안과 작업 지시서: [`docs/planning/`](docs/planning/) · 디자인 시안: [`docs/design/`](docs/design/)
+- 처음 기획(v1): [`docs/v1/`](docs/v1/)
+- 배포: [`docs/deploy-ec2.md`](docs/deploy-ec2.md) · 성능 측정: [`docs/perf/`](docs/perf/) · 작업 일지: [`docs/worklog/`](docs/worklog/)
+- 개발 규칙: [`AGENTS.md`](AGENTS.md) · [`CLAUDE.md`](CLAUDE.md)
