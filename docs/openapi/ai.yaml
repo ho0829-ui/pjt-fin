@@ -208,6 +208,7 @@ paths:
                   remaining: 26
                   ai_mode: mock
                   budget_exceeded: false
+                  unlimited: false
         "401":
           $ref: "./components/common.yaml#/components/responses/Unauthorized"
         "403":
@@ -816,6 +817,7 @@ components:
         - remaining
         - ai_mode
         - budget_exceeded
+        - unlimited
       properties:
         service_date:
           type: string
@@ -832,12 +834,15 @@ components:
         remaining:
           type: integer
           minimum: 0
-          description: 오늘 남은 AI 질문 횟수
+          description: 오늘 남은 AI 질문 횟수. `unlimited`가 `true`면 줄지 않고 항상 1 이상이다
         ai_mode:
           $ref: "#/components/schemas/AiMode"
         budget_exceeded:
           type: boolean
           description: 서비스 전역 일일 AI 예산(`ai:budget:{date}`) 초과 여부
+        unlimited:
+          type: boolean
+          description: 하루 질문 수와 전체 예산 제한을 받지 않는 계정(활성 관리자)인지 여부
 
     AiHealth:
       type: object

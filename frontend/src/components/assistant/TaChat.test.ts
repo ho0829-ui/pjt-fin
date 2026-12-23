@@ -487,6 +487,27 @@ describe("TaChat — 입력·접근 제한", () => {
     wrapper.unmount();
   });
 
+  it("제한이 없는 사용자(관리자)에게는 남은 횟수 대신 제한 없음을 보여 주고 막지 않는다", async () => {
+    vi.mocked(assistantApi.getAiUsage).mockResolvedValue({
+      used_today: 35,
+      daily_limit: 30,
+      remaining: 0,
+      unlimited: true,
+      ai_mode: "live",
+      budget_exceeded: true,
+    });
+    const { wrapper } = await mountChat();
+    expect(wrapper.find("[data-testid='ta-usage']").text()).toBe("질문 수 제한 없음");
+    expect(wrapper.find("[data-testid='ta-out-of-questions']").exists()).toBe(false);
+
+    await ask(wrapper, "왜 RR이 SJF보다 느려?");
+    expect(requests).toHaveLength(1);
+    expect(wrapper.find("[data-testid='ta-message-assistant']").attributes("data-status")).toBe(
+      "done",
+    );
+    wrapper.unmount();
+  });
+
   it("남은 횟수가 0이면 기본 힌트만 나온다고 알려 준다", async () => {
     usageRemaining = 0;
     const { wrapper } = await mountChat();

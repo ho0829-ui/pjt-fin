@@ -109,6 +109,8 @@ class AgentContext:
     config_schema: dict[str, Any]
     concept_ids: list[int]
     available_misconceptions: list[MisconceptionOption]
+    # Admins: ai-proxy must not refuse on the global daily budget.
+    budget_exempt: bool = False
 
 
 AgentOutcomeStatus = Literal["assign", "exhausted", "invalid_config"]
@@ -857,6 +859,8 @@ def run_agent_loop(
         {"role": "user", "content": _build_user_prompt(nonce, _build_task_payload(ctx))},
     ]
 
+    budget_kwargs = {"budget_exempt": True} if ctx.budget_exempt else {}
+
     for step_idx in range(max_steps):
         started = time.perf_counter()
         response = caller(
@@ -865,6 +869,7 @@ def run_agent_loop(
             temperature=TEMPERATURE,
             tools=tools,
             tool_choice="auto",
+            **budget_kwargs,
         )
         tokens = int(response.get("tokens_in") or 0) + int(response.get("tokens_out") or 0)
         remaining = max_steps - step_idx - 1
