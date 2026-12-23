@@ -58,7 +58,7 @@ SSAFY 13회차 최종 관통 프로젝트 · 최재호(조장), 최기영 · 202
 
 | 번호 | 요구사항 | 상태 | 근거 |
 |---|---|---|---|
-| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, 원칙 점검 결과 (8절) |
+| NF1301 | Git 활용 | ✅ | GitHub Flow·Conventional Commits·Squash 병합, 커밋 화면과 원칙 점검 결과 (8절) |
 | NF1302 | API Key 관리 | ✅ | `.env`(`.env.example`만 커밋), GMS 키는 `ai-proxy/` 안에서만 사용, Vue는 공개 값만 `VITE_`, gitleaks(CI·pre-commit) |
 | NF1303 | 학습 데이터 500개+ | ✅ | 실제 출처 1,858개(아래 표). 퀴즈는 목표 200개 중 72개 |
 | NF1304 | 페이지 다양성 | ✅ | 화면 43개 중 34개 구현. 남은 9개는 다음 업데이트로 미뤘다 |
@@ -282,6 +282,10 @@ cd frontend && pnpm install && pnpm dev
 | `content/…` | 실험 콘텐츠 초안·검수 | `content/publish-os-network` |
 | `data/…` | 수집 데이터 fixture | `data/videos-fixture` |
 | `chore/…` | 설정·선행 작업 | `chore/F-BASE-b-prereqs` |
+
+**커밋 화면** (GitLab `13-pjt` 커밋 목록, 12/23)
+
+![GitLab 커밋 목록](docs/images/readme/gitlab-commits.png)
 
 **원칙을 지켰는지 점검** (12/23, #149까지 GitHub `main` 커밋 143개)
 
