@@ -105,17 +105,21 @@ const message = computed(() => {
   if (found.value && at.value === foundAt.value) return foundText.value;
   if (finished.value) return `${order.length}곳을 모두 방문했어요`;
   if (player.value === "ME") {
-    return kind === "ready"
-      ? PLAYERS[0]!.rule
-      : added.length > 0
-        ? `${room}에 왔어요. ${added.join(", ")}도 갈 수 있어요`
-        : `${room}에는 새로 갈 방이 없어요. 다른 방을 골라요`;
+    if (kind === "ready") return PLAYERS[0]!.rule;
+    const next = neighbors.value[room]!.filter((name) => !order.includes(name));
+    return next.length > 0
+      ? `${room}에 왔어요. 바로 옆 ${next.join(", ")}로 갈 수 있어요`
+      : `${room} 옆에는 새로 갈 방이 없어요. 다른 방을 골라요`;
   }
   if (kind === "ready") return PLAYERS.find(({ key }) => key === player.value)!.rule;
   if (kind === "back") return `${from}에서 막혔어요. 탑 맨 위를 내리고 ${room}로 돌아가요`;
   if (player.value === "DFS") return `${room}로 들어가고, 탑 맨 위에 ${room}를 쌓아요`;
-  return added.length > 0
-    ? `줄 맨 앞 ${room}로 가요. 새로 본 ${added.join(", ")}는 맨 뒤에 서요`
+  if (added.length > 0) {
+    return `줄 맨 앞 ${room}로 가요. 새로 본 ${added.join(", ")}에 표시하고 맨 뒤에 세워요`;
+  }
+  const marked = neighbors.value[room]!.filter((name) => name !== step.value.parent[room]);
+  return marked.length > 0
+    ? `줄 맨 앞 ${room}로 가요. 이웃 ${marked.join(", ")}는 이미 표시해서 다시 세우지 않아요`
     : `줄 맨 앞 ${room}로 가요. 새로 본 방은 없어요`;
 });
 
@@ -606,7 +610,7 @@ const boardTitle = computed(() =>
 
 .graph__stage {
   position: relative;
-  min-height: 26rem;
+  min-height: 22rem;
   overflow: hidden;
   border-radius: 1.5rem;
 }

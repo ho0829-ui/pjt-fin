@@ -526,7 +526,11 @@ export function createGraphStage(
         else buildLine(mode, capacity);
         aim(next);
       }
-      if (!arrived && view && !rebuilt) paintRooms(view);
+      // 로봇이 닿기 전에 다음 걸음이 오면, 닿았을 때 보여 주려던 모습을 지금 마저 보여 준다.
+      if (!arrived && view && !rebuilt) {
+        paintRooms(view);
+        if (chest) chest.open = found;
+      }
       arrived = true;
       view = next;
 

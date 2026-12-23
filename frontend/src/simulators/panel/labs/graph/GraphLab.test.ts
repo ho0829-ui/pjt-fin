@@ -41,7 +41,9 @@ describe("GraphLab", () => {
     expect(waiting(wrapper)).toBe("A");
     await next(wrapper, 2);
     expect(waiting(wrapper)).toBe("CDE");
-    expect(text(wrapper, "graph-message")).toBe("줄 맨 앞 B로 가요. 새로 본 D, E는 맨 뒤에 서요");
+    expect(text(wrapper, "graph-message")).toBe(
+      "줄 맨 앞 B로 가요. 새로 본 D, E에 표시하고 맨 뒤에 세워요",
+    );
     expect(get(wrapper, "graph-room-E").text()).toContain("2칸");
 
     await next(wrapper, 4);
@@ -113,6 +115,25 @@ describe("GraphLab", () => {
     for (const room of ["C", "F"]) await get(wrapper, `graph-room-${room}`).trigger("click");
     expect(text(wrapper, "graph-message")).toContain("가장 짧은 길이에요");
     expect(text(wrapper, "graph-record-ME")).toContain("A-C-F · 방 3곳 방문");
+    wrapper.unmount();
+  });
+
+  it("직접 찾을 때 이미 갈 수 있던 옆방도 빠뜨리지 않고 알려 준다", async () => {
+    const wrapper = mount(GraphLab);
+    for (const room of ["B", "D", "C", "E"]) {
+      await get(wrapper, `graph-room-${room}`).trigger("click");
+    }
+    expect(text(wrapper, "graph-message")).toBe("E에 왔어요. 바로 옆 F로 갈 수 있어요");
+    wrapper.unmount();
+  });
+
+  it("BFS에서 이미 표시한 이웃은 다시 세우지 않는다고 알려 준다", async () => {
+    const wrapper = mount(GraphLab);
+    await get(wrapper, "graph-player-BFS").trigger("click");
+    for (let i = 0; i < 5; i++) await get(wrapper, "graph-step").trigger("click");
+    expect(text(wrapper, "graph-message")).toBe(
+      "줄 맨 앞 E로 가요. 이웃 F는 이미 표시해서 다시 세우지 않아요",
+    );
     wrapper.unmount();
   });
 

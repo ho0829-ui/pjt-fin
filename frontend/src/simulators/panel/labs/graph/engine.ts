@@ -42,7 +42,7 @@ export const GRAPH_MAPS: readonly GraphMap[] = [
       { name: "A", x: -6.4, z: 0 },
       { name: "B", x: -2.8, z: -1.5 },
       { name: "C", x: -1.9, z: 2 },
-      { name: "D", x: 1, z: -3.7 },
+      { name: "D", x: 0.6, z: -4.3 },
       { name: "E", x: 3.2, z: -0.8 },
       { name: "F", x: 6.2, z: 2 },
     ],
