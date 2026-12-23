@@ -895,6 +895,64 @@ describe("S12 LabView", () => {
     expect(delayedCreate).not.toHaveBeenCalled();
   });
 
+  it("완료한 실험 수만큼 방이 채워지고, 비로그인은 빈 방과 로그인 안내, 진행 API 실패는 완성된 방을 보여 준다", async () => {
+    vi.mocked(buildingsApi.getBuilding).mockResolvedValue(makeBuilding());
+    const progress = (slug: string, status: "completed" | "in_progress") => ({
+      experiment_id: 1,
+      experiment_slug: slug,
+      building_slug: "os",
+      status,
+      best_score: null,
+      concept_slugs: [],
+    });
+    const openLab = async (authenticated: boolean) => {
+      lastSceneOptions = null;
+      const { wrapper } = await mountLab("/labs/os", { authenticated });
+      await flushPromises();
+      expect(lastSceneOptions).not.toBeNull();
+      const result = {
+        stage: (lastSceneOptions as LabSceneOptions | null)?.roomStages?.stage,
+        loginHint: wrapper.find("[data-testid='lab-login-hint'] a"),
+        roomHint: wrapper.find("[data-testid='lab-room-hint']").exists(),
+        item: wrapper.find("[data-testid='lab-side-item-cpu-scheduling']").text(),
+      };
+      const href = result.loginHint.exists() ? result.loginHint.attributes("href") : null;
+      wrapper.unmount();
+      return { ...result, href };
+    };
+
+    const guest = await openLab(false);
+    expect(guest.stage).toBe(0);
+    expect(guest.href).toBe("/login?redirect=/labs/os");
+    expect(guest.item).not.toContain("시작 전");
+
+    // 시작만 한 실험은 아직 세지 않는다
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValueOnce([
+      progress("cpu-scheduling", "in_progress"),
+    ]);
+    const started = await openLab(true);
+    expect(started).toMatchObject({ stage: 0, href: null, roomHint: true });
+    expect(started.item).toContain("진행 중");
+
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValueOnce([
+      progress("cpu-scheduling", "completed"),
+    ]);
+    const half = await openLab(true);
+    expect(half.stage).toBe(4);
+    expect(half.item).toContain("완료");
+
+    vi.mocked(experimentsApi.getMyProgress).mockResolvedValueOnce([
+      progress("cpu-scheduling", "completed"),
+      progress("process-states", "completed"),
+    ]);
+    expect(await openLab(true)).toMatchObject({ stage: 8, roomHint: false });
+
+    vi.mocked(experimentsApi.getMyProgress).mockRejectedValueOnce(
+      new ApiError({ status: 500, code: "INTERNAL_ERROR", message: "실패" }),
+    );
+    expect(await openLab(true)).toMatchObject({ stage: undefined, href: null, roomHint: false });
+  });
+
   it("모델이 있는 테마만 loadModel을 넘기고, 받는 동안에만 안내를 보인다", async () => {
     const mountCanvas = (theme: string) =>
       mount(LabSceneCanvas, {

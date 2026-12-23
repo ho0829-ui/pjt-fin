@@ -160,14 +160,19 @@ const id = (name: string) => (props.testid ? `${props.testid}-${name}` : undefin
 }
 
 .exp__status {
-  font-weight: 600;
+  padding: 0.125rem 0.5rem;
+  font-weight: 700;
+  background-color: color-mix(in srgb, var(--color-line) 55%, transparent);
+  border-radius: 999px;
 }
 
 .exp__status--in_progress {
+  background-color: color-mix(in srgb, var(--exp-color) 18%, transparent);
   color: color-mix(in srgb, var(--exp-color) var(--accent-text-mix), var(--color-ink-strong));
 }
 
 .exp__status--completed {
+  background-color: color-mix(in srgb, var(--color-live) 18%, transparent);
   color: color-mix(in srgb, var(--color-live) var(--accent-text-mix), var(--color-ink-strong));
 }
 
@@ -226,6 +231,10 @@ const id = (name: string) => (props.testid ? `${props.testid}-${name}` : undefin
 .exp--banner .exp__meta,
 .exp--banner .exp__status {
   color: var(--color-on-accent);
+}
+
+.exp--banner .exp__status {
+  background-color: color-mix(in srgb, white 55%, transparent);
 }
 
 .exp--banner .exp__bars > span {

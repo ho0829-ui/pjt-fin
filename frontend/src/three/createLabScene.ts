@@ -309,7 +309,8 @@ export function createLabScene(
     }
     const idx = activeBenches.findIndex((b) => b.slug === targetSlug);
     const placement = idx >= 0 ? activePlacements[idx] : undefined;
-    if (!placement) {
+    // 아직 들어오지 않은 물체의 빈자리에는 링을 두르지 않는다.
+    if (!placement || assignedSlots.get(targetSlug)?.object.visible === false) {
       selectionRing.visible = false;
       return;
     }
@@ -424,6 +425,8 @@ export function createLabScene(
 
       const slot = assigned?.[i]?.slot;
       if (slot) {
+        // 아직 방에 들어오지 않은 물체는 표시만 허공에 뜨지 않게 건너뛴다.
+        if (!slot.object.visible) continue;
         // 진행 표시만 물체 위에 띄우고, 시작 전은 꺼진 상태(표시 없음)로 둔다.
         const { center, top, markScale } = slot;
         const mark = new THREE.Matrix4()
@@ -653,7 +656,11 @@ export function createLabScene(
     pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointerNdc, camera);
-    const hits = raycaster.intersectObjects(raycastTargets, true);
+    // 아직 방에 들어오지 않은 물체는 누를 수 없다(raycaster는 visible을 보지 않는다).
+    const hits = raycaster.intersectObjects(
+      raycastTargets.filter(({ visible }) => visible),
+      true,
+    );
     const first = hits[0];
     if (!first) return null;
     if (first.instanceId === undefined) {
@@ -925,6 +932,8 @@ export function createLabScene(
       roomStages.jumpTo(options.roomStages.stage);
       // 방을 잠깐 보여 준 뒤에 새 물건을 들여온다.
       roomStages.setStage(wantedStage, performance.now() + 600);
+      // 방에 들어와 있는 물체에 맞춰 진행 표시와 강조 링을 다시 놓는다.
+      rebuildBenches(latestBenches);
     }
     if (focused) {
       focusPoint.copy(focused.center);
