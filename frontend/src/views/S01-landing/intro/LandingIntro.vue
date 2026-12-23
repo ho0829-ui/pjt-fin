@@ -14,7 +14,8 @@ import { INTRO } from "./timeline";
  */
 const emit = defineEmits<{ done: [] }>();
 
-const LOAD_TIMEOUT_MS = 7_000;
+/** 처음 여는 브라우저는 3D 파일을 10MB쯤 받는다. 보통 5~7초 걸리고, 기다리는 동안에도 건너뛸 수 있다. */
+const LOAD_TIMEOUT_MS = 12_000;
 const FADE_MS = 700;
 /** 한 프레임이 오래 걸려도 장면이 건너뛰지 않게 한다. */
 const MAX_FRAME_S = 1 / 20;
@@ -73,16 +74,16 @@ function play(handle: IntroSceneHandle): void {
 }
 
 async function start(): Promise<void> {
+  // 그래픽 등급을 알아보는 동안 장면 코드를 함께 받는다.
+  const code = Promise.all([import("./createIntroScene"), import("@/three/assets")]);
+  code.catch(() => {});
   const quality = await introQuality();
   const canvas = canvasRef.value;
   if (!quality || !canvas || unmounted) {
     finish();
     return;
   }
-  const [{ createIntroScene }, { loadCampusModel, loadCampusNightTextures }] = await Promise.all([
-    import("./createIntroScene"),
-    import("@/three/assets"),
-  ]);
+  const [{ createIntroScene }, { loadCampusModel, loadCampusNightTextures }] = await code;
   if (unmounted || leaving.value) return;
   const handle = await createIntroScene(canvas, {
     ...quality,

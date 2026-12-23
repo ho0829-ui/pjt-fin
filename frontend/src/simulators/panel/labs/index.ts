@@ -7,6 +7,7 @@ import { type Component, defineAsyncComponent } from "vue";
 const PANEL_LABS: Readonly<Record<string, Component>> = {
   "virtual-memory-and-paging": defineAsyncComponent(() => import("./paging/PagingLab.vue")),
   "tcp-connection-and-congestion": defineAsyncComponent(() => import("./tcp/TcpLab.vue")),
+  "graph-traversal": defineAsyncComponent(() => import("./graph/GraphLab.vue")),
 };
 
 export function panelLabFor(slug: string | null | undefined): Component | null {
