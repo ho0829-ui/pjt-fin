@@ -100,7 +100,7 @@
      fixtures/videos.json \
      fixtures/community.json
    ```
-   - 2026-12-22 임시 DB 확인: `Installed 2557 object(s) from 4 fixture(s)`(개념 579 + 출처 579, 선후 관계 925, 영상 293, 커뮤니티 181).
+   - 2026-12-23 임시 DB 확인: `Installed 2618 object(s) from 4 fixture(s)`(개념 579 + 출처 579, 선후 관계 925, 영상 354, 커뮤니티 181).
    - **`sync_content` 뒤인 이유**: `concept_links.json`(58개)·`videos.json`(71개)이 `sync_content`가 만드는 실험 연계 개념(`origin=content`)을 자연 키 `slug`로 참조한다. `community.json`의 학회 제출물은 `sync_content`가 만드는 실험 타입(`experiment_types`)을 참조한다(#62).
    - **`community.json`은 새 DB에 한 번만 적재한다** (#62 변경 요청). 다시 적재해도 행이 늘지는 않는다(사용자는 이메일 자연 키, 나머지는 pk `9001~`). 대신 샘플 행이 fixture 값으로 덮여 글·제출물의 `like_count`·`comment_count`가 되돌아가고, 그 사이 생긴 실제 좋아요·댓글 행과 어긋난다. 슬롯 1에서 좋아요 1개를 누른 뒤 다시 적재하자 `like_count` 1, 실제 좋아요 2가 됐다.
    - 샘플 사용자도 fixture로 넣는다. `loaddata`는 행마다 저장하므로(`bulk_create` 아님) `role`·`is_staff` DB 제약이 그대로 적용된다(#62).
