@@ -54,11 +54,11 @@ const AGENT_STEPS = [
 ] as const;
 
 const TEAM_STEPS = [
-  { name: "작업 지시서", text: "30개로 나누기" },
+  { name: "작업 지시서", text: "할 일을 나눠 적기" },
   { name: "구현", text: "각자 브랜치에서" },
   { name: "리뷰", text: "서로의 PR을 실행해 보기" },
   { name: "자동 테스트", text: "통과해야 합칠 수 있음" },
-  { name: "병합", text: "PR 139개" },
+  { name: "병합", text: "PR 140개 이상" },
 ] as const;
 </script>
 
@@ -82,7 +82,7 @@ const TEAM_STEPS = [
         <span class="strip__more">등 5개</span>
       </div>
       <p class="foot" :style="{ '--i': 6 }">
-        평가 질문 33개 중 <b>94%</b>에서, 찾은 5조각 안에 정답 자료가 있었어요
+        평가 질문 51개 중 <b>96%</b>에서, 찾은 5조각 안에 정답 자료가 있었어요
       </p>
     </div>
 
