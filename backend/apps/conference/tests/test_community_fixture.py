@@ -74,6 +74,8 @@ def test_submissions_are_valid_and_linked_to_conference_posts(loaded_community: 
         assert sub.post is not None
         assert sub.post.category == PostCategory.CONFERENCE
         assert sub.post.user_id == sub.user_id
+        # 새로 채택한 글(`review_submission`)과 같은 줄로 학회장에 돌아갈 수 있어야 한다
+        assert sub.post.body.endswith(f"\n\n[학회장에서 보기](/conference/{sub.pk})")
         assert sub.like_count == SubmissionLike.objects.filter(submission=sub).count()
     assert len({s.post_id for s in Submission.objects.all()}) == 5
     assert set(Submission.objects.values_list("type_id", flat=True)) == set(SUBMISSION_TYPE_KEYS)
