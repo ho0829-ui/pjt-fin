@@ -291,3 +291,33 @@ def test_submission_like_concurrent_two_threads(
     sub_two.refresh_from_db()
     assert sub_two.like_count == 2
     assert SubmissionLike.objects.filter(submission=sub_two).count() == 2
+
+
+@pytest.mark.parametrize(
+    ("abstract", "expected"),
+    [
+        ("## 제목\n\n**굵게** 보기 [링크](https://example.com/a)", "제목 굵게 보기 링크"),
+        ("가" * 120, "가" * 120),
+        ("가" * 121, "가" * 119 + "…"),
+        ("**" + "가" * 118 + "** 나머지", "가" * 118 + "…"),
+    ],
+)
+def test_list_abstract_is_plain_text_with_ellipsis_when_cut(
+    api_client, make_user, make_experiment_type, abstract: str, expected: str
+) -> None:
+    author = make_user("excerpt1")
+    submission = Submission.objects.create(
+        user=author,
+        title="설명 미리보기",
+        abstract=abstract,
+        type=make_experiment_type("cpu_scheduler"),
+        config=SAMPLE_CONFIG,
+        status=SubmissionStatus.ACCEPTED,
+    )
+    gallery = api_client.get("/api/v1/submissions")
+    mine = api_client.get("/api/v1/me/submissions", **auth_headers(author))
+    for res in (gallery, mine):
+        assert res.json()["data"]["submissions"][0]["abstract"] == expected
+    # 상세는 화면이 마크다운으로 그리므로 원문 그대로 준다
+    detail = api_client.get(f"/api/v1/submissions/{submission.id}")
+    assert detail.json()["data"]["abstract"] == abstract
